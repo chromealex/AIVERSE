@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LivePatch — Правки в запущенной игре | Nemi Engine</title>
+<meta name="description" content="Отладочная сборка принимает изменения на паузе. Результат можно оценить в том же месте и на том же игровом такте.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/ru/systems/livepatch">
+<link rel="alternate" hreflang="en" href="/systems/livepatch">
+<link rel="alternate" hreflang="ru" href="/ru/systems/livepatch">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/systems/livepatch">
+<link rel="alternate" hreflang="ja" href="/ja/systems/livepatch">
+<link rel="alternate" hreflang="ko" href="/ko/systems/livepatch">
+<link rel="alternate" hreflang="es" href="/es/systems/livepatch">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/systems/livepatch">
+<link rel="alternate" hreflang="de" href="/de/systems/livepatch">
+<link rel="alternate" hreflang="fr" href="/fr/systems/livepatch">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Главное меню">
+<a class="brand" href="/ru/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/ru/#systems" data-nav="systems" aria-current="page">Системы</a>
+<a href="/ru/#genres" data-nav="genres">Жанры</a>
+<a href="/ru/roadmap" data-nav="roadmap">Роадмап</a>
+<a href="/ru/releases" data-nav="releases">Релизы</a>
+<a href="/ru/catalog" data-nav="catalog">Каталог</a>
+<a href="/ru/gallery" data-nav="gallery">Галерея</a>
+<a href="/ru/devlog" data-nav="devlog">Ход разработки</a>
+<a href="/ru/docs" data-nav="docs">Документация</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Тема">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Тема">
+<option value="system">Как в системе</option>
+<option value="light">Светлая</option>
+<option value="dark">Тёмная</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Язык"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>RU</span></summary><ul><li><a href="/systems/livepatch" hreflang="en" lang="en">English</a></li><li><a href="/ru/systems/livepatch" hreflang="ru" lang="ru" aria-current="true">Русский</a></li><li><a href="/zh-CN/systems/livepatch" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/systems/livepatch" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/systems/livepatch" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/systems/livepatch" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/systems/livepatch" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/systems/livepatch" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/systems/livepatch" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="sp-hero"><p class="crumbs"><a href="/ru/#group-studio">Системы движка</a> / LivePatch</p><div class="sp-title"><h1>LivePatch</h1></div><p class="sp-tag">Правки в запущенной игре</p><p class="sp-lead">Отладочная сборка принимает изменения на паузе. Результат можно оценить в том же месте и на том же игровом такте.</p><div class="actions"><a class="btn btn-ink" href="https://github.com/chromealex/AIVERSE/blob/main/docs/livepatch.md">Статья о разработке</a><a class="btn btn-line" href="/ru/devlog/topics/livepatch">Дневник разработки (2)</a></div></section><figure class="sp-cover"><img src="/media/docs/devlog/media/2026-12-12-livepatch-lua-twins/markup-marked-frame.png" alt="Кадр, отмеченный в MARKUP на паузе, уходит агенту вместе с владельцем lua:income"><figcaption>Кадр, отмеченный в MARKUP на паузе, уходит агенту вместе с владельцем lua:income</figcaption></figure><section class="sp-sec" id="inc"><h2 class="h2">Что входит</h2><div class="grid sp-inc"><article class="card"><h3>Сеанс</h3><p>Игра проверяет, что правка адресована текущей сборке и ревизии.</p></article><article class="card"><h3>Логика</h3><p>Lua-версии игровых модулей позволяют опробовать изменение поведения.</p></article><article class="card"><h3>Ресурсы</h3><p>Замены моделей и звуков можно проверить в контексте сцены.</p></article></div></section><section class="sp-sec"><h2 class="h2">Что позволяет делать</h2><ul class="sp-ena"><li>Проверить правку на телефоне без перезапуска уровня.</li><li>Передать одобренные изменения в следующую сборку.</li></ul></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">Роадмап</h2><a href="/ru/roadmap#livepatch">Общий роадмап движка →</a></div><div class="rmt"><div class="rmt-bar"><div class="rmt-progress" role="img" aria-label="готово 10 из 12"><span style="width:83%"></span></div><span class="rmt-count mono">готово 10 из 12</span><span class="rmt-nav"><button type="button" class="rmt-btn" data-dir="-1" aria-label="Назад">←</button><button type="button" class="rmt-btn" data-dir="1" aria-label="Вперёд">→</button></span></div><div class="rmt-scroll" tabindex="0"><ol class="rmt-list"><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>6.12.2026</time></div><h3>LivePatch — обновление запущенного Debug-билда</h3><p>Транзакции патчей на паузе в Debug-билде с предпросмотром и откатом без потери игровой сессии: настройки, материалы PBR, процедурные текстуры, графы шейдеров, эффекты SpectraFX, настройки PRISMA с переключением HDR, графы постобработки и компоновщик кадра, правка объектов игры, замена моделей и звуков, а теперь и игровая логика: значения правил, параметры и код C++-модулей проекта. Тесты проходят на Mac и Linux, Debug-клиент с мостом собирается. Принятая правка записывается вместе с правкой проекта, коммитом и сборкой, в которую она вошла.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>10.12.2026</time></div><h3>LivePatch: правка любых объектов в сборке</h3><p>Положение, поля компонентов, добавление и удаление компонентов, создание и удаление объектов прямо в запущенной Debug-сборке, через обычные команды симуляции, чтобы запись игры оставалась верной. На паузе: сдвиг и поворот юнита, его здоровье и энергия, создание объекта по типу из правил и удаление; правка попадает в запись игры, откат возвращает точное состояние, а модули игры могут добавить свои поля.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>10.12.2026</time></div><h3>LivePatch: загрузка ассетов в сборку</h3><p>Материалы, текстуры, модели, эффекты и звуки загружаются в запущенную сборку через штатные импортёры движка, с предпросмотром и откатом. Работают материалы, текстуры, эффекты, замена модели типа юнита и звука по имени. Новый звук слышен после снятия с паузы.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>10.12.2026</time></div><h3>LivePatch: правка логики становится C++ в следующей сборке</h3><p>Игровая логика из правки сохраняется как C++-модуль проекта с тестом и входит в следующую сборку. Lua остаётся только для логики интерфейса. значения правил меняются на паузе с записью в игру и точным откатом; генератор создаёт C++-модуль проекта с параметрами, которые тоже меняются на лету, а логику между отметками дописывает агент.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>10.12.2026</time></div><h3>LivePatch: одобренные правки сами переходят в следующую сборку</h3><p>После одобрения правка применяется к рабочей копии проекта в отдельной ветке, собирается и проверяется, а следующая сборка уже содержит её без ручных шагов. правка проверяется, применяется в отдельной ветке, сверяется по контрольным суммам файлов и коммитится, затем запускаются сборка и тесты; при успехе правка помечается перенесённой с номером сборки. В удалённый репозиторий ничего не отправляется.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>10.12.2026</time></div><h3>LivePatch: перезагрузка C++-модулей на компьютере</h3><p>На macOS, Windows и Linux новый C++-модуль проекта подключается в запущенную Debug-сборку на границе тика; при любой ошибке остаётся прежний. модуль собирается как отдельная библиотека, движок проверяет её версию и совместимость и подменяет код, сохраняя состояние модуля; запись игры при этом остаётся верной.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>10.12.2026</time></div><h3>LivePatch: горячий перезапуск на Android и iOS с того же тика</h3><p>На телефонах код не подменяется в работающей сборке. Можно сразу посмотреть правку в виде Lua-превью, а затем пересобрать игру с C++-модулем и продолжить с того же тика, на паузе в MARKUP, со сравнением результатов. в MARKUP есть обе кнопки, пакет перезапуска сохраняет партию и запись превью, а пересобранная игра продолжает с того же тика и пишет отчёт о совпадении.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>13.12.2026</time></div><h3>LivePatch: Lua-близнецы C++-модулей для правки логики на телефоне</h3><p>У каждого C++-модуля игры может быть Lua-близнец с той же логикой. На Android, iOS и в вебе, где код не загружается, правка логики применяется на паузе через близнеца с предпросмотром, принятием и откатом, а та же правка уходит в C++ для следующей сборки. Тест сверяет близнеца с C++ на каждом тике, чтобы копии не расходились.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>13.12.2026</time></div><h3>LivePatch: правки логики в веб-сборке</h3><p>В веб-сборке Debug логика правится на паузе через Lua-близнеца модуля, а правка C++ уходит в пересборку и продолжение с того же тика. Замер подгрузки модулей WebAssembly сделан: тест подмены кода модуля проходит в WebAssembly, сборка с подгрузкой играет матч в Chromium и весит на 35 % больше.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>14.12.2026</time></div><h3>LivePatch: подгрузка C++-модулей в веб-сборке Debug</h3><p>Отдельная опция Debug-сборки для веба: обновлённый модуль собирается как модуль WebAssembly, приходит из моста агента по хешу и подменяет код на паузе, как на десктопе.</p></div></li><li class="rmt-item rm-planned is-now"><span class="rmt-now">Сейчас</span><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — LivePatch — обновление запущенного Debug-билда</h3><p>Проверить реализацию, архитектуру, нативный API, навык агента, операции MCP, работу в Studio, инспектор, сохранение и загрузку, графы, быстродействие, работу на целевых платформах, зависимости, работу без графического интерфейса, примеры, результаты тестов, отчёт об изменениях, документацию и материалы для публикации.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — LivePatch: подгрузка C++-модулей в веб-сборке Debug</h3><p>Проверить работу в Studio, инспектор, быстродействие, работу на целевых платформах, работу без графического интерфейса и результаты тестов.</p></div></li></ol></div></div></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">Ход разработки</h2><a href="/ru/devlog/topics/livepatch">Весь дневник (2)</a></div><div class="sp-entries"><a class="sp-entry" href="/ru/devlog/livepatch-web-wasm"><img src="/media/docs/devlog/media/2026-12-13-livepatch-web-wasm/dynamic-debug-match.jpg" alt="Веб-сборка Debug с подгрузкой модулей WebAssembly играет матч в Chromium" loading="lazy"><span class="mono">13.12.2026</span><strong>Правка логики в веб-сборке: замер подгрузки модулей WebAssembly</strong><span>В веб-сборке Debug логику правят на паузе через Lua-близнеца модуля, а правку C++ переносят пересборкой с того же тика. Подгрузку обновлённого C++-модуля как модуля WebAssembly мы замерили: она работает, но делает Debug-сборку на треть тяжелее.</span></a><a class="sp-entry" href="/ru/devlog/livepatch-lua-twins"><img src="/media/docs/devlog/media/2026-12-12-livepatch-lua-twins/markup-marked-frame.png" alt="Кадр, отмеченный в MARKUP на паузе, уходит агенту вместе с владельцем lua:income" loading="lazy"><span class="mono">12.12.2026</span><strong>Lua-близнецы логики: правка игры на паузе без пересборки</strong><span>У нативного модуля игровой логики может быть Lua-близнец. Через MARKUP его правят на паузе и применяют сразу, с предпросмотром, Accept и откатом, там, где горячая замена C++ недоступна.</span></a></div></section><section class="sp-sec sp-others"><p class="eyebrow">Другие системы</p><div class="chips"><a class="chip" href="/ru/systems/studio">Studio — редактор</a><a class="chip" href="/ru/systems/agents">MCP и навыки агентов</a><a class="chip" href="/ru/systems/import">Импорт проектов и карт</a><a class="chip" href="/ru/systems/markup">MARKUP</a><a class="chip chip-ink" href="/ru/systems/livepatch">LivePatch</a><a class="chip" href="/ru/systems/collab">COLLAB</a><a class="chip" href="/ru/systems/modeling">Моделирование</a><a class="chip" href="/ru/systems/time-travel">Time Travel</a><a class="chip" href="/ru/systems/playtest">Автотестирование игр</a><a class="chip" href="/ru/systems/compute">Профайлер вычислений</a></div></section>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/ru/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>Движок</span><a href="/ru/#pillars">Возможности</a><a href="/ru/#genres">Жанры</a><a href="/ru/#templates">Шаблоны</a><a href="/ru/catalog">Каталог</a><a href="/ru/brand">Брендбук</a></div>
+<div><span>Разработчикам</span><a href="/ru/docs">Документация</a><a href="/ru/devlog">Ход разработки</a><a href="/ru/roadmap">Роадмап</a><a href="/ru/releases">Релизы</a></div>
+<div><span>Сообщество</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, MIT License</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){document.querySelectorAll('.rmt').forEach(function(t){var sc=t.querySelector('.rmt-scroll'),now=t.querySelector('.is-now');
+function edges(){t.classList.toggle('at-start',sc.scrollLeft<4);t.classList.toggle('at-end',sc.scrollLeft+sc.clientWidth>sc.scrollWidth-4);}
+if(now)sc.scrollLeft=Math.max(0,now.offsetLeft-sc.clientWidth*0.35);
+t.querySelectorAll('.rmt-btn').forEach(function(b){b.addEventListener('click',function(){sc.scrollBy({left:+b.dataset.dir*sc.clientWidth*0.8,behavior:'smooth'});});});
+sc.addEventListener('scroll',edges,{passive:true});window.addEventListener('resize',edges);edges();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

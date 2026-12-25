@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spine 2D — 2D skeletal animation | Nemi Engine</title>
+<meta name="description" content="A skeleton moves illustrated parts and deforms a character mesh as it moves.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/es/systems/spine">
+<link rel="alternate" hreflang="en" href="/systems/spine">
+<link rel="alternate" hreflang="ru" href="/ru/systems/spine">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/systems/spine">
+<link rel="alternate" hreflang="ja" href="/ja/systems/spine">
+<link rel="alternate" hreflang="ko" href="/ko/systems/spine">
+<link rel="alternate" hreflang="es" href="/es/systems/spine">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/systems/spine">
+<link rel="alternate" hreflang="de" href="/de/systems/spine">
+<link rel="alternate" hreflang="fr" href="/fr/systems/spine">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Menú principal">
+<a class="brand" href="/es/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/es/#systems" data-nav="systems" aria-current="page">Sistemas</a>
+<a href="/es/#genres" data-nav="genres">Géneros</a>
+<a href="/es/roadmap" data-nav="roadmap">Hoja de ruta</a>
+<a href="/es/releases" data-nav="releases">Versiones</a>
+<a href="/es/catalog" data-nav="catalog">Catálogo</a>
+<a href="/es/gallery" data-nav="gallery">Galería</a>
+<a href="/es/devlog" data-nav="devlog">Devlog</a>
+<a href="/es/docs" data-nav="docs">Docs</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Tema">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Tema">
+<option value="system">Según el sistema</option>
+<option value="light">Claro</option>
+<option value="dark">Oscuro</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Idioma"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>ES</span></summary><ul><li><a href="/systems/spine" hreflang="en" lang="en">English</a></li><li><a href="/ru/systems/spine" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/systems/spine" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/systems/spine" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/systems/spine" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/systems/spine" hreflang="es" lang="es" aria-current="true">Español</a></li><li><a href="/pt-BR/systems/spine" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/systems/spine" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/systems/spine" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="sp-hero"><p class="crumbs"><a href="/es/#group-graphics">Sistemas del motor</a> / Spine 2D</p><div class="sp-title"><h1>Spine 2D</h1></div><p class="sp-tag">2D skeletal animation</p><p class="sp-lead">A skeleton moves illustrated parts and deforms a character mesh as it moves.</p><div class="actions"><a class="btn btn-ink" href="https://github.com/chromealex/AIVERSE/blob/main/docs/spine.md">Artículo de desarrollo</a></div></section><section class="sp-sec" id="inc"><h2 class="h2">Qué incluye</h2><div class="grid sp-inc"><article class="card"><h3>Atlases</h3><p>Load Spine 4.x skeletons and libGDX texture atlases.</p></article><article class="card"><h3>Skins</h3><p>Switch sets of attachments to change a character’s appearance.</p></article><article class="card"><h3>IK</h3><p>One- or two-bone chains reach for a target.</p></article></div></section><section class="sp-sec"><h2 class="h2">Qué permite hacer</h2><ul class="sp-ena"><li>Swap outfits on the same skeleton.</li><li>Guide a hand to a moving target.</li></ul></section><section class="sp-sec sp-others"><p class="eyebrow">Otros sistemas</p><div class="chips"><a class="chip" href="/es/systems/shadergraph">Shader Graph</a><a class="chip" href="/es/systems/lightbake">Baked lighting</a><a class="chip" href="/es/systems/render">Rendering and materials</a><a class="chip" href="/es/systems/sky">Physical sky</a><a class="chip" href="/es/systems/splats">Gaussian Splatting</a><a class="chip" href="/es/systems/reel">REEL</a><a class="chip" href="/es/systems/mimic">MIMIC</a><a class="chip" href="/es/systems/motion-director">Motion Director</a><a class="chip chip-ink" href="/es/systems/spine">Spine 2D</a></div></section>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/es/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>Motor</span><a href="/es/#pillars">Funciones</a><a href="/es/#genres">Géneros</a><a href="/es/#templates">Plantillas</a><a href="/es/catalog">Catálogo</a><a href="/es/brand">Manual de marca</a></div>
+<div><span>Desarrolladores</span><a href="/es/docs">Docs</a><a href="/es/devlog">Devlog</a><a href="/es/roadmap">Hoja de ruta</a><a href="/es/releases">Versiones</a></div>
+<div><span>Comunidad</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, licencia MIT</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){document.querySelectorAll('.rmt').forEach(function(t){var sc=t.querySelector('.rmt-scroll'),now=t.querySelector('.is-now');
+function edges(){t.classList.toggle('at-start',sc.scrollLeft<4);t.classList.toggle('at-end',sc.scrollLeft+sc.clientWidth>sc.scrollWidth-4);}
+if(now)sc.scrollLeft=Math.max(0,now.offsetLeft-sc.clientWidth*0.35);
+t.querySelectorAll('.rmt-btn').forEach(function(b){b.addEventListener('click',function(){sc.scrollBy({left:+b.dataset.dir*sc.clientWidth*0.8,behavior:'smooth'});});});
+sc.addEventListener('scroll',edges,{passive:true});window.addEventListener('resize',edges);edges();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

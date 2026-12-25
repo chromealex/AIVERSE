@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XR — Controllers and hands in a virtual scene | Nemi Engine</title>
+<meta name="description" content="Pick up a cube and aim a teleport in the WebXR room. Without a headset the demo replays a controller path.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/systems/xr">
+<link rel="alternate" hreflang="en" href="/systems/xr">
+<link rel="alternate" hreflang="ru" href="/ru/systems/xr">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/systems/xr">
+<link rel="alternate" hreflang="ja" href="/ja/systems/xr">
+<link rel="alternate" hreflang="ko" href="/ko/systems/xr">
+<link rel="alternate" hreflang="es" href="/es/systems/xr">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/systems/xr">
+<link rel="alternate" hreflang="de" href="/de/systems/xr">
+<link rel="alternate" hreflang="fr" href="/fr/systems/xr">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Main menu">
+<a class="brand" href="/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/#systems" data-nav="systems" aria-current="page">Systems</a>
+<a href="/#genres" data-nav="genres">Genres</a>
+<a href="/roadmap" data-nav="roadmap">Roadmap</a>
+<a href="/releases" data-nav="releases">Releases</a>
+<a href="/catalog" data-nav="catalog">Catalog</a>
+<a href="/gallery" data-nav="gallery">Gallery</a>
+<a href="/devlog" data-nav="devlog">Devlog</a>
+<a href="/docs" data-nav="docs">Docs</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Theme">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Theme">
+<option value="system">Use system setting</option>
+<option value="light">Light</option>
+<option value="dark">Dark</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Language"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>EN</span></summary><ul><li><a href="/systems/xr" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="/ru/systems/xr" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/systems/xr" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/systems/xr" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/systems/xr" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/systems/xr" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/systems/xr" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/systems/xr" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/systems/xr" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="sp-hero"><p class="crumbs"><a href="/#group-interaction">Engine systems</a> / XR</p><div class="sp-title"><h1>XR</h1></div><p class="sp-tag">Controllers and hands in a virtual scene</p><p class="sp-lead">Pick up a cube and aim a teleport in the WebXR room. Without a headset the demo replays a controller path.</p><div class="actions"><a class="btn btn-ink" href="https://github.com/chromealex/AIVERSE/blob/main/demos/xr-room/README.md">Development article</a><a class="btn btn-line" href="/demos/xr-room/">Enter the XR room</a><a class="btn btn-line" href="/devlog/topics/xr">Development diary (3)</a></div></section><figure class="sp-cover"><img src="/media/docs/devlog/media/2026-12-13-inputflow-xr-room/reach.jpg" alt="The right controller (blue) reaches for the middle cube."><figcaption>The right controller (blue) reaches for the middle cube.</figcaption></figure><section class="sp-sec" id="inc"><h2 class="h2">What is inside</h2><div class="grid sp-inc"><article class="card"><h3>InputFlow</h3><p>An XR rig and InputFlow connect hand poses and controller actions to the scene.</p></article><article class="card"><h3>Grab</h3><p>A held object follows the hand.</p></article><article class="card"><h3>Teleport</h3><p>An arc marks the landing point on the floor.</p></article><article class="card"><h3>AR recordings</h3><p>Check where a ray meets a plane at a chosen point in an AR recording. Playback uses the saved data.</p></article></div></section><section class="sp-sec"><h2 class="h2">What it lets you do</h2><ul class="sp-ena"><li>Watch the demonstration in a desktop browser.</li><li>Select a panel button with a controller ray.</li></ul></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">Roadmap</h2><a href="/roadmap#xr">Engine roadmap →</a></div><div class="rmt"><div class="rmt-bar"><div class="rmt-progress" role="img" aria-label="0 of 16 done"><span style="width:0%"></span></div><span class="rmt-count mono">0 of 16 done</span><span class="rmt-nav"><button type="button" class="rmt-btn" data-dir="-1" aria-label="Back">←</button><button type="button" class="rmt-btn" data-dir="1" aria-label="Forward">→</button></span></div><div class="rmt-scroll" tabindex="0"><ol class="rmt-list"><li class="rmt-item rm-in-progress is-now"><span class="rmt-now">Now</span><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>Full XR and phone AR</h3><p>Controller and hand input through InputFlow, grabbing and throwing objects, teleport and in-world UI for OpenXR and WebXR headsets. Phones get AR with planes, anchors and real-depth occlusion through ARKit and ARCore. An XR simulator lets you test everything without a headset. Query a recorded AR session to see which plane a ray hits at a given time.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>XR devices and gestures in InputFlow</h3><p>Check controller actions and hand gestures on devices and in the simulator.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>OpenXR input</h3><p>Verify controller profiles, hand joint poses and vibration in an OpenXR session.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>XR controller haptics</h3><p>Check controller selection and verify that pulses reach the assigned hand.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>Head and hand tracking</h3><p>Check pose updates in XrRig and restore its settings after loading.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>Grabbing and throwing objects</h3><p>Check grabbing, release and transfer of throw velocity to physics.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>XR teleportation</h3><p>Check the arc, landing validation and delay between jumps.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>Interacting with spatial panels</h3><p>Compare ray selection and direct hand interaction on the same panel.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>XR panel rendering</h3><p>Check that the cursor and ray align with controls on the rendered panel.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>Augmented reality sessions</h3><p>Verify planes, anchors, light estimation and recorded session playback.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>ARKit and ARCore on phones</h3><p>Check object placement and depth handling on iOS and Android devices.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>WebXR frame transport</h3><p>Verify that poses and AR data reach the engine from the browser.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>Running a WebXR session</h3><p>Check session start, presentation to both eyes and shutdown in the browser.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>XR tools for agents</h3><p>Studio and MCP read bindings and AR recordings, test a ray at a selected time and reject invalid coordinates and times.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>XR components in the inspector</h3><p>Check grab, teleport and panel properties on the selected entity.</p></div></li><li class="rmt-item rm-in-progress"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">In progress</span><time>no date set</time></div><h3>XR demo room</h3><p>Try grabbing, moving and using a panel in one scene in the browser and simulator.</p></div></li></ol></div></div></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">Devlog</h2><a href="/devlog/topics/xr">Full diary (3)</a></div><div class="sp-entries"><a class="sp-entry" href="/devlog/xr-recording-ray"><img src="/media/docs/evidence/xr-5-ray-webview.png" alt="ArAttached in Runtime shows the exact anchor ID, offset and rotation." loading="lazy"><span class="mono">Dec 16, 2026</span><strong>Checking hits in an AR recording</strong><span>Check where a ray meets a plane at a chosen point in an AR recording. Playback uses the saved data.</span></a><a class="sp-entry" href="/devlog/inputflow-xr-room"><img src="/media/docs/devlog/media/2026-12-13-inputflow-xr-room/reach.jpg" alt="The right controller (blue) reaches for the middle cube." loading="lazy"><span class="mono">Dec 13, 2026</span><strong>An XR room in the browser: pick up a cube and aim a teleport</strong><span>The engine&#x27;s first XR demo. In a browser with WebXR, Enter VR starts a headset session. Without a headset the page replays a scripted controller.</span></a><a class="sp-entry" href="/devlog/inputflow-xr-panel"><img src="/media/docs/devlog/media/2026-12-13-inputflow-xr-panel/panel.jpg" alt="The left controller points its laser at the button and presses it." loading="lazy"><span class="mono">Dec 13, 2026</span><strong>A UI panel in XR: point the laser and press a button</strong><span>The game&#x27;s ordinary UI can now hang in the world on a panel. A controller draws a laser and a cursor, and pulling the trigger works like a mouse click.</span></a></div></section><section class="sp-sec sp-others"><p class="eyebrow">Other systems</p><div class="chips"><a class="chip" href="/systems/inputflow">InputFlow</a><a class="chip" href="/systems/ui">Game UI</a><a class="chip" href="/systems/audio">Audio</a><a class="chip chip-ink" href="/systems/xr">XR</a><a class="chip" href="/systems/voce">VOCE</a><a class="chip" href="/systems/localization">Localization</a><a class="chip" href="/systems/devicelink">DeviceLink</a></div></section>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>Engine</span><a href="/#pillars">Features</a><a href="/#genres">Genres</a><a href="/#templates">Templates</a><a href="/catalog">Catalog</a><a href="/brand">Brand guidelines</a></div>
+<div><span>Developers</span><a href="/docs">Docs</a><a href="/devlog">Devlog</a><a href="/roadmap">Roadmap</a><a href="/releases">Releases</a></div>
+<div><span>Community</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, MIT License</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){document.querySelectorAll('.rmt').forEach(function(t){var sc=t.querySelector('.rmt-scroll'),now=t.querySelector('.is-now');
+function edges(){t.classList.toggle('at-start',sc.scrollLeft<4);t.classList.toggle('at-end',sc.scrollLeft+sc.clientWidth>sc.scrollWidth-4);}
+if(now)sc.scrollLeft=Math.max(0,now.offsetLeft-sc.clientWidth*0.35);
+t.querySelectorAll('.rmt-btn').forEach(function(b){b.addEventListener('click',function(){sc.scrollBy({left:+b.dataset.dir*sc.clientWidth*0.8,behavior:'smooth'});});});
+sc.addEventListener('scroll',edges,{passive:true});window.addEventListener('resize',edges);edges();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

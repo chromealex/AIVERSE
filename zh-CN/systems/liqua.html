@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LIQUA — Volumetric liquids | Nemi Engine</title>
+<meta name="description" content="Water fills a basin, mud slides downhill and cooling lava forms a crust.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/zh-CN/systems/liqua">
+<link rel="alternate" hreflang="en" href="/systems/liqua">
+<link rel="alternate" hreflang="ru" href="/ru/systems/liqua">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/systems/liqua">
+<link rel="alternate" hreflang="ja" href="/ja/systems/liqua">
+<link rel="alternate" hreflang="ko" href="/ko/systems/liqua">
+<link rel="alternate" hreflang="es" href="/es/systems/liqua">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/systems/liqua">
+<link rel="alternate" hreflang="de" href="/de/systems/liqua">
+<link rel="alternate" hreflang="fr" href="/fr/systems/liqua">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="主菜单">
+<a class="brand" href="/zh-CN/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/zh-CN/#systems" data-nav="systems" aria-current="page">系统</a>
+<a href="/zh-CN/#genres" data-nav="genres">类型</a>
+<a href="/zh-CN/roadmap" data-nav="roadmap">路线图</a>
+<a href="/zh-CN/releases" data-nav="releases">版本发布</a>
+<a href="/zh-CN/catalog" data-nav="catalog">资源目录</a>
+<a href="/zh-CN/gallery" data-nav="gallery">画廊</a>
+<a href="/zh-CN/devlog" data-nav="devlog">开发日志</a>
+<a href="/zh-CN/docs" data-nav="docs">文档</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="主题">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="主题">
+<option value="system">跟随系统</option>
+<option value="light">浅色</option>
+<option value="dark">深色</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="语言"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>ZH</span></summary><ul><li><a href="/systems/liqua" hreflang="en" lang="en">English</a></li><li><a href="/ru/systems/liqua" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/systems/liqua" hreflang="zh-CN" lang="zh-CN" aria-current="true">简体中文</a></li><li><a href="/ja/systems/liqua" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/systems/liqua" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/systems/liqua" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/systems/liqua" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/systems/liqua" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/systems/liqua" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="sp-hero"><p class="crumbs"><a href="/zh-CN/#group-world">引擎系统</a> / LIQUA</p><div class="sp-title"><h1>LIQUA</h1></div><p class="sp-tag">Volumetric liquids</p><p class="sp-lead">Water fills a basin, mud slides downhill and cooling lava forms a crust.</p><div class="actions"><a class="btn btn-ink" href="https://github.com/chromealex/AIVERSE/blob/main/docs/liqua.md">开发文章</a><a class="btn btn-line" href="/demos/liqua-optics/">Compare water surfaces</a><a class="btn btn-line" href="/zh-CN/devlog/topics/liqua">开发日记 (2)</a></div></section><figure class="sp-cover"><img src="/media/docs/devlog/media/2026-12-13-liqua-volumetric-liquids/game-pools.jpg" alt="The liqua-pools demo in the game: a fountain, a mud slide and lava cooling into a crust"><figcaption>The liqua-pools demo in the game: a fountain, a mud slide and lava cooling into a crust</figcaption></figure><section class="sp-sec" id="inc"><h2 class="h2">包含什么</h2><div class="grid sp-inc"><article class="card"><h3>Materials</h3><p>Composition and temperature affect viscosity.</p></article><article class="card"><h3>Sources and drains</h3><p>Emitters add particles and drains remove them.</p></article><article class="card"><h3>Buoyancy</h3><p>Particles push movable spheres and boxes and keep them afloat.</p></article></div></section><section class="sp-sec"><h2 class="h2">能做什么</h2><ul class="sp-ena"><li>Set up a fountain in the Studio Liquids panel.</li><li>Feed a stream into a NEREID river.</li></ul></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">路线图</h2><a href="/zh-CN/roadmap#liqua">引擎路线图 →</a></div><div class="rmt"><div class="rmt-bar"><div class="rmt-progress" role="img" aria-label="已完成 9/11"><span style="width:82%"></span></div><span class="rmt-count mono">已完成 9/11</span><span class="rmt-nav"><button type="button" class="rmt-btn" data-dir="-1" aria-label="后退">←</button><button type="button" class="rmt-btn" data-dir="1" aria-label="前进">→</button></span></div><div class="rmt-scroll" tabindex="0"><ol class="rmt-list"><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">已完成</span><time>2026年12月13日</time></div><h3>Volumetric liquids: the LIQUA system</h3><p>Particle liquid that flows over any geometry: water in vessels, jets and fountains, viscous lava that cools and solidifies, mud and honey. The liquid pushes physics bodies, keeps them afloat and hands over to NEREID rivers and oceans. Works in float and in deterministic mode for lockstep; the solver step has a GPU twin on Vulkan, GLES and Metal. Surface rendering, a Studio panel, MCP and an agent skill.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">已完成</span><time>2026年12月13日</time></div><h3>LIQUA: drop the unused particle position in heatPass</h3><p>Liqua::heatPass kept an unused copy of the particle position, so every Linux gcc and clang build with -Werror failed on targets that include Liqua.h. The line is removed; behaviour is unchanged.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">已完成</span><time>2026年12月14日</time></div><h3>LIQUA: terrain, walls, half resolution, batched GPU step</h3><p>Liquid flows over the map&#x27;s relief (terrain slopes and hollows as a boundary), containers are drawn as glass walls, the surface renders at half resolution on weak GPUs, the web and phones, and all substeps of a tick run on the GPU in one frame: the state goes up and comes back once.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">已完成</span><time>2026年12月15日</time></div><h3>LIQUA: liquid without bounds</h3><p>A liquid volume can be open: without container walls it flows over the terrain and bodies wherever they let it, neighbours are found in a hashed grid with no size limit, and particles past the map limit are removed. Deterministic mode and the GPU twin match bit for bit.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">已完成</span><time>2026年12月15日</time></div><h3>LIQUA: particles near the camera, NEREID mesh beyond</h3><p>Around the camera water becomes volumetric particle liquid, beyond it stays a NEREID surface; the zone fills ahead and gives water back behind, and its edge fades into the mesh. The camera zone is view-only; a fixed zone is deterministic with a GPU twin.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">已完成</span><time>2026年12月17日</time></div><h3>LIQUA: FLIP/APIC — particles plus a grid</h3><p>Closed tanks now support FLIP and APIC. Tests cover liquid transfer, save restoration and replay after rollback.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">已完成</span><time>2026年12月17日</time></div><h3>Dynamic heightfield water (shallow water)</h3><p>Map ports transfer water between LIQUA particles and the NEREID grid. Volume balance and continuation after loading passed verification.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">已完成</span><time>2026年12月17日</time></div><h3>LIQUA: a meshed liquid surface instead of spheres</h3><p>One closed water tank can use a triangle mesh. The demo shows the wave and light refraction. Other volumes retain their existing surface mode.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">已完成</span><time>2026年12月17日</time></div><h3>Lattice Boltzmann liquid (LBM)</h3><p>D3Q19 simulates flow and smoke transport. A sealed-volume test verified mass conservation and no leakage through the partition.</p></div></li><li class="rmt-item rm-in-progress is-now"><span class="rmt-now">现在</span><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">进行中</span><time>未定日期</time></div><h3>Verification — Volumetric liquids: the LIQUA system</h3><p>Measure PBF neighbour time and allocations, check SIMD determinism, mesh optics and profiler dependencies.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">计划中</span><time>未定日期</time></div><h3>Verification — LIQUA: drop the unused particle position in heatPass</h3><p>Verify target platforms and test results.</p></div></li></ol></div></div></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">开发日志</h2><a href="/zh-CN/devlog/topics/liqua">完整日记（2）</a></div><div class="sp-entries"><a class="sp-entry" href="/zh-CN/devlog/liqua-optics"><img src="/media/docs/devlog/media/2026-12-16-liqua-optics/metal.png" alt="Water distorts the floor and wall tiles on Metal." loading="lazy"><span class="mono">2026年12月16日</span><strong>Refraction through a LIQUA water mesh</strong><span>Closed tanks can now use a triangle mesh for the water surface. Watch the tiles bend behind the moving water.</span></a><a class="sp-entry" href="/zh-CN/devlog/liqua-volumetric-liquids"><img src="/media/docs/devlog/media/2026-12-13-liqua-volumetric-liquids/game-pools.jpg" alt="The liqua-pools demo in the game: a fountain, a mud slide and lava cooling into a crust" loading="lazy"><span class="mono">2026年12月13日</span><strong>LIQUA: volumetric liquids — water, mud and lava that flow, solidify and show up in the game</strong><span>The engine now has liquid with volume: water fills vessels and jets from fountains, mud slumps, lava spreads and crusts over. It comes from map data, shows up in the game and runs on a GPU twin that matches the CPU bit for bit.</span></a></div></section><section class="sp-sec sp-others"><p class="eyebrow">其他系统</p><div class="chips"><a class="chip" href="/zh-CN/systems/physics">Physics and cloth</a><a class="chip" href="/zh-CN/systems/world">Roads and the city</a><a class="chip" href="/zh-CN/systems/planets">Planets and map generation</a><a class="chip" href="/zh-CN/systems/voxel">Voxel worlds</a><a class="chip chip-ink" href="/zh-CN/systems/liqua">LIQUA</a><a class="chip" href="/zh-CN/systems/archon">ARCHON</a><a class="chip" href="/zh-CN/systems/caverns">Caverns</a><a class="chip" href="/zh-CN/systems/shatter">SHATTER</a><a class="chip" href="/zh-CN/systems/streaming">Large worlds</a></div></section>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/zh-CN/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>引擎</span><a href="/zh-CN/#pillars">功能</a><a href="/zh-CN/#genres">类型</a><a href="/zh-CN/#templates">模板</a><a href="/zh-CN/catalog">资源目录</a><a href="/zh-CN/brand">品牌指南</a></div>
+<div><span>开发者</span><a href="/zh-CN/docs">文档</a><a href="/zh-CN/devlog">开发日志</a><a href="/zh-CN/roadmap">路线图</a><a href="/zh-CN/releases">版本发布</a></div>
+<div><span>社区</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine，MIT 许可证</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){document.querySelectorAll('.rmt').forEach(function(t){var sc=t.querySelector('.rmt-scroll'),now=t.querySelector('.is-now');
+function edges(){t.classList.toggle('at-start',sc.scrollLeft<4);t.classList.toggle('at-end',sc.scrollLeft+sc.clientWidth>sc.scrollWidth-4);}
+if(now)sc.scrollLeft=Math.max(0,now.offsetLeft-sc.clientWidth*0.35);
+t.querySelectorAll('.rmt-btn').forEach(function(b){b.addEventListener('click',function(){sc.scrollBy({left:+b.dataset.dir*sc.clientWidth*0.8,behavior:'smooth'});});});
+sc.addEventListener('scroll',edges,{passive:true});window.addEventListener('resize',edges);edges();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

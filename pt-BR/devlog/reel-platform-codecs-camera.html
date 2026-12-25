@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>H.264 video through the platform codecs and a live camera in the engine — Nemi Engine</title>
+<meta name="description" content="The engine now plays ordinary H.264 and HEVC MP4 files through the platform&#x27;s system codec instead of the built-in Motion-JPEG. Webcam and phone camera capture arrived too: one API on every platform, frames in the same format as a video file.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/pt-BR/devlog/reel-platform-codecs-camera">
+<link rel="alternate" hreflang="en" href="/devlog/reel-platform-codecs-camera">
+<link rel="alternate" hreflang="ru" href="/ru/devlog/reel-platform-codecs-camera">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/devlog/reel-platform-codecs-camera">
+<link rel="alternate" hreflang="ja" href="/ja/devlog/reel-platform-codecs-camera">
+<link rel="alternate" hreflang="ko" href="/ko/devlog/reel-platform-codecs-camera">
+<link rel="alternate" hreflang="es" href="/es/devlog/reel-platform-codecs-camera">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/devlog/reel-platform-codecs-camera">
+<link rel="alternate" hreflang="de" href="/de/devlog/reel-platform-codecs-camera">
+<link rel="alternate" hreflang="fr" href="/fr/devlog/reel-platform-codecs-camera">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Menu principal">
+<a class="brand" href="/pt-BR/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/pt-BR/#systems" data-nav="systems">Sistemas</a>
+<a href="/pt-BR/#genres" data-nav="genres">Gêneros</a>
+<a href="/pt-BR/roadmap" data-nav="roadmap">Roadmap</a>
+<a href="/pt-BR/releases" data-nav="releases">Versões</a>
+<a href="/pt-BR/catalog" data-nav="catalog">Catálogo</a>
+<a href="/pt-BR/gallery" data-nav="gallery">Galeria</a>
+<a href="/pt-BR/devlog" data-nav="devlog" aria-current="page">Devlog</a>
+<a href="/pt-BR/docs" data-nav="docs">Docs</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Tema">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Tema">
+<option value="system">Usar tema do sistema</option>
+<option value="light">Claro</option>
+<option value="dark">Escuro</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Idioma"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>PT</span></summary><ul><li><a href="/devlog/reel-platform-codecs-camera" hreflang="en" lang="en">English</a></li><li><a href="/ru/devlog/reel-platform-codecs-camera" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/devlog/reel-platform-codecs-camera" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/devlog/reel-platform-codecs-camera" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/devlog/reel-platform-codecs-camera" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/devlog/reel-platform-codecs-camera" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/devlog/reel-platform-codecs-camera" hreflang="pt-BR" lang="pt-BR" aria-current="true">Português</a></li><li><a href="/de/devlog/reel-platform-codecs-camera" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/devlog/reel-platform-codecs-camera" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<nav class="crumbs post-nav"><a href="/pt-BR/devlog">Devlog</a> / <a href="/pt-BR/devlog/topics/render">Rendering and materials</a></nav><ol class="blog-list"><li class="blog-post" id="2026-12-14-reel-platform-codecs-camera" data-sys="render"><time class="blog-date mono" datetime="2026-12-14">14/12/2026</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-in-progress">Em andamento</span></div><h1>H.264 video through the platform codecs and a live camera in the engine</h1><p class="summary">The engine now plays ordinary H.264 and HEVC MP4 files through the platform&#x27;s system codec instead of the built-in Motion-JPEG. Webcam and phone camera capture arrived too: one API on every platform, frames in the same format as a video file.</p><div class="blog-media n1"><figure><a href="/media/docs/evidence/reel-video/web-h264-and-camera.png" data-cap="Left: an H.264 picture decoded by WebCodecs through VideoFrameReader; right: a CameraCapture frame from getUserMedia (Chromium&#x27;s test camera)"><img src="/media/docs/evidence/reel-video/web-h264-and-camera.png" alt="Left: an H.264 picture decoded by WebCodecs through VideoFrameReader; right: a CameraCapture frame from getUserMedia (Chromium&#x27;s test camera)" loading="lazy"></a><figcaption>Left: an H.264 picture decoded by WebCodecs through VideoFrameReader; right: a CameraCapture frame from getUserMedia (Chromium&#x27;s test camera)</figcaption></figure></div><p>Decoders are tried in order: VideoToolbox and AudioToolbox on macOS and iOS, MediaCodec on Android, WebCodecs in browsers. Media Foundation on Windows is built but stays off until it is checked on a device. Without a system codec the built-in Motion-JPEG with PCM remains. Game code does not change: VideoFrameReader, the player and in-world screens pick the decoder themselves.</p><p>Camera: CameraCapture opens AVFoundation, Camera2, V4L2 or getUserMedia and returns the newest picture each frame. A file camera plays a clip in real time as if it were a live camera; tests and video mocap use it. Camera permission is one game.json key, camera; the builder adds the Android manifest entry and the Info.plist text itself.</p><p>Agents get MCP camera_list and camera_grab. The Studio Video window has a Camera part: pick a camera or a video file, take a picture, save it as PNG.</p><dl class="facts-list"><div><dt>Verificado</dt><dd>Linux x64: H.264/HEVC/AAC parsing checked against ffprobe and ffmpeg on 11 clips; camera and MCP tests pass. Headless Chromium: 45 H.264 pictures with B-frames through WebCodecs, in order, at least 43 dB PSNR against ffmpeg; the web camera delivered 30 frames from the test device. CI builds Android, Windows (MSVC and MinGW) and web.</dd></div><div><dt>Limitações</dt><dd>Not yet run on a Mac (VideoToolbox, AVFoundation camera), on a phone (MediaCodec, Camera2) or with a real USB webcam on Linux. AAC sound is not decoded in browsers yet; web clips use PCM. Clip recording is the next stage.</dd></div></dl><div class=entry-links><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/video.md">Видео в движке (REEL)</a></div></article></li></ol><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/pt-BR/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>Motor</span><a href="/pt-BR/#pillars">Recursos</a><a href="/pt-BR/#genres">Gêneros</a><a href="/pt-BR/#templates">Modelos</a><a href="/pt-BR/catalog">Catálogo</a><a href="/pt-BR/brand">Manual da marca</a></div>
+<div><span>Desenvolvedores</span><a href="/pt-BR/docs">Docs</a><a href="/pt-BR/devlog">Devlog</a><a href="/pt-BR/roadmap">Roadmap</a><a href="/pt-BR/releases">Versões</a></div>
+<div><span>Comunidade</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, licença MIT</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

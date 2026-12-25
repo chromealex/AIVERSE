@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECS и симуляция — Бит в бит на каждой платформе | Nemi Engine</title>
+<meta name="description" content="Игра состоит из компонентов и систем. Симуляция на fixed-point, со своим генератором случайных чисел и снимками для отката.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/ru/systems/ecs">
+<link rel="alternate" hreflang="en" href="/systems/ecs">
+<link rel="alternate" hreflang="ru" href="/ru/systems/ecs">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/systems/ecs">
+<link rel="alternate" hreflang="ja" href="/ja/systems/ecs">
+<link rel="alternate" hreflang="ko" href="/ko/systems/ecs">
+<link rel="alternate" hreflang="es" href="/es/systems/ecs">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/systems/ecs">
+<link rel="alternate" hreflang="de" href="/de/systems/ecs">
+<link rel="alternate" hreflang="fr" href="/fr/systems/ecs">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Главное меню">
+<a class="brand" href="/ru/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/ru/#systems" data-nav="systems" aria-current="page">Системы</a>
+<a href="/ru/#genres" data-nav="genres">Жанры</a>
+<a href="/ru/roadmap" data-nav="roadmap">Роадмап</a>
+<a href="/ru/releases" data-nav="releases">Релизы</a>
+<a href="/ru/catalog" data-nav="catalog">Каталог</a>
+<a href="/ru/gallery" data-nav="gallery">Галерея</a>
+<a href="/ru/devlog" data-nav="devlog">Ход разработки</a>
+<a href="/ru/docs" data-nav="docs">Документация</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Тема">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Тема">
+<option value="system">Как в системе</option>
+<option value="light">Светлая</option>
+<option value="dark">Тёмная</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Язык"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>RU</span></summary><ul><li><a href="/systems/ecs" hreflang="en" lang="en">English</a></li><li><a href="/ru/systems/ecs" hreflang="ru" lang="ru" aria-current="true">Русский</a></li><li><a href="/zh-CN/systems/ecs" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/systems/ecs" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/systems/ecs" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/systems/ecs" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/systems/ecs" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/systems/ecs" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/systems/ecs" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="sp-hero"><p class="crumbs"><a href="/ru/#group-simulation">Системы движка</a> / ECS и симуляция</p><div class="sp-title"><h1>ECS и симуляция</h1></div><p class="sp-tag">Бит в бит на каждой платформе</p><p class="sp-lead">Игра состоит из компонентов и систем. Симуляция на fixed-point, со своим генератором случайных чисел и снимками для отката.</p><div class="actions"><a class="btn btn-ink" href="https://github.com/chromealex/AIVERSE/blob/main/docs/ecs-mechanic-composition.md">Статья о разработке</a><a class="btn btn-line" href="/ru/devlog/topics/ecs">Дневник разработки (13)</a></div></section><section class="sp-sec" id="inc"><h2 class="h2">Что входит</h2><div class="grid sp-inc"><article class="card"><h3>Fixed-point</h3><p>Никаких float в правилах игры: матч на iPhone и Android даёт одну и ту же контрольную сумму.</p></article><article class="card"><h3>Снимки и откат</h3><p>Снимок мира занимает микросекунды: на нём построены rollback, повторы и сохранения.</p></article><article class="card"><h3>Иерархия сцены</h3><p>Родители, локальные и мировые трансформы; пересчитываются только изменённые ветки.</p></article><article class="card"><h3>Свои компоненты</h3><p>Компоненты из C++ модуля игры регистрируются со схемой и версией и попадают в сохранения.</p></article><article class="card"><h3>Проверка на разных машинах</h3><p>CI сравнивает матчи на Linux x64/ARM64, Windows и macOS на каждый пуш.</p></article></div></section><section class="sp-sec"><h2 class="h2">Что позволяет делать</h2><ul class="sp-ena"><li>Собирать механики из готовых систем вместо отдельного кода под каждую игру.</li><li>Давать один и тот же исход матча всем игрокам и в повторе.</li><li>Сохранять и загружать матч в любой момент.</li></ul></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">Роадмап</h2><a href="/ru/roadmap#ecs">Общий роадмап движка →</a></div><div class="rmt"><div class="rmt-bar"><div class="rmt-progress" role="img" aria-label="готово 13 из 24"><span style="width:54%"></span></div><span class="rmt-count mono">готово 13 из 24</span><span class="rmt-nav"><button type="button" class="rmt-btn" data-dir="-1" aria-label="Назад">←</button><button type="button" class="rmt-btn" data-dir="1" aria-label="Вперёд">→</button></span></div><div class="rmt-scroll" tabindex="0"><ol class="rmt-list"><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>9.12.2026</time></div><h3>Числа вне диапазона Fixed отклоняются</h3><p>Fixed::parse переполнял знаковое целое на числах с более чем 19 цифрами или с целой частью от 2^47 (неопределённое поведение, на практике мусорное значение). Теперь такое число отклоняется (ok = false), и загрузчик данных сообщает ошибку; числа в диапазоне читаются бит в бит как раньше.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>9.12.2026</time></div><h3>Дискретно-событийная симуляция процессов</h3><p>Изолированные сценарии очередей, ограниченных ресурсов и статистики; первый потребитель — Hospital SDK.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>9.12.2026</time></div><h3>Ошибка JSON вместо аварийного выхода на плохом \u</h3><p>Парсер JSON читал escape \u через std::stoul: строка вроде &quot;\u;000&quot; выбрасывала std::invalid_argument мимо JsonError, и вызывающий код, ловящий только JsonError (например, разбор ответа LLM-провайдера), завершал процесс. Теперь парсер сам проверяет четыре шестнадцатеричные цифры и сообщает JsonError.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>12.12.2026</time></div><h3>Fixed point по выбору</h3><p>Числовой режим проекта выбирается при сборке: float по умолчанию для одиночных игр и мультиплеера с авторитарным сервером, детерминированный fixed point только для lockstep, rollback и реплеев по вводу. В 4.0.0: ядро (общий тип скаляра, опция сборки, тест в обоих режимах, счётчик долга), сейвы и хэши, которые записывают режим. Ломающее изменение.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>13.12.2026</time></div><h3>Весь движок во float-режиме</h3><p>Все системы движка, включая навигацию и пространственные структуры, собираются и проходят тесты во float-режиме. Битовые эталоны проверяются только в детерминированном режиме.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>15.12.2026</time></div><h3>ECS: поле stageName в SystemAccess с инициализатором по умолчанию, тесты ECS снова собираются в clang</h3><p>Поле stageName добавлено в конец SystemAccess без инициализатора по умолчанию. Тесты ECS, которые инициализируют SystemAccess агрегатно без этого поля, не собирались в clang с -Werror (missing-field-initializers). Теперь у поля есть инициализатор по умолчанию, и все прежние агрегатные инициализации допустимы без правок тестов.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>15.12.2026</time></div><h3>Игровой код: удалены неиспользуемые ссылки на GameState после переноса данных сторон в компоненты, сборка clang с -Werror снова проходит</h3><p>После переноса экономики и данных сторон в компоненты (E1.2, E1.3) в 67 местах осталась локальная ссылка gs на GameState, которую больше никто не читает. Clang считает это ошибкой при -Werror (unused-variable), и engine/game, ядро редактора, клиент, headless, bunker-wars и тесты игры не собирались. Ссылки удалены; эти системы больше не обращаются к ресурсу GameState.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>19.12.2026</time></div><h3>Переход нативных модулей на ABI 3</h3><p>Для 5.0 переводим нативные модули на типизированную регистрацию систем. Библиотеки ABI 1 и 2 потребуется пересобрать.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>19.12.2026</time></div><h3>Подсчёт компонентов в дереве мира</h3><p>Тест инспектора использует тот же список компонентов, что и сохранение игры. В него входят таймеры, зоны и время восстановления скриптов.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>19.12.2026</time></div><h3>Перенос игровых систем на ECS</h3><p>Транспорт, фоновые звуки и анимация хранят состояние в компонентах. Сборка проверяет соблюдение правил ECS.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>19.12.2026</time></div><h3>История отображения в компонентах ECS</h3><p>Вид хранит выбранный вариант модели, фазу анимации при перезагрузке и последнее положение на планете в отдельных компонентах. Когда индекс сущности используется повторно, новый объект получает собственную историю. Компоненты вида хранят позу, материалы и настройки экрана. Отдельно отслеживаются положение дочерних объектов, исчезновение спрайтов и количество собранных ресурсов. Проверяем на Windows возврат к предыдущему состоянию анимации при отмене подготовки кадра.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>19.12.2026</time></div><h3>Нативный API и Lua v2 на компонентах</h3><p>Версию API в Lua можно узнать через game.api_version(). Нативные системы и Lua читают одно состояние матча. Восемь игровых примеров и четыре демо используют типизированное состояние и сохраняют порядок полей в файлах. Примеры стратегии и мастерской сохраняют данные в совместимых форматах v4 и v8.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Готово</span><time>22.12.2026</time></div><h3>Поверхность планет и источники света карты в компонентах ECS</h3><p>Поверхность планеты и её ревизия рельефа переходят из состояния матча в данные мира. Источники света карты становятся компонентом Light, их читают запекание освещения и окно Lighting.</p></div></li><li class="rmt-item rm-planned is-now"><span class="rmt-now">Сейчас</span><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — Переход нативных модулей на ABI 3</h3><p>Проверить загрузку модулей ABI 3 и отказ для ABI 1 и 2 в поставляемых сборках.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — Подсчёт компонентов в дереве мира</h3><p>Сверить число компонентов в инспекторе и дереве мира на одной версии движка.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — Перенос игровых систем на ECS</h3><p>Повторить проверку ECS на одном коммите во всех сборках.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — История отображения в компонентах ECS</h3><p>Сравнить восстановление внешнего вида сущностей после отката на разных платформах.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — Нативный API и Lua v2 на компонентах</h3><p>Сверить результаты одних и тех же сценариев Lua и нативного API на целевых платформах.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — Ошибка JSON вместо аварийного выхода на плохом \u</h3><p>Проверить работу на целевых платформах и результаты тестов.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — Дискретно-событийная симуляция процессов</h3><p>Проверить реализацию, архитектуру, нативный API, навык агента, операции MCP, работу в Studio, инспектор, сохранение и загрузку, графы, быстродействие, работу на целевых платформах, зависимости, работу без графического интерфейса, примеры, результаты тестов, отчёт об изменениях, документацию и материалы для публикации.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — ECS: поле stageName в SystemAccess с инициализатором по умолчанию, тесты ECS снова собираются в clang</h3><p>Проверить работу на целевых платформах и результаты тестов.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — Игровой код: удалены неиспользуемые ссылки на GameState после переноса данных сторон в компоненты, сборка clang с -Werror снова проходит</h3><p>Проверить работу на целевых платформах и результаты тестов.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — Числа вне диапазона Fixed отклоняются</h3><p>Проверить работу на целевых платформах и результаты тестов.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">Запланировано</span><time>срок не назначен</time></div><h3>Приёмка — Fixed point по выбору</h3><p>Проверить архитектуру, нативный API, навык агента, операции MCP, работу в Studio, быстродействие, работу на целевых платформах, зависимости, примеры, отчёт об изменениях и документацию.</p></div></li></ol></div></div></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">Ход разработки</h2><a href="/ru/devlog/topics/ecs">Весь дневник (13)</a></div><div class="sp-entries"><a class="sp-entry" href="/ru/devlog/ecs-planet-surface-lights"><span class="mono">20.12.2026</span><strong>Как ECS хранит поверхность планеты и свет карты</strong><span>Мир ECS хранит поверхность планеты и номер версии рельефа. Источники света карты получили компонент Light.</span></a><a class="sp-entry" href="/ru/devlog/ecs-lua-queries"><span class="mono">16.12.2026</span><strong>C++ и Lua читают одно состояние матча</strong><span>Интерфейс может узнать, какие способности доступны игроку, сколько осталось ждать до следующей команды и кому принадлежит объект. Данные поступают из тех же компонентов, которые использует симуляция.</span></a><a class="sp-entry" href="/ru/devlog/float-engine"><span class="mono">13.12.2026</span><strong>Весь движок собирается и работает во float-режиме</strong><span>Float-режим больше не ограничен ядром: навигация, пространственные структуры, физика, мир, геймплей и инструменты собираются во float-сборке и проходят её тесты. Fixed point остаётся только там, где проект выбрал детерминированный режим.</span></a><a class="sp-entry" href="/ru/devlog/ecs-synapse-neural"><img src="/media/docs/devlog/media/2026-12-13-ecs-synapse-neural/studio-neural-models.png" alt="Окно Neural Models: целочисленная политика, её план, прогон, замер и датасет записанного матча" loading="lazy"><span class="mono">13.12.2026</span><strong>SYNAPSE: нейросети на устройстве — боты, локомоция, апскейл, окно в Studio</strong><span>Движок запускает обученные ONNX-модели на CPU и через GPU-двойники: политики ботов как ECS-компонент (в детерминированном режиме в целых числах, бит в бит), нейролокомоция для Motion Director, апскейл картинок, MCP и окно Neural Models.</span></a><a class="sp-entry" href="/ru/devlog/optional-fixed-point"><span class="mono">12.12.2026</span><strong>Fixed point стал выбором проекта</strong><span>Проект выбирает числовой режим при сборке: float по умолчанию для одиночных игр и мультиплеера с авторитарным сервером, детерминированный fixed point только для lockstep, отката по вводу и реплеев между машинами.</span></a><a class="sp-entry" href="/ru/devlog/ecs-spatium-sphere-topology"><span class="mono">12.12.2026</span><strong>SPATIUM: общий интерфейс сеток на сфере и геодезическая сетка</strong><span>Поиск, поля и запросы на сфере теперь работают через один интерфейс сетки. Кубосфера остаётся сеткой по умолчанию, вторым вариантом стала геодезическая сетка из икосаэдра. Поиск ячейки на GPU совпадает с CPU бит в бит.</span></a></div></section><section class="sp-sec sp-others"><p class="eyebrow">Другие системы</p><div class="chips"><a class="chip" href="/ru/systems/navigation">Навигация и толпы</a><a class="chip chip-ink" href="/ru/systems/ecs">ECS и симуляция</a><a class="chip" href="/ru/systems/gameplay">Жанры и механики</a><a class="chip" href="/ru/systems/spatium">SPATIUM</a><a class="chip" href="/ru/systems/synapse">SYNAPSE</a><a class="chip" href="/ru/systems/vehicles">Транспорт</a><a class="chip" href="/ru/systems/ai">ИИ персонажей</a><a class="chip" href="/ru/systems/scripting">Lua</a></div></section>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/ru/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>Движок</span><a href="/ru/#pillars">Возможности</a><a href="/ru/#genres">Жанры</a><a href="/ru/#templates">Шаблоны</a><a href="/ru/catalog">Каталог</a><a href="/ru/brand">Брендбук</a></div>
+<div><span>Разработчикам</span><a href="/ru/docs">Документация</a><a href="/ru/devlog">Ход разработки</a><a href="/ru/roadmap">Роадмап</a><a href="/ru/releases">Релизы</a></div>
+<div><span>Сообщество</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, MIT License</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){document.querySelectorAll('.rmt').forEach(function(t){var sc=t.querySelector('.rmt-scroll'),now=t.querySelector('.is-now');
+function edges(){t.classList.toggle('at-start',sc.scrollLeft<4);t.classList.toggle('at-end',sc.scrollLeft+sc.clientWidth>sc.scrollWidth-4);}
+if(now)sc.scrollLeft=Math.max(0,now.offsetLeft-sc.clientWidth*0.35);
+t.querySelectorAll('.rmt-btn').forEach(function(b){b.addEventListener('click',function(){sc.scrollBy({left:+b.dataset.dir*sc.clientWidth*0.8,behavior:'smooth'});});});
+sc.addEventListener('scroll',edges,{passive:true});window.addEventListener('resize',edges);edges();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

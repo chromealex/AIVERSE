@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LUMA lighting — Lighting and global illumination | Nemi Engine</title>
+<meta name="description" content="Light as an entity component, GI probes, lightmap baking with the engine&#x27;s own path tracer and dynamic indirect lighting.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/ko/systems/lighting">
+<link rel="alternate" hreflang="en" href="/systems/lighting">
+<link rel="alternate" hreflang="ru" href="/ru/systems/lighting">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/systems/lighting">
+<link rel="alternate" hreflang="ja" href="/ja/systems/lighting">
+<link rel="alternate" hreflang="ko" href="/ko/systems/lighting">
+<link rel="alternate" hreflang="es" href="/es/systems/lighting">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/systems/lighting">
+<link rel="alternate" hreflang="de" href="/de/systems/lighting">
+<link rel="alternate" hreflang="fr" href="/fr/systems/lighting">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="주 메뉴">
+<a class="brand" href="/ko/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/ko/#systems" data-nav="systems" aria-current="page">시스템</a>
+<a href="/ko/#genres" data-nav="genres">장르</a>
+<a href="/ko/roadmap" data-nav="roadmap">로드맵</a>
+<a href="/ko/releases" data-nav="releases">릴리스</a>
+<a href="/ko/catalog" data-nav="catalog">카탈로그</a>
+<a href="/ko/gallery" data-nav="gallery">갤러리</a>
+<a href="/ko/devlog" data-nav="devlog">개발 로그</a>
+<a href="/ko/docs" data-nav="docs">문서</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="테마">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="테마">
+<option value="system">시스템 설정</option>
+<option value="light">라이트</option>
+<option value="dark">다크</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="언어"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>KO</span></summary><ul><li><a href="/systems/lighting" hreflang="en" lang="en">English</a></li><li><a href="/ru/systems/lighting" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/systems/lighting" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/systems/lighting" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/systems/lighting" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="/es/systems/lighting" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/systems/lighting" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/systems/lighting" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/systems/lighting" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="sp-hero"><p class="crumbs"><a href="/ko/#systems">엔진 시스템</a> / LUMA lighting</p><div class="sp-title"><h1>LUMA lighting</h1><a class="badge badge-ink" href="/ko/releases#v2.0.0" title="릴리스 2.0.0에 포함됨">2.0.0부터</a></div><p class="sp-tag">Lighting and global illumination</p><p class="sp-lead">Light as an entity component, GI probes, lightmap baking with the engine&#x27;s own path tracer and dynamic indirect lighting.</p><p class="sp-since mono">개발 시작 2026. 11. 12.</p><div class="actions"><a class="btn btn-ink" href="/ko/docs/dynamic-gi">시스템 문서</a><a class="btn btn-line" href="/ko/devlog/topics/lighting">개발 일지 (10)</a></div></section><figure class="sp-cover"><img src="/media/docs/images/readme/sponza.jpg" alt="Sponza: PBR, shadows and ambient occlusion"><figcaption>Sponza: PBR, shadows and ambient occlusion</figcaption></figure><section class="sp-sec" id="inc"><h2 class="h2">포함된 것</h2><div class="grid sp-inc"><article class="card"><h3>GI probes</h3><p>Rebakeable probes with portable caches and moment-based visibility.</p></article><article class="card"><h3>Baking</h3><p>The engine&#x27;s own CPU path tracer for lightmaps and a probe grid.</p></article><article class="card"><h3>Dynamic GI</h3><p>One bounce of indirect light: CPU and GPU bridges on Metal and Vulkan, up to three cascades following the camera.</p></article><article class="card"><h3>Luma</h3><p>Native direct lighting for thousands of lights before PRISMA tone mapping, on Metal and Vulkan.</p></article><article class="card"><h3>Light as an entity</h3><p>Light is an entity component; MCP tools for agents.</p></article></div></section><section class="sp-sec"><h2 class="h2">할 수 있는 것</h2><ul class="sp-ena"><li>Get bounce light in interiors and on open maps.</li><li>Bake lighting once and skip rebakes when nothing changed.</li><li>Move lights and geometry and see indirect light right away.</li></ul></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">로드맵</h2><a href="/ko/roadmap#lighting">엔진 로드맵 →</a></div><div class="rmt"><div class="rmt-bar"><div class="rmt-progress" role="img" aria-label="19개 중 15개 완료"><span style="width:79%"></span></div><span class="rmt-count mono">19개 중 15개 완료</span><span class="rmt-nav"><button type="button" class="rmt-btn" data-dir="-1" aria-label="이전">←</button><button type="button" class="rmt-btn" data-dir="1" aria-label="다음">→</button></span></div><div class="rmt-scroll" tabindex="0"><ol class="rmt-list"><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 11. 12.</time></div><h3>GI probes and portable lighting caches</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 11. 12.</time></div><h3>Lightmap and probe baking</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 11. 12.</time></div><h3>Moment-based probe visibility</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 11. 20.</time></div><h3>Luma on Metal with HDR materials</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 11. 20.</time></div><h3>Light configuration</h3><p>Scene lights can be configured through their components and MCP.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 11. 22.</time></div><h3>Luma and dynamic GI on Vulkan and Android</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 11. 22.</time></div><h3>GI cascades follow the camera</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 11. 22.</time></div><h3>Baked lighting on Vulkan and Android</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 12. 2.</time></div><h3>Luma Exact: 1000 moving lights without noise (full resolution, every cluster candidate, ray-traced shadows) over the baked grid; museum light corridor</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 12. 3.</time></div><h3>LightBake material, geometry and lighting changes</h3><p>Baking accounts for material properties and geometry changes. Lighting can follow the time of day, and lightmaps can be exported in HDR.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 12. 3.</time></div><h3>Local reflection probes</h3><p>A room capture adds off-screen objects to reflections. Refresh it after lighting changes. Verified on Metal and with software rendering on OpenGL ES and Vulkan.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 12. 6.</time></div><h3>Planar mirrors on walls and ceilings</h3><p>On Mac with Metal, the mirror reflects objects in front of it and hides objects behind the wall.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 12. 12.</time></div><h3>Dynamic GI on WebGL2: progress, probe cap, indirect multiplier</h3><p>CPU GI logs convergence progress every 10 %, the per-frame probe cap is a recipe key whose default grows with the grid, showWhileConverging presents GI before convergence, and indirectIntensity scales bounce light without changing the direct sun.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 12. 14.</time></div><h3>Physical sky for other planets</h3><p>Planet radius, atmosphere height, scattering scale heights, dust colour and ground albedo in the physical sky settings; a CPU twin of the sky colour.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">완료</span><time>2026. 12. 19.</time></div><h3>Sun shadows no longer drop out at a page edge because of NVIDIA rounding</h3><p>GLSL division is not correctly rounded, so a shadow filter tap with zero weight could get a tiny positive one and ask for a shadow page that is not resident. The filter now skips taps with a negligible weight.</p></div></li><li class="rmt-item rm-in-progress is-now"><span class="rmt-now">현재</span><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-in-progress">진행 중</span><time>릴리스 5.2.0</time></div><h3>Virtual sun shadows for a host&#x27;s own shaders, WebGL2 included</h3><p>Scenes with shaders of their own draw their objects into the pages of the virtual shadow map and read it with one function: in a browser, on a planet and with moving things.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">계획됨</span><time>날짜 미정</time></div><h3>Verification — Sun shadows no longer drop out at a page edge because of NVIDIA rounding</h3><p>Show shadows at page boundaries in an interactive scene.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">계획됨</span><time>날짜 미정</time></div><h3>Verification — Dynamic GI on WebGL2: progress, probe cap, indirect multiplier</h3><p>Verify performance, target platforms, test results and publication materials.</p></div></li><li class="rmt-item rm-planned"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-planned">계획됨</span><time>날짜 미정</time></div><h3>Verification — Planar mirrors on walls and ceilings</h3><p>Verify architecture, native API, agent skill, MCP tools, Studio workflows, inspector, save and load, graphs, performance, target platforms, dependencies, headless execution, examples, test results, change report, documentation and publication materials.</p></div></li></ol></div></div></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">개발 로그</h2><a href="/ko/devlog/topics/lighting">전체 일지 (10)</a></div><div class="sp-entries"><a class="sp-entry" href="/ko/devlog/sky-dome-snow"><img src="/media/docs/devlog/media/2026-12-17-sky-dome-snow/pine-summer.png" alt="Bare pines in warm light." loading="lazy"><span class="mono">2026. 12. 17.</span><strong>Snow on pine needles and colour at the horizon</strong><span>The horizon takes on the fog colour. Snow settles on pine needles and upward-facing surfaces.</span></a><a class="sp-entry" href="/ko/devlog/lighting-mobile-sky"><img src="/media/docs/devlog/media/2026-12-16-lighting-mobile-sky/01.png" alt="Physical sky with clouds on Adreno 610, GLES3, 640 × 360" loading="lazy"><span class="mono">2026. 12. 16.</span><strong>Clouds and atmosphere on mobile GPUs</strong><span>The HDR scene in Nemi Space stopped freezing on the Galaxy A05s. Clouds and atmosphere remained visible.</span></a><a class="sp-entry" href="/ko/devlog/lighting-physical-sky-planets"><img src="/media/docs/devlog/media/2026-12-14-lighting-physical-sky-planets/01.jpg" alt="One scene under six skies: Earth by day, a low sun with shafts through the crowns, a red dwarf, dense air under low gravity, thin air, a dusty desert." loading="lazy"><span class="mono">2026. 12. 14.</span><strong>Physical sky for other planets: radius, atmosphere height, dust colour</strong><span>PRISMA&#x27;s physical sky is no longer tied to Earth: planet size, atmosphere height, scattering scale heights and dust colour are settings. A red dwarf&#x27;s sky, dense or thin air and a dusty desert can now be shown.</span></a><a class="sp-entry" href="/ko/devlog/lighting-gi-webgl2"><img src="/media/docs/evidence/web-walk-iteration/gi-indirect-x2.png" alt="Bounce light with indirectIntensity 2" loading="lazy"><span class="mono">2026. 12. 12.</span><strong>Dynamic GI on WebGL2: progress, probe cap and bounce strength</strong><span>CPU GI in the web walk reports how far it has converged, can show light before it converges, and bounce light can be boosted without touching the direct sun.</span></a><a class="sp-entry" href="/ko/devlog/lighting-directional-bake"><img src="/media/docs/devlog/media/2026-12-03-lighting-directional-bake/realtime.png" alt="Two pyramids and the ground in realtime lighting" loading="lazy"><span class="mono">2026. 12. 3.</span><strong>Directional lighting in LightBake</strong><span>LightBake can now store a light direction. Normal maps bring out surface detail and material roughness controls the width of the highlight.</span></a><a class="sp-entry" href="/ko/devlog/lighting-vulkan-android"><img src="/media/docs/devlog/media/2026-11-22-lighting-vulkan-android/01.jpg" alt="128 Luma point lights on a floor, Vulkan on Android" loading="lazy"><span class="mono">2026. 11. 22.</span><strong>LUMA on Vulkan and Android: direct light, dynamic GI and camera-following cascades</strong><span>Luma and dynamic GI now run on Vulkan and are checked on an Android phone, and GI cascades follow the camera through large worlds.</span></a></div></section><section class="sp-sec sp-others"><p class="eyebrow">다른 시스템</p><div class="chips"><a class="chip" href="/ko/systems/terraweave">TerraWeave</a><a class="chip" href="/ko/systems/physis">PHYSIS</a><a class="chip" href="/ko/systems/nereid">NEREID</a><a class="chip" href="/ko/systems/strata">STRATA</a><a class="chip" href="/ko/systems/lens">LENS</a><a class="chip" href="/ko/systems/vivid">VIVID</a><a class="chip chip-ink" href="/ko/systems/lighting">LUMA lighting</a><a class="chip" href="/ko/systems/prisma">PRISMA post-processing</a><a class="chip" href="/ko/systems/spectrafx">SpectraFX VFX</a><a class="chip" href="/ko/systems/motionweave">MotionWeave animation</a><a class="chip" href="/ko/systems/macro">MACRO</a></div></section>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/ko/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>엔진</span><a href="/ko/#pillars">기능</a><a href="/ko/#genres">장르</a><a href="/ko/#templates">템플릿</a><a href="/ko/catalog">카탈로그</a><a href="/ko/brand">브랜드 가이드</a></div>
+<div><span>개발자</span><a href="/ko/docs">문서</a><a href="/ko/devlog">개발 로그</a><a href="/ko/roadmap">로드맵</a><a href="/ko/releases">릴리스</a></div>
+<div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, MIT 라이선스</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){document.querySelectorAll('.rmt').forEach(function(t){var sc=t.querySelector('.rmt-scroll'),now=t.querySelector('.is-now');
+function edges(){t.classList.toggle('at-start',sc.scrollLeft<4);t.classList.toggle('at-end',sc.scrollLeft+sc.clientWidth>sc.scrollWidth-4);}
+if(now)sc.scrollLeft=Math.max(0,now.offsetLeft-sc.clientWidth*0.35);
+t.querySelectorAll('.rmt-btn').forEach(function(b){b.addEventListener('click',function(){sc.scrollBy({left:+b.dataset.dir*sc.clientWidth*0.8,behavior:'smooth'});});});
+sc.addEventListener('scroll',edges,{passive:true});window.addEventListener('resize',edges);edges();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

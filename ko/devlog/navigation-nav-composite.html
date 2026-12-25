@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAV: composite planner, its own algorithm for every part of a map — Nemi Engine</title>
+<meta name="description" content="A map can be split into regions, each using its own NAV algorithm: grid A*, JPS, Theta*, the navigation mesh, circles or your own. The planner stitches them with transitions and off-mesh links. The old hybrid now runs on it.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/ko/devlog/navigation-nav-composite">
+<link rel="alternate" hreflang="en" href="/devlog/navigation-nav-composite">
+<link rel="alternate" hreflang="ru" href="/ru/devlog/navigation-nav-composite">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/devlog/navigation-nav-composite">
+<link rel="alternate" hreflang="ja" href="/ja/devlog/navigation-nav-composite">
+<link rel="alternate" hreflang="ko" href="/ko/devlog/navigation-nav-composite">
+<link rel="alternate" hreflang="es" href="/es/devlog/navigation-nav-composite">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/devlog/navigation-nav-composite">
+<link rel="alternate" hreflang="de" href="/de/devlog/navigation-nav-composite">
+<link rel="alternate" hreflang="fr" href="/fr/devlog/navigation-nav-composite">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="주 메뉴">
+<a class="brand" href="/ko/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/ko/#systems" data-nav="systems">시스템</a>
+<a href="/ko/#genres" data-nav="genres">장르</a>
+<a href="/ko/roadmap" data-nav="roadmap">로드맵</a>
+<a href="/ko/releases" data-nav="releases">릴리스</a>
+<a href="/ko/catalog" data-nav="catalog">카탈로그</a>
+<a href="/ko/gallery" data-nav="gallery">갤러리</a>
+<a href="/ko/devlog" data-nav="devlog" aria-current="page">개발 로그</a>
+<a href="/ko/docs" data-nav="docs">문서</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="테마">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="테마">
+<option value="system">시스템 설정</option>
+<option value="light">라이트</option>
+<option value="dark">다크</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="언어"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>KO</span></summary><ul><li><a href="/devlog/navigation-nav-composite" hreflang="en" lang="en">English</a></li><li><a href="/ru/devlog/navigation-nav-composite" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/devlog/navigation-nav-composite" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/devlog/navigation-nav-composite" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/devlog/navigation-nav-composite" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="/es/devlog/navigation-nav-composite" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/devlog/navigation-nav-composite" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/devlog/navigation-nav-composite" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/devlog/navigation-nav-composite" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<nav class="crumbs post-nav"><a href="/ko/devlog">개발 로그</a> / <a href="/ko/devlog/topics/navigation">Navigation and crowds</a></nav><ol class="blog-list"><li class="blog-post" id="2026-12-10-navigation-nav-composite" data-sys="navigation"><time class="blog-date mono" datetime="2026-12-10">2026. 12. 10.</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-done">완료</span><span>0ce1389f</span></div><h1>NAV: composite planner, its own algorithm for every part of a map</h1><p class="summary">A map can be split into regions, each using its own NAV algorithm: grid A*, JPS, Theta*, the navigation mesh, circles or your own. The planner stitches them with transitions and off-mesh links. The old hybrid now runs on it.</p><p>A region answers paths inside itself with its algorithm. Transitions join regions, and jumps and teleports connect any two regions. The planner searches the transition graph; legs inside regions are computed once and cached, and after a region changes only its legs are recomputed.</p><p>Ready-made regions: a cell grid with A*, JPS or Theta*, the navigation mesh, circles; any other algorithm plugs in as a function. Transitions between regions of a cell map are derived automatically, like HPA* entrances.</p><p>The map grid mode movement.pathfinding &quot;hybrid&quot; is renamed &quot;composite&quot; and runs on the composite planner: open clusters use the navigation mesh, mazes use cells. The old name is still accepted.</p><dl class="facts-list"><div><dt>검증됨</dt><dd>Linux: a map of four regions (A*, JPS, Theta*, navigation mesh) is reachable exactly where whole-grid A* is, every segment is walkable, A* over the graph equals Dijkstra; a grid next to a field of circles; links and disabled links; recomputing an edited region equals a fresh planner. The GPU search over the planner graph gives the same cost on Vulkan (lavapipe) and OpenGL ES (llvmpipe). Map grid tests in composite mode pass; the mode&#x27;s path golden hash was re-recorded.</dd></div><div><dt>제한 사항</dt><dd>Metal and Android not checked yet. Legs are taken as symmetric; a leg costs at least its length. Composite mode paths differ from the old hybrid.</dd></div></dl><div class=entry-links><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/nav.md">NAV</a></div></article></li></ol><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/ko/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>엔진</span><a href="/ko/#pillars">기능</a><a href="/ko/#genres">장르</a><a href="/ko/#templates">템플릿</a><a href="/ko/catalog">카탈로그</a><a href="/ko/brand">브랜드 가이드</a></div>
+<div><span>개발자</span><a href="/ko/docs">문서</a><a href="/ko/devlog">개발 로그</a><a href="/ko/roadmap">로드맵</a><a href="/ko/releases">릴리스</a></div>
+<div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, MIT 라이선스</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agents check Studio&#x27;s interface in the background — Nemi Engine</title>
+<meta name="description" content="To check a Studio panel an agent no longer has to bring the window to the front and take focus. The new MCP operation editor_ui opens a panel or dock tab, switches a view and picks the model and dropdown options, and on macOS dock tabs respond to a background click.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/fr/devlog/studio-background-ui-checks">
+<link rel="alternate" hreflang="en" href="/devlog/studio-background-ui-checks">
+<link rel="alternate" hreflang="ru" href="/ru/devlog/studio-background-ui-checks">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/devlog/studio-background-ui-checks">
+<link rel="alternate" hreflang="ja" href="/ja/devlog/studio-background-ui-checks">
+<link rel="alternate" hreflang="ko" href="/ko/devlog/studio-background-ui-checks">
+<link rel="alternate" hreflang="es" href="/es/devlog/studio-background-ui-checks">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/devlog/studio-background-ui-checks">
+<link rel="alternate" hreflang="de" href="/de/devlog/studio-background-ui-checks">
+<link rel="alternate" hreflang="fr" href="/fr/devlog/studio-background-ui-checks">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Menu principal">
+<a class="brand" href="/fr/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/fr/#systems" data-nav="systems">Systèmes</a>
+<a href="/fr/#genres" data-nav="genres">Genres</a>
+<a href="/fr/roadmap" data-nav="roadmap">Feuille de route</a>
+<a href="/fr/releases" data-nav="releases">Versions</a>
+<a href="/fr/catalog" data-nav="catalog">Catalogue</a>
+<a href="/fr/gallery" data-nav="gallery">Galerie</a>
+<a href="/fr/devlog" data-nav="devlog" aria-current="page">Devlog</a>
+<a href="/fr/docs" data-nav="docs">Docs</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Thème">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Thème">
+<option value="system">Selon le système</option>
+<option value="light">Clair</option>
+<option value="dark">Sombre</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Langue"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>FR</span></summary><ul><li><a href="/devlog/studio-background-ui-checks" hreflang="en" lang="en">English</a></li><li><a href="/ru/devlog/studio-background-ui-checks" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/devlog/studio-background-ui-checks" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/devlog/studio-background-ui-checks" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/devlog/studio-background-ui-checks" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/devlog/studio-background-ui-checks" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/devlog/studio-background-ui-checks" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/devlog/studio-background-ui-checks" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/devlog/studio-background-ui-checks" hreflang="fr" lang="fr" aria-current="true">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<nav class="crumbs post-nav"><a href="/fr/devlog">Devlog</a> / <a href="/fr/devlog/topics/agents">MCP and agent skills</a></nav><ol class="blog-list"><li class="blog-post" id="2026-12-14-studio-background-ui-checks" data-sys="agents"><time class="blog-date mono" datetime="2026-12-14">14/12/2026</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-done">Terminé</span><span>ec051d76</span></div><h1>Agents check Studio&#x27;s interface in the background</h1><p class="summary">To check a Studio panel an agent no longer has to bring the window to the front and take focus. The new MCP operation editor_ui opens a panel or dock tab, switches a view and picks the model and dropdown options, and on macOS dock tabs respond to a background click.</p><p>editor_ui {panel, view, model, choose} runs in the window that holds the panel: it activates the tab, presses a view toggle (such as Graph or Workbench in Modeling), picks the model in the Model / Model asset list and any dropdown by its label, matching an option by value or visible text. editor_ui_state returns the outcome (done, error), the window, every dropdown of the panel with its options and every view toggle with its state; then the agent takes view_screenshot. This matters most for native dropdowns, whose menu does not open on a background click.</p><p>On macOS every Studio web panel accepts the first click, and a gesture that starts in an inactive window belongs to its panel while the button is held and for 0.75 s after release. Before, the host treated that panel as unfocused and cancelled the gesture, so dock tabs, splitters and Workbench drags ignored an agent&#x27;s click. Gestures in the active window are still cancelled on focus loss; the keyboard does not work in the background. The agent rule is in the build and testing contract: Studio interface checks only through MCP and background clicks, never by bringing Studio to the front.</p><p>Evening of December 14, after the Mac check: background presses are seen by an app-wide event monitor rather than by a single panel, so an agent&#x27;s click counts whichever element it arrives through; when the page has no focus a plain click on a dock tab selects it. Without focus Studio keeps painting even when other windows cover it, so background window captures are no longer stale. The whole-window view_screenshot error now names the extra options.</p><p>Next step after a report that Studio took focus again: without focus Studio&#x27;s windows became non-activating panels. A click reaches the page, but Studio does not come to the front. An agent&#x27;s synthetic clicks and drags are normalized to ordinary ones, and &quot;discard changes?&quot; prompts in the background answer Cancel and log it instead of activating Studio.</p><p>The last two fixes: an agent&#x27;s background drag no longer turns into a click, because the button counts as held until release. The MCP server attaches to a Studio already running without focus and starts its own without focus too, so no second Studio appears.</p><dl class="facts-list"><div><dt>Vérifié</dt><dd>Mac (main ec051d76): Studio started by the first MCP call, a single AiverseStudioHTML5 with --listen 47321 --no-focus. computer-use background input switched dock tabs (Plugin Manager and back) and Graph → Workbench, moved a splitter, and a preview drag rotated the camera. editor_windows and editor_ui reached that Studio: panel, view, model, Licence choice, error for an unknown panel. Telegram stayed in front the whole time. Cloud: Studio browser preview (Playwright), uiAutomation, studio_background_pointer and panel-input held-button unit tests, aiversemcp registry audit.</dd></div><div><dt>Limites</dt><dd>computer-use itself activates the app for an instant to deliver input; Studio cannot prevent that. The keyboard does not work in the background. Background clicks in Windows and Linux Studio are not verified.</dd></div></dl><div class=entry-links><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/agents/contracts/build-testing.md">docs/agents/contracts/build-testing.md</a></div></article></li></ol><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/fr/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>Moteur</span><a href="/fr/#pillars">Fonctionnalités</a><a href="/fr/#genres">Genres</a><a href="/fr/#templates">Modèles</a><a href="/fr/catalog">Catalogue</a><a href="/fr/brand">Charte graphique</a></div>
+<div><span>Développeurs</span><a href="/fr/docs">Docs</a><a href="/fr/devlog">Devlog</a><a href="/fr/roadmap">Feuille de route</a><a href="/fr/releases">Versions</a></div>
+<div><span>Communauté</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, licence MIT</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

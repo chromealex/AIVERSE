@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STRATA: 60 fps on a budget phone and half the memory — Nemi Engine</title>
+<meta name="description" content="The same 20 million-triangle spheres now run at 60 fps on GLES on a Galaxy A05s, the process takes about 440 MB instead of 730, and Vulkan frames got cheaper by rotating the image inside the engine.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/ja/devlog/strata-phone-60fps">
+<link rel="alternate" hreflang="en" href="/devlog/strata-phone-60fps">
+<link rel="alternate" hreflang="ru" href="/ru/devlog/strata-phone-60fps">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/devlog/strata-phone-60fps">
+<link rel="alternate" hreflang="ja" href="/ja/devlog/strata-phone-60fps">
+<link rel="alternate" hreflang="ko" href="/ko/devlog/strata-phone-60fps">
+<link rel="alternate" hreflang="es" href="/es/devlog/strata-phone-60fps">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/devlog/strata-phone-60fps">
+<link rel="alternate" hreflang="de" href="/de/devlog/strata-phone-60fps">
+<link rel="alternate" hreflang="fr" href="/fr/devlog/strata-phone-60fps">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="メインメニュー">
+<a class="brand" href="/ja/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/ja/#systems" data-nav="systems">システム</a>
+<a href="/ja/#genres" data-nav="genres">ジャンル</a>
+<a href="/ja/roadmap" data-nav="roadmap">ロードマップ</a>
+<a href="/ja/releases" data-nav="releases">リリース</a>
+<a href="/ja/catalog" data-nav="catalog">カタログ</a>
+<a href="/ja/gallery" data-nav="gallery">ギャラリー</a>
+<a href="/ja/devlog" data-nav="devlog" aria-current="page">開発ログ</a>
+<a href="/ja/docs" data-nav="docs">ドキュメント</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="テーマ">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="テーマ">
+<option value="system">システム設定に従う</option>
+<option value="light">ライト</option>
+<option value="dark">ダーク</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="言語"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>JA</span></summary><ul><li><a href="/devlog/strata-phone-60fps" hreflang="en" lang="en">English</a></li><li><a href="/ru/devlog/strata-phone-60fps" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/devlog/strata-phone-60fps" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/devlog/strata-phone-60fps" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="/ko/devlog/strata-phone-60fps" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/devlog/strata-phone-60fps" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/devlog/strata-phone-60fps" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/devlog/strata-phone-60fps" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/devlog/strata-phone-60fps" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<nav class="crumbs post-nav"><a href="/ja/devlog">開発ログ</a> / <a href="/ja/devlog/topics/strata">STRATA</a></nav><ol class="blog-list"><li class="blog-post" id="2026-11-22-strata-phone-60fps" data-sys="strata"><time class="blog-date mono" datetime="2026-11-22">2026年11月22日</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-in-progress">進行中</span></div><h1>STRATA: 60 fps on a budget phone and half the memory</h1><p class="summary">The same 20 million-triangle spheres now run at 60 fps on GLES on a Galaxy A05s, the process takes about 440 MB instead of 730, and Vulkan frames got cheaper by rotating the image inside the engine.</p><div class="blog-media n2"><figure><a href="/media/docs/devlog/media/2026-11-22-strata-phone-60fps/strata-phone-60fps.jpg" data-cap="Galaxy A05s, GLES: 20 spheres of a million triangles each, 60 fps"><img src="/media/docs/devlog/media/2026-11-22-strata-phone-60fps/strata-phone-60fps.jpg" alt="Galaxy A05s, GLES: 20 spheres of a million triangles each, 60 fps" loading="lazy"></a><figcaption>Galaxy A05s, GLES: 20 spheres of a million triangles each, 60 fps</figcaption></figure><figure><a href="/media/docs/devlog/media/2026-11-22-strata-phone-60fps/strata-phone-vulkan.jpg" data-cap="The same frame on Vulkan with in-engine pre-rotation, 48 fps"><img src="/media/docs/devlog/media/2026-11-22-strata-phone-60fps/strata-phone-vulkan.jpg" alt="The same frame on Vulkan with in-engine pre-rotation, 48 fps" loading="lazy"></a><figcaption>The same frame on Vulkan with in-engine pre-rotation, 48 fps</figcaption></figure></div><p>Same scene: 20 spheres of 1,002,252 triangles each, geometry only, rendering at 1200×540. The hierarchy is cooked on disk ahead of time and loads in about 1.2 s.</p><p>The hierarchy reaches coarse levels: when simplifying a group gains almost nothing the builder retries with a larger error, and a sphere&#x27;s roots are merged down to about 256 triangles. Up to 16 levels. With a 60 k triangle budget STRATA draws about 71 k triangles for 20 spheres; far spheres take a few hundred.</p><p>Each sphere&#x27;s cluster selection is cached while the camera and threshold stay put; selected indices live in an immutable buffer per selection and old ones are freed after 16 frames, so re-uploads never wait on the GPU.</p><p>Memory. The full index stream is no longer uploaded to video memory when only compacted selections are drawn; CPU indices are kept compressed, meshlet tables are freed after staging, and content pack pages are returned to the system after copying. Process PSS: 730 → 410–455 MB, native heap: 300 → 85 MB on GLES and 123 MB on Vulkan.</p><p>Vulkan. This phone&#x27;s swapchain is portrait and the compositor rotated every frame itself. The engine now rotates the image with a compute shader before presenting (AIVERSE_VK_PRE_ROTATE=0 turns it off): 43 → 48 fps.</p><p>The STRATA corner panel shows triangles, error threshold, draw calls, process memory, CPU indices and selection video memory.</p><dl class="facts-list"><div><dt>検証済み</dt><dd>Samsung Galaxy A05s (Adreno 610, 1200×540), 60 k budget: GLES 59.9 fps static and 58.4 fps in a camera fly-through, ~71 k triangles, 20 draw calls, PSS 437 MB. 120 k budget: 54 fps. Vulkan: 48 fps with in-engine rotation, 43 without. Without STRATA: 4.5 fps.</dd></div><div><dt>制限</dt><dd>Vulkan is still slower than GLES and does not draw the panel text. About 200 MB of video memory is 60-byte vertices and the original index buffer of models drawn only through STRATA; compressing them is next. About 100 MB is the .apk mapping; the effect of releasing pages on file reads is not measured yet.</dd></div></dl><div class=entry-links><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/strata.md">docs/strata.md</a></div></article></li></ol><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/ja/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>エンジン</span><a href="/ja/#pillars">機能</a><a href="/ja/#genres">ジャンル</a><a href="/ja/#templates">テンプレート</a><a href="/ja/catalog">カタログ</a><a href="/ja/brand">ブランドガイド</a></div>
+<div><span>開発者向け</span><a href="/ja/docs">ドキュメント</a><a href="/ja/devlog">開発ログ</a><a href="/ja/roadmap">ロードマップ</a><a href="/ja/releases">リリース</a></div>
+<div><span>コミュニティ</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine、MIT ライセンス</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

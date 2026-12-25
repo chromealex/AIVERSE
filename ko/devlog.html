@@ -5,15 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>개발 로그 — Nemi Engine</title>
 <meta name="description" content="Nemi Engine의 새 소식: 렌더링, 조명, 이펙트, 월드, 네트워크, 에디터 등 각 시스템의 프레임과 메모.">
-<link rel="alternate" hreflang="en" href="../devlog.html">
-<link rel="alternate" hreflang="ru" href="../ru/devlog.html">
-<link rel="alternate" hreflang="zh-CN" href="../zh-CN/devlog.html">
-<link rel="alternate" hreflang="ja" href="../ja/devlog.html">
-<link rel="alternate" hreflang="ko" href="../ko/devlog.html">
-<link rel="alternate" hreflang="es" href="../es/devlog.html">
-<link rel="alternate" hreflang="pt-BR" href="../pt-BR/devlog.html">
-<link rel="alternate" hreflang="de" href="../de/devlog.html">
-<link rel="alternate" hreflang="fr" href="../fr/devlog.html">
+<link rel="canonical" href="/ko/devlog">
+<link rel="alternate" hreflang="en" href="/devlog">
+<link rel="alternate" hreflang="ru" href="/ru/devlog">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/devlog">
+<link rel="alternate" hreflang="ja" href="/ja/devlog">
+<link rel="alternate" hreflang="ko" href="/ko/devlog">
+<link rel="alternate" hreflang="es" href="/es/devlog">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/devlog">
+<link rel="alternate" hreflang="de" href="/de/devlog">
+<link rel="alternate" hreflang="fr" href="/fr/devlog">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
 <link rel="alternate icon" href="../favicon.ico">
@@ -65,21 +66,21 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=b21fea5f06">
+<link rel="stylesheet" href="../style.css?v=8bd1857cde">
 </head>
 <body>
 <header class="top">
 <nav class="wrap" aria-label="주 메뉴">
-<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<a class="brand" href="/ko/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="menu">
-<a href="./#systems" data-nav="systems">시스템</a>
-<a href="./#genres" data-nav="genres">장르</a>
-<a href="roadmap.html" data-nav="roadmap">로드맵</a>
-<a href="releases.html" data-nav="releases">릴리스</a>
-<a href="catalog.html" data-nav="catalog">카탈로그</a>
-<a href="gallery.html" data-nav="gallery">갤러리</a>
-<a href="devlog.html" data-nav="devlog" aria-current="page">개발 로그</a>
-<a href="docs.html" data-nav="docs">문서</a>
+<a href="/ko/#systems" data-nav="systems">시스템</a>
+<a href="/ko/#genres" data-nav="genres">장르</a>
+<a href="/ko/roadmap" data-nav="roadmap">로드맵</a>
+<a href="/ko/releases" data-nav="releases">릴리스</a>
+<a href="/ko/catalog" data-nav="catalog">카탈로그</a>
+<a href="/ko/gallery" data-nav="gallery">갤러리</a>
+<a href="/ko/devlog" data-nav="devlog" aria-current="page">개발 로그</a>
+<a href="/ko/docs" data-nav="docs">문서</a>
 </div>
 <div class="top-tools">
 <label class="theme-picker" title="테마">
@@ -93,7 +94,7 @@
 <option value="dark">다크</option>
 </select>
 </label>
-<details class="lang-menu"><summary aria-label="언어"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>KO</span></summary><ul><li><a href="../devlog.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/devlog.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="../zh-CN/devlog.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="../ja/devlog.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../ko/devlog.html" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="../es/devlog.html" hreflang="es" lang="es">Español</a></li><li><a href="../pt-BR/devlog.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="../de/devlog.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/devlog.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<details class="lang-menu"><summary aria-label="언어"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>KO</span></summary><ul><li><a href="/devlog" hreflang="en" lang="en">English</a></li><li><a href="/ru/devlog" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/devlog" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/devlog" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/devlog" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="/es/devlog" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/devlog" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/devlog" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/devlog" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
 <a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
 </div>
 </nav>
@@ -145,10 +146,10 @@
 <footer class="dark">
 <div class="wrap">
 <div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<a class="brand" href="/ko/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="foot-cols">
-<div><span>엔진</span><a href="./#pillars">기능</a><a href="./#genres">장르</a><a href="./#templates">템플릿</a><a href="catalog.html">카탈로그</a><a href="brand.html">브랜드 가이드</a></div>
-<div><span>개발자</span><a href="docs.html">문서</a><a href="devlog.html">개발 로그</a><a href="roadmap.html">로드맵</a><a href="releases.html">릴리스</a></div>
+<div><span>엔진</span><a href="/ko/#pillars">기능</a><a href="/ko/#genres">장르</a><a href="/ko/#templates">템플릿</a><a href="/ko/catalog">카탈로그</a><a href="/ko/brand">브랜드 가이드</a></div>
+<div><span>개발자</span><a href="/ko/docs">문서</a><a href="/ko/devlog">개발 로그</a><a href="/ko/roadmap">로드맵</a><a href="/ko/releases">릴리스</a></div>
 <div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
 </div><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
@@ -156,6 +157,6 @@
 </div>
 </div>
 </footer>
-<script>window.AIV_LIVE={"lang": "ko", "base": "https://raw.githubusercontent.com/chromealex/AIVERSE/main/docs/devlog/live/", "raw": "https://raw.githubusercontent.com/chromealex/AIVERSE/main/", "blob": "https://github.com/chromealex/AIVERSE/blob/main", "hash": {"site.json": "af0f2a904bc7834417b1717093ff1958fecc5a3ee71d37c75b9c7d2df5ff6533"}, "T": {"months": ["1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월"], "dateFmt": "{y}. {m}. {d}.", "noTarget": "날짜 미정", "stDone": "완료", "stProgress": "진행 중", "stPlanned": "계획됨", "navRoadmap": "로드맵", "lnTitle": "각 시스템의 현재 위치", "lnLead": "각 노선은 하나의 시스템이고, 역은 그 계획의 항목입니다. 노선을 클릭하면 자세한 로드맵이 열립니다.", "lnDone": "완료", "lnAhead": "앞으로", "lnAll": "전체 로드맵", "rmNow": "현재", "rmProgress": "{n}개 중 {d}개 완료", "rmAll": "모든 시스템", "rmEyebrow": "로드맵", "rmTitle": "엔진이 향하는 곳", "rmLead": "모든 시스템과 기능을 한곳에: 무엇이 언제 완료됐는지, 무엇이 진행 중이고 무엇이 계획돼 있는지. 날짜는 팀만 정하며, 정해지지 않은 경우 그렇게 표시합니다.", "rmSystems": "시스템", "rmItems": "항목", "rmFilter": "시스템", "nnMore": "+ {n}개 더", "nnLast": "최신", "nnDone": "완료", "nnNext": "다음", "nnSystem": "시스템", "relNextTitle": "다음 릴리스에 포함될 내용", "relNextTitleV": "다음 릴리스: {v}", "relNextLead": "{v}({d}) 이후 개발 로그의 단계입니다. 진행 중이거나 main에 있지만 아직 태그가 붙지 않았습니다.", "relNextEmpty": "지난 릴리스 이후 새 개발 로그가 없습니다.", "relNextAll": "{n}개 전체는 개발 로그에 →", "relPlanTitle": "포함 예정", "relMainTitle": "이미 main에 있음", "relLaterTitleV": "그다음: {v}", "relLaterEmpty": "범위는 아직 정해지는 중입니다.", "targetVer": "릴리스 {v}"}};</script><script src="../live.js?v=5696d6f450"></script><script src="../devlog.js?v=bb7a273bc9"></script>
-<script src="../demo-player.js?v=e949e5e4da" defer></script></body>
+<script>window.AIV_LIVE={"lang": "ko", "root": "/ko/", "base": "https://raw.githubusercontent.com/chromealex/AIVERSE/main/docs/devlog/live/", "raw": "https://raw.githubusercontent.com/chromealex/AIVERSE/main/", "blob": "https://github.com/chromealex/AIVERSE/blob/main", "hash": {"site.json": "1f978c39eebfee05bb3a0751b93fc0f9e1bbfb6ffc78393e9d2ef489bfe34f29"}, "T": {"months": ["1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월"], "dateFmt": "{y}. {m}. {d}.", "noTarget": "날짜 미정", "stDone": "완료", "stProgress": "진행 중", "stPlanned": "계획됨", "navRoadmap": "로드맵", "lnTitle": "각 시스템의 현재 위치", "lnLead": "각 노선은 하나의 시스템이고, 역은 그 계획의 항목입니다. 노선을 클릭하면 자세한 로드맵이 열립니다.", "lnDone": "완료", "lnAhead": "앞으로", "lnAll": "전체 로드맵", "rmNow": "현재", "rmProgress": "{n}개 중 {d}개 완료", "rmAll": "모든 시스템", "rmEyebrow": "로드맵", "rmTitle": "엔진이 향하는 곳", "rmLead": "모든 시스템과 기능을 한곳에: 무엇이 언제 완료됐는지, 무엇이 진행 중이고 무엇이 계획돼 있는지. 날짜는 팀만 정하며, 정해지지 않은 경우 그렇게 표시합니다.", "rmSystems": "시스템", "rmItems": "항목", "rmFilter": "시스템", "nnMore": "+ {n}개 더", "nnLast": "최신", "nnDone": "완료", "nnNext": "다음", "nnSystem": "시스템", "relNextTitle": "다음 릴리스에 포함될 내용", "relNextTitleV": "다음 릴리스: {v}", "relNextLead": "{v}({d}) 이후 개발 로그의 단계입니다. 진행 중이거나 main에 있지만 아직 태그가 붙지 않았습니다.", "relNextEmpty": "지난 릴리스 이후 새 개발 로그가 없습니다.", "relNextAll": "{n}개 전체는 개발 로그에 →", "relPlanTitle": "포함 예정", "relMainTitle": "이미 main에 있음", "relLaterTitleV": "그다음: {v}", "relLaterEmpty": "범위는 아직 정해지는 중입니다.", "targetVer": "릴리스 {v}"}};</script><script src="/live.js?v=b63ff0c0f0"></script><script src="/devlog.js?v=0bec701796"></script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
 </html>

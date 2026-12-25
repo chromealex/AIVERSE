@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHATTER: full destructibility, from the hit to irregular debris on the ground — Nemi Engine</title>
+<meta name="description" content="The SHATTER destruction system is complete: damage, load through the bonds, runtime fracture at the hit point, loss of support, and debris that spins, collides and settles flat. First-person demo: the player shoots an eight-storey house until it collapses onto a car.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/ko/devlog/shatter-destruction">
+<link rel="alternate" hreflang="en" href="/devlog/shatter-destruction">
+<link rel="alternate" hreflang="ru" href="/ru/devlog/shatter-destruction">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/devlog/shatter-destruction">
+<link rel="alternate" hreflang="ja" href="/ja/devlog/shatter-destruction">
+<link rel="alternate" hreflang="ko" href="/ko/devlog/shatter-destruction">
+<link rel="alternate" hreflang="es" href="/es/devlog/shatter-destruction">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/devlog/shatter-destruction">
+<link rel="alternate" hreflang="de" href="/de/devlog/shatter-destruction">
+<link rel="alternate" hreflang="fr" href="/fr/devlog/shatter-destruction">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="주 메뉴">
+<a class="brand" href="/ko/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/ko/#systems" data-nav="systems">시스템</a>
+<a href="/ko/#genres" data-nav="genres">장르</a>
+<a href="/ko/roadmap" data-nav="roadmap">로드맵</a>
+<a href="/ko/releases" data-nav="releases">릴리스</a>
+<a href="/ko/catalog" data-nav="catalog">카탈로그</a>
+<a href="/ko/gallery" data-nav="gallery">갤러리</a>
+<a href="/ko/devlog" data-nav="devlog" aria-current="page">개발 로그</a>
+<a href="/ko/docs" data-nav="docs">문서</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="테마">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="테마">
+<option value="system">시스템 설정</option>
+<option value="light">라이트</option>
+<option value="dark">다크</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="언어"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>KO</span></summary><ul><li><a href="/devlog/shatter-destruction" hreflang="en" lang="en">English</a></li><li><a href="/ru/devlog/shatter-destruction" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/devlog/shatter-destruction" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/devlog/shatter-destruction" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/devlog/shatter-destruction" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="/es/devlog/shatter-destruction" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/devlog/shatter-destruction" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/devlog/shatter-destruction" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/devlog/shatter-destruction" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<nav class="crumbs post-nav"><a href="/ko/devlog">개발 로그</a> / <a href="/ko/devlog/topics/physics">Physics and cloth</a></nav><ol class="blog-list"><li class="blog-post" id="2026-12-14-shatter-destruction" data-sys="physics"><time class="blog-date mono" datetime="2026-12-14">2026. 12. 14.</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-in-progress">진행 중</span></div><h1>SHATTER: full destructibility, from the hit to irregular debris on the ground</h1><p class="summary">The SHATTER destruction system is complete: damage, load through the bonds, runtime fracture at the hit point, loss of support, and debris that spins, collides and settles flat. First-person demo: the player shoots an eight-storey house until it collapses onto a car.</p><div class="blog-media n3"><figure><video src="/media/docs/devlog/media/2026-12-14-shatter-destruction/tower-collapse-first-person.mp4" controls muted playsinline preload="metadata" aria-label="First person: shots at the car and the ground floor, cracks spread from the hit points, damage accumulates, the house from the Modeling generator folds, the debris crushes the car and settles flat"></video><figcaption>First person: shots at the car and the ground floor, cracks spread from the hit points, damage accumulates, the house from the Modeling generator folds, the debris crushes the car and settles flat</figcaption></figure><figure><a href="/media/docs/devlog/media/2026-12-14-shatter-destruction/tower-collapse-first-person.jpg" data-cap="The intact house with no seams; cracks at the hit points; the collapse; the rubble pile"><img src="/media/docs/devlog/media/2026-12-14-shatter-destruction/tower-collapse-first-person.jpg" alt="The intact house with no seams; cracks at the hit points; the collapse; the rubble pile" loading="lazy"></a><figcaption>The intact house with no seams; cracks at the hit points; the collapse; the rubble pile</figcaption></figure><figure><video src="/media/docs/devlog/media/2026-12-14-shatter-destruction/stone-gate-collapse.mp4" controls muted playsinline preload="metadata" aria-label="A gate of 38 irregular pieces (cut in Modeling). Two blasts at the foot of the right pillar: pieces split into shards, the shards blow out, the pillar and the lintel come down, the debris tumbles and piles up"></video><figcaption>A gate of 38 irregular pieces (cut in Modeling). Two blasts at the foot of the right pillar: pieces split into shards, the shards blow out, the pillar and the lintel come down, the debris tumbles and piles up</figcaption></figure><figure><a href="/media/docs/devlog/media/2026-12-14-shatter-destruction/stone-gate-collapse.jpg" data-cap="The intact gate, shards and collapse, tumbling pieces, the rubble pile; light faces are fresh break surfaces"><img src="/media/docs/devlog/media/2026-12-14-shatter-destruction/stone-gate-collapse.jpg" alt="The intact gate, shards and collapse, tumbling pieces, the rubble pile; light faces are fresh break surfaces" loading="lazy"></a><figcaption>The intact gate, shards and collapse, tumbling pieces, the rubble pile; light faces are fresh break surfaces</figcaption></figure></div><p>Every destructible object in the engine now follows one path. Damage comes from a direct hit, an area blast, PHYSIS weather and fire, or the older building and breakable systems (through adapters). Then each bond between pieces gets the weight it carries: when a support is knocked out the load goes around it, and an overloaded bond snaps. A piece with no pre-cut parts splits at runtime into Voronoi cells; the split depends only on the hit event, so every player gets the same one. Each shard gets its exact convex shape, and fresh break surfaces are separate faces with UVs so they can take their own material.</p><p>Debris in deterministic mode no longer drops as boxes: it spins, hits the ground, other debris and the pieces still standing, and settles into a pile. It is all integer arithmetic, so the CPU and the GPU (Vulkan, GLES and Metal from one kernel text) agree bit for bit, as they do for load, damage and the split. In lockstep hits travel as commands; server games get state views and diffs between them. Objects are cut and checked in Modeling: MCP ops destruction_bake, destruction_inspect, destruction_preview and the Destruction section in Studio.</p><p>Nothing in the demo is pre-cut: the intact house is drawn as the generator&#x27;s solid geometry with no seams. Every shot is a ray from the camera; where it lands, the wall piece cracks into Voronoi cells that crowd around the impact. Damage accumulates: further hits crumble the small shards, bonds lose their support, the load moves to the neighbouring panels, they overload and the house folds. New debris settings for collapses: brittle mode (every panel falls as its own body), scatter and spin at detach, and toppling (a fallen slab lies down on its broad face instead of standing on its edge; the GPU twin matches bit for bit).</p><dl class="facts-list"><div><dt>검증됨</dt><dd>Linux: destruction_core, load, debris (with brittle mode, scatter and toppling), split (with fracture at the hit point), shards, adapters, net, box3d, destruction_bake, destruction_demo and destruction_building_demo tests; the load, debris (rotation, contacts, toppling) and split GPU twins matched the CPU bit for bit on Vulkan (lavapipe) and GLES (llvmpipe). Frames come from the aiverse_shatter_building_demo demo through the CPU renderer with a first-person camera.</dd></div><div><dt>제한 사항</dt><dd>Deterministic contacts are simplified: box against box, no torque (toppling stands in for it), settled debris never wakes up; a flying body does not split on impact. Shooting and the rule that falling debris crushes what it lands on live in the demo for now. Full physics is Box3D in float mode. Metal, Windows and Mac have not run yet.</dd></div></dl><div class=entry-links><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/modeling.md">Моделирование: разрушаемые объекты</a></div></article></li></ol><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/ko/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>엔진</span><a href="/ko/#pillars">기능</a><a href="/ko/#genres">장르</a><a href="/ko/#templates">템플릿</a><a href="/ko/catalog">카탈로그</a><a href="/ko/brand">브랜드 가이드</a></div>
+<div><span>개발자</span><a href="/ko/docs">문서</a><a href="/ko/devlog">개발 로그</a><a href="/ko/roadmap">로드맵</a><a href="/ko/releases">릴리스</a></div>
+<div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, MIT 라이선스</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

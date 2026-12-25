@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diario de desarrollo: REEL | Nemi Engine</title>
+<meta name="description" content="Cada etapa de REEL con capturas: qué se verificó y qué todavía no.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/es/devlog/topics/reel">
+<link rel="alternate" hreflang="en" href="/devlog/topics/reel">
+<link rel="alternate" hreflang="ru" href="/ru/devlog/topics/reel">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/devlog/topics/reel">
+<link rel="alternate" hreflang="ja" href="/ja/devlog/topics/reel">
+<link rel="alternate" hreflang="ko" href="/ko/devlog/topics/reel">
+<link rel="alternate" hreflang="es" href="/es/devlog/topics/reel">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/devlog/topics/reel">
+<link rel="alternate" hreflang="de" href="/de/devlog/topics/reel">
+<link rel="alternate" hreflang="fr" href="/fr/devlog/topics/reel">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Menú principal">
+<a class="brand" href="/es/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/es/#systems" data-nav="systems">Sistemas</a>
+<a href="/es/#genres" data-nav="genres">Géneros</a>
+<a href="/es/roadmap" data-nav="roadmap">Hoja de ruta</a>
+<a href="/es/releases" data-nav="releases">Versiones</a>
+<a href="/es/catalog" data-nav="catalog">Catálogo</a>
+<a href="/es/gallery" data-nav="gallery">Galería</a>
+<a href="/es/devlog" data-nav="devlog" aria-current="page">Devlog</a>
+<a href="/es/docs" data-nav="docs">Docs</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Tema">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Tema">
+<option value="system">Según el sistema</option>
+<option value="light">Claro</option>
+<option value="dark">Oscuro</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Idioma"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>ES</span></summary><ul><li><a href="/devlog/topics/reel" hreflang="en" lang="en">English</a></li><li><a href="/ru/devlog/topics/reel" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/devlog/topics/reel" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/devlog/topics/reel" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/devlog/topics/reel" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/devlog/topics/reel" hreflang="es" lang="es" aria-current="true">Español</a></li><li><a href="/pt-BR/devlog/topics/reel" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/devlog/topics/reel" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/devlog/topics/reel" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="dl-hero"><div><p class="crumbs"><a href="/es/#systems">Sistemas del motor</a> / <a href="/es/systems/reel">REEL</a> / Diario</p><h1>Diario de desarrollo: REEL</h1><p>Cada etapa de REEL con capturas: qué se verificó y qué todavía no.</p></div><div class="dl-stats"><div><strong>2</strong><span>etapas</span></div><div><strong class="blog-stat-date">16/12/2026</strong><span>última</span></div></div></section><ol class="blog-list"><li class="blog-post" id="2026-12-16-reel-metal-recording" data-sys="reel"><time class="blog-date mono" datetime="2026-12-16">16/12/2026</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-in-progress">En curso</span><span>8886780e17</span></div><h2><a href="/es/devlog/reel-metal-recording">Recording MP4 clips on the game clock</a></h2><p class="summary">When recording on the game clock, Metal waits for the captured frame before the next step. A 1.5-second clip at 30 fps now contains all 45 frames.</p><div class="blog-media n3"><figure><a href="/media/docs/evidence/reel-5-metal-demo-f150.png" data-cap="Two screens on the same map at frame 150."><img src="/media/docs/evidence/reel-5-metal-demo-f150.png" alt="Two screens on the same map at frame 150." loading="lazy"></a><figcaption>Two screens on the same map at frame 150.</figcaption></figure><figure><a href="/media/docs/evidence/reel-5-metal-demo-f330.png" data-cap="Frame 330 shows a new picture on both surfaces."><img src="/media/docs/evidence/reel-5-metal-demo-f330.png" alt="Frame 330 shows a new picture on both surfaces." loading="lazy"></a><figcaption>Frame 330 shows a new picture on both surfaces.</figcaption></figure><figure><a href="/media/docs/evidence/reel-5-metal-demo-intro60.png" data-cap="The full-screen intro before the menu."><img src="/media/docs/evidence/reel-5-metal-demo-intro60.png" alt="The full-screen intro before the menu." loading="lazy"></a><figcaption>The full-screen intro before the menu.</figcaption></figure></div><p>The sample map shows different points in the clip on two screens. One plays sound and the other runs silently at half speed. A full-screen intro gives way to the game menu.</p><dl class="facts-list"><div><dt>Verificado</dt><dd>Checked on Mac with Metal. In a reference H.264/AAC clip the flash and click coincided at 1.000 s. In the replay they aligned on the first frame.</dd></div><div><dt>Limitaciones</dt><dd>The recording check covers the Mac game clock. Windows Media Foundation was not tested here.</dd></div></dl><div class=entry-links><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/video.md">REEL</a></div></article></li><li class="blog-post" id="2026-12-13-reel-video-screens" data-sys="render"><time class="blog-date mono" datetime="2026-12-13">13/12/2026</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-in-progress">En curso</span></div><h2><a href="/es/devlog/reel-video-screens">Video in games: in-world screens with sound and a Video window in Studio</a></h2><p class="summary">Any object on a map can show a video: add a VideoSource component in the map and the screen plays the clip with sound from its place in the world. Studio has a new Video window: what a file holds, whether this build plays it, scrubbing, preview and saving a frame.</p><div class="blog-media n3"><figure><a href="/media/docs/evidence/reel-video/game-screens-1s.png" data-cap="Two screens in the game, first second"><img src="/media/docs/evidence/reel-video/game-screens-1s.png" alt="Two screens in the game, first second" loading="lazy"></a><figcaption>Two screens in the game, first second</figcaption></figure><figure><a href="/media/docs/evidence/reel-video/game-screens-4s.png" data-cap="Three seconds later: the left screen at normal speed, the right one at half speed"><img src="/media/docs/evidence/reel-video/game-screens-4s.png" alt="Three seconds later: the left screen at normal speed, the right one at half speed" loading="lazy"></a><figcaption>Three seconds later: the left screen at normal speed, the right one at half speed</figcaption></figure><figure><a href="/media/docs/evidence/reel-video/studio-video-window.png" data-cap="The Video window in Studio: file contents, scrubbing, a frame"><img src="/media/docs/evidence/reel-video/studio-video-window.png" alt="The Video window in Studio: file contents, scrubbing, a frame" loading="lazy"></a><figcaption>The Video window in Studio: file contents, scrubbing, a frame</figcaption></figure></div><p>An object gets a video without code: in the map it gets a VideoSource component with the file path, loop, volume, speed and the model material that shows the picture. The game client decodes frames on worker threads (in the frame on the web), and the clip&#x27;s sound plays as its own mixer voice and is the clock: the picture follows what is heard. If the sound device produces nothing, game time takes over after half a second, so the picture never freezes.</p><p>Every object has its own screen: two objects of the same type can show different clips, or one clip at different speeds. Positional sound comes from the object&#x27;s position. Demo demos/video-screen: two screens, the left one with sound, the right one muted at half speed.</p><p>In Studio the Video window (Look workspace) lists the game&#x27;s video files with codecs, size, frame rate, rotation and sound, says whether this build plays them, scrubs and plays the pictures and saves a frame as PNG. Agents get the same through MCP: video_list, video_info, video_preview, video_frame, video_codecs.</p><dl class="facts-list"><div><dt>Verificado</dt><dd>Linux x64 (lavapipe): the real game client on Vulkan plays both demo screens, frames at 1 and 4 seconds differ, and the clip&#x27;s sound reaches the mix; tests for the player, the system with sound, a stalled mixer, reading the map component, and the MCP operations; the Video window was captured in the web Studio shell on real engine replies; tsc and web Studio tests.</dd></div><div><dt>Limitaciones</dt><dd>The built-in codec plays Motion-JPEG with PCM; platform H.264/HEVC decoders (VideoToolbox, MediaCodec, Media Foundation, WebCodecs) and the camera come in the next stage. Mac, Android, iOS, Windows and web are not checked yet. The Video window was captured in the web Studio shell, not in native Studio.</dd></div></dl><div class=entry-links><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/video.md">Видео в движке (REEL)</a></div></article></li></ol><p class="blog-first mono">primera entrada: 13/12/2026</p><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/es/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>Motor</span><a href="/es/#pillars">Funciones</a><a href="/es/#genres">Géneros</a><a href="/es/#templates">Plantillas</a><a href="/es/catalog">Catálogo</a><a href="/es/brand">Manual de marca</a></div>
+<div><span>Desarrolladores</span><a href="/es/docs">Docs</a><a href="/es/devlog">Devlog</a><a href="/es/roadmap">Hoja de ruta</a><a href="/es/releases">Versiones</a></div>
+<div><span>Comunidad</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, licencia MIT</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

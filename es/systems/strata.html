@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STRATA — Virtualized geometry | Nemi Engine</title>
+<meta name="description" content="Huge meshes without hand-made LODs: paged streaming, clusters with crack-free detail transitions and GPU culling on Metal and Vulkan.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/es/systems/strata">
+<link rel="alternate" hreflang="en" href="/systems/strata">
+<link rel="alternate" hreflang="ru" href="/ru/systems/strata">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/systems/strata">
+<link rel="alternate" hreflang="ja" href="/ja/systems/strata">
+<link rel="alternate" hreflang="ko" href="/ko/systems/strata">
+<link rel="alternate" hreflang="es" href="/es/systems/strata">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/systems/strata">
+<link rel="alternate" hreflang="de" href="/de/systems/strata">
+<link rel="alternate" hreflang="fr" href="/fr/systems/strata">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Menú principal">
+<a class="brand" href="/es/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/es/#systems" data-nav="systems" aria-current="page">Sistemas</a>
+<a href="/es/#genres" data-nav="genres">Géneros</a>
+<a href="/es/roadmap" data-nav="roadmap">Hoja de ruta</a>
+<a href="/es/releases" data-nav="releases">Versiones</a>
+<a href="/es/catalog" data-nav="catalog">Catálogo</a>
+<a href="/es/gallery" data-nav="gallery">Galería</a>
+<a href="/es/devlog" data-nav="devlog">Devlog</a>
+<a href="/es/docs" data-nav="docs">Docs</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Tema">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Tema">
+<option value="system">Según el sistema</option>
+<option value="light">Claro</option>
+<option value="dark">Oscuro</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Idioma"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>ES</span></summary><ul><li><a href="/systems/strata" hreflang="en" lang="en">English</a></li><li><a href="/ru/systems/strata" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/systems/strata" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/systems/strata" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/systems/strata" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/systems/strata" hreflang="es" lang="es" aria-current="true">Español</a></li><li><a href="/pt-BR/systems/strata" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/systems/strata" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/systems/strata" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<section class="sp-hero"><p class="crumbs"><a href="/es/#systems">Sistemas del motor</a> / STRATA</p><div class="sp-title"><h1>STRATA</h1><a class="badge badge-ink" href="/es/releases#v3.0.0" title="Publicado en la versión 3.0.0">desde 3.0.0</a></div><p class="sp-tag">Virtualized geometry</p><p class="sp-lead">Huge meshes without hand-made LODs: paged streaming, clusters with crack-free detail transitions and GPU culling on Metal and Vulkan.</p><p class="sp-since mono">en desarrollo desde 19/11/2026</p><div class="actions"><a class="btn btn-ink" href="/es/docs/strata">Docs del sistema</a><a class="btn btn-line" href="/es/devlog/topics/strata">Diario de desarrollo (4)</a></div></section><figure class="sp-cover"><img src="/media/docs/devlog/media/2026-11-21-strata-debug-view/strata-cluster.jpg" alt="STRATA: clusters selected in the frame, each in its own colour"><figcaption>STRATA: clusters selected in the frame, each in its own colour</figcaption></figure><section class="sp-sec" id="inc"><h2 class="h2">Qué incluye</h2><div class="grid sp-inc"><article class="card"><h3>Builder</h3><p>Mesh clustering, an LOD hierarchy and seam certification.</p></article><article class="card"><h3>LOD selection</h3><p>Per-view detail selection with hysteresis, on CPU and GPU.</p></article><article class="card"><h3>Residency</h3><p>Index pages with a memory budget, asynchronous disk loading, several worlds.</p></article><article class="card"><h3>Rendering</h3><p>Drawn through the existing Renderer3D; GPU culling on Metal and Vulkan, indirect drawing on Vulkan.</p></article><article class="card"><h3>Tools</h3><p>An agent skill and asset analysis through MCP.</p></article><a class="card inc-link has-thumb" href="/es/systems/strata/debug-view"><span class="inc-thumb"><img src="/media/docs/devlog/media/2026-11-21-strata-debug-view/strata-cluster.jpg" alt="" loading="lazy"></span><h3>Debug view</h3><p>Colouring of selected clusters by id, LOD level, error or material; presentation only.</p><span class="inc-more">Leer más →</span></a></div></section><section class="sp-sec"><h2 class="h2">Qué permite hacer</h2><ul class="sp-ena"><li>Put huge meshes in a scene without hand-made LODs.</li><li>Keep geometry in memory within a budget and stream it in pages from disk.</li><li>Switch detail without cracks between clusters and without flicker.</li><li>Check whether an asset fits before import — through MCP.</li></ul></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">Hoja de ruta</h2><a href="/es/roadmap#strata">Hoja de ruta del motor →</a></div><div class="rmt"><div class="rmt-bar"><div class="rmt-progress" role="img" aria-label="18 de 18 hechos"><span style="width:100%"></span></div><span class="rmt-count mono">18 de 18 hechos</span><span class="rmt-nav"><button type="button" class="rmt-btn" data-dir="-1" aria-label="Atrás">←</button><button type="button" class="rmt-btn" data-dir="1" aria-label="Adelante">→</button></span></div><div class="rmt-scroll" tabindex="0"><ol class="rmt-list"><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>19/11/2026</time></div><h3>Builder API and engine ownership</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>19/11/2026</time></div><h3>Metal cluster selection matches the reference</h3><p>Mac Studio: 5/5 selection checks, 6/6 focused tests.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>20/11/2026</time></div><h3>Incremental index pages</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>20/11/2026</time></div><h3>Vulkan: GPU culling and indirect drawing</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>20/11/2026</time></div><h3>Crack-free LOD and temporal stability</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>20/11/2026</time></div><h3>Skill and asset analysis through MCP</h3></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>21/11/2026</time></div><h3>Cluster and LOD visualization</h3><p>A Nanite-style debug view: clusters, LOD depth, error, materials.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>22/11/2026</time></div><h3>Cooked hierarchy on disk</h3><p>aiverse_strata_cook: four million-triangle spheres load in 1.2 s on a phone instead of minutes of building.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>22/11/2026</time></div><h3>STRATA performance on Galaxy A05s</h3><p>With 20 million source triangles, a 60k budget and 1200 × 540 output, GLES reached 59.9 fps stationary and 58.4 fps in motion. Vulkan reached 48 fps.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>22/11/2026</time></div><h3>STRATA on Apple Silicon</h3><p>On M3 Ultra, 19 tests and six Metal checks passed. Castle geometry fell by 2–8% with frame time within measurement noise.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>27/11/2026</time></div><h3>Alpha-mask impostor authoring</h3><p>Studio fits impostor cards to the alpha mask and previews the atlas and area before saving the GLB.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>4/12/2026</time></div><h3>Editor-cooked STRATA, meshlet reuse and instanced Metal mesh dispatch</h3><p>The editor saves prepared clusters with the scene. Metal can draw repeated objects in groups. On M3 Ultra, mesh shader frames matched indexed rendering pixel for pixel.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>4/12/2026</time></div><h3>Two-pass GPU occlusion with temporal Hi-Z on Metal and Vulkan</h3><p>The first pass uses depth from the previous frame. The second rechecks hidden objects against current depth. Metal and Vulkan tests covered objects emerging from behind obstacles and missing depth data.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>4/12/2026</time></div><h3>WebGL validation and comparison with Vulkan and GLES</h3><p>Chrome on Galaxy A05s rendered a 732,000-triangle castle at the same viewpoint as the GLES and Vulkan tests. A separate camera flight completed without falling back to legacy rendering.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>10/12/2026</time></div><h3>On by default</h3><p>STRATA turns on by itself for models with a cooked hierarchy (AIVERSE_STRATA=off turns it off). On Galaxy A05s the original 732,376-triangle castle with its 8192 × 8192 texture averaged 37.8–38.0 fps in Android GLES over three 1,200-frame runs after startup, and 30.7–32.2 fps in the first five seconds.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>17/12/2026</time></div><h3>Measure STRATA spatial filtering on GPUs</h3><p>We compared cluster selection with and without the SPATIUM filter on Metal and Vulkan. Plain selection was faster in most scenes and remains the default.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>20/12/2026</time></div><h3>STRATA vertex budget in Studio</h3><p>Set a vertex memory budget per model for disk streaming. Studio exports each cluster’s vertices and indices together.</p></div></li><li class="rmt-item rm-done"><span class="rmt-dot" aria-hidden="true"></span><div class="rmt-card"><div class="rm-meta"><span class="st st-done">Hecho</span><time>22/12/2026</time></div><h3>Verification — STRATA vertex budget in Studio</h3><p>Studio retained the vertex budget and LOD mode. Geometry loading and drawing were checked at different budgets on Android with Vulkan and Mac with Metal.</p></div></li></ol></div></div></section><section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">Devlog</h2><a href="/es/devlog/topics/strata">Diario completo (4)</a></div><div class="sp-entries"><a class="sp-entry" href="/es/devlog/strata-vertex-pages"><img src="/media/docs/evidence/strata51-studio-vertex-pages.png" alt="Studio static geometry panel using MCP scene data with a 16 MiB vertex budget." loading="lazy"><span class="mono">20/12/2026</span><strong>STRATA vertex budget in Studio</strong><span>Set a vertex memory budget per model for disk streaming. Studio exports each cluster’s vertices and indices together.</span></a><a class="sp-entry" href="/es/devlog/strata-phone-60fps"><img src="/media/docs/devlog/media/2026-11-22-strata-phone-60fps/strata-phone-60fps.jpg" alt="Galaxy A05s, GLES: 20 spheres of a million triangles each, 60 fps" loading="lazy"><span class="mono">22/11/2026</span><strong>STRATA: 60 fps on a budget phone and half the memory</strong><span>The same 20 million-triangle spheres now run at 60 fps on GLES on a Galaxy A05s, the process takes about 440 MB instead of 730, and Vulkan frames got cheaper by rotating the image inside the engine.</span></a><a class="sp-entry" href="/es/devlog/strata-cooked-mobile"><img src="/media/docs/devlog/media/2026-11-22-strata-cooked-mobile/strata-spheres-lod-inset.jpg" alt="20 spheres of a million triangles each; on the right the clusters, coloured by detail level" loading="lazy"><span class="mono">22/11/2026</span><strong>STRATA: cooked geometry on disk, a working hierarchy and a first phone measurement</strong><span>STRATA cluster hierarchies are now built ahead of time and stored next to the content: the game loads them in a fraction of a second instead of minutes. Bugs that kept STRATA from simplifying geometry were found and fixed, and an automatic triangle budget was added.</span></a><a class="sp-entry" href="/es/devlog/strata-debug-view"><img src="/media/docs/devlog/media/2026-11-21-strata-debug-view/strata-cluster.jpg" alt="Clusters: each in its own colour" loading="lazy"><span class="mono">21/11/2026</span><strong>STRATA: Nanite-style cluster visualization</strong><span>A debug view shows which clusters STRATA split the geometry into and which detail levels it selected in the frame: every cluster in its own colour.</span></a></div></section><section class="sp-sec sp-others"><p class="eyebrow">Otros sistemas</p><div class="chips"><a class="chip" href="/es/systems/terraweave">TerraWeave</a><a class="chip" href="/es/systems/physis">PHYSIS</a><a class="chip" href="/es/systems/nereid">NEREID</a><a class="chip chip-ink" href="/es/systems/strata">STRATA</a><a class="chip" href="/es/systems/lens">LENS</a><a class="chip" href="/es/systems/vivid">VIVID</a><a class="chip" href="/es/systems/lighting">LUMA lighting</a><a class="chip" href="/es/systems/prisma">PRISMA post-processing</a><a class="chip" href="/es/systems/spectrafx">SpectraFX VFX</a><a class="chip" href="/es/systems/motionweave">MotionWeave animation</a><a class="chip" href="/es/systems/macro">MACRO</a></div></section>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/es/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>Motor</span><a href="/es/#pillars">Funciones</a><a href="/es/#genres">Géneros</a><a href="/es/#templates">Plantillas</a><a href="/es/catalog">Catálogo</a><a href="/es/brand">Manual de marca</a></div>
+<div><span>Desarrolladores</span><a href="/es/docs">Docs</a><a href="/es/devlog">Devlog</a><a href="/es/roadmap">Hoja de ruta</a><a href="/es/releases">Versiones</a></div>
+<div><span>Comunidad</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, licencia MIT</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){document.querySelectorAll('.rmt').forEach(function(t){var sc=t.querySelector('.rmt-scroll'),now=t.querySelector('.is-now');
+function edges(){t.classList.toggle('at-start',sc.scrollLeft<4);t.classList.toggle('at-end',sc.scrollLeft+sc.clientWidth>sc.scrollWidth-4);}
+if(now)sc.scrollLeft=Math.max(0,now.offsetLeft-sc.clientWidth*0.35);
+t.querySelectorAll('.rmt-btn').forEach(function(b){b.addEventListener('click',function(){sc.scrollBy({left:+b.dataset.dir*sc.clientWidth*0.8,behavior:'smooth'});});});
+sc.addEventListener('scroll',edges,{passive:true});window.addEventListener('resize',edges);edges();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

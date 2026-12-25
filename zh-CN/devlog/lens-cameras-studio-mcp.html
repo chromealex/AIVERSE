@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LENS: cameras as scene data, a Studio window and agent tools — Nemi Engine</title>
+<meta name="description" content="A game&#x27;s cameras are now described in one cameras.json file: several cameras, their draw order, their own render targets and frame capture. They can be created and edited in a Studio window or through the agent&#x27;s MCP tools.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/zh-CN/devlog/lens-cameras-studio-mcp">
+<link rel="alternate" hreflang="en" href="/devlog/lens-cameras-studio-mcp">
+<link rel="alternate" hreflang="ru" href="/ru/devlog/lens-cameras-studio-mcp">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/devlog/lens-cameras-studio-mcp">
+<link rel="alternate" hreflang="ja" href="/ja/devlog/lens-cameras-studio-mcp">
+<link rel="alternate" hreflang="ko" href="/ko/devlog/lens-cameras-studio-mcp">
+<link rel="alternate" hreflang="es" href="/es/devlog/lens-cameras-studio-mcp">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/devlog/lens-cameras-studio-mcp">
+<link rel="alternate" hreflang="de" href="/de/devlog/lens-cameras-studio-mcp">
+<link rel="alternate" hreflang="fr" href="/fr/devlog/lens-cameras-studio-mcp">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="主菜单">
+<a class="brand" href="/zh-CN/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/zh-CN/#systems" data-nav="systems">系统</a>
+<a href="/zh-CN/#genres" data-nav="genres">类型</a>
+<a href="/zh-CN/roadmap" data-nav="roadmap">路线图</a>
+<a href="/zh-CN/releases" data-nav="releases">版本发布</a>
+<a href="/zh-CN/catalog" data-nav="catalog">资源目录</a>
+<a href="/zh-CN/gallery" data-nav="gallery">画廊</a>
+<a href="/zh-CN/devlog" data-nav="devlog" aria-current="page">开发日志</a>
+<a href="/zh-CN/docs" data-nav="docs">文档</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="主题">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="主题">
+<option value="system">跟随系统</option>
+<option value="light">浅色</option>
+<option value="dark">深色</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="语言"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>ZH</span></summary><ul><li><a href="/devlog/lens-cameras-studio-mcp" hreflang="en" lang="en">English</a></li><li><a href="/ru/devlog/lens-cameras-studio-mcp" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/devlog/lens-cameras-studio-mcp" hreflang="zh-CN" lang="zh-CN" aria-current="true">简体中文</a></li><li><a href="/ja/devlog/lens-cameras-studio-mcp" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/devlog/lens-cameras-studio-mcp" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/devlog/lens-cameras-studio-mcp" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/devlog/lens-cameras-studio-mcp" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/devlog/lens-cameras-studio-mcp" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/devlog/lens-cameras-studio-mcp" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<nav class="crumbs post-nav"><a href="/zh-CN/devlog">开发日志</a> / <a href="/zh-CN/devlog/topics/lens">LENS</a></nav><ol class="blog-list"><li class="blog-post" id="2026-11-20-lens-cameras-studio-mcp" data-sys="lens"><time class="blog-date mono" datetime="2026-11-20">2026年11月20日</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-done">已完成</span></div><h1>LENS: cameras as scene data, a Studio window and agent tools</h1><p class="summary">A game&#x27;s cameras are now described in one cameras.json file: several cameras, their draw order, their own render targets and frame capture. They can be created and edited in a Studio window or through the agent&#x27;s MCP tools.</p><div class="blog-media n2"><figure><a href="/media/docs/devlog/media/2026-11-20-lens-cameras-studio-mcp/studio-cameras.png" data-cap="Studio: the LENS cameras window bottom right with the project camera and New Camera, Save, Reload"><img src="/media/docs/devlog/media/2026-11-20-lens-cameras-studio-mcp/studio-cameras.png" alt="Studio: the LENS cameras window bottom right with the project camera and New Camera, Save, Reload" loading="lazy"></a><figcaption>Studio: the LENS cameras window bottom right with the project camera and New Camera, Save, Reload</figcaption></figure><figure><a href="/media/docs/devlog/media/2026-11-20-lens-cameras-studio-mcp/client-metal.png" data-cap="The game client on Metal with LENS cameras enabled"><img src="/media/docs/devlog/media/2026-11-20-lens-cameras-studio-mcp/client-metal.png" alt="The game client on Metal with LENS cameras enabled" loading="lazy"></a><figcaption>The game client on Metal with LENS cameras enabled</figcaption></figure></div><p>Each camera is a scene entity with its own components: transform, lens, follow rig, render target. The engine orders the cameras itself when one shows the image of another and warns about cycles.</p><p>Secondary cameras — monitors, picture-in-picture, portraits — get the same prepared frame as the main view: the game is not simulated again and animation does not step twice.</p><p>Studio has a cameras window: list, create, save and reload. Agents do the same through MCP: lens_scene_get, lens_camera_set and the related operations validate a change before writing and leave the working file intact on error. Any camera&#x27;s frame can be saved to PNG.</p><dl class="facts-list"><div><dt>已验证</dt><dd>The cameras window was opened in Studio on a Mac with a project and its camera loaded; the client with cameras enabled rendered the game scene on Metal. Replaying the frame into a secondary camera was compared pixel by pixel with the main frame on Metal.</dd></div><div><dt>限制</dt><dd>The pixel comparison has only been run on Metal; Vulkan and mobile GPUs are not checked yet. Cost with many cameras has not been measured.</dd></div></dl><div class=entry-links><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/camera-system.md">docs/camera-system.md</a><a href="https://github.com/chromealex/AIVERSE/blob/main/skills/visuals/aiverse-lens/SKILL.md">skills/visuals/aiverse-lens/SKILL.md</a></div></article></li></ol><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/zh-CN/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>引擎</span><a href="/zh-CN/#pillars">功能</a><a href="/zh-CN/#genres">类型</a><a href="/zh-CN/#templates">模板</a><a href="/zh-CN/catalog">资源目录</a><a href="/zh-CN/brand">品牌指南</a></div>
+<div><span>开发者</span><a href="/zh-CN/docs">文档</a><a href="/zh-CN/devlog">开发日志</a><a href="/zh-CN/roadmap">路线图</a><a href="/zh-CN/releases">版本发布</a></div>
+<div><span>社区</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine，MIT 许可证</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Пакеты и каталог — Nemi Engine</title>
+<meta name="description" content="Дополнительный контент из каталога AIVERSE-PACKAGES: поиск, установка в проект, lock-файл, публикация через pull request.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/ru/docs/packages">
+<link rel="alternate" hreflang="en" href="/docs/packages">
+<link rel="alternate" hreflang="ru" href="/ru/docs/packages">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/docs/packages">
+<link rel="alternate" hreflang="ja" href="/ja/docs/packages">
+<link rel="alternate" hreflang="ko" href="/ko/docs/packages">
+<link rel="alternate" hreflang="es" href="/es/docs/packages">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/docs/packages">
+<link rel="alternate" hreflang="de" href="/de/docs/packages">
+<link rel="alternate" hreflang="fr" href="/fr/docs/packages">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Главное меню">
+<a class="brand" href="/ru/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/ru/#systems" data-nav="systems">Системы</a>
+<a href="/ru/#genres" data-nav="genres">Жанры</a>
+<a href="/ru/roadmap" data-nav="roadmap">Роадмап</a>
+<a href="/ru/releases" data-nav="releases">Релизы</a>
+<a href="/ru/catalog" data-nav="catalog">Каталог</a>
+<a href="/ru/gallery" data-nav="gallery">Галерея</a>
+<a href="/ru/devlog" data-nav="devlog">Ход разработки</a>
+<a href="/ru/docs" data-nav="docs" aria-current="page">Документация</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Тема">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Тема">
+<option value="system">Как в системе</option>
+<option value="light">Светлая</option>
+<option value="dark">Тёмная</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Язык"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>RU</span></summary><ul><li><a href="/docs/packages" hreflang="en" lang="en">English</a></li><li><a href="/ru/docs/packages" hreflang="ru" lang="ru" aria-current="true">Русский</a></li><li><a href="/zh-CN/docs/packages" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/docs/packages" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/docs/packages" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/docs/packages" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/docs/packages" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/docs/packages" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/docs/packages" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap docs-main">
+<div class="docs-layout"><nav class="docs-nav" aria-label="Документация"><div class="ds-box"><input class="ds-input" type="search" placeholder="Поиск по документации  /" aria-label="Поиск по документации  /" autocomplete="off" spellcheck="false"><div class="ds-results" hidden></div></div><div class="dn-sec"><span>Начало</span><a href="/ru/docs/overview">Обзор движка</a><a href="/ru/docs/engine-import">Перенос проекта из другого движка</a><a href="/ru/docs/warcraft3-import">Импорт карт Warcraft III</a></div><div class="dn-sec"><span>Создание игры</span><a href="/ru/docs/game-format">Формат игры</a><a href="/ru/docs/packages" aria-current="page">Пакеты и каталог</a><a href="/ru/docs/scripting">Скрипты на Lua</a><a href="/ru/docs/transmute">TRANSMUTE — обмен свойствами</a><a href="/ru/docs/mechanics-packages">Пакеты механик</a><a href="/ru/docs/fps">FPS</a><a href="/ru/docs/meta-service">Мета-сервис</a><a href="/ru/docs/battle-net">Сетевые бои</a><a href="/ru/docs/pulse">PULSE и медленные кадры</a><a href="/ru/docs/editor-windows">Окна редактора</a></div><div class="dn-sec"><span>Системы движка</span><a href="/ru/docs/terraweave">TerraWeave</a><a href="/ru/docs/physis">PHYSIS</a><a href="/ru/docs/nereid">NEREID</a><a href="/ru/docs/strata">STRATA</a><a href="/ru/docs/lens">LENS</a><a href="/ru/docs/camera-behaviors">LENS: поведение камер</a><a href="/ru/docs/prisma">PRISMA</a><a href="/ru/docs/spectrafx">SpectraFX</a><a href="/ru/docs/motionweave">MotionWeave</a><a href="/ru/docs/ui-scripting">Игровые экраны и спрайты</a><a href="/ru/docs/ui-model-view">3D-модели в UI</a><a href="/ru/docs/vivid-creator">VIVID: Character Creator и MetaHuman</a><a href="/ru/docs/dynamic-gi">LUMA: динамический непрямой свет</a><a href="/ru/docs/lightbake">Запекание света</a></div></nav><article class="doc" lang="ru"><p class="doc-note">Перевод. Оригинал может быть новее: <a href="https://github.com/chromealex/AIVERSE/blob/main/docs/packages.md">исходный документ</a>.</p><h1 id="пакеты-дополнительный-контент-из-каталога">Пакеты: дополнительный контент из каталога<a class="anchor" href="#пакеты-дополнительный-контент-из-каталога" aria-label="#">#</a></h1>
+<p>В репозитории движка — код и минимум ассетов. Тяжёлый дополнительный контент (библиотеки PBR-материалов, их исходники, шаблоны проектов, наборы моделей, звук, эффекты) лежит в каталоге пакетов <a href="https://github.com/chromealex/AIVERSE-PACKAGES">AIVERSE-PACKAGES</a>. Проект скачивает только то, что использует.</p>
+<div class="table"><table><thead><tr><th>Что</th><th>Где</th></tr></thead><tbody><tr><td>Каталог: пакеты по разделам (<code>materials/</code>, <code>textures/</code>, <code>templates/</code>, <code>models/</code>, <code>audio/</code>, <code>vfx/</code>, <code>ui/</code>, <code>scripts/</code>, <code>plugins/</code>, <code>tools/</code>)</td><td>AIVERSE-PACKAGES, <code>&lt;раздел&gt;/&lt;id&gt;/aiverse.package.json</code></td></tr><tr><td>Архивы <code>&lt;id&gt;-&lt;версия&gt;.zip</code></td><td>GitHub-релизы <code>&lt;id&gt;@&lt;версия&gt;</code> репозитория AIVERSE-PACKAGES</td></tr><tr><td>Индекс</td><td><code>index.json</code> в его <code>main</code>: <code>{id, category, path}</code> каждого пакета; в папке пакета — <code>aiverse.package.json</code> и <code>versions.json</code> (его пишет workflow <code>publish</code>)</td></tr><tr><td>Клиент</td><td><code>tools/pkg/aiverse_pkg.py</code> (Python, только стандартная библиотека; <code>--json</code> у всех команд)</td></tr><tr><td>Кэш на компьютере</td><td><code>~/.aiverse/packages/&lt;id&gt;/&lt;версия&gt;/</code> (<code>AIVERSE_PACKAGES_HOME</code>), скачанное проверяется по SHA-256</td></tr><tr><td>Сайт</td><td>страница <strong>Каталог</strong> (<code>catalog.html</code>): превью, описание, минимальная версия движка, скачивание</td></tr></tbody></table></div>
+<h2 id="как-пользоваться">Как пользоваться<a class="anchor" href="#как-пользоваться" aria-label="#">#</a></h2>
+<pre><code class="lang-sh"><span class="hl-fn">python3</span> tools/pkg/aiverse_pkg.py search terrain              <span class="hl-com"># ещё --category materials, --kind content</span>
+<span class="hl-fn">python3</span> tools/pkg/aiverse_pkg.py info terrain-pbr
+<span class="hl-fn">python3</span> tools/pkg/aiverse_pkg.py add terrain-pbr <span class="hl-opt">--project</span> ~/Games/MyGame
+<span class="hl-fn">python3</span> tools/pkg/aiverse_pkg.py status <span class="hl-opt">--project</span> ~/Games/MyGame
+<span class="hl-fn">python3</span> tools/pkg/aiverse_pkg.py install <span class="hl-opt">--project</span> ~/Games/MyGame   <span class="hl-com"># после клонирования: всё из aiverse.lock</span>
+<span class="hl-fn">python3</span> tools/pkg/aiverse_pkg.py verify <span class="hl-opt">--project</span> ~/Games/MyGame    <span class="hl-com"># код 1, если установленные файлы изменены</span>
+<span class="hl-fn">python3</span> tools/pkg/aiverse_pkg.py remove terrain-pbr <span class="hl-opt">--project</span> ~/Games/MyGame
+<span class="hl-fn">python3</span> tools/pkg/aiverse_pkg.py fetch terrain-pbr-sources   <span class="hl-com"># исходники для запекания: печатает папку в кэше</span>
+<span class="hl-fn">python3</span> tools/pkg/aiverse_pkg.py create &lt;id-шаблона&gt; ~/Games/New   <span class="hl-com"># новый проект из пакета-шаблона</span></code></pre>
+<ul><li>Пакеты <strong><code>content</code></strong> копируются в проект в папку <code>install.mount</code> (у <code>terrain-pbr</code> — <code>materials/terrain</code>); <code>install.mergeJson</code> добавляет их библиотеку материалов в <code>materials.json</code> проекта. Id, которые проект уже использует с другим значением, не перезаписываются (<code>add</code> останавливается; <code>--force</code> перезаписывает). Файлы становятся частью проекта, поэтому сборке не нужна сеть, а <code>aiversebuild</code> пакует только то, что лежит в проекте.</li><li><code>game.json</code> → <code>&quot;packages&quot;: {&quot;terrain-pbr&quot;: &quot;^1.0.0&quot;}</code> — нужные диапазоны версий; <code>aiverse.lock</code> рядом фиксирует точную версию, хеш архива и хеш каждого установленного файла. Коммитьте оба файла.</li><li>Пакеты <strong><code>source</code></strong> (входные данные запекания) и другие данные инструментов в проект не копируются: инструменты вызывают <code>aiverse_pkg.package_dir(&#x27;&lt;id&gt;&#x27;)</code> и получают папку в кэше (скачивается один раз).</li><li>Пакеты <strong><code>template</code></strong> — целые папки проектов: <code>create</code> копирует такой пакет и ставит пакеты из его <code>game.json</code>. <code>templates</code> показывает их список: по умолчанию официальные (сделаны авторами Nemi Engine, отмечены в каталоге <code>official</code>), с <code>--all</code> — все пакеты-шаблоны, с фильтром по словам; <code>--cached</code> отвечает из кэша без сети.</li><li><strong>Зависимости</strong>: <code>add</code> сначала ставит content-пакеты, от которых зависит пакет (набор моделей использует текстуры <code>terrain-pbr</code> / <code>vegetation-pbr</code> по относительному пути, без копий).</li><li>Диапазоны версий: точная <code>1.2.3</code>, <code>^1.2</code> (та же старшая), <code>~1.2.3</code> (та же средняя), <code>&gt;=1.0.0</code>, <code>*</code>. У каждого пакета есть <code>minEngine</code>; <code>add</code> предупреждает, если этот checkout движка старше.</li><li>Без сети: <code>AIVERSE_PACKAGES_OFFLINE=1</code> берёт только кэш и последний скачанный индекс.</li><li>C++-инструменты и редактор находят пакеты в кэше через <code>engine/pack/Packages.h</code> (<code>aiverse::pack::cachedPackageDir(&quot;vegetation-pbr&quot;)</code>). Игра кэш не читает.</li><li>Редактор: окно Studio <strong>Catalog</strong> (рабочие пространства Look и Publish или «Catalog» в поиске команд) ищет в каталоге, показывает пакет и ставит или удаляет его одной кнопкой; предупреждает, если у пакетов проекта пропали или изменились файлы, и восстанавливает их из <code>aiverse.lock</code>. Агенты делают то же через MCP: <code>package_search</code>, <code>package_info</code>, <code>package_status</code>, <code>package_add</code>, <code>package_remove</code>, <code>package_install</code>, <code>package_skill</code> (они запускают <code>aiverse_pkg.py</code> на открытом проекте).</li></ul>
+<h2 id="шаблоны-проектов-берутся-из-каталога">Шаблоны проектов берутся из каталога<a class="anchor" href="#шаблоны-проектов-берутся-из-каталога" aria-label="#">#</a></h2>
+<p>Примеры игр движка — официальные пакеты-шаблоны (<code>templates/&lt;id&gt;</code> в AIVERSE-PACKAGES, <code>&quot;official&quot;: true</code>, авторы <code>[&quot;AIVERSE&quot;]</code>): шаблон может обрастать своими текстурами, моделями и кодом, не увеличивая движок. Стартовый экран Nemi Engine Studio сначала показывает официальные шаблоны (сразу из кэша пакетов, затем обновляет список из каталога в фоне); <strong>More templates from the catalog…</strong> ищет по всем пакетам-шаблонам, включая шаблоны других авторов. Проект из пакета-шаблона скачивается, проверяется по хэшу и распаковывается в выбранную папку, затем ставятся пакеты из его <code>game.json</code>.</p>
+<ul><li>MCP и стартовый экран ImGui: <code>list_projects</code> отдаёт тот же список (у шаблонов из каталога id <code>pkg:&lt;пакет&gt;</code>); <code>create_project {template: &quot;pkg:skirmish&quot;}</code> создаёт проект из пакета.</li><li>В репозитории движка больше нет папки <code>templates/</code>. Тесты, CI, контент клиента по умолчанию и мастер игры берут официальные шаблоны из одной установленной папки с подпапками по id движка (<code>skirmish/</code>, <code>mushrooms/</code>, ...): <code>AIVERSE_TEMPLATES_DIR</code>, по умолчанию <code>~/.aiverse/packages/templates</code>. <code>python3 tools/pkg/fetch_templates.py [--out DIR] [--only skirmish,...]</code> ставит или обновляет их (повторный запуск работает без сети) и печатает папку; CMake запускает его при конфигурации, если папки нет (<code>-DAIVERSE_FETCH_TEMPLATES=OFF</code> — пропустить, цель <code>aiverse_fetch_templates</code> — обновить).</li><li>Изменить пример игры: правка в checkout AIVERSE-PACKAGES (генераторы из <code>tools/templates/</code> правят установленные копии), новая версия пакета и pull request в каталог; эталоны детерминизма в <code>tests/checksums/baseline.txt</code> следуют версиям пакетов.</li></ul>
+<h2 id="web-просмотрщик">Web-просмотрщик<a class="anchor" href="#web-просмотрщик" aria-label="#">#</a></h2>
+<p><code>apps/catalogview</code> (CMake <code>-DAIVERSE_BUILD_CATALOGVIEW=ON</code>, цель <code>aiverse_catalogview</code>) показывает материалы пакета или его glTF / GLB-модели через Renderer3D с орбитальной камерой. Пакет включает просмотр блоком <code>viewer</code> в манифесте; workflow <code>pages</code> каталога собирает <code>view/&lt;id&gt;/&lt;версия&gt;/</code> (view.json и файлы ровно в том виде, в каком они опубликованы, текстуры в своём размере) и WebAssembly-просмотрщик из этого репозитория и выкладывает их на GitHub Pages каталога. В карточке каталога на сайте появляется кнопка <strong>3D-просмотр</strong>: она открывает <code>viewer/?src=../view/&lt;id&gt;/&lt;версия&gt;&amp;lang=ru|en</code> прямо в карточке.</p>
+<ul><li><strong>Материалы:</strong> переключатель формы (сфера, куб, цилиндр, плоскость) над плиткой пола; плотность текселей одинакова на всех формах (один повтор на <code>repeat</code> метров, на замкнутых формах — целое число повторов, чтобы швы сходились). Панель показывает каждую карту текстуры с размером в пикселях и размером файла.</li><li><strong>Модели:</strong> Авто LOD (подсвечен уровень, который выбрал рендер), фиксированный LOD 0…n или STRATA (кластеры строятся из модели при первом выборе; <em>Кластеры</em> раскрашивают их). <em>Сетка</em> показывает рёбра текущего уровня. Панель показывает треугольники по уровням, сгенерировал ли LOD движок, число кластеров STRATA и время их сборки, текстуры модели.</li><li>Все загрузки показывают анимированный знак Nemi Engine (тот же, что на сайте, в Studio и веб-сборках; копии синхронизирует <code>tools/branding/logo/loader.py</code>, CTest <code>branding_loader</code>).</li></ul>
+<p>Параметры URL: <code>src</code>, <code>item</code>, <code>shape=sphere|cube|cylinder|plane</code>, <code>lod=auto|strata|N</code>, <code>wire</code>, <code>clusters</code>, <code>lang</code>. Проверка на компьютере: <code>aiverse_catalogview --src &lt;папка view&gt; [--item N] [--shape S] [--lod auto|strata|N] [--wire] [--clusters] [--yaw град] [--pitch град]</code> (<code>AIVERSE_SCREENSHOT</code> работает как в клиенте; каждое изменение печатает строку <code>catalogview-info: {...}</code> — тот же JSON, что получает страница).</p>
+<h2 id="что-вынесено-из-репозитория-движка-2026-11-22">Что вынесено из репозитория движка (2026-11-22)<a class="anchor" href="#что-вынесено-из-репозитория-движка-2026-11-22" aria-label="#">#</a></h2>
+<div class="table"><table><thead><tr><th>Пакет</th><th>Было</th><th>Осталось в движке</th></tr></thead><tbody><tr><td><code>terrain-pbr</code> (материалы, 14 PBR-материалов земли)</td><td><code>engine/assets/materials/terrain</code></td><td>только шахматка (для пустых проектов)</td></tr><tr><td><code>vegetation-pbr</code> (материалы: кора, атласы листвы, проекция коры, зима)</td><td><code>engine/assets/materials/vegetation</code></td><td>—</td></tr><tr><td><code>terrain-pbr-sources</code> (текстуры)</td><td><code>tools/terrain/pbr_sources</code></td><td>—</td></tr><tr><td><code>vegetation-pbr-sources</code> (текстуры)</td><td><code>tools/vegetation/pbr_sources</code></td><td>—</td></tr><tr><td><code>fire-smoke-flipbooks</code> (vfx, 2026-12-05: CC0-атласы огня и дыма в полном разрешении, mount <code>fx/flipbooks</code>)</td><td><code>engine/assets/fx/physis/*_full_*</code></td><td>уменьшенные листы, которые называют встроенные эффекты PHYSIS</td></tr></tbody></table></div>
+<p>Инструменты, которые читали эти папки, теперь берут их из каталога: <code>tools/terrain/install_pbr_pack.py</code> (то же, что <code>add terrain-pbr</code>), <code>bake_pbr_pack.py --root &lt;копия содержимого пакета&gt;</code> (исходники из каталога), <code>build_detail_materials.py</code>, <code>bake_landscape_pbr.py</code>, <code>tools/vegetation/*</code>. Превью леса TerraWeave в редакторе берёт текстуры <code>vegetation-pbr</code> из проекта, иначе из кэша.</p>
+<h2 id="навыки-указывают-нужные-пакеты">Навыки указывают нужные пакеты<a class="anchor" href="#навыки-указывают-нужные-пакеты" aria-label="#">#</a></h2>
+<p>Навык репозитория перечисляет нужные пакеты во frontmatter:</p>
+<pre><code>---
+name: aiverse-terra-vegetation
+description: ...
+packages: vegetation-pbr, terrain-pbr
+---</code></pre>
+<p><code>python3 tools/skills/catalog.py search|plan</code> показывает их (<code>contentPackages</code>, в <code>plan</code> — готовые команды установки), а <code>python3 tools/pkg/aiverse_pkg.py skill &lt;id-навыка&gt; --project P</code> ставит их. Агенты: прежде чем выполнять такой навык в проекте, поставьте его пакеты; файлы пакетов в репозиторий движка не копируются.</p>
+<h2 id="как-добавить-свой-пакет-в-каталог">Как добавить свой пакет в каталог<a class="anchor" href="#как-добавить-свой-пакет-в-каталог" aria-label="#">#</a></h2>
+<p>Предложить пакет может любой; каждый pull request проверяет владелец. Нужно: содержимое, которое можно распространять под свободной лицензией (MIT, BSD-2/3, Apache-2.0, Zlib, CC0, CC-BY-4.0, OFL-1.1), превью (настоящий кадр движка или сам ассет) и аккаунт на GitHub.</p>
+<ol><li><strong>Форкните</strong> <a href="https://github.com/chromealex/AIVERSE-PACKAGES">AIVERSE-PACKAGES</a> и создайте папку <code>&lt;раздел&gt;/&lt;id&gt;/</code>. Раздел — один из <code>templates</code>, <code>materials</code>, <code>textures</code>, <code>models</code>, <code>audio</code>, <code>vfx</code>, <code>ui</code>, <code>scripts</code>, <code>plugins</code>, <code>tools</code>; id — строчные латинские буквы, цифры и <code>-</code>, уникальный в каталоге.</li><li><strong>Напишите <code>aiverse.package.json</code>.</strong> Тексты — на английском; переводы необязательны, это поля <code>&lt;ключ&gt;-&lt;язык&gt;</code> (<code>ru</code>, <code>zh-CN</code>, <code>ja</code>, <code>ko</code>, <code>es</code>, <code>pt-BR</code>, <code>de</code>, <code>fr</code>):  <code>json { &quot;schema&quot;: 2, &quot;id&quot;: &quot;my-rocks&quot;, &quot;version&quot;: &quot;1.0.0&quot;, &quot;kind&quot;: &quot;content&quot;, &quot;category&quot;: &quot;models&quot;, &quot;title&quot;: &quot;Desert rocks&quot;, &quot;title-ru&quot;: &quot;Камни пустыни&quot;, &quot;summary&quot;: &quot;Eight sandstone rocks with three LODs each.&quot;, &quot;summary-ru&quot;: &quot;Восемь песчаниковых камней, по три LOD.&quot;, &quot;license&quot;: &quot;CC0-1.0&quot;, &quot;minEngine&quot;: &quot;3.1.0&quot;, &quot;authors&quot;: [&quot;Your Name&quot;], &quot;tags&quot;: [&quot;rocks&quot;, &quot;desert&quot;], &quot;dependencies&quot;: {&quot;terrain-pbr&quot;: &quot;^1.0&quot;}, &quot;install&quot;: {&quot;mount&quot;: &quot;models/my-rocks&quot;}, &quot;viewer&quot;: {&quot;kind&quot;: &quot;models&quot;, &quot;items&quot;: [{&quot;model&quot;: &quot;rock-0.gltf&quot;, &quot;title&quot;: &quot;Rock 1&quot;, &quot;title-ru&quot;: &quot;Камень 1&quot;}]} }</code>  <code>kind</code>: <code>content</code> копируется в проект в папку <code>install.mount</code>, <code>template</code> — целый проект, <code>source</code> остаётся в кэше для инструментов. Все поля — в <code>docs/manifest.md</code> каталога.</li><li><strong>Добавьте <code>README.md</code></strong> (что это, как пользоваться, лицензия и происхождение) и хотя бы одно <code>preview.jpg</code> (ширина 640..2400 px, до 1 МБ, не больше 6 превью).</li><li><strong>Положите содержимое</strong> в <code>files/</code> в том виде, в каком оно окажется в <code>install.mount</code>, — до 2 ГБ. Git принимает файлы до 100 МБ; для файла больше запустите <code>python3 tools/catalog.py upload &lt;id&gt; --repo &lt;вы&gt;/AIVERSE-PACKAGES</code> (соберёт <code>files/</code> в архив релиза вашего форка и впишет <code>&quot;archive&quot;</code> в манифест) и уберите <code>files/</code> из pull request. Текстуры, которые уже есть в другом пакете, не копируйте: укажите его в <code>dependencies</code> и ссылайтесь на его файлы относительным путём от своей папки (<code>../../../materials/terrain/textures/…</code>); <code>aiverse_pkg.py add</code> сначала ставит зависимости.</li><li><strong>Проверьте:</strong> <code>python3 tools/catalog.py check</code> — 0 ошибок. В проекте можно проверить, скопировав <code>files/</code> в папку <code>install.mount</code> тестового проекта и открыв его в редакторе.</li><li><strong>Откройте pull request.</strong> CI повторит проверку. Владелец принимает его меткой <code>accept</code>, а не кнопкой Merge: файлы становятся архивом релиза <code>&lt;id&gt;@&lt;версия&gt;</code>, пакет попадает в <code>main</code> без них (в манифест вписывается <code>&quot;archive&quot;</code>), поэтому загруженные файлы в историю репозитория не входят. <code>versions.json</code>, строка в <code>index.json</code>, карточка на сайте и 3D-просмотр появятся через несколько минут.</li></ol>
+<p>Обновление: измените файлы, <strong>увеличьте <code>version</code></strong> и откройте pull request. Опубликованная версия не заменяется (проекты фиксируют хеш архива в <code>aiverse.lock</code>).</p>
+<p>Как устроено хранение: <code>index.json</code> в корне каталога перечисляет только <code>{id, category, path}</code> каждого пакета (и названия разделов); в папке пакета лежат <code>aiverse.package.json</code> (пишет автор) и <code>versions.json</code> (пишет <code>publish</code>: версии, ссылки на архивы и SHA-256, превью, адрес 3D-просмотра). Тяжёлые ассеты в репозиторий движка больше не коммитятся.</p><p class="doc-src"><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/packages.md">Исходник на GitHub: docs/packages.md</a></p></article><aside class="doc-toc" aria-label="На странице"><span>На странице</span><a class="toc-2" href="#как-пользоваться">Как пользоваться</a><a class="toc-2" href="#шаблоны-проектов-берутся-из-каталога">Шаблоны проектов берутся из каталога</a><a class="toc-2" href="#web-просмотрщик">Web-просмотрщик</a><a class="toc-2" href="#что-вынесено-из-репозитория-движка-2026-11-22">Что вынесено из репозитория движка (2026-11-22)</a><a class="toc-2" href="#навыки-указывают-нужные-пакеты">Навыки указывают нужные пакеты</a><a class="toc-2" href="#как-добавить-свой-пакет-в-каталог">Как добавить свой пакет в каталог</a></aside></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/ru/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>Движок</span><a href="/ru/#pillars">Возможности</a><a href="/ru/#genres">Жанры</a><a href="/ru/#templates">Шаблоны</a><a href="/ru/catalog">Каталог</a><a href="/ru/brand">Брендбук</a></div>
+<div><span>Разработчикам</span><a href="/ru/docs">Документация</a><a href="/ru/devlog">Ход разработки</a><a href="/ru/roadmap">Роадмап</a><a href="/ru/releases">Релизы</a></div>
+<div><span>Сообщество</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, MIT License</small>
+</div>
+</div>
+</footer>
+<script>window.DS_L={"root": "/ru/", "none": "Ничего не нашлось"};</script><script>
+(function(){var boxes=document.querySelectorAll('.ds-box');if(!boxes.length)return;var idx=null,loading=null,L=window.DS_L||{};
+function load(){if(idx)return Promise.resolve(idx);if(!loading)loading=fetch(L.root+'docs-search.json').then(function(r){return r.json();}).then(function(d){idx=d.map(function(s){s.lt=(s.t+' '+s.h).toLowerCase();s.lx=s.x.toLowerCase();return s;});return idx;});return loading;}
+function esc(t){return t.replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function mark(t,ws){var h=esc(t);ws.forEach(function(w){if(w.length<2)return;h=h.replace(new RegExp('('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi'),'<mark>$1</mark>');});return h;}
+function snip(s,ws){var x=s.x,i=-1;ws.some(function(w){i=s.lx.indexOf(w);return i>=0;});if(i<0)return x.slice(0,140);var a=Math.max(0,i-60);return (a?'…':'')+x.slice(a,a+170)+(a+170<x.length?'…':'');}
+function search(q){var ws=q.toLowerCase().split(/\s+/).filter(Boolean);if(!ws.length)return [];var r=[];
+idx.forEach(function(s){var sc=0;for(var k=0;k<ws.length;k++){var w=ws[k],inT=s.lt.indexOf(w)>=0,inX=s.lx.indexOf(w)>=0;if(!inT&&!inX)return;sc+=inT?10:1;if(inX)sc+=Math.min(3,s.lx.split(w).length-1)*.2;}
+if(!s.h)sc-=.5;r.push([sc,s]);});r.sort(function(a,b){return b[0]-a[0];});return r.slice(0,14).map(function(x){return x[1];});}
+boxes.forEach(function(box){var inp=box.querySelector('.ds-input'),res=box.querySelector('.ds-results'),sel=-1;
+function render(){var q=inp.value.trim();if(!q){res.hidden=true;return;}load().then(function(){var ws=q.toLowerCase().split(/\s+/).filter(Boolean),hits=search(q);sel=-1;
+res.innerHTML=hits.length?hits.map(function(s){return '<a class="ds-hit" href="'+L.root+'docs/'+s.p+(s.a?'#'+s.a:'')+'"><strong>'+mark(s.t,ws)+(s.h?' <span>› '+mark(s.h,ws)+'</span>':'')+'</strong><em>'+mark(snip(s,ws),ws)+'</em></a>';}).join(''):'<p class="ds-none">'+esc(L.none||'')+'</p>';res.hidden=false;});}
+inp.addEventListener('input',render);inp.addEventListener('focus',function(){load();if(inp.value.trim())render();});
+inp.addEventListener('keydown',function(e){var hs=res.querySelectorAll('.ds-hit');if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!hs.length)return;sel=(sel+(e.key==='ArrowDown'?1:-1)+hs.length)%hs.length;hs.forEach(function(h,i){h.classList.toggle('on',i===sel);});hs[sel].scrollIntoView({block:'nearest'});}
+else if(e.key==='Enter'){var h=hs[sel>=0?sel:0];if(h){e.preventDefault();location.href=h.href;}}else if(e.key==='Escape'){res.hidden=true;inp.blur();}});
+document.addEventListener('click',function(e){if(!box.contains(e.target))res.hidden=true;});});
+document.addEventListener('keydown',function(e){if(e.key==='/'&&!/input|textarea/i.test((document.activeElement||{}).tagName||'')){e.preventDefault();boxes[0].querySelector('.ds-input').focus();}});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

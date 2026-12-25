@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VOCE: lifelike voices from external models, a Studio panel and a talking face in the browser — Nemi Engine</title>
+<meta name="description" content="Lead characters can have their lines baked with an open neural voice such as Piper or a cloud TTS, and lips and captions follow the recording. Studio got a Speech panel, agents got speech_* MCP operations, and the site has a demo with a talking face.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/ko/devlog/voce-voices-demo">
+<link rel="alternate" hreflang="en" href="/devlog/voce-voices-demo">
+<link rel="alternate" hreflang="ru" href="/ru/devlog/voce-voices-demo">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/devlog/voce-voices-demo">
+<link rel="alternate" hreflang="ja" href="/ja/devlog/voce-voices-demo">
+<link rel="alternate" hreflang="ko" href="/ko/devlog/voce-voices-demo">
+<link rel="alternate" hreflang="es" href="/es/devlog/voce-voices-demo">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/devlog/voce-voices-demo">
+<link rel="alternate" hreflang="de" href="/de/devlog/voce-voices-demo">
+<link rel="alternate" hreflang="fr" href="/fr/devlog/voce-voices-demo">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="주 메뉴">
+<a class="brand" href="/ko/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/ko/#systems" data-nav="systems">시스템</a>
+<a href="/ko/#genres" data-nav="genres">장르</a>
+<a href="/ko/roadmap" data-nav="roadmap">로드맵</a>
+<a href="/ko/releases" data-nav="releases">릴리스</a>
+<a href="/ko/catalog" data-nav="catalog">카탈로그</a>
+<a href="/ko/gallery" data-nav="gallery">갤러리</a>
+<a href="/ko/devlog" data-nav="devlog" aria-current="page">개발 로그</a>
+<a href="/ko/docs" data-nav="docs">문서</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="테마">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="테마">
+<option value="system">시스템 설정</option>
+<option value="light">라이트</option>
+<option value="dark">다크</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="언어"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>KO</span></summary><ul><li><a href="/devlog/voce-voices-demo" hreflang="en" lang="en">English</a></li><li><a href="/ru/devlog/voce-voices-demo" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/devlog/voce-voices-demo" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/devlog/voce-voices-demo" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/devlog/voce-voices-demo" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="/es/devlog/voce-voices-demo" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/devlog/voce-voices-demo" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/devlog/voce-voices-demo" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/devlog/voce-voices-demo" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<nav class="crumbs post-nav"><a href="/ko/devlog">개발 로그</a> / <a href="/ko/devlog/topics/audio">Audio</a></nav><ol class="blog-list"><li class="blog-post" id="2026-12-14-voce-voices-demo" data-sys="audio"><time class="blog-date mono" datetime="2026-12-14">2026. 12. 14.</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-done">완료</span></div><h1>VOCE: lifelike voices from external models, a Studio panel and a talking face in the browser</h1><p class="summary">Lead characters can have their lines baked with an open neural voice such as Piper or a cloud TTS, and lips and captions follow the recording. Studio got a Speech panel, agents got speech_* MCP operations, and the site has a demo with a talking face.</p><div class="blog-media n3"><figure><a href="/media/docs/devlog/media/2026-12-14-voce-voices-demo/talking-face-demo.jpg" data-cap="The demo in the game client: the heroine voice says the last word, the mouth is open and the word is highlighted in the caption."><img src="/media/docs/devlog/media/2026-12-14-voce-voices-demo/talking-face-demo.jpg" alt="The demo in the game client: the heroine voice says the last word, the mouth is open and the word is highlighted in the caption." loading="lazy"></a><figcaption>The demo in the game client: the heroine voice says the last word, the mouth is open and the word is highlighted in the caption.</figcaption></figure><figure><a href="/media/docs/devlog/media/2026-12-14-voce-voices-demo/piper-baked-line.png" data-cap="A line baked with Piper: the engine laid words and lips along the recording&#x27;s pauses."><img src="/media/docs/devlog/media/2026-12-14-voce-voices-demo/piper-baked-line.png" alt="A line baked with Piper: the engine laid words and lips along the recording&#x27;s pauses." loading="lazy"></a><figcaption>A line baked with Piper: the engine laid words and lips along the recording&#x27;s pauses.</figcaption></figure><figure><a href="/media/docs/devlog/media/2026-12-14-voce-voices-demo/studio-speech-panel.png" data-cap="The Studio Speech panel: voice sliders, a spoken line and the list of baked lines."><img src="/media/docs/devlog/media/2026-12-14-voce-voices-demo/studio-speech-panel.png" alt="The Studio Speech panel: voice sliders, a spoken line and the list of baked lines." loading="lazy"></a><figcaption>The Studio Speech panel: voice sliders, a spoken line and the list of baked lines.</figcaption></figure></div><p>A voice in audio.json gets a baked key with a folder of lines. When a line&#x27;s file exists it plays; when it does not, the engine synthesizes the line with the voice&#x27;s own settings, so the game keeps talking while voice-over is unfinished. Lips, word times and captions come from the engine&#x27;s own reading of the text, stretched onto the recording piece by piece: speech start and end match the recording, and pauses at commas and full stops land on its quiet stretches.</p><p>Lines are baked in the editor; the game never runs external programs. tools/speech/bake_lines.py collects lines from audio/speech_lines.json and from sound.say calls in Lua and hands them to the program named in audio/speech_providers.json: Piper on the CPU, or your own cloud TTS script with its key taken from the environment. The Russian Piper voice baked two lines in 2.7 seconds.</p><p>The Studio Speech panel lists the game&#x27;s voices, tunes pitch, timbre, rate, breath and roughness with sliders, speaks a line with its waveform, words, phonemes and mouth-shape strip, saves the voice and bakes missing lines. Agents get the same actions: speech_voices, speech_preview, speech_voice_set, speech_lines and speech_bake, and the aiverse-speech skill explains how to give a character a voice.</p><p>On Android the screen reader speaks with the system voice and turns itself on under TalkBack. The main menu got an Accessibility section: the reader, system or game voice, reading under the pointer.</p><p>Demo demos/voce-speech: seven Russian and English lines with stress marks, numbers and a question, nine voices, a character seed and speed. The face opens its mouth by phoneme and the caption highlights the word being spoken.</p><dl class="facts-list"><div><dt>검증됨</dt><dd>Linux: VOCE audio tests (58 checks, including baked lines and pause alignment), the MCP operations test with a stand-in voice program, web Studio typecheck and build, panel tests. Piper lines checked in the engine with no warnings. The demo ran in the real game client on Vulkan: a frame with an open mouth and a highlighted word, the speech and the reader&#x27;s voice captured in the mix. The demo&#x27;s web build (Emscripten 6.0.13, WebGL2, 11.1 MB) was checked in Chromium: sound reaches the browser&#x27;s output, the mouth and caption follow the words; first map frame in 12.1 s on a cold visit and 8.1 s on a repeat visit with the SwiftShader software renderer. The Studio panel was captured on real engine replies.</dd></div><div><dt>제한 사항</dt><dd>Neural voices on the device are not wired yet: SYNAPSE already runs Piper voices on its branch, the hookup comes after both land. Piper voice models are not in the repository (their data has its own licence). The reader&#x27;s Android part was not compiled (no NDK in the cloud); Mac, Windows and phones were not run in this stage. The Studio panel was not opened in the native Studio window.</dd></div></dl><div class=entry-links><a href="https://nemi.software/demos/voce-speech/?map=0">Демо: говорящее лицо</a><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/speech.md">Голоса и внешние модели</a></div></article></li></ol><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/ko/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>엔진</span><a href="/ko/#pillars">기능</a><a href="/ko/#genres">장르</a><a href="/ko/#templates">템플릿</a><a href="/ko/catalog">카탈로그</a><a href="/ko/brand">브랜드 가이드</a></div>
+<div><span>개발자</span><a href="/ko/docs">문서</a><a href="/ko/devlog">개발 로그</a><a href="/ko/roadmap">로드맵</a><a href="/ko/releases">릴리스</a></div>
+<div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, MIT 라이선스</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

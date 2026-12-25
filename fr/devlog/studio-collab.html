@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collaborative editing in Studio: several people and agents in one scene — Nemi Engine</title>
+<meta name="description" content="One Studio starts a session and the others join with the invite: from another Studio, from a browser or through an agent. Everyone edits one map at the same time, sees each other&#x27;s selections and cameras, and Ctrl+Z undoes only your own edits.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/fr/devlog/studio-collab">
+<link rel="alternate" hreflang="en" href="/devlog/studio-collab">
+<link rel="alternate" hreflang="ru" href="/ru/devlog/studio-collab">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/devlog/studio-collab">
+<link rel="alternate" hreflang="ja" href="/ja/devlog/studio-collab">
+<link rel="alternate" hreflang="ko" href="/ko/devlog/studio-collab">
+<link rel="alternate" hreflang="es" href="/es/devlog/studio-collab">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/devlog/studio-collab">
+<link rel="alternate" hreflang="de" href="/de/devlog/studio-collab">
+<link rel="alternate" hreflang="fr" href="/fr/devlog/studio-collab">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Menu principal">
+<a class="brand" href="/fr/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/fr/#systems" data-nav="systems">Systèmes</a>
+<a href="/fr/#genres" data-nav="genres">Genres</a>
+<a href="/fr/roadmap" data-nav="roadmap">Feuille de route</a>
+<a href="/fr/releases" data-nav="releases">Versions</a>
+<a href="/fr/catalog" data-nav="catalog">Catalogue</a>
+<a href="/fr/gallery" data-nav="gallery">Galerie</a>
+<a href="/fr/devlog" data-nav="devlog" aria-current="page">Devlog</a>
+<a href="/fr/docs" data-nav="docs">Docs</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Thème">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Thème">
+<option value="system">Selon le système</option>
+<option value="light">Clair</option>
+<option value="dark">Sombre</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Langue"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>FR</span></summary><ul><li><a href="/devlog/studio-collab" hreflang="en" lang="en">English</a></li><li><a href="/ru/devlog/studio-collab" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/devlog/studio-collab" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/devlog/studio-collab" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/devlog/studio-collab" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/devlog/studio-collab" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/devlog/studio-collab" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/devlog/studio-collab" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/devlog/studio-collab" hreflang="fr" lang="fr" aria-current="true">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<nav class="crumbs post-nav"><a href="/fr/devlog">Devlog</a> / <a href="/fr/devlog/topics/studio">Studio editor</a></nav><ol class="blog-list"><li class="blog-post" id="2026-12-13-studio-collab" data-sys="studio"><time class="blog-date mono" datetime="2026-12-13">13/12/2026</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-done">Terminé</span></div><h1>Collaborative editing in Studio: several people and agents in one scene</h1><p class="summary">One Studio starts a session and the others join with the invite: from another Studio, from a browser or through an agent. Everyone edits one map at the same time, sees each other&#x27;s selections and cameras, and Ctrl+Z undoes only your own edits.</p><div class="blog-media n3"><figure><a href="/media/docs/devlog/media/2026-12-13-studio-collab/two-studios-mac.jpg" data-cap="Two Studios in one session on a Mac. The host on the left edits the map; the guest on the right selected the town hall and changes its owner, and both see the edit at once."><img src="/media/docs/devlog/media/2026-12-13-studio-collab/two-studios-mac.jpg" alt="Two Studios in one session on a Mac. The host on the left edits the map; the guest on the right selected the town hall and changes its owner, and both see the edit at once." loading="lazy"></a><figcaption>Two Studios in one session on a Mac. The host on the left edits the map; the guest on the right selected the town hall and changes its owner, and both see the edit at once.</figcaption></figure><figure><a href="/media/docs/devlog/media/2026-12-13-studio-collab/guest-presence-mac.jpg" data-cap="The guest&#x27;s Collaboration panel: the host selected an object, its box shows in Scene in the host&#x27;s colour and a dot marks it in Hierarchy."><img src="/media/docs/devlog/media/2026-12-13-studio-collab/guest-presence-mac.jpg" alt="The guest&#x27;s Collaboration panel: the host selected an object, its box shows in Scene in the host&#x27;s colour and a dot marks it in Hierarchy." loading="lazy"></a><figcaption>The guest&#x27;s Collaboration panel: the host selected an object, its box shows in Scene in the host&#x27;s colour and a dot marks it in Hierarchy.</figcaption></figure><figure><a href="/media/docs/devlog/media/2026-12-13-studio-collab/browser-participant.jpg" data-cap="The HTML5 Studio in a browser joined a native Studio session: the shared map in Hierarchy with another participant&#x27;s edit."><img src="/media/docs/devlog/media/2026-12-13-studio-collab/browser-participant.jpg" alt="The HTML5 Studio in a browser joined a native Studio session: the shared map in Hierarchy with another participant&#x27;s edit." loading="lazy"></a><figcaption>The HTML5 Studio in a browser joined a native Studio session: the shared map in Hierarchy with another participant&#x27;s edit.</figcaption></figure></div><p>Edits merge by object, by field and by 32×32 terrain tile; when two people change the same field, the later edit stays, and a removed object does not come back from someone else&#x27;s write. Each participant sees their own edits at once on top of the confirmed state, so every copy converges to the host&#x27;s document. Undo is per author and skips fields someone changed after you.</p><p>Participants see each other: selection boxes and cameras in Scene in their colour, dots in Hierarchy, an agent&#x27;s status; you can follow someone&#x27;s camera. Shared JSON project files under content/ (materials, graphs, data) merge by field too, with backups before local copies are replaced. The host keeps a session journal: after a crash the session can be restored, and the full history shows who made each edit.</p><p>Sessions run on the local network or through your own relay (aiverse_collab_relay), with no Nemi Engine servers. Every frame is sealed with the invite key (XChaCha20-Poly1305), so the relay can neither read nor change it. The HTML5 Studio in a browser joins too and edits the shared map in Hierarchy and Inspector. Agents work through the collab_* operations and the aiverse-collab skill with their own undo.</p><dl class="facts-list"><div><dt>Vérifié</dt><dd>Mac (Metal): two Studios on one computer. The host started a session and the guest joined with the invite. The host&#x27;s selection showed at the guest as a box and a Hierarchy dot, Unit.Owner travelled from host to guest and the map name from guest to host, and both copies converged. collab_tests, collab_link_tests, collab_relay_tests, collab_studio_tests and collab_web_interop (the browser client against the native host: encryption equal to Monocypher, joins directly and through the relay, a wrong key refused) pass on Mac and Linux. The browser was checked in Chromium against the native host.</dd></div><div><dt>Limites</dt><dd>The relay over the internet, crash recovery and per-author undo are covered by tests only, not run live on a Mac. A browser cannot start a session, has no Scene view, does not edit terrain and does not receive project files; an HTTPS page needs a relay behind a TLS proxy. Models, textures and audio are not sent: people agree on them through leases.</dd></div></dl><div class=entry-links><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/collab.md">Совместное редактирование</a></div></article></li></ol><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/fr/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>Moteur</span><a href="/fr/#pillars">Fonctionnalités</a><a href="/fr/#genres">Genres</a><a href="/fr/#templates">Modèles</a><a href="/fr/catalog">Catalogue</a><a href="/fr/brand">Charte graphique</a></div>
+<div><span>Développeurs</span><a href="/fr/docs">Docs</a><a href="/fr/devlog">Devlog</a><a href="/fr/roadmap">Feuille de route</a><a href="/fr/releases">Versions</a></div>
+<div><span>Communauté</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, licence MIT</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

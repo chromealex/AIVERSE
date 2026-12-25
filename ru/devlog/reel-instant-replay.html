@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Повтор последних секунд и ролики во весь экран — Nemi Engine</title>
+<meta name="description" content="Игра на движке может держать в памяти последние секунды матча: F5 сохраняет их в файл уже после того, как что-то случилось. Видео теперь играет и во весь экран: заставка перед меню и ролики из Lua, которые игрок пропускает клавишей или касанием.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/ru/devlog/reel-instant-replay">
+<link rel="alternate" hreflang="en" href="/devlog/reel-instant-replay">
+<link rel="alternate" hreflang="ru" href="/ru/devlog/reel-instant-replay">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/devlog/reel-instant-replay">
+<link rel="alternate" hreflang="ja" href="/ja/devlog/reel-instant-replay">
+<link rel="alternate" hreflang="ko" href="/ko/devlog/reel-instant-replay">
+<link rel="alternate" hreflang="es" href="/es/devlog/reel-instant-replay">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/devlog/reel-instant-replay">
+<link rel="alternate" hreflang="de" href="/de/devlog/reel-instant-replay">
+<link rel="alternate" hreflang="fr" href="/fr/devlog/reel-instant-replay">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Главное меню">
+<a class="brand" href="/ru/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/ru/#systems" data-nav="systems">Системы</a>
+<a href="/ru/#genres" data-nav="genres">Жанры</a>
+<a href="/ru/roadmap" data-nav="roadmap">Роадмап</a>
+<a href="/ru/releases" data-nav="releases">Релизы</a>
+<a href="/ru/catalog" data-nav="catalog">Каталог</a>
+<a href="/ru/gallery" data-nav="gallery">Галерея</a>
+<a href="/ru/devlog" data-nav="devlog" aria-current="page">Ход разработки</a>
+<a href="/ru/docs" data-nav="docs">Документация</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Тема">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Тема">
+<option value="system">Как в системе</option>
+<option value="light">Светлая</option>
+<option value="dark">Тёмная</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Язык"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>RU</span></summary><ul><li><a href="/devlog/reel-instant-replay" hreflang="en" lang="en">English</a></li><li><a href="/ru/devlog/reel-instant-replay" hreflang="ru" lang="ru" aria-current="true">Русский</a></li><li><a href="/zh-CN/devlog/reel-instant-replay" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/devlog/reel-instant-replay" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/devlog/reel-instant-replay" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/devlog/reel-instant-replay" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/devlog/reel-instant-replay" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/devlog/reel-instant-replay" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/devlog/reel-instant-replay" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap">
+<nav class="crumbs post-nav"><a href="/ru/devlog">Ход разработки</a> / <a href="/ru/devlog/topics/lens">LENS</a></nav><ol class="blog-list"><li class="blog-post" id="2026-12-14-reel-instant-replay" data-sys="lens"><time class="blog-date mono" datetime="2026-12-14">14.12.2026</time><span class="blog-dot" aria-hidden="true"></span><article class="blog-card"><div class="entry-meta"><span class="st st-in-progress">В работе</span></div><h1>Повтор последних секунд и ролики во весь экран</h1><p class="summary">Игра на движке может держать в памяти последние секунды матча: F5 сохраняет их в файл уже после того, как что-то случилось. Видео теперь играет и во весь экран: заставка перед меню и ролики из Lua, которые игрок пропускает клавишей или касанием.</p><div class="blog-media n3"><figure><a href="/media/docs/evidence/reel-video/replay-f5-notice.png" data-cap="F5 в матче: повтор сохранён, игра идёт дальше"><img src="/media/docs/evidence/reel-video/replay-f5-notice.png" alt="F5 в матче: повтор сохранён, игра идёт дальше" loading="lazy"></a><figcaption>F5 в матче: повтор сохранён, игра идёт дальше</figcaption></figure><figure><a href="/media/docs/evidence/reel-video/replay-f5-frames.png" data-cap="Кадры сохранённого повтора: 4-я, 5-я и 7-я секунды матча"><img src="/media/docs/evidence/reel-video/replay-f5-frames.png" alt="Кадры сохранённого повтора: 4-я, 5-я и 7-я секунды матча" loading="lazy"></a><figcaption>Кадры сохранённого повтора: 4-я, 5-я и 7-я секунды матча</figcaption></figure><figure><a href="/media/docs/evidence/reel-video/intro-skip.png" data-cap="Заставка 4:3 во весь экран с полосами и меню после Escape"><img src="/media/docs/evidence/reel-video/intro-skip.png" alt="Заставка 4:3 во весь экран с полосами и меню после Escape" loading="lazy"></a><figcaption>Заставка 4:3 во весь экран с полосами и меню после Escape</figcaption></figure><figure><a href="/media/docs/evidence/reel-video/web-demo.png" data-cap="Веб-демо в браузере: заставка, экраны с видео в матче и кадр повтора, скачанного по F5"><img src="/media/docs/evidence/reel-video/web-demo.png" alt="Веб-демо в браузере: заставка, экраны с видео в матче и кадр повтора, скачанного по F5" loading="lazy"></a><figcaption>Веб-демо в браузере: заставка, экраны с видео в матче и кадр повтора, скачанного по F5</figcaption></figure></div><p>Повтор включается в game.json ключом clips.replaySeconds (до 300 секунд). Кадры сжимаются тем же кодером, что и клипы F6, и лежат только в памяти; ключевой кадр идёт каждую секунду, поэтому повтор начинается не раньше чем на секунду до заказанной длины. F5 — действие InputFlow Clip.SaveReplay: файл replay_&lt;дата&gt;.mp4 появляется в папке клипов, в игре надпись «Повтор сохранён», а игра не останавливается ни на кадр. Звук в формате PCM режется точно по сэмплу, AAC — по ближайшему блоку.</p><p>Агенту: MCP clip_record с replay_seconds запускает настоящую игру, держит повтор и сохраняет его в заданную секунду. В окне Video в Studio появилось поле «Replay».</p><p>Ролик во весь экран — это сущность с VideoSource и новым компонентом VideoFullscreen: режим contain (с полосами) или cover (с обрезкой), можно ли пропустить. Ключ game.json intro показывает ролик перед меню, Lua game.playVideo запускает ролик в любой момент, по концу приходит событие video_ended. Пропуск — действие InputFlow Video.Skip: Escape, пробел, Enter, клик, касание или кнопка геймпада. Пока ролик на экране, ввод в игру не идёт; симуляция ролика не ждёт.</p><p>Демо demos/video-screen теперь начинается с заставки, а в матче держит 10 секунд повтора. Оно открывается в браузере: там клип по F6 и повтор по F5 сразу скачиваются файлом.</p><dl class="facts-list"><div><dt>Проверено</dt><dd>Linux x64 (Xvfb, Vulkan lavapipe): F5 в живой игре сохранил повтор 3,04 с (88 кадров), надпись появилась на экране. Тест video_clip: два сохранения подряд по 2,03 с, вспышка и щелчок совпадают в каждом. MCP clip_record с replay_seconds через настоящий клиент: 1,03 с, 31 кадр. Заставка: ролик 4:3 с полосами на 60-м кадре, Escape переводит в меню (тест video_demo_frames). Тест video_player: выбор ролика, пропуск, contain/cover и поворот. Веб-сборка демо в headless Chromium: заставка во весь экран, пропуск пробелом, экраны в матче; F5 скачал повтор 10,8 с (H.264 через WebCodecs, 61 кадр), F6 — клип 5,3 с, у обоих картинка и звук одной длины.</dd></div><div><dt>Ограничения</dt><dd>Повтор и ролики во весь экран проверены на Linux и в Chromium; на Mac, телефоне и Windows ещё не запускались. Повтор держит сжатые кадры в памяти: при 8 Мбит/с 30 секунд — около 30 МБ. Браузер даёт звук только после первого нажатия игрока; до него в клипе тишина.</dd></div></dl><div class=entry-links><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/video.md">Видео в движке (REEL)</a><a href="https://nemi.software/demos/video-screen/">Демо в браузере</a></div></article></li></ol><div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button><img id="lb-img" alt=""><p id="lb-cap"></p></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/ru/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>Движок</span><a href="/ru/#pillars">Возможности</a><a href="/ru/#genres">Жанры</a><a href="/ru/#templates">Шаблоны</a><a href="/ru/catalog">Каталог</a><a href="/ru/brand">Брендбук</a></div>
+<div><span>Разработчикам</span><a href="/ru/docs">Документация</a><a href="/ru/devlog">Ход разработки</a><a href="/ru/roadmap">Роадмап</a><a href="/ru/releases">Релизы</a></div>
+<div><span>Сообщество</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, MIT License</small>
+</div>
+</div>
+</footer>
+<script>
+(function(){var lb=document.getElementById('lightbox');if(!lb)return;var im=document.getElementById('lb-img'),cp=document.getElementById('lb-cap');
+function close(){lb.classList.remove('open');im.removeAttribute('src');}
+document.querySelectorAll('.fp-gallery a, .blog-media a, .rel-hl a.rel-hl-img').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();
+im.src=a.getAttribute('href');cp.textContent=a.dataset.cap||'';lb.classList.add('open');});});
+document.getElementById('lb-close').addEventListener('click',close);lb.addEventListener('click',function(e){if(e.target===lb)close();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>

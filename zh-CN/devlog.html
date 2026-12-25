@@ -5,15 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>开发日志 — Nemi Engine</title>
 <meta name="description" content="Nemi Engine 的新动态：每个系统的画面和笔记——渲染、光照、特效、世界、网络、编辑器。">
-<link rel="alternate" hreflang="en" href="../devlog.html">
-<link rel="alternate" hreflang="ru" href="../ru/devlog.html">
-<link rel="alternate" hreflang="zh-CN" href="../zh-CN/devlog.html">
-<link rel="alternate" hreflang="ja" href="../ja/devlog.html">
-<link rel="alternate" hreflang="ko" href="../ko/devlog.html">
-<link rel="alternate" hreflang="es" href="../es/devlog.html">
-<link rel="alternate" hreflang="pt-BR" href="../pt-BR/devlog.html">
-<link rel="alternate" hreflang="de" href="../de/devlog.html">
-<link rel="alternate" hreflang="fr" href="../fr/devlog.html">
+<link rel="canonical" href="/zh-CN/devlog">
+<link rel="alternate" hreflang="en" href="/devlog">
+<link rel="alternate" hreflang="ru" href="/ru/devlog">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/devlog">
+<link rel="alternate" hreflang="ja" href="/ja/devlog">
+<link rel="alternate" hreflang="ko" href="/ko/devlog">
+<link rel="alternate" hreflang="es" href="/es/devlog">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/devlog">
+<link rel="alternate" hreflang="de" href="/de/devlog">
+<link rel="alternate" hreflang="fr" href="/fr/devlog">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
 <link rel="alternate icon" href="../favicon.ico">
@@ -65,21 +66,21 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=b21fea5f06">
+<link rel="stylesheet" href="../style.css?v=8bd1857cde">
 </head>
 <body>
 <header class="top">
 <nav class="wrap" aria-label="主菜单">
-<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<a class="brand" href="/zh-CN/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="menu">
-<a href="./#systems" data-nav="systems">系统</a>
-<a href="./#genres" data-nav="genres">类型</a>
-<a href="roadmap.html" data-nav="roadmap">路线图</a>
-<a href="releases.html" data-nav="releases">版本发布</a>
-<a href="catalog.html" data-nav="catalog">资源目录</a>
-<a href="gallery.html" data-nav="gallery">画廊</a>
-<a href="devlog.html" data-nav="devlog" aria-current="page">开发日志</a>
-<a href="docs.html" data-nav="docs">文档</a>
+<a href="/zh-CN/#systems" data-nav="systems">系统</a>
+<a href="/zh-CN/#genres" data-nav="genres">类型</a>
+<a href="/zh-CN/roadmap" data-nav="roadmap">路线图</a>
+<a href="/zh-CN/releases" data-nav="releases">版本发布</a>
+<a href="/zh-CN/catalog" data-nav="catalog">资源目录</a>
+<a href="/zh-CN/gallery" data-nav="gallery">画廊</a>
+<a href="/zh-CN/devlog" data-nav="devlog" aria-current="page">开发日志</a>
+<a href="/zh-CN/docs" data-nav="docs">文档</a>
 </div>
 <div class="top-tools">
 <label class="theme-picker" title="主题">
@@ -93,7 +94,7 @@
 <option value="dark">深色</option>
 </select>
 </label>
-<details class="lang-menu"><summary aria-label="语言"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>ZH</span></summary><ul><li><a href="../devlog.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/devlog.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="../zh-CN/devlog.html" hreflang="zh-CN" lang="zh-CN" aria-current="true">简体中文</a></li><li><a href="../ja/devlog.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../ko/devlog.html" hreflang="ko" lang="ko">한국어</a></li><li><a href="../es/devlog.html" hreflang="es" lang="es">Español</a></li><li><a href="../pt-BR/devlog.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="../de/devlog.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/devlog.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<details class="lang-menu"><summary aria-label="语言"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>ZH</span></summary><ul><li><a href="/devlog" hreflang="en" lang="en">English</a></li><li><a href="/ru/devlog" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/devlog" hreflang="zh-CN" lang="zh-CN" aria-current="true">简体中文</a></li><li><a href="/ja/devlog" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/devlog" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/devlog" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/devlog" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/devlog" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/devlog" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
 <a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
 </div>
 </nav>
@@ -145,10 +146,10 @@
 <footer class="dark">
 <div class="wrap">
 <div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<a class="brand" href="/zh-CN/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="foot-cols">
-<div><span>引擎</span><a href="./#pillars">功能</a><a href="./#genres">类型</a><a href="./#templates">模板</a><a href="catalog.html">资源目录</a><a href="brand.html">品牌指南</a></div>
-<div><span>开发者</span><a href="docs.html">文档</a><a href="devlog.html">开发日志</a><a href="roadmap.html">路线图</a><a href="releases.html">版本发布</a></div>
+<div><span>引擎</span><a href="/zh-CN/#pillars">功能</a><a href="/zh-CN/#genres">类型</a><a href="/zh-CN/#templates">模板</a><a href="/zh-CN/catalog">资源目录</a><a href="/zh-CN/brand">品牌指南</a></div>
+<div><span>开发者</span><a href="/zh-CN/docs">文档</a><a href="/zh-CN/devlog">开发日志</a><a href="/zh-CN/roadmap">路线图</a><a href="/zh-CN/releases">版本发布</a></div>
 <div><span>社区</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
 </div><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
@@ -156,6 +157,6 @@
 </div>
 </div>
 </footer>
-<script>window.AIV_LIVE={"lang": "zh-CN", "base": "https://raw.githubusercontent.com/chromealex/AIVERSE/main/docs/devlog/live/", "raw": "https://raw.githubusercontent.com/chromealex/AIVERSE/main/", "blob": "https://github.com/chromealex/AIVERSE/blob/main", "hash": {"site.json": "af0f2a904bc7834417b1717093ff1958fecc5a3ee71d37c75b9c7d2df5ff6533"}, "T": {"months": ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"], "dateFmt": "{y}年{m}月{d}日", "noTarget": "未定日期", "stDone": "已完成", "stProgress": "进行中", "stPlanned": "计划中", "navRoadmap": "路线图", "lnTitle": "各系统当前进展", "lnLead": "每条线是一个系统，站点是其计划中的条目。点击某条线可查看详细路线图。", "lnDone": "已完成", "lnAhead": "待完成", "lnAll": "完整路线图", "rmNow": "现在", "rmProgress": "已完成 {d}/{n}", "rmAll": "全部系统", "rmEyebrow": "路线图", "rmTitle": "引擎的前进方向", "rmLead": "所有系统和功能集中在一处：哪些已完成、何时完成，哪些正在进行，哪些在计划中。日期只由团队设定；没有日期的地方会注明。", "rmSystems": "个系统", "rmItems": "项", "rmFilter": "系统", "nnMore": "另有 {n} 项", "nnLast": "最新", "nnDone": "已完成", "nnNext": "下一步", "nnSystem": "系统", "relNextTitle": "下一个版本", "relNextTitleV": "下一个版本：{v}", "relNextLead": "{v}（{d}）之后的开发日志阶段。它们正在进行或已进入 main，但尚未打标签。", "relNextEmpty": "自上次发布以来没有新的开发日志条目。", "relNextAll": "全部 {n} 条都在开发日志中 →", "relPlanTitle": "计划内容", "relMainTitle": "已在 main 中", "relLaterTitleV": "之后：{v}", "relLaterEmpty": "内容仍在确定中。", "targetVer": "版本 {v}"}};</script><script src="../live.js?v=5696d6f450"></script><script src="../devlog.js?v=bb7a273bc9"></script>
-<script src="../demo-player.js?v=e949e5e4da" defer></script></body>
+<script>window.AIV_LIVE={"lang": "zh-CN", "root": "/zh-CN/", "base": "https://raw.githubusercontent.com/chromealex/AIVERSE/main/docs/devlog/live/", "raw": "https://raw.githubusercontent.com/chromealex/AIVERSE/main/", "blob": "https://github.com/chromealex/AIVERSE/blob/main", "hash": {"site.json": "1f978c39eebfee05bb3a0751b93fc0f9e1bbfb6ffc78393e9d2ef489bfe34f29"}, "T": {"months": ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"], "dateFmt": "{y}年{m}月{d}日", "noTarget": "未定日期", "stDone": "已完成", "stProgress": "进行中", "stPlanned": "计划中", "navRoadmap": "路线图", "lnTitle": "各系统当前进展", "lnLead": "每条线是一个系统，站点是其计划中的条目。点击某条线可查看详细路线图。", "lnDone": "已完成", "lnAhead": "待完成", "lnAll": "完整路线图", "rmNow": "现在", "rmProgress": "已完成 {d}/{n}", "rmAll": "全部系统", "rmEyebrow": "路线图", "rmTitle": "引擎的前进方向", "rmLead": "所有系统和功能集中在一处：哪些已完成、何时完成，哪些正在进行，哪些在计划中。日期只由团队设定；没有日期的地方会注明。", "rmSystems": "个系统", "rmItems": "项", "rmFilter": "系统", "nnMore": "另有 {n} 项", "nnLast": "最新", "nnDone": "已完成", "nnNext": "下一步", "nnSystem": "系统", "relNextTitle": "下一个版本", "relNextTitleV": "下一个版本：{v}", "relNextLead": "{v}（{d}）之后的开发日志阶段。它们正在进行或已进入 main，但尚未打标签。", "relNextEmpty": "自上次发布以来没有新的开发日志条目。", "relNextAll": "全部 {n} 条都在开发日志中 →", "relPlanTitle": "计划内容", "relMainTitle": "已在 main 中", "relLaterTitleV": "之后：{v}", "relLaterEmpty": "内容仍在确定中。", "targetVer": "版本 {v}"}};</script><script src="/live.js?v=b63ff0c0f0"></script><script src="/devlog.js?v=0bec701796"></script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
 </html>

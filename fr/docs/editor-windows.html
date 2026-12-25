@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor windows — Nemi Engine</title>
+<meta name="description" content="Adding a window to the editor.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="canonical" href="/fr/docs/editor-windows">
+<link rel="alternate" hreflang="en" href="/docs/editor-windows">
+<link rel="alternate" hreflang="ru" href="/ru/docs/editor-windows">
+<link rel="alternate" hreflang="zh-CN" href="/zh-CN/docs/editor-windows">
+<link rel="alternate" hreflang="ja" href="/ja/docs/editor-windows">
+<link rel="alternate" hreflang="ko" href="/ko/docs/editor-windows">
+<link rel="alternate" hreflang="es" href="/es/docs/editor-windows">
+<link rel="alternate" hreflang="pt-BR" href="/pt-BR/docs/editor-windows">
+<link rel="alternate" hreflang="de" href="/de/docs/editor-windows">
+<link rel="alternate" hreflang="fr" href="/fr/docs/editor-windows">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=8bd1857cde">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Menu principal">
+<a class="brand" href="/fr/"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="menu">
+<a href="/fr/#systems" data-nav="systems">Systèmes</a>
+<a href="/fr/#genres" data-nav="genres">Genres</a>
+<a href="/fr/roadmap" data-nav="roadmap">Feuille de route</a>
+<a href="/fr/releases" data-nav="releases">Versions</a>
+<a href="/fr/catalog" data-nav="catalog">Catalogue</a>
+<a href="/fr/gallery" data-nav="gallery">Galerie</a>
+<a href="/fr/devlog" data-nav="devlog">Devlog</a>
+<a href="/fr/docs" data-nav="docs" aria-current="page">Docs</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Thème">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Thème">
+<option value="system">Selon le système</option>
+<option value="light">Clair</option>
+<option value="dark">Sombre</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Langue"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>FR</span></summary><ul><li><a href="/docs/editor-windows" hreflang="en" lang="en">English</a></li><li><a href="/ru/docs/editor-windows" hreflang="ru" lang="ru">Русский</a></li><li><a href="/zh-CN/docs/editor-windows" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="/ja/docs/editor-windows" hreflang="ja" lang="ja">日本語</a></li><li><a href="/ko/docs/editor-windows" hreflang="ko" lang="ko">한국어</a></li><li><a href="/es/docs/editor-windows" hreflang="es" lang="es">Español</a></li><li><a href="/pt-BR/docs/editor-windows" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="/de/docs/editor-windows" hreflang="de" lang="de">Deutsch</a></li><li><a href="/fr/docs/editor-windows" hreflang="fr" lang="fr" aria-current="true">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap docs-main">
+<div class="docs-layout"><nav class="docs-nav" aria-label="Docs"><div class="ds-box"><input class="ds-input" type="search" placeholder="Rechercher dans les docs  /" aria-label="Rechercher dans les docs  /" autocomplete="off" spellcheck="false"><div class="ds-results" hidden></div></div><div class="dn-sec"><span>Getting started</span><a href="/fr/docs/overview">Engine overview</a><a href="/fr/docs/engine-import">Porting a project from another engine</a><a href="/fr/docs/warcraft3-import">Importing Warcraft III maps</a></div><div class="dn-sec"><span>Making a game</span><a href="/fr/docs/game-format">Game data format</a><a href="/fr/docs/packages">Packages and the catalog</a><a href="/fr/docs/scripting">Lua scripting</a><a href="/fr/docs/transmute">TRANSMUTE property exchange</a><a href="/fr/docs/mechanics-packages">Mechanics packages</a><a href="/fr/docs/fps">FPS</a><a href="/fr/docs/meta-service">Meta service</a><a href="/fr/docs/battle-net">Hosted battles</a><a href="/fr/docs/pulse">Investigating slow frames with PULSE</a><a href="/fr/docs/editor-windows" aria-current="page">Editor windows</a></div><div class="dn-sec"><span>Engine systems</span><a href="/fr/docs/terraweave">TerraWeave</a><a href="/fr/docs/physis">PHYSIS</a><a href="/fr/docs/nereid">NEREID</a><a href="/fr/docs/strata">STRATA</a><a href="/fr/docs/lens">LENS</a><a href="/fr/docs/camera-behaviors">LENS: camera behaviours</a><a href="/fr/docs/prisma">PRISMA</a><a href="/fr/docs/spectrafx">SpectraFX</a><a href="/fr/docs/motionweave">MotionWeave</a><a href="/fr/docs/ui-scripting">Game screens and UI sprites</a><a href="/fr/docs/ui-model-view">3D models in UI</a><a href="/fr/docs/vivid-creator">VIVID: Character Creator and MetaHuman</a><a href="/fr/docs/dynamic-gi">LUMA: dynamic indirect light</a><a href="/fr/docs/lightbake">Light baking</a></div></nav><article class="doc" lang="en"><h1 id="nemi-engine-editor-windows">Nemi Engine editor windows<a class="anchor" href="#nemi-engine-editor-windows" aria-label="#">#</a></h1>
+<p>For new HTML Studio panels, follow the <a href="https://github.com/chromealex/AIVERSE/blob/main/docs/studio-ui-agent-guide.md">Studio UI implementation guide</a> and the <a href="https://github.com/chromealex/AIVERSE/blob/main/docs/studio-design-system.md">shared design system</a>.</p>
+<h2 id="game-preview-in-html-studio">Game preview in HTML Studio<a class="anchor" href="#game-preview-in-html-studio" aria-label="#">#</a></h2>
+<ol><li>Open the Game tab. To keep Scene visible alongside it, choose <strong>Open in New Window</strong> from the Game dock menu.</li><li>Choose a device in the Game panel. Use the <strong>Landscape</strong> or <strong>Portrait</strong> button to rotate it and <strong>Safe area</strong> to toggle the inset preview. The dimensions are logical screen points.</li><li>Choose <strong>Project menu</strong> to start from the project's menus. Click the viewport to give it input focus. The title bar contains the playback controls.</li></ol>
+<h2 id="imgui-windows-removed-in-50">ImGui windows removed in 5.0<a class="anchor" href="#imgui-windows-removed-in-50" aria-label="#">#</a></h2>
+<p>The Dear ImGui editor (<code>aiverse_editor</code>, <code>apps/editor/*.cpp</code>, <code>apps/editor/windows/</code>) was removed in 5.0. Write new editor windows as HTML Studio panels: generate one with <code>python3 tools/studio/new_panel.py</code>, then follow the guides linked above. Expose editor operations to agents from <code>apps/editor/core/&lt;Subsystem&gt;Ops.cpp</code> (see <a href="https://github.com/chromealex/AIVERSE/blob/main/docs/agents/mcp-coverage.md">MCP coverage</a>). The former window IDs still open their Studio panels; the mapping is in <a href="https://github.com/chromealex/AIVERSE/blob/main/docs/studio-html5-parity.md#window-inventory">the parity inventory</a>.</p><p class="doc-src"><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/editor-windows.md">Source sur GitHub: docs/editor-windows.md</a></p></article><aside class="doc-toc" aria-label="Sur cette page"><span>Sur cette page</span><a class="toc-2" href="#game-preview-in-html-studio">Game preview in HTML Studio</a><a class="toc-2" href="#imgui-windows-removed-in-50">ImGui windows removed in 5.0</a></aside></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="/fr/" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
+<div class="foot-cols">
+<div><span>Moteur</span><a href="/fr/#pillars">Fonctionnalités</a><a href="/fr/#genres">Genres</a><a href="/fr/#templates">Modèles</a><a href="/fr/catalog">Catalogue</a><a href="/fr/brand">Charte graphique</a></div>
+<div><span>Développeurs</span><a href="/fr/docs">Docs</a><a href="/fr/devlog">Devlog</a><a href="/fr/roadmap">Feuille de route</a><a href="/fr/releases">Versions</a></div>
+<div><span>Communauté</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">Nemi Engine, licence MIT</small>
+</div>
+</div>
+</footer>
+<script>window.DS_L={"root": "/fr/", "none": "Aucun résultat"};</script><script>
+(function(){var boxes=document.querySelectorAll('.ds-box');if(!boxes.length)return;var idx=null,loading=null,L=window.DS_L||{};
+function load(){if(idx)return Promise.resolve(idx);if(!loading)loading=fetch(L.root+'docs-search.json').then(function(r){return r.json();}).then(function(d){idx=d.map(function(s){s.lt=(s.t+' '+s.h).toLowerCase();s.lx=s.x.toLowerCase();return s;});return idx;});return loading;}
+function esc(t){return t.replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function mark(t,ws){var h=esc(t);ws.forEach(function(w){if(w.length<2)return;h=h.replace(new RegExp('('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi'),'<mark>$1</mark>');});return h;}
+function snip(s,ws){var x=s.x,i=-1;ws.some(function(w){i=s.lx.indexOf(w);return i>=0;});if(i<0)return x.slice(0,140);var a=Math.max(0,i-60);return (a?'…':'')+x.slice(a,a+170)+(a+170<x.length?'…':'');}
+function search(q){var ws=q.toLowerCase().split(/\s+/).filter(Boolean);if(!ws.length)return [];var r=[];
+idx.forEach(function(s){var sc=0;for(var k=0;k<ws.length;k++){var w=ws[k],inT=s.lt.indexOf(w)>=0,inX=s.lx.indexOf(w)>=0;if(!inT&&!inX)return;sc+=inT?10:1;if(inX)sc+=Math.min(3,s.lx.split(w).length-1)*.2;}
+if(!s.h)sc-=.5;r.push([sc,s]);});r.sort(function(a,b){return b[0]-a[0];});return r.slice(0,14).map(function(x){return x[1];});}
+boxes.forEach(function(box){var inp=box.querySelector('.ds-input'),res=box.querySelector('.ds-results'),sel=-1;
+function render(){var q=inp.value.trim();if(!q){res.hidden=true;return;}load().then(function(){var ws=q.toLowerCase().split(/\s+/).filter(Boolean),hits=search(q);sel=-1;
+res.innerHTML=hits.length?hits.map(function(s){return '<a class="ds-hit" href="'+L.root+'docs/'+s.p+(s.a?'#'+s.a:'')+'"><strong>'+mark(s.t,ws)+(s.h?' <span>› '+mark(s.h,ws)+'</span>':'')+'</strong><em>'+mark(snip(s,ws),ws)+'</em></a>';}).join(''):'<p class="ds-none">'+esc(L.none||'')+'</p>';res.hidden=false;});}
+inp.addEventListener('input',render);inp.addEventListener('focus',function(){load();if(inp.value.trim())render();});
+inp.addEventListener('keydown',function(e){var hs=res.querySelectorAll('.ds-hit');if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!hs.length)return;sel=(sel+(e.key==='ArrowDown'?1:-1)+hs.length)%hs.length;hs.forEach(function(h,i){h.classList.toggle('on',i===sel);});hs[sel].scrollIntoView({block:'nearest'});}
+else if(e.key==='Enter'){var h=hs[sel>=0?sel:0];if(h){e.preventDefault();location.href=h.href;}}else if(e.key==='Escape'){res.hidden=true;inp.blur();}});
+document.addEventListener('click',function(e){if(!box.contains(e.target))res.hidden=true;});});
+document.addEventListener('keydown',function(e){if(e.key==='/'&&!/input|textarea/i.test((document.activeElement||{}).tagName||'')){e.preventDefault();boxes[0].querySelector('.ds-input').focus();}});})();
+</script>
+<script src="/demo-player.js?v=ff36dacd3e" defer></script></body>
+</html>
