@@ -55,12 +55,12 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
     gfx::PipelineHandle waterVsmPipe{};
     if(!forwardSsrShade&&!gbufferPass&&!macroSlabCaptureReady_&&
        !water_.nereidDualReflectionPipelineReady_&&!water_.rippleAtlasTexture_.valid()&&
-       !mobileSingleCompare()&&sunVsmColourRequested_&&
+       !mobileSingleCompare()&&virtualShadows_.sunVsmColourRequested_&&
        std::any_of(items_.begin(),items_.end(),[](const DrawItem& it){
            return (it.flags&kDrawWaterSurface)&&it.color.w<.99f&&
                !(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawNereidCascade));
-       })&&prepareSunVsmColour(mainPass,sw,sh)){
-        waterVsmPipe=sunVsmLitPipeline(false,true);
+       })&&virtualShadows_.prepareSunVsmColour(*this, mainPass,sw,sh)){
+        waterVsmPipe=virtualShadows_.sunVsmLitPipeline(*this, false,true);
     }
     closeSunVsmColour();
     const auto encodeWater=[&](const DrawItem& item,uint32_t count,uint32_t sourceRanges) {
@@ -71,12 +71,12 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
            !(item.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawNereidCascade))){
             // U1 is extended only for this draw. Preserve the existing
             // optics textures, current range and all per-water parameters.
-            sunVsmColourPass_=true;
+            virtualShadows_.sunVsmColourPass_=true;
             const auto seed=sceneCapture_.ssrFrameSeed_;
             uploadFrameUniforms(false);sceneCapture_.ssrFrameSeed_=seed;
             const uint32_t drawCount=count?count:(item.waterIndexCount?item.waterIndexCount:item.mesh->indexCount);
-            if(sunVsmColourResourcesCurrent()&&dev_->setPipelineChecked(waterVsmPipe)&&
-               bindSunVsmReceiverTextures()&&bindMeshDrawState(item)){
+            if(virtualShadows_.sunVsmColourResourcesCurrent(*this)&&dev_->setPipelineChecked(waterVsmPipe)&&
+               virtualShadows_.bindSunVsmReceiverTextures(*this)&&bindMeshDrawState(item)){
                 dev_->setVertexBuffer(item.mesh->vb);dev_->setIndexBuffer(item.mesh->ib);
                 encodedVirtual=dev_->drawIndexedChecked(drawCount,item.waterFirstIndex,0,1,true);
             }
@@ -85,9 +85,9 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
             dev_->setPipeline(blendPipe);boundBlendPipe=blendPipe;
             uploadFrameUniforms(false);sceneCapture_.ssrFrameSeed_=seed;
             if(encodedVirtual){
-                ++sunVsmLightingStats_.waterDraws;++drawCalls_;
+                ++virtualShadows_.sunVsmLightingStats_.waterDraws;++drawCalls_;
                 profile_.cameraMeshTriangles+=uint64_t(drawCount)/3;
-            }else ++sunVsmLightingStats_.pipelineFallbacks;
+            }else ++virtualShadows_.sunVsmLightingStats_.pipelineFallbacks;
         }
         bool lite=false;
         if(!encodedVirtual){
@@ -107,7 +107,7 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
         water_.packLiteRipples_=lite;
         drawItem(item,count);
         water_.packLiteRipples_=false;
-        if(sunVsmColourRequested_&&drawCalls_!=before)++sunVsmLightingStats_.conventionalWaterDraws;
+        if(virtualShadows_.sunVsmColourRequested_&&drawCalls_!=before)++virtualShadows_.sunVsmLightingStats_.conventionalWaterDraws;
         }
         if(drawCalls_!=before) {
             water_.nereidCaptureControlStats_.drawn+=sourceRanges;

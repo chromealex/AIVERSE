@@ -686,7 +686,7 @@ void Renderer3D::resolvePrisma() {
         markupReactiveRequest_={};
 #endif
         sceneDepthConsumer_={};resolvedDepthSource_={};
-        sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackPrepared_=false;
+        virtualShadows_.sunVsmSecondaryFeedback_.reset();virtualShadows_.sunVsmSecondaryFeedbackPrepared_=false;
         motion_.objectMotionStats_ = {};
         motion_.objectMotionStats_.reactiveCallbacksDropped =
             static_cast<uint32_t>(motion_.motionReactiveDraws_.size());
@@ -703,25 +703,25 @@ void Renderer3D::resolvePrisma() {
     const auto displayDepth=resolvedDepthSource_;
     post_ = nullptr;
     dev_->endPass();
-    if(sunVsmFeedbackPrepared_&&sunVsmReceiverFeedback_&&resolvedDepthSource_.valid()){
+    if(virtualShadows_.sunVsmFeedbackPrepared_&&virtualShadows_.sunVsmReceiverFeedback_&&resolvedDepthSource_.valid()){
         section("shadow.vsmReceiverFeedback");
-        sunVsmReceiverFeedback_->capture(resolvedDepthSource_,viewProj_,camPos_);
+        virtualShadows_.sunVsmReceiverFeedback_->capture(resolvedDepthSource_,viewProj_,camPos_);
         section("post.motion");
     }
-    if(sunVsmSecondaryFeedbackPrepared_&&sunVsmSecondaryFeedback_&&resolvedDepthSource_.valid()&&
-       sunVsmSecondaryFeedbackAudience_.layers==visibilityMask_){
+    if(virtualShadows_.sunVsmSecondaryFeedbackPrepared_&&virtualShadows_.sunVsmSecondaryFeedback_&&resolvedDepthSource_.valid()&&
+       virtualShadows_.sunVsmSecondaryFeedbackAudience_.layers==visibilityMask_){
         section("shadow.vsmSecondaryFeedback");
-        sunVsmSecondaryFeedback_->capture(resolvedDepthSource_,viewProj_,camPos_);
+        virtualShadows_.sunVsmSecondaryFeedback_->capture(resolvedDepthSource_,viewProj_,camPos_);
         section("post.motion");
     }
-    sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackPrepared_=false;
-    if(localVsmFeedbackPrepared_&&localVsmFeedback_&&resolvedDepthSource_.valid()){
+    virtualShadows_.sunVsmSecondaryFeedback_.reset();virtualShadows_.sunVsmSecondaryFeedbackPrepared_=false;
+    if(virtualShadows_.localVsmFeedbackPrepared_&&virtualShadows_.localVsmFeedback_&&resolvedDepthSource_.valid()){
         section("shadow.localVsmReceiverFeedback");
-        localVsmFeedback_->capture(resolvedDepthSource_,viewProj_);
+        virtualShadows_.localVsmFeedback_->capture(resolvedDepthSource_,viewProj_);
         section("post.motion");
     }
-    localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFeedbackEpoch_=0;
-    sunVsmFeedbackPrepared_=false;sunVsmFeedbackEpoch_=0;
+    virtualShadows_.localVsmFeedbackPrepared_=false;virtualShadows_.localVsmGroundPrepared_=false;virtualShadows_.localVsmFeedbackEpoch_=0;
+    virtualShadows_.sunVsmFeedbackPrepared_=false;virtualShadows_.sunVsmFeedbackEpoch_=0;
     auto depthConsumer=std::move(sceneDepthConsumer_);
     sceneDepthConsumer_={};
     if(depthConsumer&&resolvedDepthSource_.valid())depthConsumer(*dev_,resolvedDepthSource_,viewProj_,camPos_);

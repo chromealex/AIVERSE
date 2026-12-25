@@ -16,17 +16,17 @@ BakedQuality Renderer3D::defaultBakedQualityFor(const gfx::Device&, bool mobile)
     return mobile ? BakedQuality::Low : BakedQuality::High;
 }
 
-void Renderer3D::setBakedQuality(BakedQuality q) {
+void BakedLightingBinding::setQuality(Renderer3D& r, BakedQuality q) {
     if (q == bakedQuality_) return;
     bakedQuality_ = q;
-    if (!dev_) return;
+    if (!r.dev_) return;
     // AIVERSE_GIQ is baked into the shader variants
-    for (auto& [k, p] : modelPipes_) dev_->destroyPipeline(p);
-    for (auto& [k, s] : modelShaders_) if (s.shader.valid()) dev_->destroyShader(s.shader);
-    pendingModelPipes_.clear(); modelPipes_.clear(); modelShaders_.clear();
+    for (auto& [k, p] : r.modelPipes_) r.dev_->destroyPipeline(p);
+    for (auto& [k, s] : r.modelShaders_) if (s.shader.valid()) r.dev_->destroyShader(s.shader);
+    r.pendingModelPipes_.clear(); r.modelPipes_.clear(); r.modelShaders_.clear();
 }
 
-void Renderer3D::bakedItem(ModelItem& it, const ModelDraw& d, int node) {
+void BakedLightingBinding::assign(Renderer3D& r, ModelItem& it, const ModelDraw& d, int node) {
     it.gi = 0; it.lmPage = -1;
     if (bakedQuality_ == BakedQuality::Off || it.mat->shading == ShadingModel::Unlit) return;
     const auto& bsp=it.model->bspVisibility;
@@ -37,7 +37,7 @@ void Renderer3D::bakedItem(ModelItem& it, const ModelDraw& d, int node) {
             return;
         }
     }
-    if (!bakedActive()) return;
+    if (!r.bakedActive()) return;
     if (it.joints < 0 && !it.baked && it.morph < 0 && it.prim->lightmapUv && !it.model->path.empty()) {
         if (const auto* r = baked_->find(it.model->path, node, it.world)) {
             it.gi = 1; it.lmPage = int16_t(r->page);
@@ -58,44 +58,44 @@ float BakedLighting::daylightScale(const Lighting& l) const {
         linear(l.sunColor)*l.sunIntensity,normalize(l.sunDir).y));
 }
 
-void Renderer3D::bindBakedGI(const ModelItem& it) {
+void BakedLightingBinding::bind(Renderer3D& r, const ModelItem& it) {
     if (it.gi==1 && it.lmPage<=-2) {
         float gi[16]{};
         gi[7]=1.f; gi[11]=3.f; // Normalized RGB irradiance; direct sunlight is already baked.
-        dev_->setUniforms(4,gi,sizeof gi);
-        dev_->setTexture(7,it.model->images[size_t(-2-it.lmPage)].tex);
-        dev_->setTexture(8,white_);
+        r.dev_->setUniforms(4,gi,sizeof gi);
+        r.dev_->setTexture(7,it.model->images[size_t(-2-it.lmPage)].tex);
+        r.dev_->setTexture(8,r.white_);
         return;
     }
     float gi[16];
     baked_->giBlock(gi);
-    const float scale = baked_->daylightScale(lighting);
+    const float scale = baked_->daylightScale(r.lighting);
     if (it.gi == 1) {
         gi[3] = baked_->data().directional ? 1.f : 0.f;
         gi[7] *= scale;
     } else gi[7] = scale; // probes use linear coefficients, no RGBM decoding
-    dev_->setUniforms(4, gi, sizeof gi);
+    r.dev_->setUniforms(4, gi, sizeof gi);
     if (it.gi == 1) {
         const auto& pg = baked_->pages()[size_t(it.lmPage)];
-        dev_->setTexture(7, pg.lightmap);
-        dev_->setTexture(8, pg.mask.valid() ? pg.mask : white_);
+        r.dev_->setTexture(7, pg.lightmap);
+        r.dev_->setTexture(8, pg.mask.valid() ? pg.mask : r.white_);
     } else {
-        dev_->setTexture(8, baked_->probeTexture());
+        r.dev_->setTexture(8, baked_->probeTexture());
     }
 }
 
-void Renderer3D::bindBakedTerrain(int uniformSlot, int lightmapSlot, int maskSlot) {
+void BakedLightingBinding::bindTerrain(Renderer3D& r, int uniformSlot, int lightmapSlot, int maskSlot) {
     float b[12] = {};
-    if (bakedActive() && baked_->terrainBlock(b)) {
-        b[5] *= baked_->daylightScale(lighting);
+    if (r.bakedActive() && baked_->terrainBlock(b)) {
+        b[5] *= baked_->daylightScale(r.lighting);
         const auto& pg = baked_->pages()[size_t(baked_->data().terrain.page)];
-        dev_->setTexture(lightmapSlot, pg.lightmap);
-        dev_->setTexture(maskSlot, pg.mask.valid() ? pg.mask : white_);
+        r.dev_->setTexture(lightmapSlot, pg.lightmap);
+        r.dev_->setTexture(maskSlot, pg.mask.valid() ? pg.mask : r.white_);
     } else {
-        dev_->setTexture(lightmapSlot, black_);
-        dev_->setTexture(maskSlot, white_);
+        r.dev_->setTexture(lightmapSlot, r.black_);
+        r.dev_->setTexture(maskSlot, r.white_);
     }
-    dev_->setUniforms(uniformSlot, b, sizeof b);
+    r.dev_->setUniforms(uniformSlot, b, sizeof b);
 }
 
 } // namespace aiverse::render

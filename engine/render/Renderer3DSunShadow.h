@@ -33,6 +33,9 @@ public:
     void setLightViewProj(const mat4& value) { lightViewProj_ = value; }
     void setShadowExtent(float value) { shadowExtent_ = value; }
     void setShadowTexelWorld(float value) { shadowTexelWorld_ = value; }
+    bool hasShadowBounds() const { return hasShadowBounds_; }
+    bool hwShadowCompare() const { return hwShadowCompare_; }
+    float shadowNormalBiasTexels() const { return shadowNormalBiasTexels_; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

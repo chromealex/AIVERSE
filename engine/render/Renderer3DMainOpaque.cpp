@@ -200,14 +200,14 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     // Optional source construction outside the colour encoder; actual
     // native pipeline selection is checked in the encoder below.
     gfx::PipelineHandle& virtualLit=frame.virtualLit;
-    if(!capture&&sunVsmColourRequested_&&prepareSunVsmColour(mainPass,sw,sh))
-        virtualLit=sunVsmLitPipeline();
+    if(!capture&&virtualShadows_.sunVsmColourRequested_&&virtualShadows_.prepareSunVsmColour(*this, mainPass,sw,sh))
+        virtualLit=virtualShadows_.sunVsmLitPipeline(*this);
     // The original light map remains bound for every unsupported receiver.
     // The alternate shader evaluates ALL submitted lights, not a second
     // contribution added to the already accumulated map.
     LocalVsmSurfacePacket& surfaceLights=frame.surfaceLights;
     gfx::PipelineHandle& surfaceLit=frame.surfaceLit;
-    if(!capture&&legacyVirtualDirectAllowed&&localVsmSurfaceRequested_&&!localVsmLumaSources_&&localVsmCasterPages_&&post_&&post_->active()&&
+    if(!capture&&legacyVirtualDirectAllowed&&virtualShadows_.localVsmSurfaceRequested_&&!virtualShadows_.localVsmLumaSources_&&virtualShadows_.localVsmCasterPages_&&post_&&post_->active()&&
        geometryMainView_&&!auxiliaryModelPass_&&!probes_.probeBakePass_&&!sunShadow_.hwShadowCompare_&&
        !drawCallDebug_&&!studioDebugMode_&&!selectionOutline_.sceneSelectionOutline_&&!water_.rippleAtlasBinding_&&
        !surfaces_.surfaceGBufferRequested_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsSpecularGBuffer()&&
@@ -220,18 +220,18 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
            colour.sampleCount==1&&depth.sampleCount==1&&depth.format==gfx::PixelFormat::Depth&&
            colour.width==sw&&colour.height==sh&&depth.width==sw&&depth.height==sh&&
            (colour.format==gfx::PixelFormat::RGBA8||colour.format==gfx::PixelFormat::RGBA16F)&&
-           lights.buildLocalVsmSurfacePacket(*localVsmCasterPages_,surfaceLights)){
-            surfaceLit=sunVsmColourResourcesCurrent()?sunVsmLitPipeline(true):localVsmSurfaceLitPipeline();
+           lights.buildLocalVsmSurfacePacket(*virtualShadows_.localVsmCasterPages_,surfaceLights)){
+            surfaceLit=virtualShadows_.sunVsmColourResourcesCurrent(*this)?virtualShadows_.sunVsmLitPipeline(*this, true):virtualShadows_.localVsmSurfaceLitPipeline(*this);
             // Model admission depends on the packet, not on mesh shader success.
             if(surfaceLights.valid()){
-                localVsmSurfaceStats_.admitted=true;
-                localVsmSurfaceStats_.bindingFence=surfaceLights.fence;
-                localVsmSurfaceStats_.lights=size_t(surfaceLights.uniforms.info.x);
-                localVsmSurfaceStats_.mapLights=size_t(surfaceLights.uniforms.info.y);
+                virtualShadows_.localVsmSurfaceStats_.admitted=true;
+                virtualShadows_.localVsmSurfaceStats_.bindingFence=surfaceLights.fence;
+                virtualShadows_.localVsmSurfaceStats_.lights=size_t(surfaceLights.uniforms.info.x);
+                virtualShadows_.localVsmSurfaceStats_.mapLights=size_t(surfaceLights.uniforms.info.y);
             }
         }
     }
-    frame.surfaceLitCombined=sunVsmColourPass_;
+    frame.surfaceLitCombined=virtualShadows_.sunVsmColourPass_;
     if (!capture) dev_->beginPass(mainPass);
     dev_->setViewport({0, 0, sw, sh});
     if (lighting.skyDome) skyDome_.draw(*this, sw, sh);   // behind everything drawn next (no depth test or write)
@@ -338,10 +338,10 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         // Auxiliary capture and Hi-Z replays must not inherit it.
         struct ResetLocalSurface { const LocalVsmSurfacePacket*& packet;
             ~ResetLocalSurface(){packet=nullptr;}
-        } resetLocalSurface{localVsmSurfaceModelPacket_};
+        } resetLocalSurface{virtualShadows_.localVsmSurfaceModelPacket_};
         if(surfaceLights.valid()&&!gbufferPass&&
            !surfaces_.surfaceGBufferStatus_.requested&&!hiZPass)
-            localVsmSurfaceModelPacket_=&surfaceLights;
+            virtualShadows_.localVsmSurfaceModelPacket_=&surfaceLights;
         const char* prepassEnv=std::getenv("AIVERSE_DEPTH_PREPASS");
         const bool prepass=prepassEnv&&(prepassEnv[0]=='0'||prepassEnv[0]=='1')?prepassEnv[0]=='1':depthPrepassEnabled_;
         if(prepass&&geometryMainView_&&!auxiliaryModelPass_){
@@ -497,33 +497,33 @@ void Renderer3D::drawMainMeshItem(MainViewFrame& frame, const DrawItem& it, uint
     bool virtualReceiver=false,surfaceReceiver=false;
     // Untagged glossy puddles can also select the water branch in the
     // ordinary lit shader. Keep them on that established path.
-    const bool combinedSurface=sunVsmColourPass_;
+    const bool combinedSurface=virtualShadows_.sunVsmColourPass_;
     if(surfaceLit.valid()&&combinedSurface==surfaceLitCombined&&it.color.w>=.99f&&it.specular<.85f&&
        !(it.flags&(kDrawWaterSurface|kDrawNereidCascade|kDrawUnlit|kDrawNoReceiveShadow))&&
        surfaceLights.fence==dev_->gpuSubmissionFence()){
-        if(dev_->setPipelineChecked(surfaceLit)&&(!combinedSurface||bindSunVsmReceiverTextures())){
+        if(dev_->setPipelineChecked(surfaceLit)&&(!combinedSurface||virtualShadows_.bindSunVsmReceiverTextures(*this))){
             dev_->setUniforms(3,&surfaceLights.uniforms,sizeof(surfaceLights.uniforms));
             dev_->setTexture(localVsmSurfaceAtlasSlot(combinedSurface),surfaceLights.atlas);
             dev_->setTexture(localVsmSurfaceTableSlot(combinedSurface),surfaceLights.table);
             dev_->setTexture(localVsmSurfaceSpotSlot(combinedSurface),surfaceLights.spot);
             opaqueMeshPipe=surfaceLit;surfaceReceiver=true;virtualReceiver=combinedSurface;
-        }else ++localVsmSurfaceStats_.pipelineFallbacks;
+        }else ++virtualShadows_.localVsmSurfaceStats_.pipelineFallbacks;
     }
     if(surfaceLit.valid()&&!surfaceReceiver){
         dev_->setPipeline(litPipe_);opaqueMeshPipe=litPipe_;
     }
     // The transparent path later owns its own blend pipeline. Never
     // change it here, and keep water/no-receive/unlit on the legacy PSO.
-    if(!surfaceReceiver&&sunVsmColourPass_&&it.color.w>=.99f){
+    if(!surfaceReceiver&&virtualShadows_.sunVsmColourPass_&&it.color.w>=.99f){
         const bool wants=!(it.flags&(kDrawWaterSurface|kDrawNereidCascade|kDrawUnlit|kDrawNoReceiveShadow));
-        if(wants&&virtualLit.valid()&&sunVsmColourResourcesCurrent()){
+        if(wants&&virtualLit.valid()&&virtualShadows_.sunVsmColourResourcesCurrent(*this)){
             if(opaqueMeshPipe==virtualLit||dev_->setPipelineChecked(virtualLit)){
-                virtualReceiver=bindSunVsmReceiverTextures();
+                virtualReceiver=virtualShadows_.bindSunVsmReceiverTextures(*this);
                 if(virtualReceiver)opaqueMeshPipe=virtualLit;
             }
         }
         if(!virtualReceiver){
-            if(wants)++sunVsmLightingStats_.pipelineFallbacks;
+            if(wants)++virtualShadows_.sunVsmLightingStats_.pipelineFallbacks;
             // A failed checked bind may have changed native state even
             // though it returned false; always restore the ordinary PSO.
             dev_->setPipeline(litPipe_);opaqueMeshPipe=litPipe_;
@@ -536,12 +536,12 @@ void Renderer3D::drawMainMeshItem(MainViewFrame& frame, const DrawItem& it, uint
         (it.waterIndexCount?it.waterIndexCount:it.mesh->indexCount);
     if(surfaceReceiver){
         if(dev_->drawIndexedChecked(drawCount,it.waterFirstIndex,0,1,true)){
-            ++localVsmSurfaceStats_.meshDraws;
-            if(virtualReceiver)++localVsmSurfaceStats_.combinedMeshDraws;
+            ++virtualShadows_.localVsmSurfaceStats_.meshDraws;
+            if(virtualReceiver)++virtualShadows_.localVsmSurfaceStats_.combinedMeshDraws;
         }else{
             if(!dev_->gpuHealthy())return;
-            ++localVsmSurfaceStats_.pipelineFallbacks;
-            if(virtualReceiver)++sunVsmLightingStats_.pipelineFallbacks;
+            ++virtualShadows_.localVsmSurfaceStats_.pipelineFallbacks;
+            if(virtualReceiver)++virtualShadows_.sunVsmLightingStats_.pipelineFallbacks;
             surfaceReceiver=false;virtualReceiver=false;opaqueMeshPipe=litPipe_;
             if(!dev_->setPipelineChecked(litPipe_))return;
             dev_->drawIndexed(drawCount,it.waterFirstIndex);
@@ -551,15 +551,15 @@ void Renderer3D::drawMainMeshItem(MainViewFrame& frame, const DrawItem& it, uint
             // Native checked draw refuses before encoding on a healthy
             // device. Do not retry after device loss.
             if(!dev_->gpuHealthy())return;
-            ++sunVsmLightingStats_.pipelineFallbacks;
+            ++virtualShadows_.sunVsmLightingStats_.pipelineFallbacks;
             virtualReceiver=false;opaqueMeshPipe=litPipe_;
             if(!dev_->setPipelineChecked(litPipe_))return;
             dev_->drawIndexed(drawCount,it.waterFirstIndex);
         }
     }else dev_->drawIndexed(drawCount,it.waterFirstIndex);
-    if(sunVsmColourPass_&&it.color.w>=.99f){
-        if(virtualReceiver)++sunVsmLightingStats_.meshDraws;
-        else ++sunVsmLightingStats_.conventionalMeshDraws;
+    if(virtualShadows_.sunVsmColourPass_&&it.color.w>=.99f){
+        if(virtualReceiver)++virtualShadows_.sunVsmLightingStats_.meshDraws;
+        else ++virtualShadows_.sunVsmLightingStats_.conventionalMeshDraws;
     }
     if(macroSelectedCommands_.active()&&it.color.w>=.99f){
         macro::SelectedOpaqueCommand cmd;

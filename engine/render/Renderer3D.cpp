@@ -30,7 +30,7 @@ using renderer3d_detail::DrawUniforms;
 void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // The primary roster is sealed against later auxiliary-pass submissions.
     closeSunVsmColour();
-    sunVsmCasterCollecting_=false;
+    virtualShadows_.sunVsmCasterCollecting_=false;
     aoGeometry_.automaticAoCaptureAllowed_=false;
     renderSections_.clear(); sectionName_ = nullptr;
     water_.nereidCaptureControlStats_={};
@@ -44,45 +44,45 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Synchronize persistent scene staging before any rendering passes.
     // Model shader bindings and GPU culling remain on the legacy path.
     section("scene.prepare");
-    if(sunVsmFeedbackEpoch_ && !sunVsmBorrowRequested_&&!sunVsmAudienceChanged_&&sunVsmAudience_.unrestricted()&&
-       sunVsmAudience_.layers==visibilityMask_&&geometryMainView_ && (sunShadow_.hasShadowBounds_||sunVsmSourceBounds_.set) &&
+    if(virtualShadows_.sunVsmFeedbackEpoch_ && !virtualShadows_.sunVsmBorrowRequested_&&!virtualShadows_.sunVsmAudienceChanged_&&virtualShadows_.sunVsmAudience_.unrestricted()&&
+       virtualShadows_.sunVsmAudience_.layers==visibilityMask_&&geometryMainView_ && (sunShadow_.hasShadowBounds_||virtualShadows_.sunVsmSourceBounds_.set) &&
        sunShadow_.quality_==ShadowQuality::High && post && post->active() &&
        dev_->supportsPersistentDepthAtlas()) {
-        if(!sunVsmReceiverFeedback_) {
-            sunVsmReceiverFeedback_=std::make_shared<SunShadowReceiverFeedback>();
-            sunVsmReceiverFeedback_->initialize(*dev_);
+        if(!virtualShadows_.sunVsmReceiverFeedback_) {
+            virtualShadows_.sunVsmReceiverFeedback_=std::make_shared<SunShadowReceiverFeedback>();
+            virtualShadows_.sunVsmReceiverFeedback_->initialize(*dev_);
         }
-        const auto source=sunVsmSourceBounds_.set?sunVsmSourceBounds_:shadowBoundsState();
-        sunVsmFeedbackPrepared_=sunVsmReceiverFeedback_->prepare(lighting.sunDir,
-            {source.lo,source.hi},cam_.target,sunVsmFeedbackEpoch_,sunVsmAudience_);
+        const auto source=virtualShadows_.sunVsmSourceBounds_.set?virtualShadows_.sunVsmSourceBounds_:shadowBoundsState();
+        virtualShadows_.sunVsmFeedbackPrepared_=virtualShadows_.sunVsmReceiverFeedback_->prepare(lighting.sunDir,
+            {source.lo,source.hi},cam_.target,virtualShadows_.sunVsmFeedbackEpoch_,virtualShadows_.sunVsmAudience_);
     }
-    sunVsmSecondaryFeedbackPrepared_=false;
-    if(sunVsmSecondaryFeedback_&&sunVsmSecondaryFeedbackEpoch_&&!sunVsmCasterRequested_&&
-       !sunVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
-       sunVsmSecondaryFeedbackAudience_.layers==visibilityMask_&&
+    virtualShadows_.sunVsmSecondaryFeedbackPrepared_=false;
+    if(virtualShadows_.sunVsmSecondaryFeedback_&&virtualShadows_.sunVsmSecondaryFeedbackEpoch_&&!virtualShadows_.sunVsmCasterRequested_&&
+       !virtualShadows_.sunVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
+       virtualShadows_.sunVsmSecondaryFeedbackAudience_.layers==visibilityMask_&&
        post&&post->active()&&dev_->gpuHealthy()){
-        const auto& b=sunVsmSecondaryFeedbackBounds_;
-        sunVsmSecondaryFeedbackPrepared_=sunVsmSecondaryFeedback_->prepare(lighting.sunDir,
-            {b.lo,b.hi},cam_.target,sunVsmSecondaryFeedbackEpoch_,sunVsmSecondaryFeedbackAudience_);
+        const auto& b=virtualShadows_.sunVsmSecondaryFeedbackBounds_;
+        virtualShadows_.sunVsmSecondaryFeedbackPrepared_=virtualShadows_.sunVsmSecondaryFeedback_->prepare(lighting.sunDir,
+            {b.lo,b.hi},cam_.target,virtualShadows_.sunVsmSecondaryFeedbackEpoch_,virtualShadows_.sunVsmSecondaryFeedbackAudience_);
     }
-    const bool legacyGround=localVsmCasterRequested_&&!localVsmLumaSources_&&!localVsmSurfaceRequested_;
+    const bool legacyGround=virtualShadows_.localVsmCasterRequested_&&!virtualShadows_.localVsmLumaSources_&&!virtualShadows_.localVsmSurfaceRequested_;
     const bool legacyVirtualDirectAllowed=!post||!post->active()||post->allowsLegacyLocalVsmDirect();
-    const bool localOwnerAllowed=localVsmLumaSources_?lights.count()==0:legacyVirtualDirectAllowed;
-    if(localOwnerAllowed&&localVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
-       (localVsmLumaSources_||lights.quality()==LightQuality::High)&&(legacyGround||(post&&post->active()))&&
-       (!localVsmSurfaceRequested_||(lights.count()<=kLocalVsmSurfaceLights&&!lights.staticPointLightsActive()))&&
+    const bool localOwnerAllowed=virtualShadows_.localVsmLumaSources_?lights.count()==0:legacyVirtualDirectAllowed;
+    if(localOwnerAllowed&&virtualShadows_.localVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
+       (virtualShadows_.localVsmLumaSources_||lights.quality()==LightQuality::High)&&(legacyGround||(post&&post->active()))&&
+       (!virtualShadows_.localVsmSurfaceRequested_||(lights.count()<=kLocalVsmSurfaceLights&&!lights.staticPointLightsActive()))&&
        dev_->supportsPersistentDepthAtlas()){
-        if(!localVsmRegistry_)localVsmRegistry_=std::make_shared<VirtualShadowLightRegistry>();
-        const bool registered=localVsmLumaSources_?
-            localVsmRegistry_->prepare(*localVsmLumaSources_,cam_.target,localVsmFeedbackEpoch_,localVsmFaceBudget_):
-            localVsmRegistry_->prepare(lights.submittedLights(),cam_.target,localVsmFeedbackEpoch_,localVsmFaceBudget_);
-        if(registered&&legacyGround)localVsmGroundPrepared_=true;
+        if(!virtualShadows_.localVsmRegistry_)virtualShadows_.localVsmRegistry_=std::make_shared<VirtualShadowLightRegistry>();
+        const bool registered=virtualShadows_.localVsmLumaSources_?
+            virtualShadows_.localVsmRegistry_->prepare(*virtualShadows_.localVsmLumaSources_,cam_.target,virtualShadows_.localVsmFeedbackEpoch_,virtualShadows_.localVsmFaceBudget_):
+            virtualShadows_.localVsmRegistry_->prepare(lights.submittedLights(),cam_.target,virtualShadows_.localVsmFeedbackEpoch_,virtualShadows_.localVsmFaceBudget_);
+        if(registered&&legacyGround)virtualShadows_.localVsmGroundPrepared_=true;
         else if(registered){
-            if(!localVsmFeedback_){
-                localVsmFeedback_=std::make_shared<LocalShadowReceiverFeedback>();
-                localVsmFeedback_->initialize(*dev_);
+            if(!virtualShadows_.localVsmFeedback_){
+                virtualShadows_.localVsmFeedback_=std::make_shared<LocalShadowReceiverFeedback>();
+                virtualShadows_.localVsmFeedback_->initialize(*dev_);
             }
-            localVsmFeedbackPrepared_=localVsmFeedback_->prepare(localVsmRegistry_->projections());
+            virtualShadows_.localVsmFeedbackPrepared_=virtualShadows_.localVsmFeedback_->prepare(virtualShadows_.localVsmRegistry_->projections());
         }
     }
     syncPersistentModels();
@@ -114,9 +114,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     sunShadow_.render(*this);   // Renderer3DShadows.cpp
     section("shadow.sunFar");
     sunShadow_.renderFar(*this);
-    if(sunVsmCasterPages_){
+    if(virtualShadows_.sunVsmCasterPages_){
         section("shadow.vsmPages");
-        renderSunVsmCasterPages();
+        virtualShadows_.renderSunVsmCasterPages(*this);
     }
 
     if(post&&post->active())post->acceptLocalVsmShadowPacket(*this);
@@ -126,8 +126,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Legacy direct light owner only. Luma's maps belong to its own
     // sidecar and must not also attenuate or duplicate legacy sources.
     lights.clearLocalVsmLightMap();
-    if(legacyVirtualDirectAllowed&&localVsmCasterPages_&&!localVsmLumaSources_&&!localVsmSurfaceRequested_&&geometryMainView_&&!auxiliaryModelPass_)
-        lights.acceptLocalVsmLightMap(*localVsmCasterPages_);
+    if(legacyVirtualDirectAllowed&&virtualShadows_.localVsmCasterPages_&&!virtualShadows_.localVsmLumaSources_&&!virtualShadows_.localVsmSurfaceRequested_&&geometryMainView_&&!auxiliaryModelPass_)
+        lights.acceptLocalVsmLightMap(*virtualShadows_.localVsmCasterPages_);
     lights.renderMap();
     section("vt.feedback");
 
@@ -137,23 +137,23 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Skip when an asynchronous readback is outstanding; streaming
     // completion/pumping is owned by the application frame coordinator.
     const bool feedbackProducerConfigured =
-        (feedbackMeshPipeline_.valid() && feedbackMeshBinder_) ||
-        (feedbackModelPipeline_.valid() && feedbackModelBinder_) ||
-        (feedbackMaskedModelPipeline_.valid() && feedbackMaskedModelBinder_) ||
-        (feedbackLodModelPipeline_.valid() && feedbackLodModelBinder_) ||
-        (feedbackMaskedLodModelPipeline_.valid() && feedbackMaskedLodModelBinder_) ||
-        feedbackDeformedModelDraw_ || !customFeedback_.empty();
-    if (feedbackScheduler_) {
+        (feedback_.feedbackMeshPipeline_.valid() && feedback_.feedbackMeshBinder_) ||
+        (feedback_.feedbackModelPipeline_.valid() && feedback_.feedbackModelBinder_) ||
+        (feedback_.feedbackMaskedModelPipeline_.valid() && feedback_.feedbackMaskedModelBinder_) ||
+        (feedback_.feedbackLodModelPipeline_.valid() && feedback_.feedbackLodModelBinder_) ||
+        (feedback_.feedbackMaskedLodModelPipeline_.valid() && feedback_.feedbackMaskedLodModelBinder_) ||
+        feedback_.feedbackDeformedModelDraw_ || !feedback_.customFeedback_.empty();
+    if (feedback_.feedbackScheduler_) {
         // A multi-domain coordinator owns its individual feedback passes,
         // filters model page IDs by domain, and routes readback only to the
         // matching streamer. Never submit the legacy single pass as well.
-        feedbackScheduler_(*this);
-    } else if (feedbackPass_ && feedbackPass_->ready() &&
-               !feedbackPass_->pending() && !feedbackPass_->readyToSubmit() &&
+        feedback_.feedbackScheduler_(*this);
+    } else if (feedback_.feedbackPass_ && feedback_.feedbackPass_->ready() &&
+               !feedback_.feedbackPass_->pending() && !feedback_.feedbackPass_->readyToSubmit() &&
                feedbackProducerConfigured) {
-        renderVirtualTextureFeedback(*feedbackPass_,
-                                     feedbackMeshPipeline_,
-                                     feedbackMeshBinder_);
+        renderVirtualTextureFeedback(*feedback_.feedbackPass_,
+                                     feedback_.feedbackMeshPipeline_,
+                                     feedback_.feedbackMeshBinder_);
     }
 
     // ---- main pass (left open for the caller's UI; with a post hook: the hook's scene target)

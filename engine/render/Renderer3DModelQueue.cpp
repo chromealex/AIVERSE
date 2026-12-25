@@ -91,14 +91,14 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     if(d.model&&d.model->vb.valid()&&!d.model->nodes.empty()&&
        (d.layers&visibilityMask_)&&applyWindRig(d,captureVsm))return;
     // Capture before LOD/camera/shadow culling or packet-cache reuse.
-    if(captureVsm&&sunVsmCasterCollecting_)captureSunVsmModel(d);
+    if(captureVsm&&virtualShadows_.sunVsmCasterCollecting_)virtualShadows_.captureSunVsmModel(*this, d);
     ProfileTimer timer(profiling_?&profile_.submitMs:nullptr);
     const Model* m = d.model;
     if (!m || !m->vb.valid() || m->nodes.empty()) return;
     if(d.nodeMask&&(d.nodeMask->size()!=m->nodes.size()||d.persistentId||d.staticCache||(d.flags&kDrawStatic)))return;
     if ((d.layers & visibilityMask_) == 0) return;
     if(modelPacketTap_){
-        if(!captureVsm&&sunVsmCasterCollecting_){
+        if(!captureVsm&&virtualShadows_.sunVsmCasterCollecting_){
             auto packet=d;packet.cameraSceneGeometryPacket=true;modelPacketTap_(packet);
         }else modelPacketTap_(d);
     }
@@ -122,12 +122,12 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
         modelError_="model vertex override: unsupported backend, extent or draw route";
         return;
     }
-    const bool certifiedVsmStream=customVertexStream&&sunVsmCasterCollecting_&&
+    const bool certifiedVsmStream=customVertexStream&&virtualShadows_.sunVsmCasterCollecting_&&
         sunVsmCertifiedPredeformed(*dev_,d);
-    const bool certifiedVsmWind=sunVsmCasterCollecting_&&
+    const bool certifiedVsmWind=virtualShadows_.sunVsmCasterCollecting_&&
         windDebugView_==wind::WindDebugView::Off&&sunVsmCertifiedShaderAnimation(d,true);
     const bool certifiedVsmImpostor=certifiedVsmWind&&sunVsmCertifiedImpostor(d);
-    const bool certifiedVsmAnimation=sunVsmCasterCollecting_&&
+    const bool certifiedVsmAnimation=virtualShadows_.sunVsmCasterCollecting_&&
         (sunVsmCertifiedShaderAnimation(d,false,certifiedVsmStream)||certifiedVsmWind);
     // Same admitted source for ray tracing, before camera/shadow culling.
     if(rayTracing_.rtScene_)rayTracing_.collectModel(*this, d,customVertexStream);
@@ -923,7 +923,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             float3 wc = it.world.transformPoint((p.boundsMin + p.boundsMax) * 0.5f);
             // sort distance: ortho cameras along the view direction (Unity's TransparencySortMode.Default), else from the eye
             it.depth = cam_.ortho ? dot(wc - camPos_, normalize(cam_.target - camPos_)) : length(wc - camPos_);
-            bakedItem(it, d, n);
+            bakedGi_.assign(*this, it, d, n);
             // Main branch ShaderGraph vertex params reuse Inst.anim only
             // when not overwritten by baked clips, morphs or lightmaps.
             if(d.useVertexParameters && it.joints<0 && !it.baked &&

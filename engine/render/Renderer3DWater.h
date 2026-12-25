@@ -41,6 +41,7 @@ public:
     bool prepareDualReflectionPipeline(Renderer3D& r, gfx::PixelFormat format);
     void resolveMobilePrograms(Renderer3D& r, gfx::PixelFormat format);
     const bool& rangeCullingEnabled() const { return nereidRangeCullingEnabled_; }
+    bool rippleAtlasBinding() const { return rippleAtlasBinding_; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

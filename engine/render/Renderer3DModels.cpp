@@ -317,21 +317,21 @@ bool Renderer3D::macroSlabCandidate(const ModelItem& it)const {
     return !resolveModelVirtualTexture(*it.model,*it.mat,vt);
 }
 
-bool Renderer3D::localVsmSurfaceModelCurrent()const{
+bool VirtualShadowPass::localVsmSurfaceModelCurrent(const Renderer3D& r)const{
     const auto* p=localVsmSurfaceModelPacket_;
-    return p&&p->valid()&&dev_&&dev_->gpuHealthy()&&
-        p->fence==dev_->gpuSubmissionFence()&&geometryMainView_&&!auxiliaryModelPass_&&
-        !lumaMaterialCapture_&&!lumaSurfaceCapture_&&
-        !surfaces_.surfaceGBufferPass_&&!surfaces_.specularGBufferPass_&&!surfaces_.aoReplayExecuting_;
+    return p&&p->valid()&&r.dev_&&r.dev_->gpuHealthy()&&
+        p->fence==r.dev_->gpuSubmissionFence()&&r.geometryMainView_&&!r.auxiliaryModelPass_&&
+        !r.lumaMaterialCapture_&&!r.lumaSurfaceCapture_&&
+        !r.surfaces_.surfaceGBufferPass()&&!r.surfaces_.specularGBufferPass()&&!r.surfaces_.aoReplayExecuting();
 }
-bool Renderer3D::bindLocalVsmSurfaceModel(bool combined){
-    if(!localVsmSurfaceModelCurrent()||!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),combined))return false;
+bool VirtualShadowPass::bindLocalVsmSurfaceModel(Renderer3D& r, bool combined){
+    if(!localVsmSurfaceModelCurrent(r)||!localVsmSurfaceSlotsFit(r.dev_->maxFragmentTextureSlots(),combined))return false;
     const auto& p=*localVsmSurfaceModelPacket_;
-    dev_->setUniforms(kLocalVsmModelUniformSlot,&p.uniforms,sizeof(p.uniforms));
-    dev_->setTexture(localVsmSurfaceAtlasSlot(combined),p.atlas);
-    dev_->setTexture(localVsmSurfaceTableSlot(combined),p.table);
-    dev_->setTexture(localVsmSurfaceSpotSlot(combined),p.spot);
-    return dev_->gpuHealthy();
+    r.dev_->setUniforms(kLocalVsmModelUniformSlot,&p.uniforms,sizeof(p.uniforms));
+    r.dev_->setTexture(localVsmSurfaceAtlasSlot(combined),p.atlas);
+    r.dev_->setTexture(localVsmSurfaceTableSlot(combined),p.table);
+    r.dev_->setTexture(localVsmSurfaceSpotSlot(combined),p.spot);
+    return r.dev_->gpuHealthy();
 }
 
 gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bool instanced,
@@ -557,10 +557,10 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         !dynamicGi&&!availableVirtual&&!environment&&!skinned&&!baked&&!morph&&
         !it.vertexOverride.valid();
     const bool vsmGeometry=(it.rigid&&!it.vertexOverride.valid())||vsmStream||vsmShaderPose||vsmWind;
-    const bool vsmMask=mask&&sunVsmAlphaEpoch_&&(vsmStream||vsmShaderPose||vsmWind)&&
+    const bool vsmMask=mask&&virtualShadows_.sunVsmAlphaEpoch_&&(vsmStream||vsmShaderPose||vsmWind)&&
         sunVsmEquivalentCutout(*it.mat)&&(!instanced||vsmWind||(vsmShaderPose&&baked&&!morph));
     // Reject unqualified source variants.
-    if(sunVsmReceiver&&(phase!=1||!sunVsmColourResourcesCurrent()||gpuInstances||instancePalette||
+    if(sunVsmReceiver&&(phase!=1||!virtualShadows_.sunVsmColourResourcesCurrent(*this)||gpuInstances||instancePalette||
        tileReplay||checkedMacro||surfaceRay||(mask&&!vsmMask)||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||
        !vsmGeometry||(it.displacedVertexSource&&!vsmWind)||it.gpuIndexed.valid()||
        it.gpuLodAvailable||(it.mat->shaderGraph&&!vsmWind)||materialPalette||materialCapture||gbufferMrt||
@@ -568,7 +568,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        macroSlab||particleSide||it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||
        it.mat->shading!=ShadingModel::Pbr||
        usedTextureSlots>kSunVsmAtlasSlot||probeSlot>=kSunVsmAtlasSlot))return {};
-    if(localSurfaceReceiver&&(!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),sunVsmReceiver)||phase!=1||!localVsmSurfaceModelCurrent()||
+    if(localSurfaceReceiver&&(!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),sunVsmReceiver)||phase!=1||!virtualShadows_.localVsmSurfaceModelCurrent(*this)||
        (instanced&&!vsmWind&&!(vsmShaderPose&&baked&&!morph))||
        gpuInstances||instancePalette||tileReplay||checkedMacro||surfaceRay||
        (mask&&!vsmMask)||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||!vsmGeometry||
@@ -610,7 +610,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         ?(particleSide==2?uint8_t(particleOwner_.surface.appearance.keys[3]):nativeLayout):0;
     const uint16_t particleLayouts=uint16_t(nativeLayout)|(uint16_t(ownerLayout)<<8);
     const bool singleCompare = !shadow && !opaqueUnlit && mobileSingleCompare();
-    const bool splitSunVsm=sunVsmReceiver&&sunVsmSplitRequested_;
+    const bool splitSunVsm=sunVsmReceiver&&virtualShadows_.sunVsmSplitRequested_;
     const ModelShaderKey skey{shaderKey, selectedGraph, gfx::BlendMode::Opaque, gbufferKey, subsurface, macroAppearance,tilePass,macroSlab,particleSide,particleOwnerMode,sediment,particleLayouts,surfaceRay,singleCompare,sunVsmReceiver,splitSunVsm,localSurfaceReceiver};
     const auto blendMode=particleSide==2?gfx::BlendMode::Alpha:blend ? (outline ? gfx::BlendMode::Alpha :
         alphaBlended(it.mat->alpha) ? materialBlendMode(it.mat->alpha) : gfx::BlendMode::Alpha) : gfx::BlendMode::Opaque;
@@ -689,7 +689,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             defs += "#define DYNAMIC_GI_BUFFER "+std::to_string((vtSampling||macroGi)?8:7)+"\n";
             defs += std::string("#define DYNAMIC_GI_UNIFORM U")+((vtSampling||macroGi)?"7":"6")+"\n";
         }
-        if (lightmap || probes) defs += "#define AIVERSE_GIQ " + std::to_string(bakedQuality_ == BakedQuality::Low ? 1 : 2) + "\n";
+        if (lightmap || probes) defs += "#define AIVERSE_GIQ " + std::to_string(bakedGi_.bakedQuality_ == BakedQuality::Low ? 1 : 2) + "\n";
         defs += "#define AIVERSE_Q " + std::to_string(int(matQuality_)) + "\n";
         std::string vs = defs + (shadow ? shaders::kModelShadowVS : shaders::kModelVS);
         std::string fs = defs + (probeSlot >= 0 ? reflection_probe::glslAtlasDeclaration(probeSlot) : std::string()) +

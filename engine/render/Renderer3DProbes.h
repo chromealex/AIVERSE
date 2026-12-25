@@ -36,6 +36,7 @@ public:
     int modelSlot(const Renderer3D& r, int usedSlots, bool giPhase, bool shadow, bool materialCapture) const;
     const gfx::TextureHandle& atlas() const { return probeAtlas_; }
     const auto& uniforms() const { return probeUniforms_; }
+    bool probeBakePass() const { return probeBakePass_; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

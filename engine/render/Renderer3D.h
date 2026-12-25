@@ -77,6 +77,9 @@
 #include "RenderDeviceLifetime.h"
 #include "GpuProgramRetirement.h"
 #include "WindRigShader.h"
+#include "Renderer3DVirtualShadows.h"
+#include "Renderer3DFeedback.h"
+#include "Renderer3DBaked.h"
 #include "Renderer3DTrace.h"
 #include "Renderer3DSunShadow.h"
 #include "Renderer3DWater.h"
@@ -186,69 +189,59 @@ public:
     // primary view with explicit scene shadow bounds and resolved PRISMA depth.
     // The host's nonzero epoch distinguishes scene replacement. Does not
     // activate virtual shading, allocate a depth atlas or certify casters.
-    void requestSunVsmReceiverFeedback(uint64_t worldEpoch) { sunVsmFeedbackEpoch_=worldEpoch; }
+    void requestSunVsmReceiverFeedback(uint64_t worldEpoch) { virtualShadows_.sunVsmFeedbackEpoch_=worldEpoch; }
     // Set before opening a VSM request; the current reference route only
     // admits unrestricted audiences. Feedback and pages remain per view.
-    bool setSunVsmAudience(const SunVsmAudience&);
-    const SunVsmAudience& sunVsmAudience()const noexcept{return sunVsmAudience_;}
+    bool setSunVsmAudience(const SunVsmAudience& value) { return virtualShadows_.setSunVsmAudience(*this, value); }
+    const SunVsmAudience& sunVsmAudience()const noexcept{return virtualShadows_.sunVsmAudience_;}
     // Publish only an admitted primary binding. The host token identifies
     // its exact immutable presentation/source cohort, not a camera counter.
-    std::weak_ptr<const SunVsmPagePublication> publishSunVsmForViews(uint64_t ownerPublication);
+    std::weak_ptr<const SunVsmPagePublication> publishSunVsmForViews(uint64_t ownerPublication) { return virtualShadows_.publishSunVsmForViews(*this, ownerPublication); }
     // Caller certifies that the consumer submits the very same complete
     // caster cohort (including omitted regions). Receiver-only, no writes.
-    bool requestBorrowedSunVsmLighting(std::weak_ptr<const SunVsmPagePublication>,
-        const SunVsmAudience&,uint64_t ownerPublication,uint64_t worldEpoch);
+    bool requestBorrowedSunVsmLighting(std::weak_ptr<const SunVsmPagePublication> value0, const SunVsmAudience& value1, uint64_t ownerPublication, uint64_t worldEpoch) { return virtualShadows_.requestBorrowedSunVsmLighting(*this, std::move(value0), value1, ownerPublication, worldEpoch); }
     // Same renderer/fence only. Host certifies complete replay submission;
     // renderer independently captures and compares exact caster identities.
-    bool requestCheckedBorrowedSunVsmLighting(std::weak_ptr<const SunVsmPagePublication>,
-        const SunVsmAudience&,uint64_t ownerPublication,uint64_t worldEpoch,uint64_t alphaEpoch=0);
+    bool requestCheckedBorrowedSunVsmLighting(std::weak_ptr<const SunVsmPagePublication> value0, const SunVsmAudience& value1, uint64_t ownerPublication, uint64_t worldEpoch, uint64_t alphaEpoch=0) { return virtualShadows_.requestCheckedBorrowedSunVsmLighting(*this, std::move(value0), value1, ownerPublication, worldEpoch, alphaEpoch); }
     // Optional bounded, immutable copy of host-collected secondary demand.
     // Set after primary caster request and before submitting geometry.
-    bool setSunVsmSecondaryDemand(const SunVsmSecondaryDemand&);
+    bool setSunVsmSecondaryDemand(const SunVsmSecondaryDemand& value) { return virtualShadows_.setSunVsmSecondaryDemand(*this, value); }
     // Independent, receiver-only producer owned by the camera host. Does
     // not certify casters, borrow pages or alter the primary feedback owner.
-    bool requestSecondarySunVsmFeedback(std::shared_ptr<SunShadowReceiverFeedback>,
-        const SunVsmAudience&,const SunVsmWorldBounds&,uint64_t worldEpoch);
-    const SunShadowReceiverFeedback* sunVsmReceiverFeedback() const { return sunVsmReceiverFeedback_.get(); }
+    bool requestSecondarySunVsmFeedback(std::shared_ptr<SunShadowReceiverFeedback> value0, const SunVsmAudience& value1, const SunVsmWorldBounds& value2, uint64_t worldEpoch) { return virtualShadows_.requestSecondarySunVsmFeedback(*this, std::move(value0), value1, value2, worldEpoch); }
+    const SunShadowReceiverFeedback* sunVsmReceiverFeedback() const { return virtualShadows_.sunVsmReceiverFeedback_.get(); }
     // Explicit primary-view local VSM discovery. Actual submitted opt-in
     // lights are registered automatically at render; conventional lighting
     // is unchanged until the local depth/receiver consumer is admitted.
     void requestLocalVsmReceiverFeedback(uint64_t worldEpoch,size_t faceBudget=16){
-        localVsmFeedbackEpoch_=worldEpoch;localVsmFaceBudget_=std::min(faceBudget,size_t(16));
+        virtualShadows_.localVsmFeedbackEpoch_=worldEpoch;virtualShadows_.localVsmFaceBudget_=std::min(faceBudget,size_t(16));
     }
-    const VirtualShadowLightRegistry* localVsmLightRegistry()const{return localVsmRegistry_.get();}
-    const LocalShadowReceiverFeedback* localVsmReceiverFeedback()const{return localVsmFeedback_.get();}
+    const VirtualShadowLightRegistry* localVsmLightRegistry()const{return virtualShadows_.localVsmRegistry_.get();}
+    const LocalShadowReceiverFeedback* localVsmReceiverFeedback()const{return virtualShadows_.localVsmFeedback_.get();}
     // Opt in before scene draws. If directional VSM is also desired, request
     // it first with the same world/alpha epoch and total page-job budget.
     // Configure before either caster owner is created. Includes capacity
     // reserved for both directional domains, even if split is inactive.
-    bool configureVirtualShadowPagePools(int totalPages,int directionalPerDomain,int localPages);
+    bool configureVirtualShadowPagePools(int totalPages,int directionalPerDomain,int localPages) { return virtualShadows_.configureVirtualShadowPagePools(totalPages, directionalPerDomain, localPages); }
     bool requestLocalVsmCasterPages(uint64_t worldEpoch,uint64_t alphaEpoch=0,
-        size_t faceBudget=16,int totalPageJobs=kSunVsmMaxPageJobs);
+        size_t faceBudget=16,int totalPageJobs=kSunVsmMaxPageJobs) { return virtualShadows_.requestLocalVsmCasterPages(*this, worldEpoch, alphaEpoch, faceBudget, totalPageJobs); }
     // Explicit alternative full 3D direct-light route for opaque Mesh
     // and qualified ordinary rigid PBR ModelDraw receivers. At most eight submitted lights; other materials keep the
     // ordinary light map. Requires active post depth feedback. Request sun
     // lighting first for the combined route (32 fragment texture slots).
     bool requestLocalVsmSurfaceLighting(uint64_t worldEpoch,uint64_t alphaEpoch=0,
-        size_t faceBudget=16,int totalPageJobs=kSunVsmMaxPageJobs);
-    struct LocalVsmSurfaceStats{
-        bool requested=false,admitted=false;
-        uint64_t bindingFence=0,meshDraws=0,pipelineFallbacks=0;
-        uint64_t modelDraws=0,combinedMeshDraws=0,combinedModelDraws=0;
-        uint64_t dynamicGiModelDraws=0,environmentModelDraws=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0,windModelDraws=0;
-        uint64_t animatedInstancedDraws=0,animatedInstanceMembers=0;
-        size_t lights=0,mapLights=0;
-    };
-    const LocalVsmSurfaceStats& localVsmSurfaceStats()const{return localVsmSurfaceStats_;}
+        size_t faceBudget=16,int totalPageJobs=kSunVsmMaxPageJobs) { return virtualShadows_.requestLocalVsmSurfaceLighting(*this, worldEpoch, alphaEpoch, faceBudget, totalPageJobs); }
+    using LocalVsmSurfaceStats = VirtualShadowPass::LocalVsmSurfaceStats;
+    const LocalVsmSurfaceStats& localVsmSurfaceStats()const{return virtualShadows_.localVsmSurfaceStats_;}
     // geometryRevision is an explicit host certificate that raster and
     // Luma fallback geometry represent the same complete caster domain.
     // Zero retains diagnostic raster only, never publishes a GPU sidecar.
     bool requestLocalVsmLumaCasterPages(const LumaWeaveRegistry& sources,
         uint64_t worldEpoch,uint64_t alphaEpoch=0,size_t faceBudget=16,
-        int totalPageJobs=kSunVsmMaxPageJobs,uint64_t geometryRevision=0);
+        int totalPageJobs=kSunVsmMaxPageJobs,uint64_t geometryRevision=0) { return virtualShadows_.requestLocalVsmLumaCasterPages(*this, sources, worldEpoch, alphaEpoch, faceBudget, totalPageJobs, geometryRevision); }
     bool buildLumaVsmGpuPacket(const LumaGpuInputPacket& sources,uint64_t geometryRevision,
-        LumaVsmGpuPacket& out)const;
-    const LocalVsmCasterPages* localVsmCasterPages()const{return localVsmCasterPages_.get();}
+        LumaVsmGpuPacket& out)const { return virtualShadows_.buildLumaVsmGpuPacket(*this, sources, geometryRevision, out); }
+    const LocalVsmCasterPages* localVsmCasterPages()const{return virtualShadows_.localVsmCasterPages_.get();}
     // Diagnostic finite-world caster route. Call BEFORE drawModel/drawMesh,
     // after beginScene and setting explicit complete world shadow bounds.
     // The host certifies every relevant offscreen caster is submitted and
@@ -268,60 +261,40 @@ public:
     // shadow fitting. Set after beginScene and before requesting VSM.
     // While collecting, an exact repeat is accepted without changing the
     // existing certificate, allowing a second shadow owner to join.
-    bool setSunVsmSourceBounds(float3 lo,float3 hi);
+    bool setSunVsmSourceBounds(float3 lo,float3 hi) { return virtualShadows_.setSunVsmSourceBounds(*this, lo, hi); }
     bool requestSunVsmCasterPages(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0,
-                                  bool splitStaticDynamic=false,int pageJobs=kSunVsmMaxPageJobs);
-    const SunVsmCasterPages* sunVsmCasterPages()const{return sunVsmCasterPages_.get();}
+                                  bool splitStaticDynamic=false,int pageJobs=kSunVsmMaxPageJobs) { return virtualShadows_.requestSunVsmCasterPages(*this, certifiedWorldEpoch, certifiedAlphaEpoch, splitStaticDynamic, pageJobs); }
+    const SunVsmCasterPages* sunVsmCasterPages()const{return virtualShadows_.sunVsmCasterPages_.get();}
     // Presentation owners must refuse an active certificate when an
     // upstream source cannot be enumerated. Does not change normal draws.
-    bool wantsSunVsmCasterSources()const noexcept{return sunVsmCasterCollecting_;}
-    void rejectSunVsmCasterSource() noexcept;
+    bool wantsSunVsmCasterSources()const noexcept{return virtualShadows_.sunVsmCasterCollecting_;}
+    void rejectSunVsmCasterSource() noexcept { virtualShadows_.rejectSunVsmCasterSource(); }
     // Late dynamic presentation owners must fit the already certified
     // finite envelope; this query never changes the frame projection.
-    bool sunVsmContainsSourceBounds(float3 lo,float3 hi)const noexcept;
+    bool sunVsmContainsSourceBounds(float3 lo,float3 hi)const noexcept { return virtualShadows_.sunVsmContainsSourceBounds(lo, hi); }
     // Explicit current-frame native terrain record; does not certify all chunks
     // or admit custom colour callbacks. Missing coverage must still refuse.
-    bool addSunVsmTerrainCasterSource(const SunVsmCasterDraw& record);
+    bool addSunVsmTerrainCasterSource(const SunVsmCasterDraw& record) { return virtualShadows_.addSunVsmTerrainCasterSource(*this, record); }
     // Explicit per-view experiment; set before terrain preflight/draw.
     // Requires a full resident unmorphed base cohort, otherwise no VSM proof.
-    bool setSunVsmFixedTerrainBase(bool enabled);
-    bool sunVsmFixedTerrainBase()const noexcept{return sunVsmFixedTerrainBase_;}
-    bool sunVsmCheckedBorrowing()const noexcept{return sunVsmBorrowRequested_&&sunVsmBorrowChecked_;}
+    bool setSunVsmFixedTerrainBase(bool enabled) { return virtualShadows_.setSunVsmFixedTerrainBase(*this, enabled); }
+    bool sunVsmFixedTerrainBase()const noexcept{return virtualShadows_.sunVsmFixedTerrainBase_;}
+    bool sunVsmCheckedBorrowing()const noexcept{return virtualShadows_.sunVsmBorrowRequested_&&virtualShadows_.sunVsmBorrowChecked_;}
     // Explicit unavailable-source coverage, NOT a residency inference.
     // Call after requesting VSM, for every omitted source in the complete
     // authored domain. Bounds must cover its possible shadow geometry;
     // the stable source envelope must include them. Every intersecting
     // light-plane page falls back, at all levels and in both depth domains.
     // If any omitted source has unknown bounds, reject the entire view.
-    bool excludeSunVsmCasterSource(float3 lo,float3 hi);
+    bool excludeSunVsmCasterSource(float3 lo,float3 hi) { return virtualShadows_.excludeSunVsmCasterSource(lo, hi); }
     // Experimental colour consumer. Same COMPLETE finite-world source
     // certificate as requestSunVsmCasterPages; call before any submissions.
     // Requires explicit direct CPU draw policy (GPU-authored/MDI off) and
     // an ordinary resolved single-sample primary scene pass. Default off.
     bool requestSunVsmLighting(uint64_t certifiedWorldEpoch,uint64_t certifiedAlphaEpoch=0,
-                               bool splitStaticDynamic=false,int pageJobs=kSunVsmMaxPageJobs);
-    struct SunVsmLightingStats {
-        bool requested=false,admitted=false;
-        uint64_t bindingFence=0;
-        uint64_t meshDraws=0,modelDraws=0;
-        uint64_t terrainDraws=0,conventionalTerrainDraws=0;
-        uint64_t waterDraws=0,conventionalWaterDraws=0;
-        uint64_t conventionalMeshDraws=0,conventionalModelDraws=0;
-        uint64_t pipelineFallbacks=0,predeformedModelDraws=0,animatedModelDraws=0,bakedModelDraws=0,animatedMaskModelDraws=0,windModelDraws=0;
-        uint64_t animatedInstancedDraws=0,animatedInstanceMembers=0;
-        bool borrowedPages=false,secondaryFeedbackPreservedPrimary=false;
-        bool borrowCohortChecked=false,borrowCohortMatched=false;
-        uint8_t borrowCohortResult=1; // SunVsmCohortComparison::Unavailable
-        size_t borrowCohortRecords=0,borrowCohortExclusions=0,borrowCohortCpuBytes=0;
-        double borrowCohortCompareUs=0;
-        size_t secondaryDemandViews=0,secondaryDemandRejected=0,secondaryDemandOutside=0;
-        size_t secondaryDemandDuplicates=0,secondaryDemandOmitted=0;
-        uint64_t residentStrataModelDraws=0; // actual exact indexed VSM receiver draws
-        // Separate approximate directional experiment; never counted as
-        // exact parity. Conventional includes refused/disabled VSM.
-        uint64_t coarseResidentVirtualDraws=0,coarseResidentConventionalDraws=0;
-    };
-    const SunVsmLightingStats& sunVsmLightingStats()const{return sunVsmLightingStats_;}
+                               bool splitStaticDynamic=false,int pageJobs=kSunVsmMaxPageJobs) { return virtualShadows_.requestSunVsmLighting(*this, certifiedWorldEpoch, certifiedAlphaEpoch, splitStaticDynamic, pageJobs); }
+    using SunVsmLightingStats = VirtualShadowPass::SunVsmLightingStats;
+    const SunVsmLightingStats& sunVsmLightingStats()const{return virtualShadows_.sunVsmLightingStats_;}
     void setShadowQuality(ShadowQuality q);
     // Desktop/benchmark override of the High-tier map size (2048 default). Low/Medium keep their sizes.
     int shadowMapSize() const { return sunShadow_.shadowSize_; }
@@ -434,8 +407,8 @@ public:
     // CameraComponent::visibilityMask). beginScene resets it to all layers;
     // set it after beginScene. Meshes, sprites and terrain ignore it.
     void setVisibilityMask(uint32_t mask) {
-        if(mask!=visibilityMask_&&(sunVsmCasterRequested_||sunVsmFeedbackEpoch_||sunVsmBorrowRequested_)){
-            rejectSunVsmCasterSource();sunVsmAudienceChanged_=true;
+        if(mask!=visibilityMask_&&(virtualShadows_.sunVsmCasterRequested_||virtualShadows_.sunVsmFeedbackEpoch_||virtualShadows_.sunVsmBorrowRequested_)){
+            rejectSunVsmCasterSource();virtualShadows_.sunVsmAudienceChanged_=true;
         }
         visibilityMask_=mask;
     }
@@ -506,37 +479,11 @@ public:
         return true;
     }
     void drawMesh(const Mesh& m, const mat4& model, float4 color, uint32_t flags = 0, float specular = 0.25f, float emissive = 0.0f);
-    // Bridge the current opaque immediate-mesh scene queue into VT feedback.
-    // The caller supplies a compatible feedback pipeline and per-mesh
-    // material binding. This does not cover ModelItem or custom renderers
-    // (terrain) until their UV/material binding paths are integrated.
-    using FeedbackMeshBinder = std::function<bool(
-        gfx::Device&, const Mesh&, const mat4&)>;
+    using FeedbackMeshBinder = VirtualTextureFeedback::FeedbackMeshBinder;
     bool collectMeshFeedbackDraws(
         std::vector<gfx::VirtualTextureFeedbackDraw>& out,
         gfx::PipelineHandle pipeline,
-        const FeedbackMeshBinder& bind) const {
-        // Mesh VT feedback is optional: model and procedural producers can
-        // submit feedback even when no immediate-mesh pipeline is installed.
-        if (!pipeline.valid() || !bind) return true;
-        for (const auto& item : items_) {
-            if (!item.mesh || !item.mesh->vb.valid() ||
-                !item.mesh->ib.valid() || !item.mesh->indexCount ||
-                item.color.w < 0.99f) continue;
-            const Mesh* mesh = item.mesh;
-            const mat4 transform = item.model;
-            gfx::VirtualTextureFeedbackDraw draw;
-            draw.pipeline = pipeline;
-            draw.vertexBuffer = mesh->vb;
-            draw.indexBuffer = mesh->ib;
-            draw.count = mesh->indexCount;
-            draw.prepare = [bind,mesh,transform](gfx::Device& dev) {
-                return bind(dev,*mesh,transform);
-            };
-            out.push_back(std::move(draw));
-        }
-        return true;
-    }
+        const FeedbackMeshBinder& bind) const { return feedback_.collectMeshDraws(*this, out, pipeline, bind); }
 
     // Opt-in per-surface ripple normals. Positions are render-origin-relative
     // X/Z; z = propagating radius, w = signed amplitude. No new RHI buffers.
@@ -607,16 +554,13 @@ public:
     // and its original/sidecar through all CPU consumers and the GPU fence.
     // False means no source capture or colour submission; caller may draw
     // the original once. Exact leaf coverage only, not a coarse LOD path.
-    bool submitCheckedSunVsmResidentPacket(const strata::ResidentViewPacket&,
-        const Model& original,const mat4& world,uint32_t layers=1);
+    bool submitCheckedSunVsmResidentPacket(const strata::ResidentViewPacket& value0, const Model& original, const mat4& world, uint32_t layers=1) { return virtualShadows_.submitCheckedSunVsmResidentPacket(*this, value0, original, world, layers); }
     // Diagnostic-only split raster route. The coarse receipt is NOT an
     // exact receiver proof. Original owns all shadows and auxiliary colour.
     // Conventional is the default; explicit DiagnosticDirectional samples
     // the checked borrowed atlas at the selected approximate surface only.
     // No automatic host; same packet/source/sidecar lifetime as exact route.
-    bool submitDiagnosticSunVsmCoarseResidentPacket(const strata::ResidentViewPacket&,
-        const Model& original,const mat4& world,uint32_t layers=1,
-        SunVsmCoarseReceiverMode mode=SunVsmCoarseReceiverMode::Conventional);
+    bool submitDiagnosticSunVsmCoarseResidentPacket(const strata::ResidentViewPacket& value0, const Model& original, const mat4& world, uint32_t layers=1, SunVsmCoarseReceiverMode mode=SunVsmCoarseReceiverMode::Conventional) { return virtualShadows_.submitDiagnosticSunVsmCoarseResidentPacket(*this, value0, original, world, layers, mode); }
     // Diagnostic-only per-ModelDraw Strata preflight (legacy draws untouched).
     // Only GeometryScene's opt-in native static scene calls this in Stage 10.
     // No render pass, GPU commands, source cache or ECS state is mutated.
@@ -1122,126 +1066,39 @@ public:
     gfx::PixelFormat macroTileReplaySampleFormat() const noexcept {
         return macroOpaqueTileSampleFormat_;
     }
-    // Optional rigid-model feedback. Animated/skinned/morphed model
-    // primitives require a matching deformation pipeline and are excluded
-    // until such a pipeline is registered. Callback supplies UV/material
-    // uniforms for the exact visible primitive and world transform.
-    using FeedbackModelBinder = std::function<bool(
-        gfx::Device&, const Model&, const Primitive&, const Material&,
-        const mat4&)>;
+    using FeedbackModelBinder = VirtualTextureFeedback::FeedbackModelBinder;
     void setVirtualTextureModelFeedback(gfx::PipelineHandle pipeline,
-                                        FeedbackModelBinder binder) {
-        feedbackModelPipeline_ = pipeline;
-        feedbackModelBinder_ = std::move(binder);
-    }
-    void clearVirtualTextureModelFeedback() {
-        feedbackModelPipeline_ = {};
-        feedbackModelBinder_ = {};
-        clearVirtualTextureMaskedModelFeedback();
-        clearVirtualTextureLodModelFeedback();
-        clearVirtualTextureMaskedLodModelFeedback();
-        clearVirtualTextureDeformedModelFeedback();
-    }
+                                        FeedbackModelBinder binder) { feedback_.setModel(pipeline, binder); }
+    void clearVirtualTextureModelFeedback() { feedback_.clearModel(); }
 
     // Optional material-aware pipeline for alpha-masked rigid models.
     // This pipeline MUST discard fragments using the same alpha texture,
     // UV transform and cutoff as the regular model material shader.
     // Without this explicit pipeline, masked geometry is excluded.
     void setVirtualTextureMaskedModelFeedback(
-        gfx::PipelineHandle pipeline, FeedbackModelBinder binder) {
-        feedbackMaskedModelPipeline_ = pipeline;
-        feedbackMaskedModelBinder_ = std::move(binder);
-    }
-    void clearVirtualTextureMaskedModelFeedback() {
-        feedbackMaskedModelPipeline_ = {};
-        feedbackMaskedModelBinder_ = {};
-    }
-
-    // Optional LOD-crossfade feedback variant. The renderer must use the
-    // exact same per-fragment dither/coverage function and thresholds as
-    // its visible model pass; otherwise the pages would be overrequested.
-    // The callback receives the incoming/outgoing selection explicitly.
-    // RHI fragments use pixel centers; preserve alignment with the scene
-    // 4x4 ordered-dither grid when feedback and scene sizes differ.
-    struct FeedbackPixelGrid {
-        float scaleX = 1.0f, scaleY = 1.0f;
-        float offsetX = 0.0f, offsetY = 0.0f;
-    };
-    FeedbackPixelGrid feedbackPixelGrid(const gfx::VirtualTextureFeedbackPass& pass) const {
-        const float sx = pass.width() > 0 && sceneW_ > 0 ?
-            float(sceneW_) / float(pass.width()) : 1.0f;
-        const float sy = pass.height() > 0 && sceneH_ > 0 ?
-            float(sceneH_) / float(pass.height()) : 1.0f;
-        return {sx, sy, 0.5f * (1.0f - sx), 0.5f * (1.0f - sy)};
-    }
-    using FeedbackLodBinder = std::function<bool(
-        gfx::Device&, const Model&, const Primitive&, const Material&,
-        const mat4&, float threshold, bool invert,
-        const FeedbackPixelGrid&)>;
+        gfx::PipelineHandle pipeline, FeedbackModelBinder binder) { feedback_.setMaskedModel(pipeline, binder); }
+    void clearVirtualTextureMaskedModelFeedback() { feedback_.clearMaskedModel(); }
+    using FeedbackPixelGrid = VirtualTextureFeedback::FeedbackPixelGrid;
+    FeedbackPixelGrid feedbackPixelGrid(const gfx::VirtualTextureFeedbackPass& pass) const { return feedback_.pixelGrid(*this, pass); }
+    using FeedbackLodBinder = VirtualTextureFeedback::FeedbackLodBinder;
     void setVirtualTextureLodModelFeedback(
-        gfx::PipelineHandle pipeline, FeedbackLodBinder binder) {
-        feedbackLodModelPipeline_ = pipeline;
-        feedbackLodModelBinder_ = std::move(binder);
-    }
-    void clearVirtualTextureLodModelFeedback() {
-        feedbackLodModelPipeline_ = {};
-        feedbackLodModelBinder_ = {};
-    }
+        gfx::PipelineHandle pipeline, FeedbackLodBinder binder) { feedback_.setLodModel(pipeline, binder); }
+    void clearVirtualTextureLodModelFeedback() { feedback_.clearLodModel(); }
 
     // Combined alpha-test + LOD dither feedback variant. The binder must
     // reproduce both the base-color alpha cutoff and screen-space LOD
     // coverage of the main material shader.
     void setVirtualTextureMaskedLodModelFeedback(
-        gfx::PipelineHandle pipeline, FeedbackLodBinder binder) {
-        feedbackMaskedLodModelPipeline_ = pipeline;
-        feedbackMaskedLodModelBinder_ = std::move(binder);
-    }
-    void clearVirtualTextureMaskedLodModelFeedback() {
-        feedbackMaskedLodModelPipeline_ = {};
-        feedbackMaskedLodModelBinder_ = {};
-    }
-
-    // Deformed model feedback is submitted through a dedicated callback,
-    // because skinning palettes, baked animation and morph targets use
-    // distinct vertex layouts and GPU resources. The callback must draw
-    // the same deformed silhouette as the visible model pass.
-    struct FeedbackDeformedModel {
-        const Model& model;
-        const Primitive& primitive;
-        const Material& material;
-        const mat4& world;
-        int32_t jointOffset;
-        int32_t morphOffset;
-        bool baked;
-        float4 animation;
-        float lodThreshold;
-        bool lodInvert;
-        uint32_t firstIndex;
-        uint32_t indexCount;
-        uint32_t gpuFirstIndex;
-        int32_t gpuBaseVertex;
-        FeedbackPixelGrid pixelGrid;
-        const std::vector<float>& jointData;
-        const std::vector<float>& morphData;
-    };
-    using FeedbackDeformedModelDraw = std::function<bool(
-        gfx::Device&, const FeedbackDeformedModel&)>;
+        gfx::PipelineHandle pipeline, FeedbackLodBinder binder) { feedback_.setMaskedLodModel(pipeline, binder); }
+    void clearVirtualTextureMaskedLodModelFeedback() { feedback_.clearMaskedLodModel(); }
+    using FeedbackDeformedModel = VirtualTextureFeedback::FeedbackDeformedModel;
+    using FeedbackDeformedModelDraw = VirtualTextureFeedback::FeedbackDeformedModelDraw;
     void setVirtualTextureDeformedModelFeedback(
-        FeedbackDeformedModelDraw draw) {
-        feedbackDeformedModelDraw_ = std::move(draw);
-    }
-    void clearVirtualTextureDeformedModelFeedback() {
-        feedbackDeformedModelDraw_ = {};
-    }
-
-    // Per-scene feedback producers for terrain, foliage and procedural
-    // renderers that do not use the immediate Mesh queue. Each producer
-    // binds its own compatible feedback pipeline, geometry and uniforms.
-    // Unlike the main scene's CustomDraw, these callbacks execute only
-    // when renderVirtualTextureFeedback() is explicitly invoked.
-    using FeedbackCustomDraw = std::function<bool(gfx::Device&)>;
+        FeedbackDeformedModelDraw draw) { feedback_.setDeformedModel(std::move(draw)); }
+    void clearVirtualTextureDeformedModelFeedback() { feedback_.clearDeformedModel(); }
+    using FeedbackCustomDraw = VirtualTextureFeedback::FeedbackCustomDraw;
     void drawCustomFeedback(FeedbackCustomDraw fn) {
-        if (fn) customFeedback_.push_back(std::move(fn));
+        if (fn) feedback_.customFeedback_.push_back(std::move(fn));
     }
 
     // Must be called after beginScene/geometry submission and outside
@@ -1251,83 +1108,7 @@ public:
     bool renderVirtualTextureFeedback(
         gfx::VirtualTextureFeedbackPass& pass,
         gfx::PipelineHandle meshPipeline,
-        const FeedbackMeshBinder& bind) {
-        std::vector<gfx::VirtualTextureFeedbackDraw> meshes;
-        if (!collectMeshFeedbackDraws(meshes,meshPipeline,bind)) return false;
-        const auto pixelGrid = feedbackPixelGrid(pass);
-        return pass.renderAndCapture([&](gfx::Device& device) {
-            for (const auto& draw : meshes) {
-                device.setPipeline(draw.pipeline);
-                device.setVertexBuffer(draw.vertexBuffer,draw.vertexOffset);
-                device.setIndexBuffer(draw.indexBuffer,draw.indexOffset);
-                if (draw.prepare && !draw.prepare(device)) return false;
-                device.drawIndexed(draw.count,draw.first,draw.baseVertex,draw.instances);
-            }
-            if ((feedbackModelPipeline_.valid() && feedbackModelBinder_) ||
-                (feedbackMaskedModelPipeline_.valid() && feedbackMaskedModelBinder_) ||
-                (feedbackLodModelPipeline_.valid() && feedbackLodModelBinder_) ||
-                (feedbackMaskedLodModelPipeline_.valid() && feedbackMaskedLodModelBinder_) ||
-                feedbackDeformedModelDraw_) {
-                for (const auto& item : modelItems_) {
-                    if (!item.inView || !item.model ||
-                        !item.prim || !item.mat || !item.indexCount ||
-                        !item.model->vb.valid() || !item.model->ib.valid() ||
-                        item.tint.w < 0.99f || item.dissolve > 0.0f ||
-                        alphaBlended(item.mat->alpha) ||
-                        item.mat->transparent ||
-                        item.materialRole == 1 || item.shadowRole == 2)
-                        continue;
-                    if (!item.rigid || item.joints >= 0 ||
-                        item.baked || item.morph >= 0) {
-                        if (!feedbackDeformedModelDraw_) continue;
-                        const FeedbackDeformedModel info{
-                            *item.model,*item.prim,*item.mat,item.world,
-                            item.joints,item.morph,item.baked,item.anim,
-                            item.lodThreshold,item.lodInvert,
-                            item.firstIndex,item.indexCount,
-                            item.model->gpuFirstIndex,
-                            int32_t(item.model->gpuBaseVertex),
-                            pixelGrid,jointData_,morphData_};
-                        if (!feedbackDeformedModelDraw_(device,info))
-                            return false;
-                        continue;
-                    }
-                    const bool masked = item.mat->alpha == AlphaMode::Mask;
-                    const bool fading = item.lodThreshold < 1.0f;
-                    const auto pipeline = masked && fading ?
-                        feedbackMaskedLodModelPipeline_ :
-                        fading ? feedbackLodModelPipeline_ :
-                        masked ? feedbackMaskedModelPipeline_ : feedbackModelPipeline_;
-                    if (!pipeline.valid()) continue;
-                    device.setPipeline(pipeline);
-                    device.setVertexBuffer(item.model->vb);
-                    device.setIndexBuffer(item.model->ib);
-                    if (fading) {
-                        const auto& lodBinder = masked ?
-                            feedbackMaskedLodModelBinder_ : feedbackLodModelBinder_;
-                        if (!lodBinder ||
-                            !lodBinder(device,*item.model,
-                                *item.prim,*item.mat,item.world,
-                                item.lodThreshold,item.lodInvert,pixelGrid))
-                            return false;
-                    } else {
-                        const auto& binder = masked ? feedbackMaskedModelBinder_
-                                                    : feedbackModelBinder_;
-                        if (!binder ||
-                            !binder(device,*item.model,*item.prim,
-                                    *item.mat,item.world))
-                            return false;
-                    }
-                    device.drawIndexed(item.indexCount,
-                        item.firstIndex + item.model->gpuFirstIndex,
-                        int32_t(item.model->gpuBaseVertex));
-                }
-            }
-            for (const auto& custom : customFeedback_)
-                if (!custom(device)) return false;
-            return true;
-        });
-    }
+        const FeedbackMeshBinder& bind) { return feedback_.render(*this, pass, meshPipeline, bind); }
 
     // Opt-in automatic feedback submission during Renderer3D::render(),
     // after shadow passes and before the main scene pass begins.
@@ -1337,27 +1118,18 @@ public:
     void setVirtualTextureFeedback(
         gfx::VirtualTextureFeedbackPass* pass,
         gfx::PipelineHandle meshPipeline,
-        FeedbackMeshBinder binder) {
-        feedbackPass_ = pass;
-        feedbackMeshPipeline_ = meshPipeline;
-        feedbackMeshBinder_ = std::move(binder);
-    }
+        FeedbackMeshBinder binder) { feedback_.set(pass, meshPipeline, binder); }
     void clearVirtualTextureFeedback() {
-        feedbackPass_ = nullptr;
-        feedbackMeshPipeline_ = {};
-        feedbackMeshBinder_ = {};
+        feedback_.feedbackPass_ = nullptr;
+        feedback_.feedbackMeshPipeline_ = {};
+        feedback_.feedbackMeshBinder_ = {};
         clearVirtualTextureModelFeedback();
     }
-
-    // Optional owner-thread scheduler for multiple independent VT feedback
-    // domains. Invoked after shadows and before the main scene pass starts.
-    // When installed it takes precedence over the single feedbackPass_.
-    // Must be detached before destroying the scheduler/captured resources.
-    using VirtualTextureFeedbackScheduler = std::function<void(Renderer3D&)>;
+    using VirtualTextureFeedbackScheduler = VirtualTextureFeedback::VirtualTextureFeedbackScheduler;
     void setVirtualTextureFeedbackScheduler(VirtualTextureFeedbackScheduler fn) {
-        feedbackScheduler_ = std::move(fn);
+        feedback_.feedbackScheduler_ = std::move(fn);
     }
-    void clearVirtualTextureFeedbackScheduler() { feedbackScheduler_ = {}; }
+    void clearVirtualTextureFeedbackScheduler() { feedback_.feedbackScheduler_ = {}; }
 
     // Extra shadow casters (sprites): run inside the sun shadow pass (only when shadows are on) with
     // the target bound; draw depth with lightViewProj(). Same lifetime rules as drawCustom.
@@ -2046,15 +1818,15 @@ public:
     // Baked global illumination (agent-lightbake): lightmaps for static models (matched by model path,
     // node and world transform), light probes for everything else, mixed with the realtime sun by the
     // set's mode (indirect / shadowmask / subtractive). Null = realtime only. The set must outlive its use.
-    void setBakedLighting(const BakedLighting* b) { baked_ = b; }
-    const BakedLighting* bakedLighting() const { return baked_; }
-    void setBakedQuality(BakedQuality q);
-    BakedQuality bakedQuality() const { return bakedQuality_; }
+    void setBakedLighting(const BakedLighting* b) { bakedGi_.baked_ = b; }
+    const BakedLighting* bakedLighting() const { return bakedGi_.baked_; }
+    void setBakedQuality(BakedQuality q) { bakedGi_.setQuality(*this, q); }
+    BakedQuality bakedQuality() const { return bakedGi_.bakedQuality_; }
     static BakedQuality defaultBakedQualityFor(const gfx::Device& dev, bool mobile);
-    bool bakedActive() const { return baked_ && bakedQuality_ != BakedQuality::Off; }
+    bool bakedActive() const { return bakedGi_.baked_ && bakedGi_.bakedQuality_ != BakedQuality::Off; }
     // model primitives of the last scene that took a lightmap / the probes (diagnostics, lightbake_status)
-    uint32_t bakedLightmapped() const { return bakedLightmapped_; }
-    uint32_t bakedProbed() const { return bakedProbed_; }
+    uint32_t bakedLightmapped() const { return bakedGi_.bakedLightmapped_; }
+    uint32_t bakedProbed() const { return bakedGi_.bakedProbed_; }
     // Light baker capture: every drawModel with kDrawStatic is reported (world matrix per node) until reset.
     using ModelCapture = std::function<void(const ModelDraw& d, const std::vector<mat4>& nodeWorld)>;
     void setModelCapture(ModelCapture fn) { capture_ = std::move(fn); }
@@ -2071,7 +1843,7 @@ public:
     }
     // Inside a custom lit draw (terrain): bind the terrain lightmap for AIVERSE_*_BAKED_TERRAIN (BakedShaders.h):
     // uniform block `uniformSlot`, RGBM page at `lightmapSlot`, shadow mask at `maskSlot` (placeholders when none).
-    void bindBakedTerrain(int uniformSlot, int lightmapSlot, int maskSlot);
+    void bindBakedTerrain(int uniformSlot, int lightmapSlot, int maskSlot) { bakedGi_.bindTerrain(*this, uniformSlot, lightmapSlot, maskSlot); }
 
 private:
     wind::SceneWind sceneWind_{};
@@ -2200,6 +1972,9 @@ private:
     // GeometryScene alone can separate one complete original caster
     // source from its camera-selected portable raster submissions.
     friend class GeometryScene;
+    friend class BakedLightingBinding;
+    friend class VirtualTextureFeedback;
+    friend class VirtualShadowPass;
     friend class SunShadowMapPass;
     friend class SceneCapturePass;
     friend class SurfaceOutputPass;
@@ -2228,21 +2003,10 @@ private:
     bool queueSunVsmTerrainOpaque(CustomDraw fn);
     bool hasUnqualifiedSunVsmOpaque()const;
     void drawModelImpl(const ModelDraw& d,bool captureVsm);
-    void captureSunVsmModel(const ModelDraw& d,const strata::PortableSource* portable=nullptr);
     const SunShadowReceiverFeedback* sunVsmStreamingFeedback()const;
     void discardSceneCpuSubmission() noexcept;
     void detachSceneCpuReplayReferences() noexcept;
-    void renderSunVsmCasterPages();
-    bool prepareSunVsmColour(const gfx::PassDesc& pass,int width,int height);
-    bool bindSunVsmReceiverTextures();
-    bool sunVsmColourResourcesCurrent()const;
-    std::shared_ptr<const SunVsmPagePublication> currentBorrowedSunVsm()const;
-    void collectSunVsmImmediateCasters(SunVsmCasterRoster&);
-    gfx::PipelineHandle sunVsmLitPipeline(bool combined=false,bool waterBlend=false);
-    gfx::PipelineHandle localVsmSurfaceLitPipeline();
-    bool localVsmSurfaceModelCurrent()const;
-    bool bindLocalVsmSurfaceModel(bool combined=false);
-    void closeSunVsmColour()noexcept{sunVsmColourPass_=false;}
+    void closeSunVsmColour()noexcept{virtualShadows_.sunVsmColourPass_=false;}
     // Sun caster culling: the main map or, when active, the far cascade sees the box.
     bool sunCasterVisible(const mat4& world, float3 mn, float3 mx) const;
     void uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot=nullptr);
@@ -2277,51 +2041,7 @@ private:
     // overrides. depthPrepass_ is true only while the depth-only replay is being recorded.
     bool depthPrepassEnabled_ = false;
     bool depthPrepass_ = false;
-
-    std::shared_ptr<SunShadowReceiverFeedback> sunVsmReceiverFeedback_;
-    std::shared_ptr<const SunVsmSecondaryDemand> sunVsmSecondaryDemand_;
-    std::shared_ptr<SunShadowReceiverFeedback> sunVsmSecondaryFeedback_;
-    ShadowBoundsState sunVsmSecondaryFeedbackBounds_{};
-    SunVsmAudience sunVsmSecondaryFeedbackAudience_{};
-    uint64_t sunVsmSecondaryFeedbackEpoch_=0;
-    bool sunVsmSecondaryFeedbackPrepared_=false;
-    std::shared_ptr<VirtualShadowLightRegistry> localVsmRegistry_;
-    std::shared_ptr<LocalShadowReceiverFeedback> localVsmFeedback_;
-    std::shared_ptr<LocalVsmCasterPages> localVsmCasterPages_;
-    std::shared_ptr<const LumaWeaveRegistry> localVsmLumaSources_;
-    uint64_t localVsmLumaGeometryRevision_=0;
-    bool localVsmCasterRequested_=false,localVsmOnly_=false;
-    bool localVsmSurfaceRequested_=false,localVsmSurfaceAttempted_=false;
-    gfx::ShaderHandle localVsmSurfaceShader_{};
-    gfx::PipelineHandle localVsmSurfacePipe_{};
-    LocalVsmSurfaceStats localVsmSurfaceStats_{};
-    // Borrowed only for the synchronous primary opaque model pass.
-    const LocalVsmSurfacePacket* localVsmSurfaceModelPacket_=nullptr;
-    int vsmDirectionalPhysicalPages_=1024,vsmLocalPhysicalPages_=256;
-    uint64_t localVsmFeedbackEpoch_=0;
-    size_t localVsmFaceBudget_=16;
-    bool localVsmFeedbackPrepared_=false,localVsmGroundPrepared_=false;
-    ShadowBoundsState sunVsmSourceBounds_{};
-    SunVsmAudience sunVsmAudience_{};
-    bool sunVsmAudienceChanged_=false;
-    bool sunVsmBorrowRequested_=false,sunVsmBorrowChecked_=false,sunVsmBorrowMatched_=false;
-    std::weak_ptr<const SunVsmPagePublication> sunVsmBorrowed_;
-    uint64_t sunVsmBorrowOwner_=0,sunVsmBorrowEpoch_=0;
-    uint64_t sunVsmFeedbackEpoch_=0;
-    bool sunVsmFeedbackPrepared_=false;
-    std::shared_ptr<SunVsmCasterPages> sunVsmCasterPages_;
-    std::array<gfx::PipelineHandle,2> sunVsmRigidModelPipes_{};
-    gfx::ShaderHandle sunVsmTerrainShader_{};
-    gfx::PipelineHandle sunVsmTerrainPipe_{};
-    bool sunVsmTerrainAttempted_=false,sunVsmFixedTerrainBase_=false;
-    bool sunVsmCasterRequested_=false,sunVsmCasterCollecting_=false,sunVsmCasterPipesAttempted_=false;
-    uint64_t sunVsmCasterEpoch_=0,sunVsmAlphaEpoch_=0;
-    int sunVsmPageJobs_=kSunVsmMaxPageJobs;
-    bool sunVsmColourRequested_=false,sunVsmColourPass_=false,sunVsmSplitRequested_=false;
-    std::array<bool,6> sunVsmLitAttempted_{};
-    std::array<gfx::ShaderHandle,6> sunVsmLitShader_{};
-    std::array<gfx::PipelineHandle,6> sunVsmLitPipe_{};
-    SunVsmLightingStats sunVsmLightingStats_{};
+    VirtualShadowPass virtualShadows_;   // Renderer3DVirtualShadows.h
     std::vector<DrawItem> items_;
     std::deque<Mesh> meshSnapshots_;
     std::vector<ColorVertex> lines_, tris_;
@@ -2362,20 +2082,7 @@ private:
     float3 checkedModelMacroEye_{},checkedModelMacroToward_{};
     bool checkedModelMacroOrtho_=false;
     int checkedModelMacroQuality_=0;
-    std::vector<FeedbackCustomDraw> customFeedback_;
-    VirtualTextureFeedbackScheduler feedbackScheduler_;
-    gfx::VirtualTextureFeedbackPass* feedbackPass_ = nullptr; // non-owning
-    gfx::PipelineHandle feedbackMeshPipeline_;
-    FeedbackMeshBinder feedbackMeshBinder_;
-    gfx::PipelineHandle feedbackModelPipeline_;
-    FeedbackModelBinder feedbackModelBinder_;
-    gfx::PipelineHandle feedbackMaskedModelPipeline_;
-    FeedbackModelBinder feedbackMaskedModelBinder_;
-    gfx::PipelineHandle feedbackLodModelPipeline_;
-    FeedbackLodBinder feedbackLodModelBinder_;
-    gfx::PipelineHandle feedbackMaskedLodModelPipeline_;
-    FeedbackLodBinder feedbackMaskedLodModelBinder_;
-    FeedbackDeformedModelDraw feedbackDeformedModelDraw_;
+    VirtualTextureFeedback feedback_;   // Renderer3DFeedback.h
     ModelVirtualTextureResolver modelVirtualTextureResolver_;
     Camera3D cam_;
     mat4 viewProj_;
@@ -2847,16 +2554,11 @@ private:
     std::array<float,36> dynamicGiUniforms_{};
     gfx::PipelineHandle currentPipe_;
     std::string modelError_;
-    // baked lighting (Renderer3DBaked.cpp)
-    const BakedLighting* baked_ = nullptr;
-    BakedQuality bakedQuality_ = BakedQuality::High;
-    uint32_t bakedLightmapped_ = 0, bakedProbed_ = 0, bakedCountLm_ = 0, bakedCountPr_ = 0;
+    BakedLightingBinding bakedGi_;   // Renderer3DBaked.h
     ModelCapture capture_;
     ModelPacketTap modelPacketTap_;
     GeometryPacketTap geometryPacketTap_;
     bool suppressGeometryTap_=false;
-    void bakedItem(ModelItem& it, const ModelDraw& d, int node);
-    void bindBakedGI(const ModelItem& it);
     uint32_t visibilityMask_ = ~0u;
 };
 

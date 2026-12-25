@@ -526,7 +526,7 @@ bool Renderer3D::detachCompletedGraphImageReplay()noexcept{
 
 bool Renderer3D::detachCompletedSunVsmViewReplay()noexcept{
     if(!dev_||!dev_->gpuHealthy()||!canDetachCompletedGraphImageReplay()||
-       !modelSubmissionMainEncoded_||post_||sunVsmColourPass_||sunVsmCasterCollecting_||
+       !modelSubmissionMainEncoded_||post_||virtualShadows_.sunVsmColourPass_||virtualShadows_.sunVsmCasterCollecting_||
        !geometryMainView_||auxiliaryModelPass_||probes_.probeBakePass_||rayTracingSceneEnabled())return false;
     // The host certifies all external readers and post encoders are done.
     // Clear the same CPU submission roots as broad detachment without
@@ -553,20 +553,20 @@ void Renderer3D::setPresentationTime(float seconds) {
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     strataMetalIcbRequests_.clear();
-    sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
-    sunVsmFixedTerrainBase_=false;
-    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFaceBudget_=16;
-    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
-    localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
-    if(localVsmCasterPages_)localVsmCasterPages_->begin();
-    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
-    sunVsmSecondaryDemand_.reset();
-    sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackBounds_={};
-    sunVsmSecondaryFeedbackAudience_={};sunVsmSecondaryFeedbackEpoch_=0;sunVsmSecondaryFeedbackPrepared_=false;
-    sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
-    sunVsmBorrowChecked_=sunVsmBorrowMatched_=false;
-    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
-    if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
+    virtualShadows_.sunVsmColourRequested_=virtualShadows_.sunVsmColourPass_=false;virtualShadows_.sunVsmLightingStats_={};
+    virtualShadows_.sunVsmFixedTerrainBase_=false;
+    virtualShadows_.localVsmFeedbackEpoch_=0;virtualShadows_.localVsmFeedbackPrepared_=false;virtualShadows_.localVsmGroundPrepared_=false;virtualShadows_.localVsmFaceBudget_=16;
+    virtualShadows_.localVsmCasterRequested_=virtualShadows_.localVsmOnly_=false;virtualShadows_.localVsmLumaSources_.reset();virtualShadows_.localVsmLumaGeometryRevision_=0;
+    virtualShadows_.localVsmSurfaceRequested_=false;virtualShadows_.localVsmSurfaceStats_={};
+    if(virtualShadows_.localVsmCasterPages_)virtualShadows_.localVsmCasterPages_->begin();
+    virtualShadows_.sunVsmFeedbackEpoch_=0;virtualShadows_.sunVsmFeedbackPrepared_=false;virtualShadows_.sunVsmSourceBounds_={};virtualShadows_.sunVsmAudience_={};virtualShadows_.sunVsmAudienceChanged_=false;
+    virtualShadows_.sunVsmSecondaryDemand_.reset();
+    virtualShadows_.sunVsmSecondaryFeedback_.reset();virtualShadows_.sunVsmSecondaryFeedbackBounds_={};
+    virtualShadows_.sunVsmSecondaryFeedbackAudience_={};virtualShadows_.sunVsmSecondaryFeedbackEpoch_=0;virtualShadows_.sunVsmSecondaryFeedbackPrepared_=false;
+    virtualShadows_.sunVsmBorrowRequested_=false;virtualShadows_.sunVsmBorrowed_.reset();virtualShadows_.sunVsmBorrowOwner_=virtualShadows_.sunVsmBorrowEpoch_=0;
+    virtualShadows_.sunVsmBorrowChecked_=virtualShadows_.sunVsmBorrowMatched_=false;
+    virtualShadows_.sunVsmCasterRequested_=virtualShadows_.sunVsmCasterCollecting_=false;virtualShadows_.sunVsmCasterEpoch_=virtualShadows_.sunVsmAlphaEpoch_=0;virtualShadows_.sunVsmSplitRequested_=false;virtualShadows_.sunVsmPageJobs_=kSunVsmMaxPageJobs;
+    if(virtualShadows_.sunVsmCasterPages_)virtualShadows_.sunVsmCasterPages_->begin();
     water_.rippleSchedulerLoad_={};water_.waterGovernorBudget_={};
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
@@ -721,7 +721,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
             }
         }
     }
-    bakedLightmapped_ = bakedCountLm_; bakedProbed_ = bakedCountPr_; bakedCountLm_ = bakedCountPr_ = 0;   // agent-lightbake
+    bakedGi_.bakedLightmapped_ = bakedGi_.bakedCountLm_; bakedGi_.bakedProbed_ = bakedGi_.bakedCountPr_; bakedGi_.bakedCountLm_ = bakedGi_.bakedCountPr_ = 0;   // agent-lightbake
     const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     if(graphEpoch_ < 0) graphEpoch_ = now;
     graphTime_ = presentationTime_>=0?presentationTime_:float(now - graphEpoch_);
@@ -739,7 +739,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     water_.reflectionPlaneY_ = 0.f;
     aoGeometry_.opaqueAoGeometryProvider_={};aoGeometry_.opaqueAoGpuGeometryProvider_={};
     aoGeometry_.reset();aoGeometry_.automaticAoCaptureAllowed_=true;
-    items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); custom_.clear(); sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0; customOpaque_.clear(); customShadow_.clear(); customFeedback_.clear();
+    items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); custom_.clear(); sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0; customOpaque_.clear(); customShadow_.clear(); feedback_.customFeedback_.clear();
     sceneCapture_.customCaptureDemand_=sceneCapture_.customCaptureTaken_=false;
     customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
     motion_.motionReactiveDraws_.clear();
@@ -815,20 +815,20 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
 void Renderer3D::discardSceneSubmission() noexcept {
     strataMetalIcbRequests_.clear();
     strataDiagnosticViewFrame_=0;
-    sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
-    sunVsmFixedTerrainBase_=false;
-    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
-    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFaceBudget_=16;
-    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
-    localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
-    if(localVsmCasterPages_)localVsmCasterPages_->suspend();
-    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
-    sunVsmSecondaryDemand_.reset();
-    sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackBounds_={};
-    sunVsmSecondaryFeedbackAudience_={};sunVsmSecondaryFeedbackEpoch_=0;sunVsmSecondaryFeedbackPrepared_=false;
-    sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
-    sunVsmBorrowChecked_=sunVsmBorrowMatched_=false;
-    if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
+    virtualShadows_.sunVsmColourRequested_=virtualShadows_.sunVsmColourPass_=false;virtualShadows_.sunVsmLightingStats_={};
+    virtualShadows_.sunVsmFixedTerrainBase_=false;
+    virtualShadows_.sunVsmCasterRequested_=virtualShadows_.sunVsmCasterCollecting_=false;virtualShadows_.sunVsmCasterEpoch_=virtualShadows_.sunVsmAlphaEpoch_=0;virtualShadows_.sunVsmSplitRequested_=false;virtualShadows_.sunVsmPageJobs_=kSunVsmMaxPageJobs;
+    virtualShadows_.localVsmFeedbackEpoch_=0;virtualShadows_.localVsmFeedbackPrepared_=false;virtualShadows_.localVsmGroundPrepared_=false;virtualShadows_.localVsmFaceBudget_=16;
+    virtualShadows_.localVsmCasterRequested_=virtualShadows_.localVsmOnly_=false;virtualShadows_.localVsmLumaSources_.reset();virtualShadows_.localVsmLumaGeometryRevision_=0;
+    virtualShadows_.localVsmSurfaceRequested_=false;virtualShadows_.localVsmSurfaceStats_={};
+    if(virtualShadows_.localVsmCasterPages_)virtualShadows_.localVsmCasterPages_->suspend();
+    virtualShadows_.sunVsmFeedbackEpoch_=0;virtualShadows_.sunVsmFeedbackPrepared_=false;virtualShadows_.sunVsmSourceBounds_={};virtualShadows_.sunVsmAudience_={};virtualShadows_.sunVsmAudienceChanged_=false;
+    virtualShadows_.sunVsmSecondaryDemand_.reset();
+    virtualShadows_.sunVsmSecondaryFeedback_.reset();virtualShadows_.sunVsmSecondaryFeedbackBounds_={};
+    virtualShadows_.sunVsmSecondaryFeedbackAudience_={};virtualShadows_.sunVsmSecondaryFeedbackEpoch_=0;virtualShadows_.sunVsmSecondaryFeedbackPrepared_=false;
+    virtualShadows_.sunVsmBorrowRequested_=false;virtualShadows_.sunVsmBorrowed_.reset();virtualShadows_.sunVsmBorrowOwner_=virtualShadows_.sunVsmBorrowEpoch_=0;
+    virtualShadows_.sunVsmBorrowChecked_=virtualShadows_.sunVsmBorrowMatched_=false;
+    if(virtualShadows_.sunVsmCasterPages_)virtualShadows_.sunVsmCasterPages_->suspend();
     discardSceneCpuSubmission();
 }
 
@@ -838,7 +838,7 @@ void Renderer3D::discardSceneCpuSubmission() noexcept {
     dynamicGiAtlas_={};
     sceneCapture_.heightField_={};
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
-    custom_.clear();sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0;customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
+    custom_.clear();sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0;customOpaque_.clear();customShadow_.clear();feedback_.customFeedback_.clear();
     customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};

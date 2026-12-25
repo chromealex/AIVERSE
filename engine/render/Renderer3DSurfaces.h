@@ -55,6 +55,10 @@ public:
     bool prepareAoMotionRows(Renderer3D& r, const hybrid::HybridAoMotionRasterRequest& request);
     bool beginPass(Renderer3D& r, gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
     void endPass(Renderer3D& r, gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
+    bool aoReplayExecuting() const { return aoReplayExecuting_; }
+    bool specularGBufferPass() const { return specularGBufferPass_; }
+    bool surfaceGBufferPass() const { return surfaceGBufferPass_; }
+    bool surfaceGBufferRequested() const { return surfaceGBufferRequested_; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

@@ -310,7 +310,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     bool animatedVsmBatch=false;
     bool vsmBatchQualified=true;
     if(instanced&&submit&&phase==1&&!gpuInstances&&!instancePalette&&
-       (sunVsmColourResourcesCurrent()||localVsmSurfaceModelCurrent())){
+       (virtualShadows_.sunVsmColourResourcesCurrent(*this)||virtualShadows_.localVsmSurfaceModelCurrent(*this))){
         const bool bakedBatch=it.baked&&it.sunVsmCertifiedShaderPose;
         const bool windBatch=it.sunVsmCertifiedWind;
         if(bakedBatch||windBatch){
@@ -351,7 +351,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     bool exactResidentReceiver=false,coarseResidentReceiver=false;
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if(dev_&&it.sunVsmResidentPacket&&!instanced&&sunVsmCheckedBorrowing()&&
-       it.sunVsmResidentPacket->view()==sunVsmAudience_.view&&
+       it.sunVsmResidentPacket->view()==virtualShadows_.sunVsmAudience_.view&&
        &it.sunVsmResidentPacket->model()==it.model&&it.sunVsmResidentPacket->current(*dev_)&&
        it.prim&&it.rigid&&it.firstIndex==it.prim->firstIndex&&it.indexCount==it.prim->indexCount&&
        !it.gpuIndexed.valid()&&!it.gpuLodAvailable)
@@ -361,9 +361,9 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // view/fence and actual indexed range independently from exact leaf proof.
     if(dev_&&it.sunVsmCoarseResidentPacket&&!it.sunVsmResidentPacket&&!instanced&&
        it.sunVsmResidentRasterRole==SunVsmResidentRasterRole::CameraReceiver&&
-       sunVsmCheckedBorrowing()&&sunVsmBorrowMatched_&&it.model&&
+       sunVsmCheckedBorrowing()&&virtualShadows_.sunVsmBorrowMatched_&&it.model&&
        it.sunVsmCoarseResidentPacket->matchesCoarseReceiverRaster(*dev_,*it.model,
-           sunVsmAudience_.view,viewProj_,sceneW_,sceneH_,clipDepthZeroToOne())&&
+           virtualShadows_.sunVsmAudience_.view,viewProj_,sceneW_,sceneH_,clipDepthZeroToOne())&&
        it.prim&&it.rigid&&!it.castShadow&&!it.inShadow&&
        it.firstIndex==it.prim->firstIndex&&it.indexCount==it.prim->indexCount&&
        it.indexCount&&it.indexCount%3u==0&&!it.gpuIndexed.valid()&&!it.gpuLodAvailable)
@@ -375,7 +375,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // Ordinary main-pass MACRO appearance/relief receivers are admitted: the
     // injector rewrites their refined-position shadow call. Tile replay,
     // checked receivers, surface rays and slabs keep the conventional map.
-    if(submit&&phase==1&&sunVsmColourResourcesCurrent()&&vsmBatchQualified&&!tilePass&&!checkedMacro&&
+    if(submit&&phase==1&&virtualShadows_.sunVsmColourResourcesCurrent(*this)&&vsmBatchQualified&&!tilePass&&!checkedMacro&&
        !gpuInstances&&!instancePalette&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
        (!it.model->hasPortableImageAlias()||residentReceiver)&&!it.materialRole&&!it.particleSide&&
@@ -387,13 +387,13 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         const auto savedError=modelError_;
         // Prefer the combined permutation, but keep the directional
         // receiver if the local permutation or packet cannot be consumed.
-        if(!residentReceiver&&!macroApplied&&(!instanced||animatedVsmBatch)&&localVsmSurfaceModelCurrent()){
+        if(!residentReceiver&&!macroApplied&&(!instanced||animatedVsmBatch)&&virtualShadows_.localVsmSurfaceModelCurrent(*this)){
             const auto both=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
                 0,-1,screenDetail,nullptr,{},false,true,true);
-            if(both.valid()&&dev_->setPipelineChecked(both)&&bindSunVsmReceiverTextures()&&bindLocalVsmSurfaceModel(true)){
+            if(both.valid()&&dev_->setPipelineChecked(both)&&virtualShadows_.bindSunVsmReceiverTextures(*this)&&virtualShadows_.bindLocalVsmSurfaceModel(*this, true)){
                 ph=both;virtualReceiver=true;localSurfaceReceiver=true;
             }else{
-                ++localVsmSurfaceStats_.pipelineFallbacks;
+                ++virtualShadows_.localVsmSurfaceStats_.pipelineFallbacks;
                 currentPipe_={};lastItem_=nullptr;
             }
         }
@@ -402,16 +402,16 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             uint8_t vsmMacro=0;
             const auto candidate=modelPipeline(it,phase,instanced,false,false,macroApplied!=0,&vsmMacro,analyticBatch,
                 0,-1,screenDetail,nullptr,{},false,true);
-            if(candidate.valid()&&vsmMacro==macroApplied&&dev_->setPipelineChecked(candidate)&&bindSunVsmReceiverTextures()){
+            if(candidate.valid()&&vsmMacro==macroApplied&&dev_->setPipelineChecked(candidate)&&virtualShadows_.bindSunVsmReceiverTextures(*this)){
                 ph=candidate;virtualReceiver=true;
             }else{
-                ++sunVsmLightingStats_.pipelineFallbacks;
+                ++virtualShadows_.sunVsmLightingStats_.pipelineFallbacks;
                 currentPipe_={};lastItem_=nullptr;
             }
         }
         modelError_=savedError;
     }
-    if(submit&&phase==1&&!virtualReceiver&&localVsmSurfaceModelCurrent()&&vsmBatchQualified&&!tilePass&&!checkedMacro&&
+    if(submit&&phase==1&&!virtualReceiver&&virtualShadows_.localVsmSurfaceModelCurrent(*this)&&vsmBatchQualified&&!tilePass&&!checkedMacro&&
        (!instanced||animatedVsmBatch)&&!gpuInstances&&!instancePalette&&!macroApplied&&!surfaceRayBound&&!slabApplied&&
        it.mat&&it.model&&!(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawActorReveal))&&
        !it.model->hasPortableImageAlias()&&!it.materialRole&&!it.particleSide&&
@@ -422,10 +422,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         const auto candidate=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
             0,-1,screenDetail,nullptr,{},false,false,true);
         modelError_=savedError;
-        if(candidate.valid()&&dev_->setPipelineChecked(candidate)&&bindLocalVsmSurfaceModel()){
+        if(candidate.valid()&&dev_->setPipelineChecked(candidate)&&virtualShadows_.bindLocalVsmSurfaceModel(*this)){
             ph=candidate;localSurfaceReceiver=true;
         }else{
-            ++localVsmSurfaceStats_.pipelineFallbacks;
+            ++virtualShadows_.localVsmSurfaceStats_.pipelineFallbacks;
             currentPipe_={};lastItem_=nullptr;
         }
     }
@@ -639,7 +639,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         dev_->setTexture(8, it.model->morphTex.valid() ? it.model->morphTex : white_);
     }
     if(phase==1&&it.particleSide==2&&particleOwnerMode_) dev_->setTexture(7,particleOwnerNormal_);
-    if (it.gi && (phase == 1 || phase == 2)) bindBakedGI(it);
+    if (it.gi && (phase == 1 || phase == 2)) bakedGi_.bind(*this, it);
     if (instancePalette) {
         float palette[kMaxMaterialPalette * 8] = {};
         for (size_t i = 0; i < instanceMaterialSlotCount; ++i) {
@@ -741,8 +741,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(!dev_->drawIndexedChecked(it.indexCount,it.firstIndex+it.model->gpuFirstIndex,
                 int32_t(it.model->gpuBaseVertex),count,canonicalVulkan)){
             if(!dev_->gpuHealthy())return failed();
-            if(localSurfaceReceiver)++localVsmSurfaceStats_.pipelineFallbacks;
-            if(virtualReceiver)++sunVsmLightingStats_.pipelineFallbacks;
+            if(localSurfaceReceiver)++virtualShadows_.localVsmSurfaceStats_.pipelineFallbacks;
+            if(virtualReceiver)++virtualShadows_.sunVsmLightingStats_.pipelineFallbacks;
             virtualReceiver=false;localSurfaceReceiver=false;ph=conventionalPipe;currentPipe_={};lastItem_=nullptr;
             if(!dev_->setPipelineChecked(ph))return failed();
             currentPipe_=ph;
@@ -811,36 +811,36 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         modelStats_.sunVsmResidentRaster.record(it.sunVsmResidentRasterRole,pass,it.indexCount/3u);
         if(pass==SunVsmResidentRasterPass::Camera&&
            it.sunVsmResidentRasterRole==SunVsmResidentRasterRole::CameraReceiver){
-            if(virtualReceiver&&coarseResidentReceiver)++sunVsmLightingStats_.coarseResidentVirtualDraws;
-            else ++sunVsmLightingStats_.coarseResidentConventionalDraws;
+            if(virtualReceiver&&coarseResidentReceiver)++virtualShadows_.sunVsmLightingStats_.coarseResidentVirtualDraws;
+            else ++virtualShadows_.sunVsmLightingStats_.coarseResidentConventionalDraws;
         }
     }
     if(localSurfaceReceiver){
-        ++localVsmSurfaceStats_.modelDraws;
-        if(animatedVsmBatch){++localVsmSurfaceStats_.animatedInstancedDraws;
-            localVsmSurfaceStats_.animatedInstanceMembers+=count;}
-        if(virtualReceiver)++localVsmSurfaceStats_.combinedModelDraws;
-        if(dynamicGi)++localVsmSurfaceStats_.dynamicGiModelDraws;
-        if(modelEnvironment_.valid())++localVsmSurfaceStats_.environmentModelDraws;
-        if(it.sunVsmCertifiedVertexStream)++localVsmSurfaceStats_.predeformedModelDraws;
-        if(it.mat->alpha==AlphaMode::Mask)++localVsmSurfaceStats_.animatedMaskModelDraws;
-        if(it.sunVsmCertifiedWind)++localVsmSurfaceStats_.windModelDraws;
-        if(it.sunVsmCertifiedShaderPose){++localVsmSurfaceStats_.animatedModelDraws;
-            if(it.baked)++localVsmSurfaceStats_.bakedModelDraws;}
+        ++virtualShadows_.localVsmSurfaceStats_.modelDraws;
+        if(animatedVsmBatch){++virtualShadows_.localVsmSurfaceStats_.animatedInstancedDraws;
+            virtualShadows_.localVsmSurfaceStats_.animatedInstanceMembers+=count;}
+        if(virtualReceiver)++virtualShadows_.localVsmSurfaceStats_.combinedModelDraws;
+        if(dynamicGi)++virtualShadows_.localVsmSurfaceStats_.dynamicGiModelDraws;
+        if(modelEnvironment_.valid())++virtualShadows_.localVsmSurfaceStats_.environmentModelDraws;
+        if(it.sunVsmCertifiedVertexStream)++virtualShadows_.localVsmSurfaceStats_.predeformedModelDraws;
+        if(it.mat->alpha==AlphaMode::Mask)++virtualShadows_.localVsmSurfaceStats_.animatedMaskModelDraws;
+        if(it.sunVsmCertifiedWind)++virtualShadows_.localVsmSurfaceStats_.windModelDraws;
+        if(it.sunVsmCertifiedShaderPose){++virtualShadows_.localVsmSurfaceStats_.animatedModelDraws;
+            if(it.baked)++virtualShadows_.localVsmSurfaceStats_.bakedModelDraws;}
     }
-    if(sunVsmColourPass_&&phase==1){
+    if(virtualShadows_.sunVsmColourPass_&&phase==1){
         if(virtualReceiver){
-            ++sunVsmLightingStats_.modelDraws;
-            if(exactResidentReceiver)++sunVsmLightingStats_.residentStrataModelDraws;
-            if(animatedVsmBatch){++sunVsmLightingStats_.animatedInstancedDraws;
-                sunVsmLightingStats_.animatedInstanceMembers+=count;}
-            if(it.sunVsmCertifiedVertexStream)++sunVsmLightingStats_.predeformedModelDraws;
-            if(it.mat->alpha==AlphaMode::Mask)++sunVsmLightingStats_.animatedMaskModelDraws;
-            if(it.sunVsmCertifiedWind)++sunVsmLightingStats_.windModelDraws;
-            if(it.sunVsmCertifiedShaderPose){++sunVsmLightingStats_.animatedModelDraws;
-                if(it.baked)++sunVsmLightingStats_.bakedModelDraws;}
+            ++virtualShadows_.sunVsmLightingStats_.modelDraws;
+            if(exactResidentReceiver)++virtualShadows_.sunVsmLightingStats_.residentStrataModelDraws;
+            if(animatedVsmBatch){++virtualShadows_.sunVsmLightingStats_.animatedInstancedDraws;
+                virtualShadows_.sunVsmLightingStats_.animatedInstanceMembers+=count;}
+            if(it.sunVsmCertifiedVertexStream)++virtualShadows_.sunVsmLightingStats_.predeformedModelDraws;
+            if(it.mat->alpha==AlphaMode::Mask)++virtualShadows_.sunVsmLightingStats_.animatedMaskModelDraws;
+            if(it.sunVsmCertifiedWind)++virtualShadows_.sunVsmLightingStats_.windModelDraws;
+            if(it.sunVsmCertifiedShaderPose){++virtualShadows_.sunVsmLightingStats_.animatedModelDraws;
+                if(it.baked)++virtualShadows_.sunVsmLightingStats_.bakedModelDraws;}
         }
-        else ++sunVsmLightingStats_.conventionalModelDraws;
+        else ++virtualShadows_.sunVsmLightingStats_.conventionalModelDraws;
     }
     // Capture the actual indexed batch and source range for exact replay.
     if(surfaces_.aoReplayCapture_&&phase==1)surfaces_.recordAoReplay(*this, items,count);

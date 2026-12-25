@@ -57,6 +57,7 @@ public:
     const std::unordered_map<uint64_t, RtRegisteredObject>& registeredObjects() const { return rtRegistered_; }
     const bool& providersCalled() const { return rtProvidersCalled_; }
     void noteProvidersCalled() { rtProvidersCalled_ = true; }
+    bool rtReflectionsFrame() const { return rtReflectionsFrame_; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

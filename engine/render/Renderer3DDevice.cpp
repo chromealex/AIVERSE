@@ -348,37 +348,37 @@ void Renderer3D::shutdown() {
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
-    if(localVsmFeedback_){localVsmFeedback_->releaseAfterIdle();localVsmFeedback_.reset();}
-    localVsmRegistry_.reset();
-    if(localVsmCasterPages_){localVsmCasterPages_->releaseAfterIdle();localVsmCasterPages_.reset();}
-    if(sunVsmReceiverFeedback_) {
-        sunVsmReceiverFeedback_->releaseAfterIdle();
-        sunVsmReceiverFeedback_.reset();
+    if(virtualShadows_.localVsmFeedback_){virtualShadows_.localVsmFeedback_->releaseAfterIdle();virtualShadows_.localVsmFeedback_.reset();}
+    virtualShadows_.localVsmRegistry_.reset();
+    if(virtualShadows_.localVsmCasterPages_){virtualShadows_.localVsmCasterPages_->releaseAfterIdle();virtualShadows_.localVsmCasterPages_.reset();}
+    if(virtualShadows_.sunVsmReceiverFeedback_) {
+        virtualShadows_.sunVsmReceiverFeedback_->releaseAfterIdle();
+        virtualShadows_.sunVsmReceiverFeedback_.reset();
     }
-    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFaceBudget_=16;
-    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
-    localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
-    if(localVsmCasterPages_)localVsmCasterPages_->begin();
-    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
-    sunVsmSecondaryDemand_.reset();
-    sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackBounds_={};
-    sunVsmSecondaryFeedbackAudience_={};sunVsmSecondaryFeedbackEpoch_=0;sunVsmSecondaryFeedbackPrepared_=false;
-    sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
-    sunVsmBorrowChecked_=sunVsmBorrowMatched_=false;
-    if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
-    for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
-    if(sunVsmTerrainPipe_.valid())dev_->destroyPipeline(sunVsmTerrainPipe_);
-    if(sunVsmTerrainShader_.valid())dev_->destroyShader(sunVsmTerrainShader_);
-    sunVsmTerrainPipe_={};sunVsmTerrainShader_={};sunVsmTerrainAttempted_=false;
-    sunVsmCasterRequested_=sunVsmCasterCollecting_=sunVsmCasterPipesAttempted_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
-    for(auto pipe:sunVsmLitPipe_)if(pipe.valid())dev_->destroyPipeline(pipe);
-    if(localVsmSurfacePipe_.valid())dev_->destroyPipeline(localVsmSurfacePipe_);
-    if(localVsmSurfaceShader_.valid())dev_->destroyShader(localVsmSurfaceShader_);
-    localVsmSurfacePipe_={};localVsmSurfaceShader_={};localVsmSurfaceAttempted_=false;
-    for(auto shader:sunVsmLitShader_)if(shader.valid())dev_->destroyShader(shader);
-    sunVsmLitPipe_={};sunVsmLitShader_={};sunVsmLitAttempted_={};
-    sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
-    sunVsmFixedTerrainBase_=false;
+    virtualShadows_.localVsmFeedbackEpoch_=0;virtualShadows_.localVsmFeedbackPrepared_=false;virtualShadows_.localVsmGroundPrepared_=false;virtualShadows_.localVsmFaceBudget_=16;
+    virtualShadows_.localVsmCasterRequested_=virtualShadows_.localVsmOnly_=false;virtualShadows_.localVsmLumaSources_.reset();virtualShadows_.localVsmLumaGeometryRevision_=0;
+    virtualShadows_.localVsmSurfaceRequested_=false;virtualShadows_.localVsmSurfaceStats_={};
+    if(virtualShadows_.localVsmCasterPages_)virtualShadows_.localVsmCasterPages_->begin();
+    virtualShadows_.sunVsmFeedbackEpoch_=0;virtualShadows_.sunVsmFeedbackPrepared_=false;virtualShadows_.sunVsmSourceBounds_={};virtualShadows_.sunVsmAudience_={};virtualShadows_.sunVsmAudienceChanged_=false;
+    virtualShadows_.sunVsmSecondaryDemand_.reset();
+    virtualShadows_.sunVsmSecondaryFeedback_.reset();virtualShadows_.sunVsmSecondaryFeedbackBounds_={};
+    virtualShadows_.sunVsmSecondaryFeedbackAudience_={};virtualShadows_.sunVsmSecondaryFeedbackEpoch_=0;virtualShadows_.sunVsmSecondaryFeedbackPrepared_=false;
+    virtualShadows_.sunVsmBorrowRequested_=false;virtualShadows_.sunVsmBorrowed_.reset();virtualShadows_.sunVsmBorrowOwner_=virtualShadows_.sunVsmBorrowEpoch_=0;
+    virtualShadows_.sunVsmBorrowChecked_=virtualShadows_.sunVsmBorrowMatched_=false;
+    if(virtualShadows_.sunVsmCasterPages_){virtualShadows_.sunVsmCasterPages_->releaseAfterIdle();virtualShadows_.sunVsmCasterPages_.reset();}
+    for(auto& pipe:virtualShadows_.sunVsmRigidModelPipes_){if(pipe.valid())dev_->destroyPipeline(pipe);pipe={};}
+    if(virtualShadows_.sunVsmTerrainPipe_.valid())dev_->destroyPipeline(virtualShadows_.sunVsmTerrainPipe_);
+    if(virtualShadows_.sunVsmTerrainShader_.valid())dev_->destroyShader(virtualShadows_.sunVsmTerrainShader_);
+    virtualShadows_.sunVsmTerrainPipe_={};virtualShadows_.sunVsmTerrainShader_={};virtualShadows_.sunVsmTerrainAttempted_=false;
+    virtualShadows_.sunVsmCasterRequested_=virtualShadows_.sunVsmCasterCollecting_=virtualShadows_.sunVsmCasterPipesAttempted_=false;virtualShadows_.sunVsmCasterEpoch_=virtualShadows_.sunVsmAlphaEpoch_=0;virtualShadows_.sunVsmSplitRequested_=false;virtualShadows_.sunVsmPageJobs_=kSunVsmMaxPageJobs;
+    for(auto pipe:virtualShadows_.sunVsmLitPipe_)if(pipe.valid())dev_->destroyPipeline(pipe);
+    if(virtualShadows_.localVsmSurfacePipe_.valid())dev_->destroyPipeline(virtualShadows_.localVsmSurfacePipe_);
+    if(virtualShadows_.localVsmSurfaceShader_.valid())dev_->destroyShader(virtualShadows_.localVsmSurfaceShader_);
+    virtualShadows_.localVsmSurfacePipe_={};virtualShadows_.localVsmSurfaceShader_={};virtualShadows_.localVsmSurfaceAttempted_=false;
+    for(auto shader:virtualShadows_.sunVsmLitShader_)if(shader.valid())dev_->destroyShader(shader);
+    virtualShadows_.sunVsmLitPipe_={};virtualShadows_.sunVsmLitShader_={};virtualShadows_.sunVsmLitAttempted_={};
+    virtualShadows_.sunVsmColourRequested_=virtualShadows_.sunVsmColourPass_=false;virtualShadows_.sunVsmLightingStats_={};
+    virtualShadows_.sunVsmFixedTerrainBase_=false;
     if(!macroTileScratch_.shutdown(*dev_))
         throw std::runtime_error("Renderer3D shutdown: MACRO tile scratch completion failed");
     macroReplayViewScheduler_.clear();
@@ -457,7 +457,7 @@ void Renderer3D::shutdown() {
     motion_.objectMotionReactiveBakedPipeline_ = {}; motion_.objectMotionReactiveBakedShader_ = {};
     // Release per-view custom leases after the confirmed idle barrier.
     // Leave unrelated model submission teardown to its existing owner.
-    custom_.clear();sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0;customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
+    custom_.clear();sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0;customOpaque_.clear();customShadow_.clear();feedback_.customFeedback_.clear();
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
