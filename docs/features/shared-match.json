@@ -78,6 +78,8 @@
     "engine/net/authority/Session.cpp",
     "engine/net/authority/Session.h",
     "engine/net/authority/Wire.h",
+    ".github/workflows/gamecore-progression-module.yml",
+    "engine/compute/ComputeTwinCatalog.h",
     "engine/sim/HostSystems.h",
     "engine/sim/Simulation.h",
     "engine/sim/SystemRegistration.h",
