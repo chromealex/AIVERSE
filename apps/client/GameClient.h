@@ -815,6 +815,8 @@ private:
     std::unique_ptr<compute::ComputeRuntime> computeRuntime_;
     void computeFrame(gfx::Device& dev, double cpuFrameMs);   // GameClient.cpp: attach to the match, re-decide paths
     std::unique_ptr<Simulation> sim_;
+    std::shared_ptr<WorkerPool> simWorkers_;   // Simulation::setWorkers: kept between matches
+    const std::shared_ptr<WorkerPool>& simWorkers();
     std::unique_ptr<net::NetClient> net_;     // after sim_: destroyed first, so it never outlives the sim it drives
     ClientCutscene cutscene_;                 // full-screen intro / cutscene videos, Video.Skip (ClientCutscene.h)
     ClientClip clip_;                         // one-button clip recording (ClientClip.h); stops before audio_ goes

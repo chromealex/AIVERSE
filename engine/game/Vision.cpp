@@ -18,6 +18,7 @@
 // over (full rebuild), so rollback / load can never see stale entries.
 #include "Internal.h"
 #include "VisionLos.h"
+#include "engine/core/WorkerPool.h"
 #include "engine/core/FixedMath.h"
 #include <algorithm>
 #include <atomic>
@@ -358,14 +359,30 @@ void visionFlatFast(Simulation& sim, const Rules& rules, const GameCore& queries
     std::swap(vc.raises, vc.raisesNew);
     vc.token = gs.visionToken = ++gVisionToken;
 
+    struct Row { Entity unit; VisionCache::Entry* entry; uint8_t owner; };
+    std::vector<Row> rows;
+    std::vector<size_t> staleRows;
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& tr) {
         if (o.player == 0 || o.player >= np || (u.flags & kUnitOffMap)) return;
-        const UnitType& t = rules.types[u.type];
         const int r = int(queries.stat(sim, e, Stat::Sight).toInt());
         int cx, cy; g.cellXY(tr.pos, cx, cy);
         VisionCache::Entry& en = vc.entry(e);
-        if (!(en.state == 2 && en.cx == cx && en.cy == cy && en.r == r && en.type == u.type)) {
+        const bool stale = !(en.state == 2 && en.cx == cx && en.cy == cy && en.r == r && en.type == u.type);
+        if (stale) {
             en.cx = cx; en.cy = cy; en.r = r; en.type = u.type; en.state = 2;
+            staleRows.push_back(rows.size());
+            if (losAll && r >= 0 && r <= 96) vc.table(r);   // built before the lanes read it
+        }
+        rows.push_back({e, nullptr, o.player});
+    });
+    // The lists of the units that moved: one row each, from terrain nobody writes here.
+    for (Row& row : rows) row.entry = &vc.entries.get(row.unit.index);
+    WorkerPool* const pool = sim.workers();
+    forRanges(staleRows.size() >= 16 ? pool : nullptr, staleRows.size(), 8, [&](size_t from, size_t to) {
+        for (size_t si = from; si < to; ++si) {
+            VisionCache::Entry& en = *rows[staleRows[si]].entry;
+            const UnitType& t = rules.types[en.type];
+            const int cx = en.cx, cy = en.cy, r = en.r;
             en.cells.clear();
             const int rr = std::max(r, 0) + 1;   // tiles of every cell read (eye, targets, samples)
             en.tx0 = std::clamp(cx - rr, 0, W - 1) / VisionCache::kTile; en.tx1 = std::clamp(cx + rr, 0, W - 1) / VisionCache::kTile;
@@ -409,7 +426,20 @@ void visionFlatFast(Simulation& sim, const Rules& rules, const GameCore& queries
                     }
             }
         }
-        for (int32_t i : en.cells) see(o.player, size_t(i));
+    });
+    // Every side marks its own map, in unit order as one thread would.
+    std::vector<std::pair<SideVision*, SideVisibleCells*>> sides(np);
+    for (size_t q = 1; q < np; ++q) sides[q] = {&game::sideOf<game::SideVision>(w, q), &game::sideOf<game::SideVisibleCells>(w, q)};
+    forRanges(rows.size() >= 64 ? pool : nullptr, np, 1, [&](size_t from, size_t to) {
+        for (size_t q = std::max<size_t>(from, 1); q < to; ++q) {
+            uint8_t* const cells = sides[q].first->cells.data();
+            std::vector<int32_t>& lit = sides[q].second->cells;
+            for (const Row& row : rows) {
+                const auto& seenBy = sharers[row.owner];
+                if (std::find(seenBy.begin(), seenBy.end(), uint8_t(q)) == seenBy.end()) continue;
+                for (int32_t i : row.entry->cells) if (cells[i] != 2) { cells[i] = 2; lit.push_back(i); }
+            }
+        }
     });
     if (rules.advancedEffects)  // reveal areas (spy, scouting flares)
         w.each<Area, Owner, Transform>([&](Entity, Area& a, Owner& o, Transform& tr) {
