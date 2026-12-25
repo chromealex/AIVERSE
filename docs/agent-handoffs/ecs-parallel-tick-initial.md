@@ -31,6 +31,8 @@ Final checksums equal the base in every run. Template games have few units and t
   `perk_arena` crashes in the restore check, and the base does the same.
 - `aiverse_tests`: 280927 checks, 0 failed (base: the same).
 - `ecs_only_engine`: zero findings.
+- `./run-tests.sh --quick` at 5fd4520a92: 1080 of 1088 pass, 7 skipped, 1 failed. `nereid_sea_renderer` fails on the base too:
+  its Metal shader "waves sea levels" does not compile with the installed Metal compiler.
 
 ## Whole systems side by side: not done
 
@@ -39,7 +41,7 @@ comparison only `gameplayClock` and `economy` are. 24 of 45 systems change the s
 
 ## NOT RUN
 
-Windows, Linux, Android, iOS and web builds; the full CTest suite; a match in the client window; a lockstep match over the
+Windows, Linux, Android, iOS and web builds; `./run-tests.sh --full`; a match in the client window; a lockstep match over the
 network. Speed on phones is not measured.
 
 ## Left serial

@@ -124,7 +124,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "CTest parallel_tick exists; the recorded run follows in the next commit.",
+      "note": "Results are in the handoff; no evidence report is recorded yet. nereid_sea_renderer fails on the base too.",
       "evidence": []
     },
     "handoff": {
