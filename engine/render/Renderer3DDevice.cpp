@@ -105,14 +105,14 @@ bool Renderer3D::init(gfx::Device& dev) {
             mp.blend = gfx::BlendMode::Alpha; mp.depthWrite = false;
             litBlendPipe_ = dev.createPipeline(mp);
             const char* waveLod=std::getenv("AIVERSE_NEREID_WAVE_LOD");
-            waveLodDecision_=chooseNereidWaveLodForDevice(
+            water_.waveLodDecision_=chooseNereidWaveLodForDevice(
                 parseNereidWaveLodMode(waveLod?waveLod:""),
                 mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
             const char* opticsLod=std::getenv("AIVERSE_NEREID_OPTICS_LOD");
-            opticsLodDecision_=chooseNereidOpticsLodForDevice(
+            water_.opticsLodDecision_=chooseNereidOpticsLodForDevice(
                 parseNereidWaveLodMode(opticsLod?opticsLod:""),
                 mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
-            gateNereidCombinedLod(waveLodDecision_,opticsLodDecision_,
+            gateNereidCombinedLod(water_.waveLodDecision_,water_.opticsLodDecision_,
                                   nereidCombinedLodAccepted(dev.info().name));
             const char* captureMode=std::getenv("AIVERSE_NEREID_CAPTURE_OPT");
             captureDecision_=chooseNereidCaptureForDevice(
@@ -123,7 +123,7 @@ bool Renderer3D::init(gfx::Device& dev) {
                 // With deferred GL builds the candidates are not linked here: a blocking link of each one cost
                 // the boot frame most of a second on weak phones (#329). resolveNereidMobilePrograms checks them.
                 const bool lazyMobile=dev.deferredShaderBuild();
-                nereidMobileBaseShader_=ls;nereidMobilePipeDesc_=mp;
+                water_.nereidMobileBaseShader_=ls;water_.nereidMobilePipeDesc_=mp;
                 const auto tryMobile=[&](bool waveLod,bool opticsLod) {
                     const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
                         (waveLod?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
@@ -131,78 +131,78 @@ bool Renderer3D::init(gfx::Device& dev) {
                     auto desc=ls;
                     desc.glslFragment=fs.c_str();
                     desc.requireLinkedProgram=!lazyMobile;
-                    mobileBlendShader_=dev.createShader(desc);
-                    if(mobileBlendShader_.valid()){
-                        mp.shader=mobileBlendShader_;
-                        mobileBlendPipe_=dev.createPipeline(mp);
+                    water_.mobileBlendShader_=dev.createShader(desc);
+                    if(water_.mobileBlendShader_.valid()){
+                        mp.shader=water_.mobileBlendShader_;
+                        water_.mobileBlendPipe_=dev.createPipeline(mp);
                     }
-                    if(mobileBlendPipe_.valid())return true;
+                    if(water_.mobileBlendPipe_.valid())return true;
                     // Startup transaction: no draws have used this shader.
-                    if(mobileBlendShader_.valid())dev.destroyShader(mobileBlendShader_);
-                    mobileBlendShader_={};
+                    if(water_.mobileBlendShader_.valid())dev.destroyShader(water_.mobileBlendShader_);
+                    water_.mobileBlendShader_={};
                     return false;
                 };
                 const auto selected=selectNereidMobileLodProgram(
-                    waveLodDecision_.requestProgram,opticsLodDecision_.requestProgram,tryMobile);
-                mobileWaveLod_=selected.wave;
-                mobileOpticsLod_=selected.optics;
-                if(waveLodDecision_.requestProgram&&!mobileWaveLod_)
+                    water_.waveLodDecision_.requestProgram,water_.opticsLodDecision_.requestProgram,tryMobile);
+                water_.mobileWaveLod_=selected.wave;
+                water_.mobileOpticsLod_=selected.optics;
+                if(water_.waveLodDecision_.requestProgram&&!water_.mobileWaveLod_)
                     std::fprintf(stderr,"[nereid] wave LOD experiment unavailable; using full waves\n");
-                if(opticsLodDecision_.requestProgram&&!mobileOpticsLod_)
+                if(water_.opticsLodDecision_.requestProgram&&!water_.mobileOpticsLod_)
                     std::fprintf(stderr,"[nereid] optics LOD experiment unavailable; using full optics\n");
                 // Exact lite sibling for open-water packets (NereidMobileLite.h), same LOD defines.
                 const char* liteMode=std::getenv("AIVERSE_NEREID_MOBILE_LITE");
-                mobileLiteRequested_=nereidMobileLiteRequested(parseNereidMobileLiteMode(liteMode?liteMode:""),true,false);
-                if(mobileLiteRequested_&&mobileBlendPipe_.valid()){
+                water_.mobileLiteRequested_=nereidMobileLiteRequested(parseNereidMobileLiteMode(liteMode?liteMode:""),true,false);
+                if(water_.mobileLiteRequested_&&water_.mobileBlendPipe_.valid()){
                     const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n#define AIVERSE_NEREID_MOBILE_LITE 1\n")+
-                        (mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
-                        (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+                        (water_.mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
+                        (water_.mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
                     auto desc=ls;
                     desc.glslFragment=fs.c_str();
                     desc.requireLinkedProgram=!lazyMobile;
                     desc.label="NEREID mobile lite";
-                    mobileLiteShader_=dev.createShader(desc);
-                    if(mobileLiteShader_.valid()){
-                        auto litePipe=mp;litePipe.shader=mobileLiteShader_;
-                        mobileLitePipe_=dev.createPipeline(litePipe);
+                    water_.mobileLiteShader_=dev.createShader(desc);
+                    if(water_.mobileLiteShader_.valid()){
+                        auto litePipe=mp;litePipe.shader=water_.mobileLiteShader_;
+                        water_.mobileLitePipe_=dev.createPipeline(litePipe);
                     }
-                    if(!mobileLitePipe_.valid()&&mobileLiteShader_.valid()){dev.destroyShader(mobileLiteShader_);mobileLiteShader_={};}
-                    std::fprintf(stderr,mobileLitePipe_.valid()?(lazyMobile?"[nereid] mobile lite program queued (wave LOD %d, optics LOD %d)\n":"[nereid] mobile lite program ready (wave LOD %d, optics LOD %d)\n"):
-                                 "[nereid] mobile lite program unavailable; using the mobile program\n",int(mobileWaveLod_),int(mobileOpticsLod_));
+                    if(!water_.mobileLitePipe_.valid()&&water_.mobileLiteShader_.valid()){dev.destroyShader(water_.mobileLiteShader_);water_.mobileLiteShader_={};}
+                    std::fprintf(stderr,water_.mobileLitePipe_.valid()?(lazyMobile?"[nereid] mobile lite program queued (wave LOD %d, optics LOD %d)\n":"[nereid] mobile lite program ready (wave LOD %d, optics LOD %d)\n"):
+                                 "[nereid] mobile lite program unavailable; using the mobile program\n",int(water_.mobileWaveLod_),int(water_.mobileOpticsLod_));
                 }
-                nereidMobilePending_=lazyMobile&&mobileBlendPipe_.valid();
-                nereidLitePending_=lazyMobile&&mobileLitePipe_.valid();
+                water_.nereidMobilePending_=lazyMobile&&water_.mobileBlendPipe_.valid();
+                water_.nereidLitePending_=lazyMobile&&water_.mobileLitePipe_.valid();
                 const char* atlasMode=std::getenv("AIVERSE_NEREID_RIPPLE_ATLAS");
-                rippleAtlasRequested_=atlasMode&&std::strcmp(atlasMode,"1")==0;
+                water_.rippleAtlasRequested_=atlasMode&&std::strcmp(atlasMode,"1")==0;
 #ifndef __EMSCRIPTEN__
-                if(rippleAtlasRequested_&&mobileBlendPipe_.valid()&&dev.supports(gfx::PixelFormat::RGBA32F)&&dev.maxFragmentTextureSlots()>=8){
+                if(water_.rippleAtlasRequested_&&water_.mobileBlendPipe_.valid()&&dev.supports(gfx::PixelFormat::RGBA32F)&&dev.maxFragmentTextureSlots()>=8){
                     const char* selectionMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_SELECTION");
-                    rippleSchedulerMode_=parseRippleSchedulerMode(selectionMode?selectionMode:"");
-                    rippleSchedulerAccepted_=rippleSchedulerAccepted(dev.info().name);
+                    water_.rippleSchedulerMode_=parseRippleSchedulerMode(selectionMode?selectionMode:"");
+                    water_.rippleSchedulerAccepted_=rippleSchedulerAccepted(dev.info().name);
                     const char* feedbackMode=std::getenv("AIVERSE_NEREID_RIPPLE_FEEDBACK");
-                    rippleFeedbackEnabled_=feedbackMode&&std::strcmp(feedbackMode,"1")==0;
-                    rippleSelectionRequested_=rippleSchedulerRequestsProgram(rippleSchedulerMode_,rippleSchedulerAccepted_);
-                    if(rippleSelectionRequested_)rippleSelectionKernel_=createNereidRippleSelection(dev);
-                    rippleSelectionShader_=rippleSelectionKernel_.valid();
+                    water_.rippleFeedbackEnabled_=feedbackMode&&std::strcmp(feedbackMode,"1")==0;
+                    water_.rippleSelectionRequested_=rippleSchedulerRequestsProgram(water_.rippleSchedulerMode_,water_.rippleSchedulerAccepted_);
+                    if(water_.rippleSelectionRequested_)water_.rippleSelectionKernel_=createNereidRippleSelection(dev);
+                    water_.rippleSelectionShader_=water_.rippleSelectionKernel_.valid();
                     const char* cullMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_CULL");
-                    rippleGpuCullRequested_=cullMode&&std::strcmp(cullMode,"1")==0;
-                    if(rippleGpuCullRequested_&&!rippleSelectionShader_)rippleGpuCullKernel_=createNereidRippleCull(dev);
-                    rippleGpuCullShader_=rippleGpuCullKernel_.valid();
+                    water_.rippleGpuCullRequested_=cullMode&&std::strcmp(cullMode,"1")==0;
+                    if(water_.rippleGpuCullRequested_&&!water_.rippleSelectionShader_)water_.rippleGpuCullKernel_=createNereidRippleCull(dev);
+                    water_.rippleGpuCullShader_=water_.rippleGpuCullKernel_.valid();
                     const std::string vs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n")+ls.glslVertex;
                     const std::string fs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
-                        (rippleGpuCullShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_CULL 1\n":"")+
-                        (rippleSelectionShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_SELECTION 1\n":"")+
-                        (mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
-                        (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+                        (water_.rippleGpuCullShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_CULL 1\n":"")+
+                        (water_.rippleSelectionShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_SELECTION 1\n":"")+
+                        (water_.mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
+                        (water_.mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
                     auto desc=ls;desc.glslVertex=vs.c_str();desc.glslFragment=fs.c_str();
-                    desc.textureSlots=rippleSelectionShader_?10:(rippleGpuCullShader_?9:8);desc.requireLinkedProgram=true;desc.label="NEREID ripple atlas";
-                    rippleAtlasShader_=dev.createShader(desc);
-                    if(rippleAtlasShader_.valid()){
-                        auto atlasPipe=mp;atlasPipe.shader=rippleAtlasShader_;
-                        rippleAtlasPipe_=dev.createPipeline(atlasPipe);
+                    desc.textureSlots=water_.rippleSelectionShader_?10:(water_.rippleGpuCullShader_?9:8);desc.requireLinkedProgram=true;desc.label="NEREID ripple atlas";
+                    water_.rippleAtlasShader_=dev.createShader(desc);
+                    if(water_.rippleAtlasShader_.valid()){
+                        auto atlasPipe=mp;atlasPipe.shader=water_.rippleAtlasShader_;
+                        water_.rippleAtlasPipe_=dev.createPipeline(atlasPipe);
                     }
-                    if(!rippleAtlasPipe_.valid()&&rippleAtlasShader_.valid()){
-                        dev.destroyShader(rippleAtlasShader_);rippleAtlasShader_={};
+                    if(!water_.rippleAtlasPipe_.valid()&&water_.rippleAtlasShader_.valid()){
+                        dev.destroyShader(water_.rippleAtlasShader_);water_.rippleAtlasShader_={};
                     }
                 }
 #endif
@@ -258,7 +258,7 @@ bool Renderer3D::init(gfx::Device& dev) {
         throw;
     }
     if(!initialized)shutdown();
-    if(initialized)applyRayTracingEnvironment();
+    if(initialized)rayTracing_.applyEnvironment(*this);
     return initialized;
 }
 
@@ -332,7 +332,7 @@ bool Renderer3D::requestFarSunShadowDepthReadback(
 
 bool Renderer3D::requestPlanarReflectionColorReadback(
     gfx::Device::ColorReadFn callback) const {
-    return dev_ && reflectionPlaneValid_ &&
+    return dev_ && water_.reflectionPlaneValid_ &&
            lights.requestPlanarReflectionColorReadback(std::move(callback));
 }
 
@@ -341,10 +341,10 @@ void Renderer3D::shutdown() {
     macroInspectedTiers_.clear();macroInspectedModel_=nullptr;
     if (!dev_) return;
     checkGpuDevice(*dev_);
-    releaseRayTracedReflections();   // RT material tables (deferred buffer destruction)
-    rtScene_.reset();   // ray tracing scene: retire BLAS/TLAS before the device idle barrier
-    releaseRayTracingDeform();   // RT pose buffers (deferred destruction)
-    releaseAutomaticAoCapture();
+    rayTracing_.releaseReflections(*this);   // RT material tables (deferred buffer destruction)
+    rayTracing_.rtScene_.reset();   // ray tracing scene: retire BLAS/TLAS before the device idle barrier
+    rayTracing_.releaseDeform(*this);   // RT pose buffers (deferred destruction)
+    aoGeometry_.release(*this);
     // Live renderer shaders and buffers also require a completed GPU frame.
     if(!dev_->waitForResourceIdle())
         throw std::runtime_error("Renderer3D shutdown: GPU idle barrier failed");
@@ -416,45 +416,45 @@ void Renderer3D::shutdown() {
     cpuMdiPageEpoch_ = 0;
     cpuMdiPageStats_ = {};
     staticCrossPreflight_.release();
-    for (auto& [id, history] : objectMotionViews_) {
+    for (auto& [id, history] : motion_.objectMotionViews_) {
         if (history.target.valid()) dev_->destroyTexture(history.target);
         if (history.depth.valid()) dev_->destroyTexture(history.depth);
         if (history.reactive.valid()) dev_->destroyTexture(history.reactive);
     }
-    objectMotionViews_.clear();
+    motion_.objectMotionViews_.clear();
     // Renderer shutdown must occur at the existing host's confirmed
     // GPU-idle teardown point. Quarantined textures are not discarded.
     drainObjectMotionAfterGpuIdle();
-    motionLastSubmittedFence_ = 0;
-    if (objectMotionPipeline_.valid()) dev_->destroyPipeline(objectMotionPipeline_);
-    if (objectMotionShader_.valid()) dev_->destroyShader(objectMotionShader_);
-    if (objectMotionInstancedPipeline_.valid()) dev_->destroyPipeline(objectMotionInstancedPipeline_);
-    if (objectMotionInstancedShader_.valid()) dev_->destroyShader(objectMotionInstancedShader_);
-    if (objectMotionDeformedPipeline_.valid()) dev_->destroyPipeline(objectMotionDeformedPipeline_);
-    if (objectMotionDeformedShader_.valid()) dev_->destroyShader(objectMotionDeformedShader_);
-    if (objectMotionBakedPipeline_.valid()) dev_->destroyPipeline(objectMotionBakedPipeline_);
-    if (objectMotionBakedShader_.valid()) dev_->destroyShader(objectMotionBakedShader_);
-    if (objectMotionMaskedPipeline_.valid()) dev_->destroyPipeline(objectMotionMaskedPipeline_);
-    if (objectMotionMaskedShader_.valid()) dev_->destroyShader(objectMotionMaskedShader_);
-    if (objectMotionReactivePipeline_.valid()) dev_->destroyPipeline(objectMotionReactivePipeline_);
-    if (objectMotionReactiveMeshPipeline_.valid()) dev_->destroyPipeline(objectMotionReactiveMeshPipeline_);
-    if (objectMotionReactiveCutoutPipeline_.valid()) dev_->destroyPipeline(objectMotionReactiveCutoutPipeline_);
-    if (objectMotionReactiveCutoutShader_.valid()) dev_->destroyShader(objectMotionReactiveCutoutShader_);
-    if (objectMotionReactiveShader_.valid()) dev_->destroyShader(objectMotionReactiveShader_);
-    objectMotionPipeline_ = {}; objectMotionShader_ = {};
-    objectMotionInstancedPipeline_ = {}; objectMotionInstancedShader_ = {};
-    objectMotionDeformedPipeline_ = {}; objectMotionDeformedShader_ = {};
-    objectMotionBakedPipeline_ = {}; objectMotionBakedShader_ = {};
-    objectMotionMaskedPipeline_ = {}; objectMotionMaskedShader_ = {};
-    objectMotionReactivePipeline_ = {}; objectMotionReactiveShader_ = {};
-    objectMotionReactiveCutoutPipeline_ = {}; objectMotionReactiveCutoutShader_ = {};
-    objectMotionReactiveMeshPipeline_ = {};
-    if (objectMotionReactiveSkinPipeline_.valid()) dev_->destroyPipeline(objectMotionReactiveSkinPipeline_);
-    if (objectMotionReactiveSkinShader_.valid()) dev_->destroyShader(objectMotionReactiveSkinShader_);
-    if (objectMotionReactiveBakedPipeline_.valid()) dev_->destroyPipeline(objectMotionReactiveBakedPipeline_);
-    if (objectMotionReactiveBakedShader_.valid()) dev_->destroyShader(objectMotionReactiveBakedShader_);
-    objectMotionReactiveSkinPipeline_ = {}; objectMotionReactiveSkinShader_ = {};
-    objectMotionReactiveBakedPipeline_ = {}; objectMotionReactiveBakedShader_ = {};
+    motion_.motionLastSubmittedFence_ = 0;
+    if (motion_.objectMotionPipeline_.valid()) dev_->destroyPipeline(motion_.objectMotionPipeline_);
+    if (motion_.objectMotionShader_.valid()) dev_->destroyShader(motion_.objectMotionShader_);
+    if (motion_.objectMotionInstancedPipeline_.valid()) dev_->destroyPipeline(motion_.objectMotionInstancedPipeline_);
+    if (motion_.objectMotionInstancedShader_.valid()) dev_->destroyShader(motion_.objectMotionInstancedShader_);
+    if (motion_.objectMotionDeformedPipeline_.valid()) dev_->destroyPipeline(motion_.objectMotionDeformedPipeline_);
+    if (motion_.objectMotionDeformedShader_.valid()) dev_->destroyShader(motion_.objectMotionDeformedShader_);
+    if (motion_.objectMotionBakedPipeline_.valid()) dev_->destroyPipeline(motion_.objectMotionBakedPipeline_);
+    if (motion_.objectMotionBakedShader_.valid()) dev_->destroyShader(motion_.objectMotionBakedShader_);
+    if (motion_.objectMotionMaskedPipeline_.valid()) dev_->destroyPipeline(motion_.objectMotionMaskedPipeline_);
+    if (motion_.objectMotionMaskedShader_.valid()) dev_->destroyShader(motion_.objectMotionMaskedShader_);
+    if (motion_.objectMotionReactivePipeline_.valid()) dev_->destroyPipeline(motion_.objectMotionReactivePipeline_);
+    if (motion_.objectMotionReactiveMeshPipeline_.valid()) dev_->destroyPipeline(motion_.objectMotionReactiveMeshPipeline_);
+    if (motion_.objectMotionReactiveCutoutPipeline_.valid()) dev_->destroyPipeline(motion_.objectMotionReactiveCutoutPipeline_);
+    if (motion_.objectMotionReactiveCutoutShader_.valid()) dev_->destroyShader(motion_.objectMotionReactiveCutoutShader_);
+    if (motion_.objectMotionReactiveShader_.valid()) dev_->destroyShader(motion_.objectMotionReactiveShader_);
+    motion_.objectMotionPipeline_ = {}; motion_.objectMotionShader_ = {};
+    motion_.objectMotionInstancedPipeline_ = {}; motion_.objectMotionInstancedShader_ = {};
+    motion_.objectMotionDeformedPipeline_ = {}; motion_.objectMotionDeformedShader_ = {};
+    motion_.objectMotionBakedPipeline_ = {}; motion_.objectMotionBakedShader_ = {};
+    motion_.objectMotionMaskedPipeline_ = {}; motion_.objectMotionMaskedShader_ = {};
+    motion_.objectMotionReactivePipeline_ = {}; motion_.objectMotionReactiveShader_ = {};
+    motion_.objectMotionReactiveCutoutPipeline_ = {}; motion_.objectMotionReactiveCutoutShader_ = {};
+    motion_.objectMotionReactiveMeshPipeline_ = {};
+    if (motion_.objectMotionReactiveSkinPipeline_.valid()) dev_->destroyPipeline(motion_.objectMotionReactiveSkinPipeline_);
+    if (motion_.objectMotionReactiveSkinShader_.valid()) dev_->destroyShader(motion_.objectMotionReactiveSkinShader_);
+    if (motion_.objectMotionReactiveBakedPipeline_.valid()) dev_->destroyPipeline(motion_.objectMotionReactiveBakedPipeline_);
+    if (motion_.objectMotionReactiveBakedShader_.valid()) dev_->destroyShader(motion_.objectMotionReactiveBakedShader_);
+    motion_.objectMotionReactiveSkinPipeline_ = {}; motion_.objectMotionReactiveSkinShader_ = {};
+    motion_.objectMotionReactiveBakedPipeline_ = {}; motion_.objectMotionReactiveBakedShader_ = {};
     // Release per-view custom leases after the confirmed idle barrier.
     // Leave unrelated model submission teardown to its existing owner.
     custom_.clear();sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0;customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
@@ -462,7 +462,7 @@ void Renderer3D::shutdown() {
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
     checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
-    motionReactiveDraws_.clear();
+    motion_.motionReactiveDraws_.clear();
     displayDraws_.clear();
     macroOpaqueTilePass_={};
     shutdownModels();
@@ -480,14 +480,14 @@ void Renderer3D::shutdown() {
     lineVB_=triVB_={};
     retireRenderTargets(selectionOutline_.sceneSelectionMask_);
     selectionOutline_.sceneSelectionMask_={};
-    retireRenderTargets(surfaceGBuffer_);
-    surfaceGBuffer_={}; surfaceGBufferW_=surfaceGBufferH_=0; surfaceGBufferStatus_={};
-    for (auto& t : specularGBuffer_) { retireRenderTargets(t); t = {}; }
-    retireRenderTargets(indirectDiffuseGBuffer_,indirectDiffuseOutput_);retireRenderTargets(aoReplaySurface_);aoReplaySurface_={};resetAoReplay();
-    indirectDiffuseGBuffer_=indirectDiffuseOutput_={};indirectDiffuseGBufferPass_=indirectDiffuseGBufferBroken_=false;
-    retireRenderTargets(aoMotionIdentity_);aoMotionIdentity_={};aoMotionRasterPass_=aoMotionRasterBroken_=false;
-    aoMotionViews_.clear();aoMotionRows_.clear();aoMotionPreviousPoses_.clear();aoMotionNextSurfaceId_=1;
-    aoMotionDeformedRasterPass_=aoMotionIdentityFloat32_=false;
+    retireRenderTargets(surfaces_.surfaceGBuffer_);
+    surfaces_.surfaceGBuffer_={}; surfaces_.surfaceGBufferW_=surfaces_.surfaceGBufferH_=0; surfaces_.surfaceGBufferStatus_={};
+    for (auto& t : surfaces_.specularGBuffer_) { retireRenderTargets(t); t = {}; }
+    retireRenderTargets(surfaces_.indirectDiffuseGBuffer_,surfaces_.indirectDiffuseOutput_);retireRenderTargets(surfaces_.aoReplaySurface_);surfaces_.aoReplaySurface_={};surfaces_.resetAoReplay();
+    surfaces_.indirectDiffuseGBuffer_=surfaces_.indirectDiffuseOutput_={};surfaces_.indirectDiffuseGBufferPass_=surfaces_.indirectDiffuseGBufferBroken_=false;
+    retireRenderTargets(surfaces_.aoMotionIdentity_);surfaces_.aoMotionIdentity_={};surfaces_.aoMotionRasterPass_=surfaces_.aoMotionRasterBroken_=false;
+    surfaces_.aoMotionViews_.clear();surfaces_.aoMotionRows_.clear();surfaces_.aoMotionPreviousPoses_.clear();surfaces_.aoMotionNextSurfaceId_=1;
+    surfaces_.aoMotionDeformedRasterPass_=surfaces_.aoMotionIdentityFloat32_=false;
     if (selectionOutline_.sceneSelectionTriangle_.valid()) dev_->destroyBuffer(selectionOutline_.sceneSelectionTriangle_);
     selectionOutline_.sceneSelectionTriangle_={};
     if (skyDome_.skyDomeTriangle_.valid()) dev_->destroyBuffer(skyDome_.skyDomeTriangle_);
@@ -506,20 +506,20 @@ void Renderer3D::shutdown() {
     for(auto p:macroTileMeshPipes_)if(p.valid())dev_->destroyPipeline(p);
     for(auto s:macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
     macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
-    destroyRippleAtlasPoolAfterIdle();
-    for (auto p : {litPipe_, litBlendPipe_, mobileBlendPipe_, mobileLitePipe_, rippleAtlasPipe_, nereidDualReflectionPipe_, shadowPipe_, linePipe_, triPipe_})
+    water_.destroyAtlasPoolAfterIdle(*this);
+    for (auto p : {litPipe_, litBlendPipe_, water_.mobileBlendPipe_, water_.mobileLitePipe_, water_.rippleAtlasPipe_, water_.nereidDualReflectionPipe_, shadowPipe_, linePipe_, triPipe_})
         if(p.valid())dev_->destroyPipeline(p);
-    for (auto s : {litShader_, mobileBlendShader_, mobileLiteShader_, rippleAtlasShader_, nereidDualReflectionShader_, shadowShader_, colorShader_})
+    for (auto s : {litShader_, water_.mobileBlendShader_, water_.mobileLiteShader_, water_.rippleAtlasShader_, water_.nereidDualReflectionShader_, shadowShader_, colorShader_})
         if(s.valid())dev_->destroyShader(s);
-    mobileLitePipe_={};mobileLiteShader_={};mobileLiteRequested_=packLiteRipples_=false;
-    litPipe_=litBlendPipe_=mobileBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
-    litShader_=mobileBlendShader_=shadowShader_=colorShader_={};
-    rippleAtlasShader_={};rippleAtlasPipe_={};rippleAtlasRequested_=false;rippleAtlasStats_={};
-    nereidDualReflectionShader_={};nereidDualReflectionPipe_={};nereidDualReflectionAttempted_=nereidDualReflectionPipelineReady_=false;
-    nereidTaggedReflectionSeen_=nereidDualReflectionWarm_=false;
-    mobileWaveLod_=mobileOpticsLod_=false;
-    nereidMobilePending_=nereidLitePending_=false;
-    waveLodDecision_={};opticsLodDecision_={};captureDecision_={};captureTransferStats_={};
+    water_.mobileLitePipe_={};water_.mobileLiteShader_={};water_.mobileLiteRequested_=water_.packLiteRipples_=false;
+    litPipe_=litBlendPipe_=water_.mobileBlendPipe_=shadowPipe_=linePipe_=triPipe_={};
+    litShader_=water_.mobileBlendShader_=shadowShader_=colorShader_={};
+    water_.rippleAtlasShader_={};water_.rippleAtlasPipe_={};water_.rippleAtlasRequested_=false;water_.rippleAtlasStats_={};
+    water_.nereidDualReflectionShader_={};water_.nereidDualReflectionPipe_={};water_.nereidDualReflectionAttempted_=water_.nereidDualReflectionPipelineReady_=false;
+    water_.nereidTaggedReflectionSeen_=water_.nereidDualReflectionWarm_=false;
+    water_.mobileWaveLod_=water_.mobileOpticsLod_=false;
+    water_.nereidMobilePending_=water_.nereidLitePending_=false;
+    water_.waveLodDecision_={};water_.opticsLodDecision_={};captureDecision_={};captureTransferStats_={};
     shadowSize_=0;
     if(targetRetirement_ && !targetRetirement_->drain())
         throw std::runtime_error(
@@ -573,11 +573,11 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     // Renderer-owned scene/render targets (NOT shared by Prisma).
     addTexture(shadowMap_,nullptr);
     addTexture(selectionOutline_.sceneSelectionMask_,nullptr);
-    addTexture(surfaceGBuffer_,nullptr);   // only while a surface G-buffer is requested
-    for (const auto& t : specularGBuffer_) addTexture(t,nullptr);   // RT reflections only
-    addTexture(indirectDiffuseGBuffer_,nullptr);
-    addTexture(indirectDiffuseOutput_,nullptr);addTexture(aoReplaySurface_,nullptr);
-    addTexture(aoMotionIdentity_,nullptr);
+    addTexture(surfaces_.surfaceGBuffer_,nullptr);   // only while a surface G-buffer is requested
+    for (const auto& t : surfaces_.specularGBuffer_) addTexture(t,nullptr);   // RT reflections only
+    addTexture(surfaces_.indirectDiffuseGBuffer_,nullptr);
+    addTexture(surfaces_.indirectDiffuseOutput_,nullptr);addTexture(surfaces_.aoReplaySurface_,nullptr);
+    addTexture(surfaces_.aoMotionIdentity_,nullptr);
     addTexture(dummyDepth_,nullptr);
     addTexture(dummyHeight_,nullptr);
     addTexture(white_,nullptr);
@@ -590,7 +590,7 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     // Aliases of sceneTargets_ are intentionally NOT counted again:
     // sceneColor_ and sceneDepth_ reference handles in that cache.
     // Motion targets and reactive masks are private to one view.
-    for (const auto& [viewId, view] : objectMotionViews_) {
+    for (const auto& [viewId, view] : motion_.objectMotionViews_) {
         (void)viewId;
         addTexture(view.target,&out.objectMotionKnownBytes);
         addTexture(view.depth,&out.objectMotionKnownBytes);

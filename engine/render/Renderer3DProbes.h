@@ -34,6 +34,8 @@ public:
     bool captureKeeps(float3 lo, float3 hi) const;
     // Texture slot of the probe atlas for a colour model permutation, -1 = no probes for it.
     int modelSlot(const Renderer3D& r, int usedSlots, bool giPhase, bool shadow, bool materialCapture) const;
+    const gfx::TextureHandle& atlas() const { return probeAtlas_; }
+    const auto& uniforms() const { return probeUniforms_; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

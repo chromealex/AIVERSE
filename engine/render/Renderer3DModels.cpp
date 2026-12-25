@@ -263,9 +263,9 @@ void Renderer3D::retireModelPrograms() {
     // Pending native compiler jobs own their own cancellation semantics.
     // They are never mistaken for completed shader handles.
     pendingModelPipes_.clear();
-    surfaceGBufferBroken_ = false;   // new shader generation: retry the MRT permutation
-    indirectDiffuseGBufferBroken_ = false;
-    aoMotionRasterBroken_=false;
+    surfaces_.surfaceGBufferBroken_ = false;   // new shader generation: retry the MRT permutation
+    surfaces_.indirectDiffuseGBufferBroken_ = false;
+    surfaces_.aoMotionRasterBroken_=false;
     pendingColorWarms_.clear(); // invalidated pipeline handles must not be polled
     failedColorWarms_.clear(); // failures belong to this retired pipeline generation
     modelPipes_.clear();
@@ -322,7 +322,7 @@ bool Renderer3D::localVsmSurfaceModelCurrent()const{
     return p&&p->valid()&&dev_&&dev_->gpuHealthy()&&
         p->fence==dev_->gpuSubmissionFence()&&geometryMainView_&&!auxiliaryModelPass_&&
         !lumaMaterialCapture_&&!lumaSurfaceCapture_&&
-        !surfaceGBufferPass_&&!specularGBufferPass_&&!aoReplayExecuting_;
+        !surfaces_.surfaceGBufferPass_&&!surfaces_.specularGBufferPass_&&!surfaces_.aoReplayExecuting_;
 }
 bool Renderer3D::bindLocalVsmSurfaceModel(bool combined){
     if(!localVsmSurfaceModelCurrent()||!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),combined))return false;
@@ -367,7 +367,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const bool giPhase = phase == 1 || phase == 2;
     const bool surfaceCapture=lumaSurfaceCapture_ && giPhase;
     // Surface G-buffer MRT permutation: only inside Renderer3D's split opaque model pass.
-    const uint8_t gbufferMrt=surfaceGBufferPass_ && phase == 1 ? (specularGBufferPass_ ? 2 : aoMotionRasterPass_ ? (aoMotionDeformedRasterPass_?5:4) : indirectDiffuseGBufferPass_ ? 3 : 1) : 0;
+    const uint8_t gbufferMrt=surfaces_.surfaceGBufferPass_ && phase == 1 ? (surfaces_.specularGBufferPass_ ? 2 : surfaces_.aoMotionRasterPass_ ? (surfaces_.aoMotionDeformedRasterPass_?5:4) : surfaces_.indirectDiffuseGBufferPass_ ? 3 : 1) : 0;
     const bool materialCapture=(lumaMaterialCapture_ || surfaceCapture) && giPhase;
     if(!warmingPipelines_ && giPhase) {   // pass variants rendered once are warmed for every later model
         warmVariants_.materialCapture |= lumaMaterialCapture_ && !lumaSurfaceCapture_;
@@ -431,7 +431,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     // the main pass. Counts only; never changes the route.
     if(allowMacroAppearance&&phase==1&&geometryMainView_&&!auxiliaryModelPass_&&
        it.mat->macro.mode!=macro::MaterialMode::Off){
-        const char* why=aoReplayExecuting_?"aoReplay":drawCallDebug_||studioDebugMode_?"debugView":
+        const char* why=surfaces_.aoReplayExecuting_?"aoReplay":drawCallDebug_||studioDebugMode_?"debugView":
             !normalMap?"noNormalMap":mask?"alphaMask":blend?"blend":lodFade?"lodFade":
             (gpuInstances&&!macroGpuIcbMaterialEligible(it))?"gpuInstances":it.paletteMaterials?"palette":
             (skinned||baked||morph)?"animated":it.vertexOverride.valid()?"vertexOverride":
@@ -442,7 +442,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             !resolvedMaterialTexture(*it.model,*it.mat,&Material::normalTex).valid()?"normalTexture":nullptr;
         if(why)++macroRefusals_[why];
     }
-    const bool macroEligible=allowMacroAppearance && !aoReplayExecuting_ && phase==1 &&
+    const bool macroEligible=allowMacroAppearance && !surfaces_.aoReplayExecuting_ && phase==1 &&
         geometryMainView_&&(!auxiliaryModelPass_||checkedMacro)&&!drawCallDebug_&&studioDebugMode_==0&&
         normalMap&&!mask&&!blend&&!lodFade&&
         (!gpuInstances||macroGpuIcbMaterialEligible(it))&&!it.paletteMaterials&&
@@ -468,7 +468,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     constexpr bool webkitColourOnly=false;
 #endif
     const bool macroDepthEligible=!webkitColourOnly&&macroEligible&&allowMacroAnalytic&&it.rigid&&macroBaseSurface&&
-        !materialPalette&&!gbufferMrt&&!rtReflectionsFrame_&&!lightmap&&!probes&&
+        !materialPalette&&!gbufferMrt&&!rayTracing_.rtReflectionsFrame_&&!lightmap&&!probes&&
         !(it.flags&kDrawActorReveal)&&it.dissolve<=0&&
         (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan||
          dev_->info().backend==gfx::Backend::GL33||dev_->info().backend==gfx::Backend::GLES3);
@@ -497,7 +497,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
         // to the scratch tile, never to the ordinary scene.
         if(gbufferMrt||materialCapture||materialPalette||lodFade||blend||
            graph||candidateGraph||availableVirtual||dynamicGi||environment||
-           lightmap||probes||subsurface||rtReflectionsFrame_||
+           lightmap||probes||subsurface||rayTracing_.rtReflectionsFrame_||
            (it.flags&kDrawActorReveal))return {};
         if(forcedMacroMode>=2&&uint8_t(forcedMacroMode)!=macroAppearance)return {};
         if(forcedMacroMode==1&&(!macroEligible||!macro::appearanceEnabled(it.mat->macro)))return {};
@@ -564,7 +564,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        tileReplay||checkedMacro||surfaceRay||(mask&&!vsmMask)||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||
        !vsmGeometry||(it.displacedVertexSource&&!vsmWind)||it.gpuIndexed.valid()||
        it.gpuLodAvailable||(it.mat->shaderGraph&&!vsmWind)||materialPalette||materialCapture||gbufferMrt||
-       aoReplayExecuting_||it.gi||vtSampling||subsurface||(macroAppearance&&localSurfaceReceiver)||
+       surfaces_.aoReplayExecuting_||it.gi||vtSampling||subsurface||(macroAppearance&&localSurfaceReceiver)||
        macroSlab||particleSide||it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||
        it.mat->shading!=ShadingModel::Pbr||
        usedTextureSlots>kSunVsmAtlasSlot||probeSlot>=kSunVsmAtlasSlot))return {};
@@ -573,14 +573,14 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        gpuInstances||instancePalette||tileReplay||checkedMacro||surfaceRay||
        (mask&&!vsmMask)||blend||lodFade||((skinned||baked||morph)&&!vsmShaderPose)||!vsmGeometry||
        (it.displacedVertexSource&&!vsmWind)||it.gpuIndexed.valid()||it.gpuLodAvailable||(it.mat->shaderGraph&&!vsmWind)||
-       materialPalette||materialCapture||gbufferMrt||aoReplayExecuting_||it.gi||lightmap||probes||
+       materialPalette||materialCapture||gbufferMrt||surfaces_.aoReplayExecuting_||it.gi||lightmap||probes||
        vtSampling||subsurface||macroAppearance||macroSlab||particleSide||
        it.mat->shadowDiffusion>0.f||it.mat->thinTransmission>0.f||it.mat->sssStrength>0.f||
        it.mat->shading!=ShadingModel::Pbr||probeSlot>=kLocalVsmSurfaceAtlasSlot||usedTextureSlots>kLocalVsmSurfaceAtlasSlot))
         return {};
     const bool opaqueUnlit = phase == 1 && !instanced && !gpuInstances && !materialPalette &&
         !blend && !lodFade && !normalMap && !graph && !vtSampling && !materialCapture &&
-        !gbufferMrt && !aoReplayExecuting_ && !studioDebugMode_ && !drawCallDebug_ &&
+        !gbufferMrt && !surfaces_.aoReplayExecuting_ && !studioDebugMode_ && !drawCallDebug_ &&
         !particleSide && !macroAppearance && !it.dissolve && !(it.flags & kDrawActorReveal) &&
         it.mat->alpha == AlphaMode::Opaque && it.mat->shading == ShadingModel::Unlit &&
         it.mat->fixedLight.w <= 0.5f;
@@ -598,7 +598,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     const uint32_t pipeKey = shaderKey | (blend ? 16u : 0u) | (twoSided ? 32u : 0u) |
         (fadeDepth ? 64u : 0u) | (depthAfter ? 1024u : 0u) | (maskPass ? (1u << 29) : 0u);
 
-    const uint8_t gbufferKey=gbufferMrt|uint8_t(aoReplayExecuting_&&phase==1?0x80u:0u)|uint8_t(depthPrepass_&&phase==1?0x40u:0u);
+    const uint8_t gbufferKey=gbufferMrt|uint8_t(surfaces_.aoReplayExecuting_&&phase==1?0x80u:0u)|uint8_t(depthPrepass_&&phase==1?0x40u:0u);
     const auto pattern=it.mat->macro.appearance.pattern;
     const bool sediment=macroAppearance&&(pattern==macro::AppearancePattern::SedimentLight||pattern==macro::AppearancePattern::SedimentDark);
     // A close particle shoulder replays the primary grain owner on the second
@@ -1011,7 +1011,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
             pd.label=receiver?"MACRO native receiver MRT":"MACRO tile model";
         }
         if(surfaceRay)pd.label=tileReplay?"MACRO surface ray tile":"MACRO surface ray main";
-        if(aoReplayExecuting_&&phase==1){pd.depthTest=true;pd.depthWrite=false;pd.depthEqualOnly=true;}
+        if(surfaces_.aoReplayExecuting_&&phase==1){pd.depthTest=true;pd.depthWrite=false;pd.depthEqualOnly=true;}
         if (warmingPipelines_ || asyncPipelineCompiles_) {
             auto job=dev_->createPipelineAsync(pd);
             if (!job(ph)) { pendingModelPipes_.push_back({pkey,std::move(job)}); warmingPending_=true; return {}; }
@@ -1073,8 +1073,8 @@ Renderer3D::warmModelPipelinesChecked(
     };
     const auto& mats = materials ? *materials : model.materials;
     // Pass contexts (PipelineWarmVariants): the renderer's flags are set as inside that pass, restored after.
-    const bool savedMaterial=lumaMaterialCapture_,savedSurface=lumaSurfaceCapture_,savedMrt=surfaceGBufferPass_,savedSpecular=specularGBufferPass_;
-    struct Restore { Renderer3D& r; bool m,s,g,sp; ~Restore(){r.lumaMaterialCapture_=m;r.lumaSurfaceCapture_=s;r.surfaceGBufferPass_=g;r.specularGBufferPass_=sp;r.warmProbeVariant_=false;} }
+    const bool savedMaterial=lumaMaterialCapture_,savedSurface=lumaSurfaceCapture_,savedMrt=surfaces_.surfaceGBufferPass_,savedSpecular=surfaces_.specularGBufferPass_;
+    struct Restore { Renderer3D& r; bool m,s,g,sp; ~Restore(){r.lumaMaterialCapture_=m;r.lumaSurfaceCapture_=s;r.surfaces_.surfaceGBufferPass_=g;r.surfaces_.specularGBufferPass_=sp;r.warmProbeVariant_=false;} }
         restore{*this,savedMaterial,savedSurface,savedMrt,savedSpecular};
     struct Context { bool material, surface, mrt, specular, probes; };
     std::vector<Context> contexts;
@@ -1088,7 +1088,7 @@ Renderer3D::warmModelPipelinesChecked(
     if (warmVariants_.materialCapture && forms.receiverPasses) contexts.push_back({true, false, false, false, false});
     if (warmVariants_.surfaceCapture && forms.receiverPasses) contexts.push_back({false, true, false, false, false});
     for (const auto& c : contexts) {
-    lumaMaterialCapture_=c.material;lumaSurfaceCapture_=c.surface;surfaceGBufferPass_=c.mrt;specularGBufferPass_=c.specular;warmProbeVariant_=c.probes;
+    lumaMaterialCapture_=c.material;lumaSurfaceCapture_=c.surface;surfaces_.surfaceGBufferPass_=c.mrt;surfaces_.specularGBufferPass_=c.specular;warmProbeVariant_=c.probes;
     bool lod = false, palette = false;
     for (const auto& mesh : model.meshes) {
         lod |= !mesh.lods.empty();

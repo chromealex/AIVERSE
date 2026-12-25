@@ -453,7 +453,7 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
        !macro::temporalReceiverBudget(w,h,sorted.size())||sorted.size()!=modelItems_.size()||
        batches.empty()||batches.size()>sorted.size()||
        dynamicGiAtlas_.valid()||modelEnvironment_.valid()||reflectionProbesBound()||
-       rtReflectionsFrame_||surfaceGBufferPass_||!mainPass.clearColorEnabled||
+       rayTracing_.rtReflectionsFrame_||surfaces_.surfaceGBufferPass_||!mainPass.clearColorEnabled||
        !mainPass.clearDepthEnabled||mainPass.clearDepth!=1.f)return false;
     gfx::TextureInfo colour{};
     if(!dev_->textureInfo(mainPass.colorTarget,colour)||colour.format!=gfx::PixelFormat::RGBA16F||
@@ -775,7 +775,7 @@ void Renderer3D::replayMacroTemporalReceivers(PostProcess& post,const gfx::PassD
     macroReceiverFrame_={};macroReceiverSources_.clear();
     if(!dev_||!dev_->gpuHealthy()||!dev_->supportsRenderTargetPasses()||
        !macroSelectedCommands_.complete()||dynamicGiAtlas_.valid()||modelEnvironment_.valid()||
-       rtReflectionsFrame_||macroTemporalStamp_.uncertain)return;
+       rayTracing_.rtReflectionsFrame_||macroTemporalStamp_.uncertain)return;
     const auto commands=macroSelectedCommands_.commands();
     if(commands.size()!=modelItems_.size()||!macro::temporalReceiverBudget(w,h,commands.size()))return;
     std::array<bool,macro::maxTemporalReceiverSources> seen{};

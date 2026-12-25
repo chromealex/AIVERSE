@@ -290,7 +290,7 @@ void Renderer3D::renderModels(int phase) {
     }();
     const char* paletteSafe = std::getenv("AIVERSE_RENDER_SAFE");
     const char* paletteIndirectOff = std::getenv("AIVERSE_MULTI_DRAW_INDIRECT");
-    const bool paletteSort = instancePaletteRequested && phase == 1 && !aoMotionRasterPass_ && !aoReplayCapture_ &&
+    const bool paletteSort = instancePaletteRequested && phase == 1 && !surfaces_.aoMotionRasterPass_ && !surfaces_.aoReplayCapture_ &&
         modelMultiDrawEnabled_ && dev_->supportsMultiDrawIndirect() &&
         !gpuAdaptiveInstancingFallback_ &&
         !(paletteSafe && std::strcmp(paletteSafe, "1") == 0) &&
@@ -657,7 +657,7 @@ void Renderer3D::renderModels(int phase) {
     lastItem_ = nullptr;
     auto batchable = [&](const ModelItem& x) { return modelInstancingEnabled_ &&
         !(phase==1 && gpuModelCommandsReady_ && x.gpuLodFadeWidth>0) && !x.vertexOverride.valid() && x.joints < 0 && x.morph < 0 &&
-        !((aoMotionDeformedRasterPass_||(aoReplayCapture_&&aoReplayDeformed_))&&x.baked) &&
+        !((surfaces_.aoMotionDeformedRasterPass_||(surfaces_.aoReplayCapture_&&surfaces_.aoReplayDeformed_))&&x.baked) &&
         !(phase==2&&macroSlabCaptureReady_&&macro::transmissionEnabled(x.mat->macro)); };
     auto sameBatch = [&](uint32_t xIndex, uint32_t yIndex) {
         const ModelItem& x = modelItems_[xIndex];
@@ -672,7 +672,7 @@ void Renderer3D::renderModels(int phase) {
     // does not change order_, source identities or any auxiliary passes.
     strata::MetalIcbReservations strataReservations;
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
-    if(phase==1&&geometryMainView_&&!auxiliaryModelPass_&&!aoReplayCapture_&&!aoReplayExecuting_)
+    if(phase==1&&geometryMainView_&&!auxiliaryModelPass_&&!surfaces_.aoReplayCapture_&&!surfaces_.aoReplayExecuting_)
         for(const auto& q:strataMetalIcbRequests_)strataReservations.reserve(q->item);
 #endif
     // The mixed experiment also has an already-encoded generic prefix.
@@ -730,7 +730,7 @@ void Renderer3D::renderModels(int phase) {
     const bool autoCpuPermit = autoCpuMdiPermit(autoCpuBatch_, autoBatchCpu,
         autoCpuLearn, size_t(phase), order_.size(), autoCpuMdiMinimum);
     const uint64_t cpuMdiBefore = modelStats_.multiDrawSubmissions;
-    const bool allowIndirect = autoCpuPermit && modelMultiDrawEnabled_ && !aoMotionRasterPass_ && !aoReplayCapture_ &&
+    const bool allowIndirect = autoCpuPermit && modelMultiDrawEnabled_ && !surfaces_.aoMotionRasterPass_ && !surfaces_.aoReplayCapture_ &&
         (!gpuAdaptiveInstancingFallback_ || groupAdaptive) &&
         !(renderSafe && std::strcmp(renderSafe, "1") == 0) &&
         !(indirectToggle && std::strcmp(indirectToggle, "off") == 0) &&
@@ -901,7 +901,7 @@ void Renderer3D::renderModels(int phase) {
         }
     }
     if (phase == 1 && geometryMainView_ && !auxiliaryModelPass_ &&
-        !drawCallDebug_ && gpuModelCommandsReady_ && !surfaceGBufferPass_) {
+        !drawCallDebug_ && gpuModelCommandsReady_ && !surfaces_.surfaceGBufferPass_) {
         for (uint32_t ordinal=0;ordinal<gpuEncodedBatches_.size();++ordinal) {
             auto& group=gpuEncodedBatches_[ordinal];
             if (group.items.size() < 2) continue;
@@ -1082,7 +1082,7 @@ void Renderer3D::renderModels(int phase) {
         }
     }
     for (size_t i = 0; i < order_.size();) {
-        if (phase == 1 && !aoReplayCapture_ && !gpuEncodedCovered_.empty() &&
+        if (phase == 1 && !surfaces_.aoReplayCapture_ && !gpuEncodedCovered_.empty() &&
             gpuEncodedCovered_[order_[i]]) { ++i; continue; }
         // STRATA Stage 16.3: the ONLY production source of Vulkan GPU
         // indexed cluster draws is Renderer3D, after its own model pipeline,
@@ -1100,7 +1100,7 @@ void Renderer3D::renderModels(int phase) {
             : ((phase==1 && !geometryMainView_)
                 ? strataItem.gpuReflectionIndexed
                 : strataItem.gpuIndexed);
-        if(packet.valid()&&!aoReplayCapture_){
+        if(packet.valid()&&!surfaces_.aoReplayCapture_){
             ++modelStats_.strataGpuCandidates;
             const bool eligible=canSubmitStrataGpuPacket(strataItem,packet,phase);
             uint8_t strataMacro=0;
@@ -1162,8 +1162,8 @@ void Renderer3D::renderModels(int phase) {
                    (autoFlag && std::strcmp(autoFlag, "1") == 0);
         }();
         const auto& lodItem=modelItems_[modelIndex];
-        if (lodItem.gpuLodFadeWidth>0 && !adaptiveGpuIcbFallback && !aoMotionRasterPass_ &&
-            !aoReplayCapture_ && phase==1 && geometryMainView_ && !auxiliaryModelPass_ &&
+        if (lodItem.gpuLodFadeWidth>0 && !adaptiveGpuIcbFallback && !surfaces_.aoMotionRasterPass_ &&
+            !surfaces_.aoReplayCapture_ && phase==1 && geometryMainView_ && !auxiliaryModelPass_ &&
             gpuModelCommandsReady_ && !drawCallDebug_ && !macroSelectedCommands_.active() &&
             modelIndex<gpuModelSlots_.size() && gpuModelSlots_[modelIndex]!=UINT32_MAX) {
             const size_t slot=gpuModelSlots_[modelIndex];
@@ -1215,8 +1215,8 @@ void Renderer3D::renderModels(int phase) {
         // The compact stream has the original slot order. Only consume a
         // complete, homogeneous block when sorting retained that same order.
         constexpr uint32_t batch=GpuOcclusionSpan::batchSize;
-        if(gpuHiZEarly_.valid() && phase==1 && !adaptiveGpuIcbFallback && !aoMotionRasterPass_ &&
-           !aoReplayCapture_ && geometryMainView_ && !auxiliaryModelPass_ && modelMultiDrawEnabled_ &&
+        if(gpuHiZEarly_.valid() && phase==1 && !adaptiveGpuIcbFallback && !surfaces_.aoMotionRasterPass_ &&
+           !surfaces_.aoReplayCapture_ && geometryMainView_ && !auxiliaryModelPass_ && modelMultiDrawEnabled_ &&
            !macroSelectedCommands_.active() && modelIndex<gpuModelSlots_.size() &&
            gpuHiZ_.packed(gpuModelSlots_[modelIndex]) && i+batch<=order_.size() &&
            !lodItem.mat->shaderGraph && lodItem.mat->alpha==AlphaMode::Opaque &&
@@ -1252,7 +1252,7 @@ void Renderer3D::renderModels(int phase) {
             }
         }
         uint8_t gpuIndirectMacro=0;
-        if (lodItem.gpuLodFadeWidth<=0 && !adaptiveGpuIcbFallback && !aoMotionRasterPass_ && !aoReplayCapture_ &&
+        if (lodItem.gpuLodFadeWidth<=0 && !adaptiveGpuIcbFallback && !surfaces_.aoMotionRasterPass_ && !surfaces_.aoReplayCapture_ &&
             phase == 1 && modelMultiDrawEnabled_ && geometryMainView_ &&
             !auxiliaryModelPass_ && gpuModelCommandsReady_ && !drawCallDebug_ &&
             modelIndex < gpuModelSlots_.size() &&

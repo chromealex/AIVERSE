@@ -32,13 +32,13 @@ void Renderer3D::renderOverlays(const gfx::PassDesc& mainPass, int sw, int sh, b
     }
     if (selectionOutline_.sceneSelectionOutline_) selectionOutline_.render(*this, mainPass, sw, sh);
     // Ray tracing debug view: over the display image (after PRISMA), else over the scene.
-    if (rtScene_ && rtDebugView_ != RtDebugView::Off) {
-        if (post_) displayDraws_.push_back([this](gfx::Device& d, gfx::TextureHandle, int w, int h) { drawRayTracingDebug(d, w, h); });
-        else drawRayTracingDebug(*dev_, sw, sh);
+    if (rayTracing_.rtScene_ && rayTracing_.rtDebugView_ != RtDebugView::Off) {
+        if (post_) displayDraws_.push_back([this](gfx::Device& d, gfx::TextureHandle, int w, int h) { rayTracing_.drawDebug(d, w, h); });
+        else rayTracing_.drawDebug(*dev_, sw, sh);
     }
     // RT reflections: the hit lighting is the frame's final raster light data (selected lights, light map
     // rendered this frame, dynamic GI overlay); republish before the post chain resolves.
-    if (rtPublished && post_) refreshRayTracedReflectionLights(post_);
+    if (rtPublished && post_) rayTracing_.refreshReflectionLights(*this, post_);
 }
 
 } // namespace aiverse::render

@@ -457,12 +457,12 @@ bool Renderer3D::prepareSunVsmColour(const gfx::PassDesc& pass,int w,int h) {
        probes_.probeBakePass_||hwShadowCompare_||gpuModelCommandsReady_||!gpuEncodedBatches_.empty()||
        gpuAuthoredDrawEnabled_||modelMultiDrawEnabled_||drawCallDebug_||studioDebugMode_||
        selectionOutline_.sceneSelectionOutline_||custom_.size()!=sunVsmRoadOverlayCount_+sunVsmGroundOverlayCount_+sunVsmGameplayOverlayCount_||hasUnqualifiedSunVsmOpaque()||!customShadow_.empty()||
-       surfaceGBufferRequested_||post_->wantsSurfaceGBuffer()||post_->wantsSpecularGBuffer()||
+       surfaces_.surfaceGBufferRequested_||post_->wantsSurfaceGBuffer()||post_->wantsSpecularGBuffer()||
        post_->opaqueIndirectDiffuseTargetBudget()||
        ((post_->wantsMaterialReceiverPass()||post_->wantsSurfaceReceiverPass())&&!post_->allowsSunVsmMaterialReceivers())||
        post_->temporalShadowResolve()||post_->temporalColorResolve()||
-       macroSurfaceRayEnabled_||macroSelectedCommands_.active()||macroOpaqueTilePass_||rtReflectionsFrame_||
-       rippleAtlasBinding_||!pass.clearColorEnabled||!pass.clearDepthEnabled||pass.clearDepth!=1.f||
+       macroSurfaceRayEnabled_||macroSelectedCommands_.active()||macroOpaqueTilePass_||rayTracing_.rtReflectionsFrame_||
+       water_.rippleAtlasBinding_||!pass.clearColorEnabled||!pass.clearDepthEnabled||pass.clearDepth!=1.f||
        !pass.colorTarget.valid()||!pass.depthTarget.valid()||w<1||h<1)return false;
     // The existing colour ABI remains unchanged on any failed preflight.
     if(const char* noSample=std::getenv("AIVERSE_SHADOW_SAMPLE");noSample&&*noSample=='0')return false;

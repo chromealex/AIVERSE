@@ -111,7 +111,7 @@ void Renderer3D::runMacroLocalTiles(const MacroOpaqueTileContext& ctx){
     macroLocalTileStats_.deferredPromotions=ctx.plan.deferredPromotions;
     uint64_t drawCost=0;
     if(!dev_||ctx.viewEpoch!=macroTileActiveViewEpoch_||
-       dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rtReflectionsFrame_||
+       dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rayTracing_.rtReflectionsFrame_||
        !macro::selectedOpaqueReplayCost(*dev_,ctx.selectedCommands,drawCost)||
        !std::all_of(ctx.selectedCommands.begin(),ctx.selectedCommands.end(),
                     [this](const auto& c){
@@ -362,7 +362,7 @@ void Renderer3D::renderMacroOpaqueTiles(const gfx::PassDesc& mainPass, int sw, i
             if(macroBudget<4u||!fence||!dev_->gpuHealthy())jobs=0;
             if(jobs){
                 uint64_t cost=0;
-                if(dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rtReflectionsFrame_||
+                if(dynamicGiAtlas_.valid()||modelEnvironment_.valid()||rayTracing_.rtReflectionsFrame_||
                    !macro::selectedOpaqueReplayCost(*dev_,macroSelectedCommands_.commands(),cost)||
                    !std::all_of(macroSelectedCommands_.commands().begin(),macroSelectedCommands_.commands().end(),
                        [this](const auto& c){return c.kind==macro::SelectedOpaqueKind::Mesh?

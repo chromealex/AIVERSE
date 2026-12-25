@@ -130,8 +130,8 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     const bool certifiedVsmAnimation=sunVsmCasterCollecting_&&
         (sunVsmCertifiedShaderAnimation(d,false,certifiedVsmStream)||certifiedVsmWind);
     // Same admitted source for ray tracing, before camera/shadow culling.
-    if(rtScene_)collectRayTracingModel(d,customVertexStream);
-    if(automaticAoCaptureActive())captureAutomaticAoModel(d,customVertexStream);
+    if(rayTracing_.rtScene_)rayTracing_.collectModel(*this, d,customVertexStream);
+    if(aoGeometry_.captureActive())aoGeometry_.captureModel(*this, d,customVertexStream);
     const uint64_t drawInvocation=++modelDrawInvocation_;
     if (customVertexStream && d.persistentId) {
         // A character that switched from a static source VB to a dynamic

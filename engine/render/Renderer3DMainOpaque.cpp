@@ -44,7 +44,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     // snapshot's meaning, so the first slab route explicitly excludes them.
     const bool slabDemand=hdrFrame_&&mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
         mainPass.clearColorEnabled&&mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
-        !capture&&!rtReflectionsFrame_&&mirrors_.planarMirrors_.empty()&&!macroOpaqueTilePass_&&
+        !capture&&!rayTracing_.rtReflectionsFrame_&&mirrors_.planarMirrors_.empty()&&!macroOpaqueTilePass_&&
         !drawCallDebug_&&studioDebugMode_==0&&geometryMainView_&&!auxiliaryModelPass_&&
         std::any_of(modelItems_.begin(),modelItems_.end(),[this](const ModelItem& it){return macroSlabCandidate(it);});
     capture|=slabDemand;
@@ -72,7 +72,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         const bool legacySsr=traceActive() && it.specular>=0.85f && !(it.flags & kDrawUnlit);
         if(!(it.color.w<0.99f && (nereidOptics || legacySsr)))continue;
         if(captureOptimization&&!captureDemandDisabled_&&nereidOptics&&!legacySsr&&
-           !nereidCaptureRangeDemand(nereidRangeCullingEnabled_,nereidCaptureOnlyDiagnostic_,
+           !nereidCaptureRangeDemand(water_.nereidRangeCullingEnabled_,water_.nereidCaptureOnlyDiagnostic_,
                it.waterBounds.valid,nereidRangeVisible(it.waterBounds,it.model,viewProj_,clipDepthZeroToOne()))){
             ++captureTransferStats_.rejectedDemandRanges;continue;
         }
@@ -132,7 +132,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         // Scene's separate selection mask is composited after opaque replay.
         // Authored evidence covers only main opaque depth, never that overlay.
         (!selectionOutline_.sceneSelectionOutline_||markupOpaqueRequest_.domain==markup::PixelOwnerDomain::AuthoredScene)&&
-        !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rtReflectionsFrame_&&
+        !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rayTracing_.rtReflectionsFrame_&&
         (!gpuModelCommandsReady_||(!gpuHiZEnabled_||!GpuDrawPolicy::current().hiZ))&&
         (!gpuModelCommandsReady_||std::none_of(modelItems_.begin(),modelItems_.end(),
             [](const ModelItem& item){return item.gpuLodFadeWidth>0;}))&&
@@ -209,12 +209,12 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     gfx::PipelineHandle& surfaceLit=frame.surfaceLit;
     if(!capture&&legacyVirtualDirectAllowed&&localVsmSurfaceRequested_&&!localVsmLumaSources_&&localVsmCasterPages_&&post_&&post_->active()&&
        geometryMainView_&&!auxiliaryModelPass_&&!probes_.probeBakePass_&&!hwShadowCompare_&&
-       !drawCallDebug_&&!studioDebugMode_&&!selectionOutline_.sceneSelectionOutline_&&!rippleAtlasBinding_&&
-       !surfaceGBufferRequested_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsSpecularGBuffer()&&
+       !drawCallDebug_&&!studioDebugMode_&&!selectionOutline_.sceneSelectionOutline_&&!water_.rippleAtlasBinding_&&
+       !surfaces_.surfaceGBufferRequested_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsSpecularGBuffer()&&
        !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&
        !post_->temporalShadowResolve()&&!post_->temporalColorResolve()&&
        !macroSurfaceRayEnabled_&&!macroSelectedCommands_.active()&&!macroOpaqueTilePass_&&
-       !rtReflectionsFrame_&&mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()){
+       !rayTracing_.rtReflectionsFrame_&&mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()){
         gfx::TextureInfo colour{},depth{};
         if(dev_->textureInfo(mainPass.colorTarget,colour)&&dev_->textureInfo(mainPass.depthTarget,depth)&&
            colour.sampleCount==1&&depth.sampleCount==1&&depth.format==gfx::PixelFormat::Depth&&
@@ -279,9 +279,9 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     frame.forwardSsrShade = capture && modelReflections() && hdrFrame_ && traceActive();
     const bool forwardSsrShade = frame.forwardSsrShade;
     section("main.gbufferModels");
-    frame.gbufferPass = !forwardSsrShade && beginSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
+    frame.gbufferPass = !forwardSsrShade && surfaces_.beginPass(*this, opaqueColor, opaqueDepth, sw, sh);
     const bool gbufferPass = frame.gbufferPass;
-    if(gbufferPass||surfaceGBufferStatus_.requested)closeSunVsmColour();
+    if(gbufferPass||surfaces_.surfaceGBufferStatus_.requested)closeSunVsmColour();
     if(gbufferPass)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SurfaceMrt);
     // First temporal graph route: canonical post owner, CPU-selected
     // rigid graphs only. Native MRT has no direct graph receipt yet;
@@ -295,14 +295,14 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         });
     const char* receiverMrt=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
     if(receiverMrt&&std::strcmp(receiverMrt,"1")==0&&receiverInventory&&!rigidInventory&&!graphTemporalView&&
-       !gbufferPass&&!surfaceGBufferStatus_.requested&&mainPass.clearColorEnabled)
+       !gbufferPass&&!surfaces_.surfaceGBufferStatus_.requested&&mainPass.clearColorEnabled)
         macroReceiverMrtPass_=&mainPass;
     // First direct graph route: ordinary single-sample HDR colour/depth.
     // The opt-in canonical temporal route is current-only on graph
     // pixels. Other temporal, capture and G-buffer paths stay baked.
     macroSurfaceRayMainPass_=false;
     if(macroSurfaceRayEnabled_&&hdrFrame_&&!capture&&!gbufferPass&&(!macroTemporalTracking_||graphTemporalView)&&
-       !macroReceiverMrtPass_&&!surfaceGBufferStatus_.requested&&!selectionOutline_.sceneSelectionOutline_&&
+       !macroReceiverMrtPass_&&!surfaces_.surfaceGBufferStatus_.requested&&!selectionOutline_.sceneSelectionOutline_&&
        !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&sw>0&&sh>0&&
        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
        (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan)){
@@ -328,7 +328,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         macroSurfaceRayWidth_,macroSurfaceRayHeight_,macroSurfaceRayMainPass_&&macroSurfaceRayAdaptive_):
         macro::fixedSurfaceRayLimits(rayCeiling);
     macroSurfaceRayBudget_.begin(rayCeiling,rayLimits);
-    const bool hiZPass=hiZPrepared&&!gbufferPass&&!surfaceGBufferStatus_.requested;
+    const bool hiZPass=hiZPrepared&&!gbufferPass&&!surfaces_.surfaceGBufferStatus_.requested;
     if(hiZPass){
         gpuHiZEarly_=gpuHiZ_.early();
         if(gpuHiZEarly_.valid())gpuHiZReplay_.reserve(gpuModelRecords_.size());
@@ -340,7 +340,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
             ~ResetLocalSurface(){packet=nullptr;}
         } resetLocalSurface{localVsmSurfaceModelPacket_};
         if(surfaceLights.valid()&&!gbufferPass&&
-           !surfaceGBufferStatus_.requested&&!hiZPass)
+           !surfaces_.surfaceGBufferStatus_.requested&&!hiZPass)
             localVsmSurfaceModelPacket_=&surfaceLights;
         const char* prepassEnv=std::getenv("AIVERSE_DEPTH_PREPASS");
         const bool prepass=prepassEnv&&(prepassEnv[0]=='0'||prepassEnv[0]=='1')?prepassEnv[0]=='1':depthPrepassEnabled_;
@@ -435,7 +435,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     macroReceiverMrtPass_=nullptr;
     const uint32_t opaqueEnd=profile_.triangles[1];
     section("main.afterModels");
-    if (gbufferPass) endSurfaceGBufferPass(opaqueColor, opaqueDepth, sw, sh);
+    if (gbufferPass) surfaces_.endPass(*this, opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point
     // modelViewProvenance describes staging decisions only.
     modelSubmissionMainEncoded_=true;
@@ -467,9 +467,9 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         // Read the first opaque pass while shading into a different target (no feedback).
         if (forwardSsrShade) {
             cpuSection("main.captureSsrModels");
-            const bool shadedGbuffer = beginSurfaceGBufferPass(mainPass.colorTarget, mainPass.depthTarget, sw, sh);
+            const bool shadedGbuffer = surfaces_.beginPass(*this, mainPass.colorTarget, mainPass.depthTarget, sw, sh);
             uploadFrameUniforms(false); renderModels(1);
-            if (shadedGbuffer) endSurfaceGBufferPass(mainPass.colorTarget, mainPass.depthTarget, sw, sh);
+            if (shadedGbuffer) surfaces_.endPass(*this, mainPass.colorTarget, mainPass.depthTarget, sw, sh);
         }
     }
     cpuSection("main.opaqueFinalize");

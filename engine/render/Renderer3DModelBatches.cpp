@@ -74,7 +74,7 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
     d[33] = x.lodInvert ? 1.0f : 0.0f;
     // Two spare floats in the existing 144-byte Inst slot (vec4 lod).
     // Per-instance palette mode uses z; normal LOD and GI keep xy/anim.
-    d[34] = float(aoMotionRasterPass_&&phase==1&&x.opaqueAoMotionRow&&!x.paletteMaterials ? x.opaqueAoMotionRow : instanceMaterial);
+    d[34] = float(surfaces_.aoMotionRasterPass_&&phase==1&&x.opaqueAoMotionRow&&!x.paletteMaterials ? x.opaqueAoMotionRow : instanceMaterial);
     d[35] = float(x.flashColor); // RGB8 + 1 is exactly representable in float32.
 }
 
@@ -143,7 +143,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             }
         }
     }
-    if((aoMotionDeformedRasterPass_||(aoReplayCapture_&&aoReplayDeformed_))&&phase==1&&count>1&&(it.joints>=0||it.baked||it.morph>=0)){
+    if((surfaces_.aoMotionDeformedRasterPass_||(surfaces_.aoReplayCapture_&&surfaces_.aoReplayDeformed_))&&phase==1&&count>1&&(it.joints>=0||it.baked||it.morph>=0)){
         if(!submit)return false;
         bool ok=true;for(uint32_t i=0;i<count;++i)ok=drawModelBatch(items+i,1,phase)&&ok;
         return ok;
@@ -296,12 +296,12 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     }
     // A missing MRT permutation (e.g. strict precompiled Metal archives) disables the G-buffer
     // from the next frame on instead of dropping models every frame.
-    if (!ph.valid() && surfaceGBufferPass_ && phase == 1 && !warmingPending_) {
-        if(aoMotionRasterPass_)aoMotionRasterBroken_=true;
-        else if(indirectDiffuseGBufferPass_)indirectDiffuseGBufferBroken_=true;
-        else surfaceGBufferBroken_=true;
+    if (!ph.valid() && surfaces_.surfaceGBufferPass_ && phase == 1 && !warmingPending_) {
+        if(surfaces_.aoMotionRasterPass_)surfaces_.aoMotionRasterBroken_=true;
+        else if(surfaces_.indirectDiffuseGBufferPass_)surfaces_.indirectDiffuseGBufferBroken_=true;
+        else surfaces_.surfaceGBufferBroken_=true;
     }
-    if (!ph.valid()){if(aoReplayCapture_&&phase==1)aoReplayComplete_=false;return false;}
+    if (!ph.valid()){if(surfaces_.aoReplayCapture_&&phase==1)surfaces_.aoReplayComplete_=false;return false;}
     const auto conventionalPipe=ph;
     bool virtualReceiver=false,localSurfaceReceiver=false;
     // Ordinary batching is not a VSM certificate. For animated instances
@@ -436,7 +436,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         currentPipe_ = ph;
         // RT reflections replace the reflections of opaque models: the light map's glossy "lit ground along the
         // reflected ray" estimate (dynLight ds) is off for them while a traced scene is published (no double count).
-        if (phase != 0) { lights.bind(5, 9, -1, !(rtReflectionsFrame_ && phase == 1)); bindTrace(10); bindSceneTextures(11, 12); }
+        if (phase != 0) { lights.bind(5, 9, -1, !(rayTracing_.rtReflectionsFrame_ && phase == 1)); bindTrace(10); bindSceneTextures(11, 12); }
     }
     // Even if the model pipeline is already bound, another pass may have
     // changed the texture/uniform state. Always refresh this opt-in borrow.
@@ -683,11 +683,11 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         mo[2*kSlots+5]=morphData_[size_t(it.morph)+2*kSlots];
         dev_->setUniforms(4,mo,sizeof mo);
     }
-    if(aoMotionDeformedRasterPass_&&phase==1&&(it.joints>=0||it.baked||it.morph>=0)&&
+    if(surfaces_.aoMotionDeformedRasterPass_&&phase==1&&(it.joints>=0||it.baked||it.morph>=0)&&
        !dynamicGi&&!modelEnvironment_.valid()&&!activeGraph&&!drawVt&&!it.gi&&!materialPalette&&
        (it.mat->normalTex<0||matQuality_==MaterialQuality::Low)&&!subsurfaceShaderActive(*it.mat)){
         const auto row=it.opaqueAoMotionRow;
-        const AoMotionDeformedPose* prior=row&&row<=aoMotionPreviousPoses_.size()?aoMotionPreviousPoses_[row-1].get():nullptr;
+        const AoMotionDeformedPose* prior=row&&row<=surfaces_.aoMotionPreviousPoses_.size()?surfaces_.aoMotionPreviousPoses_[row-1].get():nullptr;
         const hybrid::HybridAoPreviousPose emptyPose{};const hybrid::HybridAoPreviousMorph emptyMorph{};
         dev_->setUniforms(6,prior?&prior->pose:&emptyPose,sizeof emptyPose);
         dev_->setUniforms(7,prior?&prior->morph:&emptyMorph,sizeof emptyMorph);
@@ -843,11 +843,11 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         else ++sunVsmLightingStats_.conventionalModelDraws;
     }
     // Capture the actual indexed batch and source range for exact replay.
-    if(aoReplayCapture_&&phase==1)recordAoReplay(items,count);
+    if(surfaces_.aoReplayCapture_&&phase==1)surfaces_.recordAoReplay(*this, items,count);
     // Replay is a separate GPU cost, not a second visible model submission.
     // A real gfx indexed draw was encoded, not merely staged/warmed.
     if(slabApplied)++macroSlabDraws_;
-    if(!aoReplayExecuting_)for(uint32_t n=0;n<count;++n){
+    if(!surfaces_.aoReplayExecuting_)for(uint32_t n=0;n<count;++n){
         const auto& submittedItem=modelItems_[items[n]];
         if(macroSelectedCommands_.active()&&phase==1){
             macro::SelectedOpaqueCommand cmd;

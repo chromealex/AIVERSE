@@ -38,9 +38,9 @@ void Renderer3D::renderReflection() {
     const float planeY = water->model.transformPoint((water->mesh->boundsMin + water->mesh->boundsMax) * 0.5f).y;
     const int w = sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(), h = sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight();
     const bool tagged=(water->flags&kDrawWaterSurface)!=0;
-    if(tagged)nereidTaggedReflectionSeen_=true;
-    const int divisor=tagged?int(waterGovernorBudget_.reflectionDivisor):2;
-    lights.setNereidReflectionWeight(tagged?waterGovernorBudget_.reflectionWeight:1.f);
+    if(tagged)water_.nereidTaggedReflectionSeen_=true;
+    const int divisor=tagged?int(water_.waterGovernorBudget_.reflectionDivisor):2;
+    lights.setNereidReflectionWeight(tagged?water_.waterGovernorBudget_.reflectionWeight:1.f);
 
     // mirror across y = planeY; flipping clip-space x as well keeps the triangle winding (back-face
     // culling stays valid), the shader flips u back
@@ -52,10 +52,10 @@ void Renderer3D::renderReflection() {
     viewProj_ = mat4::scale({-1, 1, 1}) * viewProj_ * mirror;
     camPos_ = {camPos_.x, 2 * planeY - camPos_.y, camPos_.z};
     const float3 sky = (lighting.fogColor + lighting.skyColor) * 0.5f;
-    const unsigned second=waterGovernorBudget_.reflectionSecondaryDivisor;
+    const unsigned second=water_.waterGovernorBudget_.reflectionSecondaryDivisor;
     const auto pairBytes=nereidReflectionPairBytes(w,h,unsigned(divisor),second);
-    const bool dual=tagged&&nereidDualReflectionPipelineReady_&&second>=2&&second<=4&&
-        pairBytes<=waterGovernorBudget_.reflectionPairMaxBytes&&pendingTargetRetirements()<=2;
+    const bool dual=tagged&&water_.nereidDualReflectionPipelineReady_&&second>=2&&second<=4&&
+        pairBytes<=water_.waterGovernorBudget_.reflectionPairMaxBytes&&pendingTargetRetirements()<=2;
     if(dual)lights.orientNereidReflectionPair(w,h,divisor,int(second));
     else lights.releaseNereidSecondaryReflection();
     const auto renderTarget=[&](int targetDivisor,bool secondary){
@@ -65,8 +65,8 @@ void Renderer3D::renderReflection() {
         const bool opened=secondary?lights.beginNereidSecondaryReflection(w,h,sky,targetDivisor):
             lights.beginReflection(w,h,sky,targetDivisor);
         if(!opened)return false;
-        reflectionPlaneY_ = planeY;
-        reflectionPlaneValid_ = true;
+        water_.reflectionPlaneY_ = planeY;
+        water_.reflectionPlaneValid_ = true;
         dev_->setPipeline(litPipe_);
         uploadFrameUniforms(false);
         bindShadowMap(0);
@@ -102,12 +102,12 @@ void Renderer3D::renderReflection() {
     };
     const bool secondaryOk=dual&&renderTarget(int(second),true);
     bool primaryOk=renderTarget(divisor,false);
-    if(secondaryOk&&primaryOk)lights.activateNereidDualReflection(waterGovernorBudget_.reflectionSecondaryWeight,pairBytes);
+    if(secondaryOk&&primaryOk)lights.activateNereidDualReflection(water_.waterGovernorBudget_.reflectionSecondaryWeight,pairBytes);
     else if(dual){
         if(!primaryOk&&secondaryOk)primaryOk=lights.promoteNereidSecondaryReflection();
         lights.releaseNereidSecondaryReflection();
     }
-    reflectionPlaneValid_=primaryOk;
+    water_.reflectionPlaneValid_=primaryOk;
     viewProj_ = savedVP;
     camPos_ = savedCam;
     lights.noteReflectionTime(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());

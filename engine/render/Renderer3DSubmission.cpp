@@ -459,10 +459,10 @@ void Renderer3D::invalidateSharedMaterialState(
 
 void Renderer3D::invalidateModelCachesFor(const Model* model) {
     if (!model) return;
-    if (rtScene_) rtScene_->invalidateOwner(model);
-    invalidateAutomaticAoModels();
-    for (auto it = rtRegistered_.begin(); it != rtRegistered_.end();)
-        it = it->second.model == model ? rtRegistered_.erase(it) : std::next(it);
+    if (rayTracing_.rtScene_) rayTracing_.rtScene_->invalidateOwner(model);
+    aoGeometry_.invalidateModels();
+    for (auto it = rayTracing_.rtRegistered_.begin(); it != rayTracing_.rtRegistered_.end();)
+        it = it->second.model == model ? rayTracing_.rtRegistered_.erase(it) : std::next(it);
     for(auto it=windDebugMaterials_.begin();it!=windDebugMaterials_.end();){
         if(it->first==model||it->second.model==model)it=windDebugMaterials_.erase(it);else ++it;
     }
@@ -533,7 +533,7 @@ bool Renderer3D::detachCompletedSunVsmViewReplay()noexcept{
     // suspending the page owner or revoking the primary publication.
     discardSceneCpuSubmission();
     detachSceneCpuReplayReferences();
-    resetAoReplay();
+    surfaces_.resetAoReplay();
     return true;
 }
 
@@ -567,7 +567,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     sunVsmBorrowChecked_=sunVsmBorrowMatched_=false;
     sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
     if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
-    rippleSchedulerLoad_={};waterGovernorBudget_={};
+    water_.rippleSchedulerLoad_={};water_.waterGovernorBudget_={};
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
@@ -735,14 +735,14 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     ssrThisFrame_ = false;
     captureTransferStats_={};
     macroSlabCaptureReady_=false;macroSlabDraws_=0;
-    reflectionPlaneValid_ = false;
-    reflectionPlaneY_ = 0.f;
-    opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
-    resetAutomaticOpaqueAoGeometry();automaticAoCaptureAllowed_=true;
+    water_.reflectionPlaneValid_ = false;
+    water_.reflectionPlaneY_ = 0.f;
+    aoGeometry_.opaqueAoGeometryProvider_={};aoGeometry_.opaqueAoGpuGeometryProvider_={};
+    aoGeometry_.reset();aoGeometry_.automaticAoCaptureAllowed_=true;
     items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); custom_.clear(); sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0; customOpaque_.clear(); customShadow_.clear(); customFeedback_.clear();
     customCaptureDemand_=customCaptureTaken_=false;
     customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
-    motionReactiveDraws_.clear();
+    motion_.motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
     macroTileDemandCollector_.clear(); // never carry another view's demands
@@ -768,7 +768,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
     macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
-    if (rtScene_) beginRayTracingFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
+    if (rayTracing_.rtScene_) rayTracing_.beginFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     strataDiagnosticViewFrame_=dev_?dev_->frameSerial():0;
     maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
@@ -833,8 +833,8 @@ void Renderer3D::discardSceneSubmission() noexcept {
 }
 
 void Renderer3D::discardSceneCpuSubmission() noexcept {
-    opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
-    resetAutomaticOpaqueAoGeometry();
+    aoGeometry_.opaqueAoGeometryProvider_={};aoGeometry_.opaqueAoGpuGeometryProvider_={};
+    aoGeometry_.reset();
     dynamicGiAtlas_={};
     heightField_={};
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
@@ -844,7 +844,7 @@ void Renderer3D::discardSceneCpuSubmission() noexcept {
     customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
     staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
     checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
-    motionReactiveDraws_.clear();
+    motion_.motionReactiveDraws_.clear();
     displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
     std::fill(macroInspectedTiers_.begin(),macroInspectedTiers_.end(),std::array<uint64_t,4>{});
@@ -924,7 +924,7 @@ void Renderer3D::drawNereidRippleMesh(const Mesh& mesh,const mat4& model,
         items_.back().waterIndexCount=indexCount;
         // Opaque draws and hosts without the optional program cannot defer.
         if(color.w>=.99f||!nereidRippleSelectionRequested())
-            materializeDeferredRipplePacket(items_.back());
+            water_.materializeDeferredPacket(items_.back());
     }
 }
 

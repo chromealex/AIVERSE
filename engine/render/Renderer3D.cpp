@@ -31,9 +31,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // The primary roster is sealed against later auxiliary-pass submissions.
     closeSunVsmColour();
     sunVsmCasterCollecting_=false;
-    automaticAoCaptureAllowed_=false;
+    aoGeometry_.automaticAoCaptureAllowed_=false;
     renderSections_.clear(); sectionName_ = nullptr;
-    nereidCaptureControlStats_={};
+    water_.nereidCaptureControlStats_={};
     if(dev_)checkGpuDevice(*dev_);
     drawCalls_ = 0;
     macroSlabCaptureReady_=false;macroSlabDraws_=0;
@@ -102,10 +102,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Opt-in ray tracing scene: BLAS/TLAS builds (+ debug ray query) before any render pass.
     // RT reflections of the post chain switch the scene on and receive TLAS + material tables.
     if(post&&post->active())post->prepareOpaqueAoGeometry(*this);
-    const bool rtRequested = prepareRayTracedReflections(post);
-    updateRayTracingScene();
-    const bool rtPublished = rtRequested && publishRayTracedReflections(post);
-    rtReflectionsFrame_ = rtPublished && post->wantsRayTracedReflections();
+    const bool rtRequested = rayTracing_.prepareReflections(*this, post);
+    rayTracing_.updateScene(*this);
+    const bool rtPublished = rtRequested && rayTracing_.publishReflections(*this, post);
+    rayTracing_.rtReflectionsFrame_ = rtPublished && post->wantsRayTracedReflections();
     // RT reflections replace the model's environment specular in the post composite: the forward
     // model SSR (trace tier) would add a second reflection on the same pixels, so it pauses while
     // the frame has a traced scene (water SSR keeps running).
@@ -179,14 +179,14 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     auto rippleTargetFormat=hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8;
     if(mainPass.colorTarget.valid()&&dev_->textureInfo(mainPass.colorTarget,rippleTargetInfo))
         rippleTargetFormat=rippleTargetInfo.format;
-    resolveNereidMobilePrograms(rippleTargetFormat); // deferred mobile water builds: fall back on failure
-    prepareRippleAtlas(rippleTargetFormat); // before any main-view encoder opens
-    nereidDualReflectionPipelineReady_=prepareNereidDualReflectionPipeline(rippleTargetFormat);
+    water_.resolveMobilePrograms(*this, rippleTargetFormat); // deferred mobile water builds: fall back on failure
+    water_.prepareAtlas(*this, rippleTargetFormat); // before any main-view encoder opens
+    water_.nereidDualReflectionPipelineReady_=water_.prepareDualReflectionPipeline(*this, rippleTargetFormat);
     macroTemporalTracking_=hdrFrame_&&post_->temporalColorResolve();
     // scenePass resets view-local RT data. Republish for the early opaque
     // consumer; the final lighting snapshot is still published at frame end.
     if(rtPublished && post_ && post_->opaqueIndirectDiffuseTargetBudget())
-        refreshRayTracedReflectionLights(post_);
+        rayTracing_.refreshReflectionLights(*this, post_);
     lights.setLinearScene(hdrFrame_);
     section("reflection.water");
     lights.refreshRasterSurfaceMapIfNeeded();

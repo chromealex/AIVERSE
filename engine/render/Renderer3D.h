@@ -77,6 +77,11 @@
 #include "RenderDeviceLifetime.h"
 #include "GpuProgramRetirement.h"
 #include "WindRigShader.h"
+#include "Renderer3DWater.h"
+#include "Renderer3DMotion.h"
+#include "Renderer3DRayTracing.h"
+#include "Renderer3DAoGeometry.h"
+#include "Renderer3DSurfaces.h"
 #include "Renderer3DFwd.h"
 #include "Renderer3DItems.h"
 #include "Renderer3DMirror.h"
@@ -392,21 +397,21 @@ public:
     static bool mobileGlslBackend(const gfx::Device& dev);
     static bool vsmBackend(const gfx::Device& dev);
     // True only when the optional program exists and the current quality permits it.
-    bool nereidWaveLodActive() const { return mobileWaveLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
-    const NereidWaveLodDecision& nereidWaveLodDecision() const { return waveLodDecision_; }
-    bool nereidOpticsLodActive() const { return mobileOpticsLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
+    bool nereidWaveLodActive() const { return water_.mobileWaveLod_ && water_.mobileBlendPipe_.valid() && mobileSingleCompare(); }
+    const NereidWaveLodDecision& nereidWaveLodDecision() const { return water_.waveLodDecision_; }
+    bool nereidOpticsLodActive() const { return water_.mobileOpticsLod_ && water_.mobileBlendPipe_.valid() && mobileSingleCompare(); }
     // NereidMobileLite.h: lite open-water program built (requested and compiled) / NEREID water draws encoded with it
     // and with the full mobile program since startup (diagnostics, renderbench, logcat).
-    bool nereidMobileLiteReady() const { return mobileLitePipe_.valid(); }
-    uint64_t nereidMobileLiteDraws() const { return mobileLiteDraws_; }
-    uint64_t nereidMobileLiteFallbackDraws() const { return mobileLiteFallbackDraws_; }
-    const NereidWaveLodDecision& nereidOpticsLodDecision() const { return opticsLodDecision_; }
+    bool nereidMobileLiteReady() const { return water_.mobileLitePipe_.valid(); }
+    uint64_t nereidMobileLiteDraws() const { return water_.mobileLiteDraws_; }
+    uint64_t nereidMobileLiteFallbackDraws() const { return water_.mobileLiteFallbackDraws_; }
+    const NereidWaveLodDecision& nereidOpticsLodDecision() const { return water_.opticsLodDecision_; }
     const char* nereidOpticsLodStatusName() const {
-        return nereidWaveLodStatus(opticsLodDecision_,mobileOpticsLod_&&mobileBlendPipe_.valid(),
+        return nereidWaveLodStatus(water_.opticsLodDecision_,water_.mobileOpticsLod_&&water_.mobileBlendPipe_.valid(),
                                    nereidOpticsLodActive());
     }
     const char* nereidWaveLodStatusName() const {
-        return nereidWaveLodStatus(waveLodDecision_,mobileWaveLod_&&mobileBlendPipe_.valid(),
+        return nereidWaveLodStatus(water_.waveLodDecision_,water_.mobileWaveLod_&&water_.mobileBlendPipe_.valid(),
                                    nereidWaveLodActive());
     }
     // Mobile Low: hosts draw units without casting into the shadow map (contact blobs instead).
@@ -421,30 +426,25 @@ public:
     // Negative resumes the steady clock. Set before beginScene on the render thread.
     void setPresentationTime(float seconds);
     void beginScene(const Camera3D& cam, int fbW, int fbH);
-    // Per-scene source, installed AFTER beginScene. The callback must supply
-    // immutable current-world geometry, including all relevant offscreen
-    // occluders and evaluated deformation. No certification from draw lists.
-    using OpaqueAoGeometryProvider=std::function<bool(uint64_t,hybrid::HybridAoGeometrySnapshot&)>;
-    void setOpaqueAoGeometryProvider(OpaqueAoGeometryProvider source){cancelAutomaticOpaqueAoGeometry();opaqueAoGpuGeometryProvider_={};opaqueAoGeometryProvider_=std::move(source);}
+    using OpaqueAoGeometryProvider = OpaqueAoGeometry::OpaqueAoGeometryProvider;
+    void setOpaqueAoGeometryProvider(OpaqueAoGeometryProvider source){cancelAutomaticOpaqueAoGeometry();aoGeometry_.opaqueAoGpuGeometryProvider_={};aoGeometry_.opaqueAoGeometryProvider_=std::move(source);}
     bool queryOpaqueAoGeometry(uint64_t token,hybrid::HybridAoGeometrySnapshot& out)const{
-        return token&&opaqueAoGeometryProvider_&&opaqueAoGeometryProvider_(token,out);
+        return token&&aoGeometry_.opaqueAoGeometryProvider_&&aoGeometry_.opaqueAoGeometryProvider_(token,out);
     }
-    // Mutually exclusive GPU geometry provider: returns current-submission
-    // indexed streams after their deformation/streaming writes are encoded.
-    using OpaqueAoGpuGeometryProvider=std::function<bool(uint64_t,hybrid::HybridAoGpuGeometrySnapshot&)>;
+    using OpaqueAoGpuGeometryProvider = OpaqueAoGeometry::OpaqueAoGpuGeometryProvider;
     void setOpaqueAoGpuGeometryProvider(OpaqueAoGpuGeometryProvider source){
-        cancelAutomaticOpaqueAoGeometry();opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_=std::move(source);
+        cancelAutomaticOpaqueAoGeometry();aoGeometry_.opaqueAoGeometryProvider_={};aoGeometry_.opaqueAoGpuGeometryProvider_=std::move(source);
     }
     bool queryOpaqueAoGpuGeometry(uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out)const{
-        return token&&opaqueAoGpuGeometryProvider_&&opaqueAoGpuGeometryProvider_(token,out);
+        return token&&aoGeometry_.opaqueAoGpuGeometryProvider_&&aoGeometry_.opaqueAoGpuGeometryProvider_(token,out);
     }
-    bool hasOpaqueAoGpuGeometryProvider()const{return bool(opaqueAoGpuGeometryProvider_);}
+    bool hasOpaqueAoGpuGeometryProvider()const{return bool(aoGeometry_.opaqueAoGpuGeometryProvider_);}
     // Opt-in automatic pre-culling capture, after beginScene and before draws.
     // Host certifies world coverage and the supported opaque AO policy.
-    bool beginAutomaticOpaqueAoGeometry(const hybrid::HybridAoAutomaticCaptureSettings& settings);
+    bool beginAutomaticOpaqueAoGeometry(const hybrid::HybridAoAutomaticCaptureSettings& settings) { return aoGeometry_.begin(*this, settings); }
     hybrid::HybridAoAutomaticCaptureStats automaticOpaqueAoStats()const;
     hybrid::HybridAoReceiverRegion automaticOpaqueAoReceiverRegion()const noexcept;
-    void cancelAutomaticOpaqueAoGeometry() noexcept;
+    void cancelAutomaticOpaqueAoGeometry() noexcept { aoGeometry_.cancel(); }
     // Camera layer mask for model draws of the current view (LENS
     // CameraComponent::visibilityMask). beginScene resets it to all layers;
     // set it after beginScene. Meshes, sprites and terrain ignore it.
@@ -464,7 +464,7 @@ public:
             (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan)&&
             dev_->maxFragmentTextureSlots()>=13&&int(matQuality_)>=0&&
             !bakedActive()&&!dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&
-            !rtScene_&&windDebugView_==wind::WindDebugView::Off;
+            !rayTracing_.rtScene_&&windDebugView_==wind::WindDebugView::Off;
     }
     bool checkedCanopyVertexMotionAvailable()const noexcept{return checkedTextureFreeVertexMotionAvailable();}
     // Prepass policy for checked ray-only MACRO relief on retained rigid
@@ -472,8 +472,8 @@ public:
     // or a future optional shader permutation's successful compilation.
     bool checkedMacroReliefVisibilityAvailable()const noexcept{
         return checkedTextureFreeVertexMotionAvailable()&&dev_->maxFragmentTextureSlots()>=14&&
-            matQuality_!=MaterialQuality::Low&&!surfaceGBufferRequested_&&!reflectionProbesBound()&&
-            !drawCallDebug_&&studioDebugMode_==0&&!rtReflectionsFrame_;
+            matQuality_!=MaterialQuality::Low&&!surfaces_.surfaceGBufferRequested_&&!reflectionProbesBound()&&
+            !drawCallDebug_&&studioDebugMode_==0&&!rayTracing_.rtReflectionsFrame_;
     }
     // Explicit, synchronous checked scene preflight of actual selected
     // rigid ModelItems. The callback certifies each selected material in
@@ -940,57 +940,31 @@ public:
     // Presentation-only camera cut / teleport / view replacement hooks.
     // Invalidating a view keeps GPU target allocations but discards all
     // previous transform and deformation history. No ECS mutation.
-    void resetObjectMotionHistory(uint64_t viewId);
-    void resetAllObjectMotionHistory();
+    void resetObjectMotionHistory(uint64_t viewId) { motion_.resetHistory(viewId); }
+    void resetAllObjectMotionHistory() { motion_.resetAllHistory(); }
     // Explicit view closure after GPU-idle synchronization. NEVER call while
     // submissions referencing the view textures can still be in flight.
-    void releaseObjectMotionViewAfterGpuIdle(uint64_t viewId);
+    void releaseObjectMotionViewAfterGpuIdle(uint64_t viewId) { motion_.releaseViewAfterGpuIdle(*this, viewId); }
     // Optional non-blocking GPU-lifetime path. Fence tokens MUST be issued
     // by the backend for the last GPU submission that may use a texture.
     // Never use CPU frameSerial() or a guessed frame delay as completion.
     void setObjectMotionSubmittedFence(uint64_t lastSubmittedFence) {
-        motionLastSubmittedFence_ = lastSubmittedFence;
+        motion_.motionLastSubmittedFence_ = lastSubmittedFence;
     }
-    void retireObjectMotionView(uint64_t viewId, uint64_t lastSubmittedFence = 0);
+    void retireObjectMotionView(uint64_t viewId, uint64_t lastSubmittedFence = 0) { motion_.retireView(*this, viewId, lastSubmittedFence); }
     // Call at the end of a host frame with ALL live presentation camera IDs.
     // Retire orphaned per-view motion targets behind backend submission fence
     // (or quarantine until confirmed idle if the backend supplies no token).
     // Cameras sharing pixel dimensions remain independent by ID.
     size_t retireUnregisteredObjectMotionViews(
-        const std::vector<uint64_t>& liveViewIds);
-    size_t collectCompletedObjectMotion(uint64_t completedGpuFence);
+        const std::vector<uint64_t>& liveViewIds) { return motion_.retireUnregisteredViews(*this, liveViewIds); }
+    size_t collectCompletedObjectMotion(uint64_t completedGpuFence) { return motion_.collectCompleted(*this, completedGpuFence); }
     // Valid only after the host has explicitly confirmed GPU idle.
-    size_t drainObjectMotionAfterGpuIdle();
-    struct ObjectMotionStats {
-        uint64_t viewId = 0;
-        uint32_t rigidInstances = 0;
-        uint32_t rigidDraws = 0;
-        uint32_t cutoutDraws = 0;
-        uint32_t skinnedDraws = 0;
-        uint32_t bakedDraws = 0;
-        uint32_t reactiveDraws = 0;
-        uint32_t reactiveAnimatedDraws = 0;
-        uint32_t reactiveCallbacks = 0; // invoked by the current-frame mask pass
-        uint32_t reactiveCallbacksDropped = 0; // scene/post/depth or pipeline unavailable
-        uint32_t reactiveMeshDraws = 0; // includes unit water sheets
-        uint32_t cutoutReactiveDraws = 0; // per-pixel alpha cutout on rigid/animated
-        uint32_t dissolveReactiveDraws = 0; // current-deformed object-space discard
-        uint32_t actorRevealReactiveDraws = 0; // camera-local aperture mask
-        uint32_t lodReactiveDraws = 0;
-        uint32_t rejected = 0;
-        bool submitted = false; // actual object velocity draw, NEVER reactive-only
-        bool velocitySeedOnly = false; // cut/first/resize, do not fabricate prior pose
-        bool reactiveSubmitted = false; // independent current-frame mask encoded
-    };
-    const ObjectMotionStats& objectMotionStats() const { return objectMotionStats_; }
-    struct MotionRetirementStats {
-        size_t liveViews = 0;
-        size_t fencedTextures = 0;
-        size_t unfencedTextures = 0;
-        uint64_t knownPendingBytes = 0;
-        uint64_t lastGpuCompletedFence = 0;
-    };
-    MotionRetirementStats motionRetirementStats() const;
+    size_t drainObjectMotionAfterGpuIdle() { return motion_.drainAfterGpuIdle(*this); }
+    using ObjectMotionStats = ObjectMotionPass::ObjectMotionStats;
+    const ObjectMotionStats& objectMotionStats() const { return motion_.objectMotionStats_; }
+    using MotionRetirementStats = ObjectMotionPass::MotionRetirementStats;
+    MotionRetirementStats motionRetirementStats() const { return motion_.retirementStats(*this); }
     // Read-only lower-bound of GPU resources owned DIRECTLY by Renderer3D.
     // Unique texture/buffer handles are counted once, including scene
     // capture aliases and per-view motion buffers; deferred motion is
@@ -1015,17 +989,9 @@ public:
         size_t multiVersionBuffers = 0;
     };
     ResidentMemoryStats residentMemoryStats() const;
-    // Generic presentation-only reactive-mask hook for water, particles and
-    // user render modules. Register AFTER beginScene() and BEFORE resolvePrisma().
-    // Called once with the reactive RGBA8 render pass already open. The callback
-    // only submits draws (do not beginPass/endPass), writes R=coverage [0..1],
-    // binds its own pipeline/buffers and may sample the READ-ONLY scene depth.
-    // Prefer blending which preserves earlier coverage; keep all owned GPU
-    // resources alive through resolvePrisma. Zero callbacks => no extra pass.
-    using MotionReactiveDraw = std::function<void(gfx::Device&, gfx::TextureHandle sceneDepth,
-                                                   int width, int height)>;
+    using MotionReactiveDraw = ObjectMotionPass::MotionReactiveDraw;
     void addMotionReactiveDraw(MotionReactiveDraw fn) {
-        if (fn) motionReactiveDraws_.push_back(std::move(fn));
+        if (fn) motion_.motionReactiveDraws_.push_back(std::move(fn));
     }
     // Frame-scoped display-referred draws after PRISMA resolve and before UI.
     // Callback only submits to the open output pass, with original scene depth
@@ -1136,7 +1102,7 @@ public:
     }
     bool customLocalSurfaceLightingAllowed(const PostProcess* expected,gfx::PixelFormat format)const {
         return dev_&&dev_->gpuHealthy()&&post_==expected&&
-            !surfaceGBufferRequested_&&!dynamicGiAtlas_.valid()&&!rtReflectionsFrame_&&
+            !surfaces_.surfaceGBufferRequested_&&!dynamicGiAtlas_.valid()&&!rayTracing_.rtReflectionsFrame_&&
             !rayTracingSceneEnabled()&&!modelReflections()&&
             (!post_||(post_->supportsLegacyLocalSurfaceLighting()&&
                 !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&
@@ -1449,44 +1415,26 @@ public:
     float screenReflectionThickness() const { return ssrThickness_; }
     int screenReflectionSteps() const { return ssrSteps_; }
     // Forward model SSR this frame: enabled and not replaced by the RT reflections of the post chain.
-    bool modelReflections() const { return modelReflections_ && !rtReflectionsFrame_; }
+    bool modelReflections() const { return modelReflections_ && !rayTracing_.rtReflectionsFrame_; }
     // ---- Shared surface G-buffer (SurfaceGBuffer.h, rt/materials stage 3). Requested by this flag
     // (RT reflection pass, tools) or by the frame's PostProcess (PRISMA SSR surfaceGBuffer = 1).
     // Written only for HDR post frames on devices with render-target (MRT) passes: the main pass is
     // split around the opaque model draw (load colour/depth, clear the G-buffer). Released as soon as
     // nobody requests it.
-    void setSurfaceGBufferRequested(bool on) { surfaceGBufferRequested_ = on; }
-    bool surfaceGBufferRequested() const { return surfaceGBufferRequested_; }
-    struct SurfaceGBufferStatus {
-        bool requested = false, written = false;
-        int width = 0, height = 0;
-        std::string reason;   // why a requested G-buffer was not written
-        bool aoReplayRequested{},aoReplayEncoded{};
-        uint32_t aoReplayDraws{};uint64_t aoReplayTriangles{};
-        std::string aoReplayReason;
-    };
+    void setSurfaceGBufferRequested(bool on) { surfaces_.surfaceGBufferRequested_ = on; }
+    bool surfaceGBufferRequested() const { return surfaces_.surfaceGBufferRequested_; }
+    using SurfaceGBufferStatus = SurfaceOutputPass::SurfaceGBufferStatus;
     // Valid after render() for the frame that wrote it (also handed to PostProcess::acceptSurfaceGBuffer).
-    gfx::TextureHandle surfaceGBuffer() const { return surfaceGBufferStatus_.written ? surfaceGBuffer_ : gfx::TextureHandle{}; }
-    const SurfaceGBufferStatus& surfaceGBufferStatus() const { return surfaceGBufferStatus_; }
+    gfx::TextureHandle surfaceGBuffer() const { return surfaces_.surfaceGBufferStatus_.written ? surfaces_.surfaceGBuffer_ : gfx::TextureHandle{}; }
+    const SurfaceGBufferStatus& surfaceGBufferStatus() const { return surfaces_.surfaceGBufferStatus_; }
     // ---- RT material tables (RtMaterials.h) built from the RtScene of the last render(): one draw
     // object per TLAS instance, row = RtScene userId (TLAS custom index). Empty when the scene is off.
-    void rayTracingDrawObjects(std::vector<rt::RtDrawObject>& out) const;
-    // Every TLAS instance of the last render() with its source (rt/phantoms diagnostics): row (TLAS custom index =
-    // RtScene userId; the RT debug views colour row r with rtDebugInstanceColor(r)), model path / node / mesh /
-    // material names, why it was added (RtSourceOrigin), mask and world bounds. Valid while the drawn models live.
-    struct RtInstanceInfo {
-        uint32_t row = 0;
-        uint64_t objectId = 0;
-        std::string origin, model, node, mesh, material;
-        uint8_t mask = 0;
-        bool deforming = false, transparent = false;
-        float boundsMin[3] = {0, 0, 0}, boundsMax[3] = {0, 0, 0};   // world, from the object-space source bounds
-        uint32_t triangles = 0;
-    };
-    std::vector<RtInstanceInfo> rayTracingInstanceInfo() const;
+    void rayTracingDrawObjects(std::vector<rt::RtDrawObject>& out) const { rayTracing_.drawObjects(out); }
+    using RtInstanceInfo = RayTracingPass::RtInstanceInfo;
+    std::vector<RtInstanceInfo> rayTracingInstanceInfo() const { return rayTracing_.instanceInfo(); }
     // RT reflections (RtReflections.h): what the last render() published to the post chain.
-    const RtFrameResources* rayTracingFrame() const { return rtFrame_.get(); }
-    const rt::RtSceneTables* rayTracingTables() const { return rtTables_.get(); }
+    const RtFrameResources* rayTracingFrame() const { return rayTracing_.rtFrame_.get(); }
+    const rt::RtSceneTables* rayTracingTables() const { return rayTracing_.rtTables_.get(); }
     bool traceEnabled() const { return traceWanted_; }
     bool traceActive() const;                              // this frame: wanted, High shadows, height field bound
     static bool defaultTraceFor(const gfx::Device& dev, bool mobile);
@@ -1497,19 +1445,19 @@ public:
     bool ssrActive() const { return ssrThisFrame_; }       // the scene targets are bound this frame (water SSR)
     const NereidWaveLodDecision& nereidCaptureDecision() const { return captureDecision_; }
     const NereidCaptureTransferStats& nereidCaptureTransferStats() const { return captureTransferStats_; }
-    const NereidRippleAtlasStats& nereidRippleAtlasStats()const{return rippleAtlasStats_;}
-    bool nereidRippleSelectionRequested()const{return rippleSelectionShader_&&rippleAtlasPipe_.valid();}
+    const NereidRippleAtlasStats& nereidRippleAtlasStats()const{return water_.rippleAtlasStats_;}
+    bool nereidRippleSelectionRequested()const{return water_.rippleSelectionShader_&&water_.rippleAtlasPipe_.valid();}
     // Optional measured host load for the current view. Set after beginScene;
     // missing/invalid samples remain unknown, not fabricated utilization.
-    void setNereidRippleSchedulerLoad(RippleSchedulerLoad load){rippleSchedulerLoad_=load;}
+    void setNereidRippleSchedulerLoad(RippleSchedulerLoad load){water_.rippleSchedulerLoad_=load;}
     // Host applies one immutable quality tier after beginScene, per view.
-    void setNereidWaterTier(NereidWaterTier tier){waterGovernorBudget_=nereidWaterBudget(tier);}
+    void setNereidWaterTier(NereidWaterTier tier){water_.waterGovernorBudget_=nereidWaterBudget(tier);}
     // Host-provided per-view presentation budget, including transition values.
-    void setNereidWaterBudget(const NereidWaterBudget& budget){waterGovernorBudget_=budget;}
-    const NereidWaterBudget& nereidWaterGovernorBudget()const{return waterGovernorBudget_;}
+    void setNereidWaterBudget(const NereidWaterBudget& budget){water_.waterGovernorBudget_=budget;}
+    const NereidWaterBudget& nereidWaterGovernorBudget()const{return water_.waterGovernorBudget_;}
     // True once the dual fresh-reflection pipeline is compiled for the current target format
     // (prepared after the first reflected NEREID water surface, before any transition needs it).
-    bool nereidDualReflectionWarm()const{return nereidDualReflectionWarm_;}
+    bool nereidDualReflectionWarm()const{return water_.nereidDualReflectionWarm_;}
     // Soft resident-cache budget, applied on the next successful capture.
     // Zero retains only the current full-size pair; retired GPU memory is separate.
     void setSceneCaptureCacheBudget(uint64_t bytes) { sceneCaptureCacheBudget_=bytes; }
@@ -1518,75 +1466,67 @@ public:
     void setNereidCaptureDemandDisabled(bool off) { captureDemandDisabled_=off; }
     // Diagnostic only: retain water capture demand, skip only translucent NEREID
     // mesh draws in the main view. Never enable for a gameplay or visual capture.
-    void setNereidCaptureOnlyDiagnostic(bool on) { nereidCaptureOnlyDiagnostic_=on; }
+    void setNereidCaptureOnlyDiagnostic(bool on) { water_.nereidCaptureOnlyDiagnostic_=on; }
     // Native diagnostic A/B: disable only conservative range rejection.
-    void setNereidRangeCullingEnabled(bool on) { nereidRangeCullingEnabled_=on; }
-    void setNereidRangeBatchingEnabled(bool on) { nereidRangeBatchingEnabled_=on; }
-    struct NereidCaptureControlStats {
-        uint32_t drawn=0, skipped=0, culled=0; // source ranges, not GPU draw count
-        uint32_t encodedDraws=0;
-        uint64_t encodedTriangles=0;
-    };
-    NereidCaptureControlStats nereidCaptureControlStats() const { return nereidCaptureControlStats_; }
+    void setNereidRangeCullingEnabled(bool on) { water_.nereidRangeCullingEnabled_=on; }
+    void setNereidRangeBatchingEnabled(bool on) { water_.nereidRangeBatchingEnabled_=on; }
+    using NereidCaptureControlStats = NereidWaterPass::NereidCaptureControlStats;
+    NereidCaptureControlStats nereidCaptureControlStats() const { return water_.nereidCaptureControlStats_; }
 
     // Hardware ray tracing scene (engine/render/RtScene.h). Off by default: no allocation and no
     // GPU work. On: every frame the rigid opaque/transparent/alpha-tested model primitives and
     // meshes this renderer draws become TLAS instances (BLAS cached per mesh). False when the
     // device has no ray tracing (DeviceInfo::rayTracing) -- the scene then stays off.
-    bool setRayTracingScene(bool enabled);
-    bool rayTracingSceneEnabled() const { return rtScene_ != nullptr; }
+    bool setRayTracingScene(bool enabled) { return rayTracing_.setScene(*this, enabled); }
+    bool rayTracingSceneEnabled() const { return rayTracing_.rtScene_ != nullptr; }
     // Diagnostic full-screen ray-query view of the TLAS (hit instance / distance / mask /
     // primitive). Requires setRayTracingScene(true); Off restores normal output.
-    void setRayTracingDebugView(RtDebugView view) { rtDebugView_ = view; }
-    RtDebugView rayTracingDebugView() const { return rtDebugView_; }
+    void setRayTracingDebugView(RtDebugView view) { rayTracing_.rtDebugView_ = view; }
+    RtDebugView rayTracingDebugView() const { return rayTracing_.rtDebugView_; }
     // Scene of the last render(): TLAS, instance order and stable object ids (null when off).
-    const RtScene* rayTracingScene() const { return rtScene_.get(); }
+    const RtScene* rayTracingScene() const { return rayTracing_.rtScene_.get(); }
     // Extension point for geometry drawn by custom renderers (terrain chunks, voxel meshes):
     // frame-scoped, after beginScene and before render(). Ignored when both consumers are off.
-    void addRayTracingSource(const RtSourceItem& item,bool includeAutomatic=true);
+    void addRayTracingSource(const RtSourceItem& item,bool includeAutomatic=true) { rayTracing_.addSource(*this, item, includeAutomatic); }
     // Custom producers can publish independent full-coverage software geometry
     // without enabling native RT or changing native reflection LOD policy.
-    bool wantsAutomaticOpaqueAoGeometry()const{return automaticAoCaptureActive();}
-    void addAutomaticOpaqueAoSource(const RtSourceItem& item);
-    void rejectAutomaticOpaqueAoSource() noexcept;
+    bool wantsAutomaticOpaqueAoGeometry()const{return aoGeometry_.captureActive();}
+    void addAutomaticOpaqueAoSource(const RtSourceItem& item) { aoGeometry_.addSource(*this, item); }
+    void rejectAutomaticOpaqueAoSource() noexcept { aoGeometry_.rejectSource(); }
     // RT selection is independent of frustum / shadow culling: every rigid primitive submitted
     // with drawModel (before culling), every drawMesh, every registered object and every
     // addRayTracingSource whose world bounds come within rayDistance of the camera (default 64 m).
     // Whole scene: everything submitted/registered while it fits RtSceneSettings::maxInstances,
     // otherwise the nearest objects. Off-screen reflectors therefore stay in the TLAS.
-    void setRayTracingDistance(float metres) { rtDistance_ = metres; }
-    float rayTracingDistance() const { return rtDistance_; }
-    void setRayTracingWholeScene(bool on) { rtWholeScene_ = on; }
+    void setRayTracingDistance(float metres) { rayTracing_.rtDistance_ = metres; }
+    float rayTracingDistance() const { return rayTracing_.rtDistance_; }
+    void setRayTracingWholeScene(bool on) { rayTracing_.rtWholeScene_ = on; }
     // Persistent geometry sources (register once at load / spawn, no draw needed): the object is
     // traced every frame while registered and in range. objectId must be unique and nonzero; the
     // same id as ModelDraw::persistentId deduplicates with a drawn copy. The Model / Mesh must
     // stay alive (and uploaded) until unregistered; releasing a Model through
     // invalidateModelCachesFor drops its registrations.
-    void registerRayTracingModel(uint64_t objectId, const Model* model, const mat4& world);
+    void registerRayTracingModel(uint64_t objectId, const Model* model, const mat4& world) { rayTracing_.registerModel(objectId, model, world); }
     // Skinned / morphed / baked-animation draws and compute vertex streams (VIVID) are traced
     // through per-object pose buffers (RtDeform, compute) and updatable BLAS refit when the pose
     // changed. Budget: refits per frame, full rate within fullRateDistance (else every
     // ceil(d / fullRateDistance) frames, at most maxInterval), rebuild after rebuildAfterRefits.
     void setRayTracingRefitBudget(uint32_t maxRefitsPerFrame, float fullRateDistance = 16.0f,
                                   uint32_t maxInterval = 8, uint32_t rebuildAfterRefits = 120) {
-        rtMaxRefits_ = maxRefitsPerFrame; rtRefitDistance_ = fullRateDistance;
-        rtRefitInterval_ = maxInterval; rtRebuildAfter_ = rebuildAfterRefits;
+        rayTracing_.rtMaxRefits_ = maxRefitsPerFrame; rayTracing_.rtRefitDistance_ = fullRateDistance;
+        rayTracing_.rtRefitInterval_ = maxInterval; rayTracing_.rtRebuildAfter_ = rebuildAfterRefits;
     }
     // Grass / small plants (kDrawRtFoliage draws, RtSourceClass::Foliage sources): off by default.
-    void setRayTracingFoliage(bool on) { rtFoliage_ = on; }
-    bool rayTracingFoliage() const { return rtFoliage_; }
-    // Custom renderers (terrain, voxel chunks, planets...): a provider is called once per frame,
-    // only while the RT scene is on, right before the TLAS build; it adds its sources with
-    // addRayTracingSource (frame-scoped). Registered once; removeRayTracingProvider before the
-    // provider's owner dies. Zero cost while RT is off. See docs/rt-dynamic-geometry.md.
-    using RtSourceProvider = std::function<void(Renderer3D&)>;
-    void addRayTracingProvider(uint64_t id, RtSourceProvider provider) { if (id && provider) rtProviders_[id] = std::move(provider); }
-    void removeRayTracingProvider(uint64_t id) { rtProviders_.erase(id); }
-    size_t rayTracingProviders() const { return rtProviders_.size(); }
-    const RtDeform* rayTracingDeform() const { return rtDeform_.get(); }
-    void registerRayTracingMesh(uint64_t objectId, const Mesh* mesh, const mat4& world);
-    void unregisterRayTracingObject(uint64_t objectId) { rtRegistered_.erase(objectId); }
-    size_t rayTracingRegisteredObjects() const { return rtRegistered_.size(); }
+    void setRayTracingFoliage(bool on) { rayTracing_.rtFoliage_ = on; }
+    bool rayTracingFoliage() const { return rayTracing_.rtFoliage_; }
+    using RtSourceProvider = RayTracingPass::RtSourceProvider;
+    void addRayTracingProvider(uint64_t id, RtSourceProvider provider) { if (id && provider) rayTracing_.rtProviders_[id] = std::move(provider); }
+    void removeRayTracingProvider(uint64_t id) { rayTracing_.rtProviders_.erase(id); }
+    size_t rayTracingProviders() const { return rayTracing_.rtProviders_.size(); }
+    const RtDeform* rayTracingDeform() const { return rayTracing_.rtDeform_.get(); }
+    void registerRayTracingMesh(uint64_t objectId, const Mesh* mesh, const mat4& world) { rayTracing_.registerMesh(objectId, mesh, world); }
+    void unregisterRayTracingObject(uint64_t objectId) { rayTracing_.rtRegistered_.erase(objectId); }
+    size_t rayTracingRegisteredObjects() const { return rayTracing_.rtRegistered_.size(); }
 
     void setMaterialScheme(std::string scheme) { materialScheme_ = std::move(scheme); }
     const std::string& materialScheme() const { return materialScheme_; }
@@ -1628,8 +1568,8 @@ public:
     bool macroCustomNativeDepthAllowed()const noexcept {
         return dev_&&hdrFrame_&&macroSelectedCommands_.active()&&
             !macroSelectedCommands_.blockers()&&!modelSubmissionMainEncoded_&&
-            !drawCallDebug_&&studioDebugMode_==0&&!surfaceGBufferRequested_&&
-            !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rtReflectionsFrame_&&
+            !drawCallDebug_&&studioDebugMode_==0&&!surfaces_.surfaceGBufferRequested_&&
+            !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rayTracing_.rtReflectionsFrame_&&
             post_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsMaterialReceiverPass()&&
             !post_->wantsSurfaceReceiverPass();
     }
@@ -2208,14 +2148,6 @@ private:
                           const macro::SelectedOpaqueCommand& command);
     bool initMacroTileMeshPipelines();
     bool bindMeshDrawState(const DrawItem& item);
-    void prepareRippleAtlas(gfx::PixelFormat targetFormat);
-    void retireRippleAtlas(); // release current view binding, not pooled storage
-    void destroyRippleAtlasPoolAfterIdle();
-    void prepareRippleGpuCull(uint32_t eventCount);
-    void prepareRippleGpuSelection();
-    void pollRippleFeedback();
-    void materializeDeferredRipplePackets(bool preserveGpuRows);
-    void materializeDeferredRipplePacket(DrawItem& item);
     void runMacroLocalTiles(const MacroOpaqueTileContext& context);
     void replayMacroTemporalReceivers(PostProcess& post,const gfx::PassDesc& mainPass,int w,int h);
     bool canSubmitStrataGpuPacket(const ModelItem& item,const GpuIndexedSelectionPacket& packet,int phase) const;
@@ -2269,14 +2201,6 @@ private:
     void prepareStrataAuxiliaryGpuPackets(GpuIndexedPass pass,
                                           const mat4& projection,
                                           int width,int height);
-    struct ObjectMotionHistory; // defined with per-view GPU owners below
-    void renderObjectMotionVectors(PostProcess& post); // RHI pass, rigid + deformed models
-    // Camera-current reactive coverage is NOT motion history: still encode
-    // it on first frame, camera cut, resize or unavailable RGBA16F velocity.
-    // Borrowed scene depth is only sampled; never owned by this renderer.
-    void renderCurrentFrameReactiveMask(PostProcess& post,
-        ObjectMotionHistory& history, gfx::TextureHandle sceneDepth,
-        int width, int height);
     // Main-view passes scheduled by render(). MainViewFrame (private header Renderer3DMainView.h) carries the
     // per-frame target, size and opaque mesh encoder state between them.
     struct MainViewFrame;
@@ -2299,6 +2223,11 @@ private:
     // GeometryScene alone can separate one complete original caster
     // source from its camera-selected portable raster submissions.
     friend class GeometryScene;
+    friend class SurfaceOutputPass;
+    friend class OpaqueAoGeometry;
+    friend class RayTracingPass;
+    friend class ObjectMotionPass;
+    friend class NereidWaterPass;
     friend class SelectionOutlinePass;
     friend class SkyDomePass;
     friend class ReflectionProbePass;
@@ -2358,56 +2287,10 @@ private:
     uint64_t unleasedTargetOrphans_=0,unleasedTargetIdleFailures_=0;
     gfx::Device* dev_ = nullptr;
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
-    gfx::ShaderHandle mobileBlendShader_;
-    gfx::PipelineHandle mobileBlendPipe_;
-    // NereidMobileLite.h: exact lite sibling of mobileBlendPipe_ for open-water packets.
-    gfx::ShaderHandle mobileLiteShader_;
-    gfx::PipelineHandle mobileLitePipe_;
-    bool mobileLiteRequested_=false,packLiteRipples_=false,mobileLiteReported_=false;
-    uint64_t mobileLiteDraws_=0,mobileLiteFallbackDraws_=0;
-    gfx::ShaderHandle nereidDualReflectionShader_;
-    gfx::PipelineHandle nereidDualReflectionPipe_;
-    bool nereidDualReflectionAttempted_=false,nereidDualReflectionPipelineReady_=false;
-    // A tagged NEREID water surface was reflected: the dual pipeline (and its asynchronous HDR
-    // variant on Metal) is prepared ahead of the first governor transition, so the transition's
-    // first frames do not fall back to the single target while it compiles.
-    bool nereidTaggedReflectionSeen_=false,nereidDualReflectionWarm_=false;
-    bool prepareNereidDualReflectionPipeline(gfx::PixelFormat format);
-    gfx::ShaderHandle rippleAtlasShader_;
-    gfx::PipelineHandle rippleAtlasPipe_;
-    gfx::TextureHandle rippleAtlasTexture_;
-    std::array<gfx::TextureHandle,NereidRippleAtlas::poolSlots> rippleAtlasPool_{};
-    std::array<NereidRippleAtlasSlotState,NereidRippleAtlas::poolSlots> rippleAtlasPoolStates_{};
-    std::vector<NereidRippleAtlasRange> rippleAtlasRanges_;
-    NereidRippleAtlasStats rippleAtlasStats_{};
-    bool rippleAtlasRequested_=false,rippleAtlasBinding_=false;
-    bool rippleGpuCullRequested_=false,rippleGpuCullShader_=false;
-    gfx::ComputeHandle rippleGpuCullKernel_{};
-    struct RippleCullSlot {gfx::BufferHandle rows{};gfx::TextureHandle mask{};uint64_t fence=0;};
-    std::array<RippleCullSlot, NereidRippleAtlas::poolSlots> rippleCullSlots_{};
-    gfx::TextureHandle rippleCullMask_{};
-    bool rippleSelectionRequested_=false,rippleSelectionShader_=false;
-    RippleSchedulerMode rippleSchedulerMode_=RippleSchedulerMode::Auto;
-    RippleSchedulerLoad rippleSchedulerLoad_{};
-    NereidWaterBudget waterGovernorBudget_{};
-    bool rippleSchedulerAccepted_=false,rippleFeedbackEnabled_=false;
-    RippleFeedbackHistory rippleFeedback_{};
-    struct RippleFeedbackPending {uint64_t tag=0,epoch=0;RippleFeedbackKey key{};double cpuEncodeMs=0;};
-    std::vector<RippleFeedbackPending> rippleFeedbackPending_;
-    gfx::ComputeHandle rippleSelectionKernel_{};
-    struct RippleSelectionSlot {gfx::BufferHandle events{},rows{};gfx::TextureHandle source{},selected{};uint64_t fence=0;};
-    std::array<RippleSelectionSlot,NereidRippleAtlas::poolSlots> rippleSelectionSlots_{};
-    gfx::TextureHandle rippleSelectionTexture_{},rippleSelectionSource_{};
-    std::vector<uint8_t> rippleSelectionRows_;
-    bool mobileWaveLod_=false,mobileOpticsLod_=false;
-    // Deferred GL builds (Device::deferredShaderBuild): the mobile water programs are created without a blocking
-    // link at init (issue #329); resolveNereidMobilePrograms checks their status before the first water draw and
-    // falls back (no LOD defines, then the ordinary blend pipeline; lite is dropped) if one failed to build.
-    bool nereidMobilePending_=false,nereidLitePending_=false;
-    gfx::ShaderDesc nereidMobileBaseShader_{};
-    gfx::PipelineDesc nereidMobilePipeDesc_{};
-    void resolveNereidMobilePrograms(gfx::PixelFormat format);
-    NereidWaveLodDecision waveLodDecision_{},opticsLodDecision_{};
+    NereidWaterPass water_;   // Renderer3DWater.h
+    using RippleCullSlot = NereidWaterPass::RippleCullSlot;
+    using RippleFeedbackPending = NereidWaterPass::RippleFeedbackPending;
+    using RippleSelectionSlot = NereidWaterPass::RippleSelectionSlot;
     std::array<gfx::ShaderHandle,3> macroTileMeshShaders_{};
     std::array<gfx::PipelineHandle,3> macroTileMeshPipes_{};
     bool macroTileMeshAttempted_=false;
@@ -2504,55 +2387,12 @@ private:
     std::vector<std::pair<float3,float3>> receiverBoxes_;   // PostProcess::receiverBounds this frame
     PipelineWarmVariants warmVariants_{};
     bool warmProbeVariant_=false;                  // warm-up only: model programs as if probes were bound
-    // Surface G-buffer (stage 3): texture, request and the MRT model pass in flight.
-    bool surfaceGBufferRequested_=false, surfaceGBufferPass_=false, surfaceGBufferBroken_=false;
-    bool specularGBufferPass_=false;               // MRT 2/3: RT composite specular weight + env specular
-    gfx::TextureHandle specularGBuffer_[2]{};      // W, E (RGBA16F), only while RT reflections are wanted
-    bool indirectDiffuseGBufferPass_=false,indirectDiffuseGBufferBroken_=false;
-    gfx::TextureHandle indirectDiffuseGBuffer_{},indirectDiffuseOutput_{},aoReplaySurface_{};
-    // Capture the actual successfully submitted primary direct/instanced
-    // batch stream, including CPU cluster subranges. Replay never owns it.
-    struct AoReplayBatch {uint32_t offset{},count{},firstIndex{},indexCount{};};
-    std::vector<AoReplayBatch> aoReplayBatches_;
-    std::vector<uint32_t> aoReplayIndices_;
-    hybrid::HybridAoReflectionReplayRequest aoReplayLimits_{};
-    uint64_t aoReplayTriangles_{};
-    bool aoReplayCapture_{},aoReplayComplete_{},aoReplayExecuting_{},aoReplayMotion_{},aoReplayDeformed_{};
-    bool prepareAoReplay(const hybrid::HybridAoReflectionReplayRequest&);
-    void recordAoReplay(const uint32_t*,uint32_t);
-    bool executeAoReplay(gfx::TextureHandle depth,int w,int h);
-    void resetAoReplay();
-    bool aoMotionRasterPass_{},aoMotionRasterBroken_{},aoMotionDeformedRasterPass_{},aoMotionIdentityFloat32_{};
-    gfx::TextureHandle aoMotionIdentity_{};
-    struct AoMotionDeformedPose {
-        hybrid::HybridAoPreviousPose pose{};
-        hybrid::HybridAoPreviousMorph morph{};
-        gfx::TextureHandle bakedAtlas{},morphAtlas{};
-        bool skinned{},baked{},morphed{};
-    };
-    struct AoMotionRigidPose {
-        const Model* model{};
-        const Material* material{};
-        mat4 world{};
-        uint64_t geometryRevision{},materialRevision{};
-        uint32_t firstIndex{},indexCount{},surfaceId{};
-        std::shared_ptr<const AoMotionDeformedPose> deformation;
-    };
-    using AoMotionKey=std::tuple<uint64_t,int,uint32_t,uint32_t>;
-    struct AoMotionView {
-        uint64_t epoch{},revision{},sequence{};
-        detail::MotionFrame<AoMotionKey,AoMotionRigidPose> previous;
-    };
-    std::map<std::pair<uint64_t,uint64_t>,AoMotionView> aoMotionViews_;
-    std::vector<hybrid::HybridAoRigidMotionRow> aoMotionRows_;
-    std::vector<std::shared_ptr<const AoMotionDeformedPose>> aoMotionPreviousPoses_;
-    uint32_t aoMotionNextSurfaceId_=1;
-    bool prepareAoMotionRows(const hybrid::HybridAoMotionRasterRequest& request);
-    gfx::TextureHandle surfaceGBuffer_{};
-    int surfaceGBufferW_=0, surfaceGBufferH_=0;
-    SurfaceGBufferStatus surfaceGBufferStatus_;
-    bool beginSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
-    void endSurfaceGBufferPass(gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h);
+    SurfaceOutputPass surfaces_;   // Renderer3DSurfaces.h
+    using AoReplayBatch = SurfaceOutputPass::AoReplayBatch;
+    using AoMotionDeformedPose = SurfaceOutputPass::AoMotionDeformedPose;
+    using AoMotionRigidPose = SurfaceOutputPass::AoMotionRigidPose;
+    using AoMotionKey = SurfaceOutputPass::AoMotionKey;
+    using AoMotionView = SurfaceOutputPass::AoMotionView;
     std::vector<CustomDraw> customMaterialReceiver_,customSurfaceReceiver_;
     std::vector<CustomAoReplay> customAoReplays_;
     size_t customAoCertifiedOpaque_{};
@@ -2613,14 +2453,6 @@ private:
     // trace tier
     bool traceWanted_ = true;
     bool ssrThisFrame_ = false;
-    bool nereidCaptureOnlyDiagnostic_=false;
-    bool nereidRangeCullingEnabled_=true;
-    bool nereidRangeBatchingEnabled_=true;
-    NereidCaptureControlStats nereidCaptureControlStats_{};
-    // NEREID: only the selected water plane can sample this frame's planar RTT.
-    // Reset every beginScene; secondary elevations use SSR/environment only.
-    bool reflectionPlaneValid_ = false;
-    float reflectionPlaneY_ = 0.f;
     ReflectionProbePass probes_;   // Renderer3DProbes.h
     PlanarMirrorPass mirrors_;   // Renderer3DMirror.h
     bool planarMirrorPass_ = false;
@@ -2859,99 +2691,14 @@ private:
     uint64_t staticEligibilityEpoch_ = 0;
     StaticEligibilityStats staticEligibilityStats_{};
     ModelStaticEligibility cachedStaticModelEligibility(const Model& source);
-    struct MotionDeformPose {
-        const Model* sourceModel = nullptr; // identity only, never dereference after frame
-        mat4 world;
-        std::array<float, size_t(kMaxPaletteJoints) * 12> joints{};
-        std::array<float, kMaxMorphTargets> weights{};
-        bool hasSkin = false;
-        bool baked = false;
-        float4 animation{}; // baked clip A/B rows and interpolation for this view
-    };
-    struct MotionRigidPose {
-        const Model* sourceModel = nullptr;
-        mat4 world;
-    };
-    struct ObjectMotionHistory {
-        gfx::TextureHandle target;
-        gfx::TextureHandle depth;
-        gfx::TextureHandle reactive; // current-frame translucent coverage; no temporal content
-        int width = 0, height = 0;
-        uint64_t epoch = 0; // last observed PostProcess camera-cut generation
-        bool valid = false;
-        detail::MotionFrame<std::pair<uint64_t, int>, MotionRigidPose> previous;
-        // Same node can draw different primitives with distinct skin palettes.
-        detail::MotionFrame<std::tuple<uint64_t, int, size_t>, MotionDeformPose> previousDeformed;
-    };
-    void queueObjectMotionTexture(gfx::TextureHandle& texture,
-                                  uint64_t lastSubmittedFence);
-    std::map<uint64_t, ObjectMotionHistory> objectMotionViews_;
-    PrismaGpuRetirementQueue<gfx::TextureHandle> motionRetired_;
-    std::vector<gfx::TextureHandle> motionUnfenced_; // quarantined until GPU idle
-    uint64_t motionLastSubmittedFence_ = 0; // 0: unknown, never guess
-    ObjectMotionStats objectMotionStats_{};
-    std::vector<MotionReactiveDraw> motionReactiveDraws_;
+    using MotionDeformPose = ObjectMotionPass::MotionDeformPose;
+    using MotionRigidPose = ObjectMotionPass::MotionRigidPose;
+    using ObjectMotionHistory = ObjectMotionPass::ObjectMotionHistory;
+    ObjectMotionPass motion_;   // Renderer3DMotion.h
     std::vector<DisplayDraw> displayDraws_;
-    OpaqueAoGeometryProvider opaqueAoGeometryProvider_{};
-    OpaqueAoGpuGeometryProvider opaqueAoGpuGeometryProvider_{};
-    std::shared_ptr<hybrid::HybridAoRendererCapture> automaticAoCapture_;
-    bool automaticAoCaptureAllowed_{};
-    bool automaticAoCaptureActive()const;
-    void captureAutomaticAoModel(const ModelDraw& d,bool deformableStream) noexcept;
-    bool publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out);
-    void resetAutomaticOpaqueAoGeometry() noexcept;
-    void invalidateAutomaticAoModels();
-    void releaseAutomaticAoCapture();
-    // Opt-in ray tracing scene (RtScene.cpp); null = off, zero cost.
-    std::shared_ptr<RtScene> rtScene_;
-    RtDebugView rtDebugView_{};
-    void updateRayTracingScene();
-    // RT reflections (RtReflections.h): scene switched on for the post chain, tables, frame resources.
-    bool rtSceneForReflections_ = false;
-    bool rtReflectionsFrame_ = false;   // this frame publishes a traced scene to the post chain
-    std::shared_ptr<rt::RtSceneTables> rtTables_;   // shared_ptr: complete type only in Renderer3DRayTracing.cpp
-    std::shared_ptr<RtFrameResources> rtFrame_;
-    bool prepareRayTracedReflections(PostProcess* post);
-    bool publishRayTracedReflections(PostProcess* post);   // true = a traced scene was published
-    void releaseRayTracedReflections();
-    void refreshRayTracedReflectionLights(PostProcess* post);
-    struct RtRegisteredObject { const Model* model = nullptr; const Mesh* mesh = nullptr; mat4 world; };
-    std::unordered_map<uint64_t, RtRegisteredObject> rtRegistered_;
-    float rtDistance_ = 64.0f;
-    bool rtWholeScene_ = false;
-    bool rtFoliage_ = false;
-    uint32_t rtMaxRefits_ = 32, rtRefitInterval_ = 8, rtRebuildAfter_ = 120;
-    float rtRefitDistance_ = 16.0f;
-    std::shared_ptr<RtDeform> rtDeform_;                 // created with the RT scene
-    std::map<uint64_t, RtSourceProvider> rtProviders_;
-    bool rtProvidersCalled_ = false;                     // once per scene (render() may run twice)
-    std::unordered_map<const Model*, uint32_t> rtPoseOrdinals_;   // per frame: draws without persistentId
-    bool updateRayTracingPose(RtSourceItem& item);
-    void beginRayTracingFrame();        // beginScene: RT sources + pose jobs of this scene
-    void releaseRayTracingDeform();     // shutdown / scene off: pose buffers and the deform kernel
-    void collectRayTracingModel(const ModelDraw& d, bool deformableStream, bool transient = false, bool automatic = false);
-    void collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent, float4 tint, bool automatic = false);
-    void applyRayTracingEnvironment();   // AIVERSE_RT_SCENE / AIVERSE_RT_DEBUG (any app, at init)
-    void drawRayTracingDebug(gfx::Device& dev, int width, int height);
-    gfx::ShaderHandle objectMotionShader_;
-    gfx::PipelineHandle objectMotionPipeline_;
-    gfx::ShaderHandle objectMotionInstancedShader_;
-    gfx::PipelineHandle objectMotionInstancedPipeline_;
-    gfx::ShaderHandle objectMotionDeformedShader_;
-    gfx::PipelineHandle objectMotionDeformedPipeline_;
-    gfx::ShaderHandle objectMotionBakedShader_;
-    gfx::PipelineHandle objectMotionBakedPipeline_;
-    gfx::ShaderHandle objectMotionMaskedShader_;
-    gfx::PipelineHandle objectMotionMaskedPipeline_;
-    gfx::ShaderHandle objectMotionReactiveShader_;
-    gfx::PipelineHandle objectMotionReactivePipeline_;
-    gfx::ShaderHandle objectMotionReactiveCutoutShader_;
-    gfx::PipelineHandle objectMotionReactiveCutoutPipeline_;
-    gfx::PipelineHandle objectMotionReactiveMeshPipeline_; // MeshVertex water/translucency
-    gfx::ShaderHandle objectMotionReactiveSkinShader_;
-    gfx::PipelineHandle objectMotionReactiveSkinPipeline_;
-    gfx::ShaderHandle objectMotionReactiveBakedShader_;
-    gfx::PipelineHandle objectMotionReactiveBakedPipeline_;
+    OpaqueAoGeometry aoGeometry_;   // Renderer3DAoGeometry.h
+    RayTracingPass rayTracing_;   // Renderer3DRayTracing.h
+    using RtRegisteredObject = RayTracingPass::RtRegisteredObject;
 
     uint64_t modelDrawInvocation_=0; // reset per scene, no persistent identity
     std::array<const Model*,kMaxTrackedSubmissionModels> trackedModels_{};

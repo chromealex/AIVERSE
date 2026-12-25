@@ -418,10 +418,10 @@ bool Renderer3D::strataMetalIcbItemEligible(uint32_t item,const strata::StrataMe
        quality_!=ShadowQuality::Off||lights.reflectionsWanted()||reflectionProbesBound()||
        modelEnvironment_.valid()||dynamicGiAtlas_.valid()||modelVirtualTextureResolver_||
        drawCallDebug_||studioDebugMode_||lumaMaterialCapture_||lumaSurfaceCapture_||
-       surfaceGBufferRequested_||surfaceGBufferPass_||selectionOutline_.sceneSelectionOutline_||selectionOutline_.selectionMaskPass_||
-       rtReflectionsFrame_||macroSurfaceRayEnabled_||macroTemporalTracking_||macroOpaqueTilePass_||
+       surfaces_.surfaceGBufferRequested_||surfaces_.surfaceGBufferPass_||selectionOutline_.sceneSelectionOutline_||selectionOutline_.selectionMaskPass_||
+       rayTracing_.rtReflectionsFrame_||macroSurfaceRayEnabled_||macroTemporalTracking_||macroOpaqueTilePass_||
        macroSurfaceRayMainPass_||macroSelectedCommands_.active()||
-       aoReplayCapture_||aoReplayExecuting_||aoMotionRasterPass_||aoMotionDeformedRasterPass_||
+       surfaces_.aoReplayCapture_||surfaces_.aoReplayExecuting_||surfaces_.aoMotionRasterPass_||surfaces_.aoMotionDeformedRasterPass_||
        !strataDiagnosticViewFrame_||strataDiagnosticViewFrame_!=dev_->frameSerial())return false;
     const auto& it=modelItems_[item];
     return it.model&&it.model==q.model&&it.prim&&it.mat&&it.inView&&it.rigid&&

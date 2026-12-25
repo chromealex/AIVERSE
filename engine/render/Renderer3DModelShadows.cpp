@@ -351,7 +351,7 @@ bool Renderer3D::submitCheckedSunVsmResidentPacket(const strata::ResidentViewPac
        sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
        !(layers&visibilityMask_)||modelLodEnabled_||modelMultiDrawEnabled_||
        gpuAuthoredDrawEnabled_||modelInstancingEnabled_||capture_||modelPacketTap_||
-       rayTracingSceneEnabled()||automaticAoCaptureActive()||
+       rayTracingSceneEnabled()||aoGeometry_.captureActive()||
        !packet.matchesExactReceiver(*dev_,original,sunVsmAudience_.view,world,
            viewProj_,sceneW_,sceneH_,clipDepthZeroToOne()))return false;
     ModelDraw source;source.model=&original;source.world=world;source.layers=layers;
@@ -384,7 +384,7 @@ bool Renderer3D::submitDiagnosticSunVsmCoarseResidentPacket(
        sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
        !(layers&visibilityMask_)||modelLodEnabled_||modelMultiDrawEnabled_||
        gpuAuthoredDrawEnabled_||modelInstancingEnabled_||capture_||modelPacketTap_||
-       rayTracingSceneEnabled()||automaticAoCaptureActive()||
+       rayTracingSceneEnabled()||aoGeometry_.captureActive()||
        macroSurfaceRayEnabled_||macroAutoDetail_||macroOpaqueTilePass_||
        original.geometry||original.bspVisibility||!original.materialTechniques.bySource.empty()||
        !packet.matchesCoarseReceiver(*dev_,original,sunVsmAudience_.view,world,
