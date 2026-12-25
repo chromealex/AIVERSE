@@ -61,8 +61,9 @@ inline std::shared_ptr<const LeafPictures> leafPictures(const ArborSpecies& spec
 #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
         for (int k = 0; k < int(kSprigs); ++k) paint(k); // a page without threads
 #else
-        std::vector<std::jthread> work;
+        std::vector<std::thread> work; // not std::jthread: Android NDK libc++ has none
         for (int k = 0; k < int(kSprigs); ++k) work.emplace_back(paint, k);
+        for (auto& worker : work) worker.join();
 #endif
     }
     bleedSprigAtlas(atlas);

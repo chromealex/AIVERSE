@@ -31,6 +31,7 @@
     "engine/platform/android/PlatformAndroid.cpp",
     "engine/platform/ios/PlatformIOS.mm",
     "engine/platform/web/PlatformWeb.cpp",
+    "engine/render/TerraWeaveGrownTreeModel.h",
     "engine/ui/RaceHud.h",
     "engine/ui/TouchControls.h",
     "games/voxel-sandbox/apps/client.cpp",
@@ -38,6 +39,7 @@
     "games/voxel-sandbox/native/view/VoxelInput.h",
     "games/voxel-sandbox/native/view/VoxelView.cpp",
     "libraries/catalog.json",
+    "libraries/include/aiverselib/gameplay/TouchAccessibility.h",
     "platform/web/smoke.mjs",
     "skills/catalog.json",
     "skills/ui/aiverse-input/SKILL.md",
@@ -48,8 +50,7 @@
     "tools/aiversebuild/main.cpp",
     "tools/compute/gpu_support_headers.json",
     "tools/skills/audit.py",
-    "tools/skills/policy_packages.py",
-    "libraries/include/aiverselib/gameplay/TouchAccessibility.h"
+    "tools/skills/policy_packages.py"
   ],
   "traits": {
     "editable": false,
