@@ -1,0 +1,13 @@
+{
+  "sha": "118690cdf6815d83f1983e391ba5d9415fe20a75",
+  "argv": [
+    "python3",
+    "-B",
+    "tests/terrain_picture_stones_mcp.py",
+    "build-tread/aiversemcp",
+    "."
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/ground-tread-stones-mcp-merged.log.txt",
+  "sha256": "8bb3d8d0e7afe6f9724191a2a4ccefb43574487b9e1eadcd85628802fac43f25"
+}

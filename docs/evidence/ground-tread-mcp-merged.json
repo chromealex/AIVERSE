@@ -1,5 +1,5 @@
 {
-  "sha": "08c84ba433268291666d091d44bc37838a79630c",
+  "sha": "118690cdf6815d83f1983e391ba5d9415fe20a75",
   "argv": [
     "python3",
     "-B",
@@ -8,6 +8,6 @@
     "."
   ],
   "exit_code": 0,
-  "log": "docs/evidence/ground-tread-mcp.log.txt",
+  "log": "docs/evidence/ground-tread-mcp-merged.log.txt",
   "sha256": "541e95878ddb44e07406c19d6587e1bdec10685d77dabf65659eba11468f6498"
 }

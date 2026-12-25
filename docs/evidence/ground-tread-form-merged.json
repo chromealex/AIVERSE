@@ -1,0 +1,11 @@
+{
+  "sha": "118690cdf6815d83f1983e391ba5d9415fe20a75",
+  "argv": [
+    "sh",
+    "-c",
+    "cd apps/studio-web && node tests/terrainGroundCoverForm.mjs"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/ground-tread-form-merged.log.txt",
+  "sha256": "a1115a30fb06d47a10cf0fec8f54383944f3707cdfd9836c9329f690200503cd"
+}

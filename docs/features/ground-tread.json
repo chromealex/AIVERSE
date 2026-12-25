@@ -8,6 +8,7 @@
     "apps/studio-web/src/panels/TerrainGroundCoverInspector.tsx",
     "apps/studio-web/tests/terrainGroundCoverForm.mjs",
     "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/game-format.md",
     "engine/compute/ComputeTwinCatalog.h",
@@ -66,7 +67,8 @@
       "note": "terrain_ground_cover reads and writes tread and bend, reports the effective values; round trip with undo, redo and reopen in both storage layouts.",
       "evidence": [
         "apps/editor/core/TerrainDetailOps.cpp",
-        "docs/evidence/ground-tread-mcp.json"
+        "docs/evidence/ground-tread-mcp-merged.json",
+        "docs/evidence/ground-tread-stones-mcp-merged.json"
       ]
     },
     "studio": {
@@ -79,7 +81,7 @@
       "note": "Actual React form in Chromium at 240 and 1440 px, English and Russian.",
       "evidence": [
         "apps/studio-web/tests/terrainGroundCoverForm.mjs",
-        "docs/evidence/ground-tread-form.json"
+        "docs/evidence/ground-tread-form-merged.json"
       ]
     },
     "persistence": {
@@ -87,7 +89,8 @@
       "note": "Settings are saved in game.json or rules.json and reopened by the MCP test. Trails are a picture and are not saved on purpose.",
       "evidence": [
         "tests/terrain_ground_cover_mcp.py",
-        "docs/evidence/ground-tread-mcp.json"
+        "docs/evidence/ground-tread-mcp-merged.json",
+        "docs/evidence/ground-tread-stones-mcp-merged.json"
       ]
     },
     "graphs": {
@@ -128,12 +131,14 @@
       "status": "pass",
       "note": "view_ground_tread, ground_tread_glsl, view_ground_cover, terrain_ground_cover_mcp.",
       "evidence": [
-        "docs/evidence/ground-tread-cover.json",
-        "docs/evidence/ground-tread-form.json",
-        "docs/evidence/ground-tread-glsl.json",
-        "docs/evidence/ground-tread-mcp.json",
-        "docs/evidence/ground-tread-native.json",
-        "docs/evidence/ground-tread-twins.json"
+        "docs/evidence/ground-tread-cover-merged.json",
+        "docs/evidence/ground-tread-form-merged.json",
+        "docs/evidence/ground-tread-glsl-merged.json",
+        "docs/evidence/ground-tread-mcp-merged.json",
+        "docs/evidence/ground-tread-native-merged.json",
+        "docs/evidence/ground-tread-stones-mcp-merged.json",
+        "docs/evidence/ground-tread-stones-merged.json",
+        "docs/evidence/ground-tread-twins-merged.json"
       ]
     },
     "handoff": {
@@ -172,11 +177,13 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/ground-tread-cover.json",
-    "docs/evidence/ground-tread-form.json",
-    "docs/evidence/ground-tread-glsl.json",
-    "docs/evidence/ground-tread-mcp.json",
-    "docs/evidence/ground-tread-native.json",
-    "docs/evidence/ground-tread-twins.json"
+    "docs/evidence/ground-tread-cover-merged.json",
+    "docs/evidence/ground-tread-form-merged.json",
+    "docs/evidence/ground-tread-glsl-merged.json",
+    "docs/evidence/ground-tread-mcp-merged.json",
+    "docs/evidence/ground-tread-native-merged.json",
+    "docs/evidence/ground-tread-stones-mcp-merged.json",
+    "docs/evidence/ground-tread-stones-merged.json",
+    "docs/evidence/ground-tread-twins-merged.json"
   ]
 }

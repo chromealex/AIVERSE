@@ -1,0 +1,9 @@
+{
+  "sha": "118690cdf6815d83f1983e391ba5d9415fe20a75",
+  "argv": [
+    "build-tread/aiverse_picture_stones_tests"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/ground-tread-stones-merged.log.txt",
+  "sha256": "b5f39850bbe33d47ce1d6fdb11b262029b34ac6d6958e688f77334c6fc8b473a"
+}

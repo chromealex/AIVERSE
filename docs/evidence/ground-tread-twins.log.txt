@@ -1,1 +1,0 @@
-compute_twin_catalog: OK, 342 algorithms (64 bit-exact, 64 tolerance/conservative, 214 exempt), 43 support headers

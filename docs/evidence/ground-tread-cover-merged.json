@@ -1,9 +1,9 @@
 {
-  "sha": "08c84ba433268291666d091d44bc37838a79630c",
+  "sha": "118690cdf6815d83f1983e391ba5d9415fe20a75",
   "argv": [
     "build-tread/aiverse_ground_cover_tests"
   ],
   "exit_code": 0,
-  "log": "docs/evidence/ground-tread-cover.log.txt",
+  "log": "docs/evidence/ground-tread-cover-merged.log.txt",
   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

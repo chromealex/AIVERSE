@@ -1,0 +1,1 @@
+PASS picture stones: 24 stones from a height map and both kinds of normal map, refusals, settings kept, reopen

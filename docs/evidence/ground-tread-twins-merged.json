@@ -1,0 +1,10 @@
+{
+  "sha": "118690cdf6815d83f1983e391ba5d9415fe20a75",
+  "argv": [
+    "python3",
+    "tools/compute/check_twin_catalog.py"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/ground-tread-twins-merged.log.txt",
+  "sha256": "0672347244378f7c22451970e22153597501bec827dc7b87696290406b10dba6"
+}
