@@ -60,4 +60,11 @@ void SkyDomePass::draw(Renderer3D& r, int width, int height) {
     ++r.drawCalls_;
 }
 
+void SkyDomePass::shutdown(Renderer3D& r) {
+    if (skyDomeTriangle_.valid()) r.dev_->destroyBuffer(skyDomeTriangle_);
+    if (skyDomePipe_.valid()) r.dev_->destroyPipeline(skyDomePipe_);
+    if (skyDomeShader_.valid()) r.dev_->destroyShader(skyDomeShader_);
+    skyDomeTriangle_={}; skyDomePipe_={}; skyDomeShader_={};
+}
+
 } // namespace aiverse::render

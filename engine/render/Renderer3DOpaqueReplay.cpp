@@ -422,4 +422,22 @@ void MacroSurfacePass::renderOpaqueTiles(Renderer3D& r, const gfx::PassDesc& mai
     }
 }
 
+void MacroSurfacePass::shutdownTilePrograms(gfx::Device& dev) {
+    for(auto p:macroTileMeshPipes_)if(p.valid())dev.destroyPipeline(p);
+    for(auto s:macroTileMeshShaders_)if(s.valid())dev.destroyShader(s);
+    macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
+}
+
+void MacroSurfacePass::clearScene() noexcept {
+    std::fill(macroInspectedTiers_.begin(),macroInspectedTiers_.end(),std::array<uint64_t,4>{});
+    macroTileDemandCollector_.clear();macroAutoDetail_=false;macroRefusals_.clear();macroDetailDraws_={};macroThinDetailDraws_={};macroGranularDetailDraws_={};macroWindDetailDraws_={};
+    macroTemporalStamp_={};macroTemporalIdentityStamp_={};macroRigidMotion_={};macroTemporalTracking_=false;macroPortableReplaySeen_=false;
+    macroSurfaceRayMainPass_=false;macroSurfaceRayWidth_=macroSurfaceRayHeight_=0;
+    macroReceiverFrame_={};macroReceiverSources_.clear();macroReceiverMrtPass_=nullptr;
+    macroSelectedCommands_.clear();macroTileActiveViewEpoch_=0;macroLocalTileStats_={};
+    macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
+    macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
+    macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
+}
+
 } // namespace aiverse::render

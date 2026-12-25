@@ -782,4 +782,46 @@ void Renderer3D::resolvePrisma() {
     closeSections();
 }
 
+void ObjectMotionPass::shutdown(Renderer3D& r) {
+    for (auto& [id, history] : objectMotionViews_) {
+        if (history.target.valid()) r.dev_->destroyTexture(history.target);
+        if (history.depth.valid()) r.dev_->destroyTexture(history.depth);
+        if (history.reactive.valid()) r.dev_->destroyTexture(history.reactive);
+    }
+    objectMotionViews_.clear();
+    // Renderer shutdown must occur at the existing host's confirmed
+    // GPU-idle teardown point. Quarantined textures are not discarded.
+    drainAfterGpuIdle(r);
+    motionLastSubmittedFence_ = 0;
+    if (objectMotionPipeline_.valid()) r.dev_->destroyPipeline(objectMotionPipeline_);
+    if (objectMotionShader_.valid()) r.dev_->destroyShader(objectMotionShader_);
+    if (objectMotionInstancedPipeline_.valid()) r.dev_->destroyPipeline(objectMotionInstancedPipeline_);
+    if (objectMotionInstancedShader_.valid()) r.dev_->destroyShader(objectMotionInstancedShader_);
+    if (objectMotionDeformedPipeline_.valid()) r.dev_->destroyPipeline(objectMotionDeformedPipeline_);
+    if (objectMotionDeformedShader_.valid()) r.dev_->destroyShader(objectMotionDeformedShader_);
+    if (objectMotionBakedPipeline_.valid()) r.dev_->destroyPipeline(objectMotionBakedPipeline_);
+    if (objectMotionBakedShader_.valid()) r.dev_->destroyShader(objectMotionBakedShader_);
+    if (objectMotionMaskedPipeline_.valid()) r.dev_->destroyPipeline(objectMotionMaskedPipeline_);
+    if (objectMotionMaskedShader_.valid()) r.dev_->destroyShader(objectMotionMaskedShader_);
+    if (objectMotionReactivePipeline_.valid()) r.dev_->destroyPipeline(objectMotionReactivePipeline_);
+    if (objectMotionReactiveMeshPipeline_.valid()) r.dev_->destroyPipeline(objectMotionReactiveMeshPipeline_);
+    if (objectMotionReactiveCutoutPipeline_.valid()) r.dev_->destroyPipeline(objectMotionReactiveCutoutPipeline_);
+    if (objectMotionReactiveCutoutShader_.valid()) r.dev_->destroyShader(objectMotionReactiveCutoutShader_);
+    if (objectMotionReactiveShader_.valid()) r.dev_->destroyShader(objectMotionReactiveShader_);
+    objectMotionPipeline_ = {}; objectMotionShader_ = {};
+    objectMotionInstancedPipeline_ = {}; objectMotionInstancedShader_ = {};
+    objectMotionDeformedPipeline_ = {}; objectMotionDeformedShader_ = {};
+    objectMotionBakedPipeline_ = {}; objectMotionBakedShader_ = {};
+    objectMotionMaskedPipeline_ = {}; objectMotionMaskedShader_ = {};
+    objectMotionReactivePipeline_ = {}; objectMotionReactiveShader_ = {};
+    objectMotionReactiveCutoutPipeline_ = {}; objectMotionReactiveCutoutShader_ = {};
+    objectMotionReactiveMeshPipeline_ = {};
+    if (objectMotionReactiveSkinPipeline_.valid()) r.dev_->destroyPipeline(objectMotionReactiveSkinPipeline_);
+    if (objectMotionReactiveSkinShader_.valid()) r.dev_->destroyShader(objectMotionReactiveSkinShader_);
+    if (objectMotionReactiveBakedPipeline_.valid()) r.dev_->destroyPipeline(objectMotionReactiveBakedPipeline_);
+    if (objectMotionReactiveBakedShader_.valid()) r.dev_->destroyShader(objectMotionReactiveBakedShader_);
+    objectMotionReactiveSkinPipeline_ = {}; objectMotionReactiveSkinShader_ = {};
+    objectMotionReactiveBakedPipeline_ = {}; objectMotionReactiveBakedShader_ = {};
+}
+
 } // namespace aiverse::render

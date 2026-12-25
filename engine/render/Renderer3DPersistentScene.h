@@ -22,6 +22,8 @@ public:
     struct PersistentEntry { GpuSceneHandle handle; uint64_t seen = 0; };
     void record(const ModelDraw& d);
     void sync(Renderer3D& r);
+    void beginScene();   // reads the opt-in flag
+    void shutdown(gfx::Device& dev);
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

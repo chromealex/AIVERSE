@@ -27,6 +27,12 @@ public:
             return a ^ (b + size_t(0x9e3779b9) + (a << 6) + (a >> 2));
         }
     };
+    void clear() {
+        materialStateIds_.clear();
+        materialHashCandidates_.clear();
+        materialRepresentatives_.clear();
+        materialItemIds_.clear();
+    }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

@@ -489,4 +489,15 @@ bool Renderer3D::sunCasterVisible(const mat4& world, float3 mn, float3 mx) const
            (sunShadow_.farRenderThisFrame_ && modelBoxVisible(sunShadow_.farLightViewProj_ * world, mn, mx));
 }
 
+void SunShadowMapPass::shutdown(Renderer3D& r) {
+    if (shadowCompareView_.valid()) r.dev_->destroyTextureView(shadowCompareView_);
+    if (shadowCompareSampler_.valid()) r.dev_->destroySampler(shadowCompareSampler_);
+    shadowCompareView_ = {}; shadowCompareSampler_ = {}; shadowCompareViewFor_ = 0;
+    r.retireRenderTargets(shadowMap_);
+    shadowMap_={};
+    r.retireRenderTargets(farShadowMap_);
+    farShadowMap_={}; farShadowSize_=0; farShadowActive_=farRenderThisFrame_=farSampleValid_=false;
+    shadowSize_=0;
+}
+
 } // namespace aiverse::render

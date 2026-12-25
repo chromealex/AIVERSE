@@ -381,4 +381,15 @@ void SurfaceOutputPass::endPass(Renderer3D& r, gfx::TextureHandle color, gfx::Te
     if (r.post_ && specular) r.post_->acceptSpecularGBuffer(specularGBuffer_[0], specularGBuffer_[1], w, h);
 }
 
+void SurfaceOutputPass::shutdown(Renderer3D& r) {
+    r.retireRenderTargets(surfaceGBuffer_);
+    surfaceGBuffer_={}; surfaceGBufferW_=surfaceGBufferH_=0; surfaceGBufferStatus_={};
+    for (auto& t : specularGBuffer_) { r.retireRenderTargets(t); t = {}; }
+    r.retireRenderTargets(indirectDiffuseGBuffer_,indirectDiffuseOutput_);r.retireRenderTargets(aoReplaySurface_);aoReplaySurface_={};resetAoReplay();
+    indirectDiffuseGBuffer_=indirectDiffuseOutput_={};indirectDiffuseGBufferPass_=indirectDiffuseGBufferBroken_=false;
+    r.retireRenderTargets(aoMotionIdentity_);aoMotionIdentity_={};aoMotionRasterPass_=aoMotionRasterBroken_=false;
+    aoMotionViews_.clear();aoMotionRows_.clear();aoMotionPreviousPoses_.clear();aoMotionNextSurfaceId_=1;
+    aoMotionDeformedRasterPass_=aoMotionIdentityFloat32_=false;
+}
+
 } // namespace aiverse::render

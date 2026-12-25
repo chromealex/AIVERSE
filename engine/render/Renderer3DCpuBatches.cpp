@@ -220,4 +220,83 @@ Renderer3D::IndirectLayoutCacheStats CpuModelBatches::layoutCacheStats() const {
     return stats;
 }
 
+void CpuModelBatches::clear() {
+    cpuMdiAdaptive_ = {};
+    cpuMdiPages_.clear();
+    cpuMdiPageEpoch_ = 0;
+    cpuMdiPageStats_ = {};
+    staticCrossPreflight_.release();
+}
+
+void CpuModelBatches::beginScene() {
+    // A separate opt-in for pooled static geometry sorting. It uses existing
+    // CPU MDI submission and honors the global MDI disable/safety flags.
+    static const bool enableStaticCrossModelBatches = [] {
+        const char* value = std::getenv("AIVERSE_STATIC_CROSS_MODEL_BATCHES");
+        return value && std::strcmp(value, "1") == 0;
+    }();
+    // Studio may explicitly opt a single Scene viewport in/out without
+    // changing the process env or the Game view. Re-evaluate at each
+    // beginScene (the view boundary), not during individual draw calls.
+    staticCrossModelBatchesEnabled_ =
+        staticCrossModelBatchMode_ == StaticCrossModelBatchMode::Enable ||
+        (staticCrossModelBatchMode_ == StaticCrossModelBatchMode::Environment &&
+         enableStaticCrossModelBatches);
+    // Every policy is resolved at the view/scene boundary, not from the
+    // inner draw loop. The defaults exactly preserve the old env semantics.
+    static const bool envLayoutCacheEnabled = [] {
+        const char* flag = std::getenv("AIVERSE_MDI_LAYOUT_CACHE");
+        return !flag || (std::strcmp(flag, "off") != 0 &&
+                         std::strcmp(flag, "0") != 0);
+    }();
+    static const bool envGeometrySortEnabled = [] {
+        const char* flag = std::getenv("AIVERSE_MDI_GEOMETRY_SORT");
+        return flag && std::strcmp(flag, "1") == 0;
+    }();
+    mdiLayoutCacheEnabled_ =
+        mdiLayoutCacheMode_ == CpuMdiPolicyMode::Enable ||
+        (mdiLayoutCacheMode_ == CpuMdiPolicyMode::Environment && envLayoutCacheEnabled);
+    mdiGeometrySortRequested_ =
+        mdiGeometrySortMode_ == CpuMdiPolicyMode::Enable ||
+        (mdiGeometrySortMode_ == CpuMdiPolicyMode::Environment &&
+         envGeometrySortEnabled);
+    // Adaptive feedback affects only the Stage 17 static pooled sort, not
+    // ordinary CPU MDI or the separate GPU-authored ICB path.
+    static const bool enableCpuMdiAdaptive = [] {
+        const char* value = std::getenv("AIVERSE_CPU_MDI_ADAPTIVE");
+        return value && std::strcmp(value, "1") == 0;
+    }();
+    static const double cpuMdiMaxUsPerCommand = [] {
+        const char* value = std::getenv("AIVERSE_CPU_MDI_MAX_US_PER_COMMAND");
+        if (!value || !*value) return 25.0; // conservative, tunable experiment
+        char* end = nullptr;
+        const double parsed = std::strtod(value, &end);
+        return end != value && *end == '\0' &&
+            std::isfinite(parsed) && parsed >= 1.0 && parsed <= 1000.0
+            ? parsed : 25.0;
+    }();
+    cpuMdiAdaptiveEnabled_ = staticCrossModelBatchesEnabled_ &&
+        (cpuMdiAdaptiveMode_ == CpuMdiPolicyMode::Enable ||
+         (cpuMdiAdaptiveMode_ == CpuMdiPolicyMode::Environment &&
+          enableCpuMdiAdaptive));
+    cpuMdiAdaptiveBudgetUs_ = cpuMdiAdaptiveBudgetOverrideUs_ > 0.0
+        ? cpuMdiAdaptiveBudgetOverrideUs_ : cpuMdiMaxUsPerCommand;
+    cpuMdiPageStats_ = {};
+    if (cpuMdiAdaptiveEnabled_) {
+        ++cpuMdiPageEpoch_;
+        // Track shared pages only while their allocation is live/recent.
+        // Weak lifetime prevents address-reuse from inheriting old costs.
+        if (cpuMdiPageEpoch_ % 64u == 0u) {
+            for (auto it = cpuMdiPages_.begin(); it != cpuMdiPages_.end();) {
+                if (it->second.lifetime.expired() ||
+                    (cpuMdiPageEpoch_ > it->second.seen &&
+                     cpuMdiPageEpoch_ - it->second.seen > 128u)) {
+                    it = cpuMdiPages_.erase(it);
+                    ++cpuMdiPageStats_.evicted;
+                } else ++it;
+            }
+        }
+    }
+}
+
 } // namespace aiverse::render

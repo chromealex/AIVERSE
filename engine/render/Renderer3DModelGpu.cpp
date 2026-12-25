@@ -1399,4 +1399,10 @@ Renderer3D::GpuModelDrawStats GpuModelDraws::stats() const {
             gpuIcbGraphSubmitted_, gpuIcbMixedGraphSubmitted_};
 }
 
+void GpuModelDraws::shutdown(gfx::Device& dev) {
+    gpuHiZ_.releaseAfterIdle(dev);
+    gpuHiZEarly_={};gpuHiZReplay_.clear();gpuHiZRetests_=0;
+    gpuModelCommands_.release(dev);
+}
+
 } // namespace aiverse::render

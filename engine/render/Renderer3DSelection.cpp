@@ -178,4 +178,20 @@ void SelectionOutlinePass::render(Renderer3D& r, const gfx::PassDesc& mainPass,
     ++r.drawCalls_;
 }
 
+void SelectionOutlinePass::shutdown(Renderer3D& r) {
+    r.retireRenderTargets(sceneSelectionMask_);
+    sceneSelectionMask_={};
+    if (sceneSelectionTriangle_.valid()) r.dev_->destroyBuffer(sceneSelectionTriangle_);
+    sceneSelectionTriangle_={};
+    if (sceneSelectionPrimitiveMaskPipe_.valid())
+        r.dev_->destroyPipeline(sceneSelectionPrimitiveMaskPipe_);
+    sceneSelectionPrimitiveMaskPipe_={};
+    for (auto p : {sceneSelectionEdgePipe8_, sceneSelectionEdgePipeHdr_})
+        if (p.valid()) r.dev_->destroyPipeline(p);
+    sceneSelectionEdgePipe8_=sceneSelectionEdgePipeHdr_={};
+    if (sceneSelectionEdgeShader_.valid())
+        r.dev_->destroyShader(sceneSelectionEdgeShader_);
+    sceneSelectionEdgeShader_={};
+}
+
 } // namespace aiverse::render

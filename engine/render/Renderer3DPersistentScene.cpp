@@ -64,4 +64,23 @@ void PersistentSceneStaging::sync(Renderer3D& r) {
             uint32_t(persistentScene_.capacity()), frame, r.viewProj_);
 }
 
+void PersistentSceneStaging::shutdown(gfx::Device& dev) {
+    persistentCull_.release(dev);
+    if (persistentUpload_) {
+        persistentUpload_->release();
+        persistentUpload_.reset();
+    }
+    persistentIds_.clear();
+    persistentScene_ = {};
+}
+
+void PersistentSceneStaging::beginScene() {
+    static const bool enablePersistentScene = [] {
+        const char* value = std::getenv("AIVERSE_PERSISTENT_GPU_SCENE");
+        return value && std::strcmp(value, "1") == 0;
+    }();
+    persistentSceneEnabled_ = enablePersistentScene;
+    if (persistentSceneEnabled_) ++persistentSceneEpoch_;
+}
+
 } // namespace aiverse::render

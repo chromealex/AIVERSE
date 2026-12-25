@@ -99,6 +99,7 @@ public:
         int width, int height);
     void queueTexture(Renderer3D& r, gfx::TextureHandle& texture,
                                   uint64_t lastSubmittedFence);
+    void shutdown(Renderer3D& r);   // the device is idle
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

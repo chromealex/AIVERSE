@@ -532,4 +532,122 @@ bool Renderer3D::bindMeshDrawState(const DrawItem& it) {
     return true;
 }
 
+void NereidWaterPass::shutdown(Renderer3D& r) {
+    destroyAtlasPoolAfterIdle(r);
+    for (auto p : {mobileBlendPipe_, mobileLitePipe_, rippleAtlasPipe_, nereidDualReflectionPipe_})
+        if(p.valid())r.dev_->destroyPipeline(p);
+    for (auto s : {mobileBlendShader_, mobileLiteShader_, rippleAtlasShader_, nereidDualReflectionShader_})
+        if(s.valid())r.dev_->destroyShader(s);
+    mobileBlendPipe_={};mobileBlendShader_={};
+    mobileLitePipe_={};mobileLiteShader_={};mobileLiteRequested_=packLiteRipples_=false;
+    rippleAtlasShader_={};rippleAtlasPipe_={};rippleAtlasRequested_=false;rippleAtlasStats_={};
+    nereidDualReflectionShader_={};nereidDualReflectionPipe_={};nereidDualReflectionAttempted_=nereidDualReflectionPipelineReady_=false;
+    nereidTaggedReflectionSeen_=nereidDualReflectionWarm_=false;
+    mobileWaveLod_=mobileOpticsLod_=false;
+    nereidMobilePending_=nereidLitePending_=false;
+    waveLodDecision_={};opticsLodDecision_={};
+}
+
+void NereidWaterPass::initPrograms(gfx::Device& dev, const gfx::ShaderDesc& ls, gfx::PipelineDesc mp, int diagnosticMode) {
+    const char* waveLod=std::getenv("AIVERSE_NEREID_WAVE_LOD");
+    waveLodDecision_=chooseNereidWaveLodForDevice(
+        parseNereidWaveLodMode(waveLod?waveLod:""),
+        Renderer3D::mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
+    const char* opticsLod=std::getenv("AIVERSE_NEREID_OPTICS_LOD");
+    opticsLodDecision_=chooseNereidOpticsLodForDevice(
+        parseNereidWaveLodMode(opticsLod?opticsLod:""),
+        Renderer3D::mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
+    gateNereidCombinedLod(waveLodDecision_,opticsLodDecision_,
+                          nereidCombinedLodAccepted(dev.info().name));
+    if (Renderer3D::mobileGlslBackend(dev) && !diagnosticMode) {
+        // Optional sibling of the ordinary transparent mesh pipeline (GLES and Vulkan on mobile GPUs).
+        // With deferred GL builds the candidates are not linked here: a blocking link of each one cost
+        // the boot frame most of a second on weak phones (#329). resolveNereidMobilePrograms checks them.
+        const bool lazyMobile=dev.deferredShaderBuild();
+        nereidMobileBaseShader_=ls;nereidMobilePipeDesc_=mp;
+        const auto tryMobile=[&](bool waveLod,bool opticsLod) {
+            const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
+                (waveLod?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
+                (opticsLod?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+            auto desc=ls;
+            desc.glslFragment=fs.c_str();
+            desc.requireLinkedProgram=!lazyMobile;
+            mobileBlendShader_=dev.createShader(desc);
+            if(mobileBlendShader_.valid()){
+                mp.shader=mobileBlendShader_;
+                mobileBlendPipe_=dev.createPipeline(mp);
+            }
+            if(mobileBlendPipe_.valid())return true;
+            // Startup transaction: no draws have used this shader.
+            if(mobileBlendShader_.valid())dev.destroyShader(mobileBlendShader_);
+            mobileBlendShader_={};
+            return false;
+        };
+        const auto selected=selectNereidMobileLodProgram(
+            waveLodDecision_.requestProgram,opticsLodDecision_.requestProgram,tryMobile);
+        mobileWaveLod_=selected.wave;
+        mobileOpticsLod_=selected.optics;
+        if(waveLodDecision_.requestProgram&&!mobileWaveLod_)
+            std::fprintf(stderr,"[nereid] wave LOD experiment unavailable; using full waves\n");
+        if(opticsLodDecision_.requestProgram&&!mobileOpticsLod_)
+            std::fprintf(stderr,"[nereid] optics LOD experiment unavailable; using full optics\n");
+        // Exact lite sibling for open-water packets (NereidMobileLite.h), same LOD defines.
+        const char* liteMode=std::getenv("AIVERSE_NEREID_MOBILE_LITE");
+        mobileLiteRequested_=nereidMobileLiteRequested(parseNereidMobileLiteMode(liteMode?liteMode:""),true,false);
+        if(mobileLiteRequested_&&mobileBlendPipe_.valid()){
+            const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n#define AIVERSE_NEREID_MOBILE_LITE 1\n")+
+                (mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
+                (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+            auto desc=ls;
+            desc.glslFragment=fs.c_str();
+            desc.requireLinkedProgram=!lazyMobile;
+            desc.label="NEREID mobile lite";
+            mobileLiteShader_=dev.createShader(desc);
+            if(mobileLiteShader_.valid()){
+                auto litePipe=mp;litePipe.shader=mobileLiteShader_;
+                mobileLitePipe_=dev.createPipeline(litePipe);
+            }
+            if(!mobileLitePipe_.valid()&&mobileLiteShader_.valid()){dev.destroyShader(mobileLiteShader_);mobileLiteShader_={};}
+            std::fprintf(stderr,mobileLitePipe_.valid()?(lazyMobile?"[nereid] mobile lite program queued (wave LOD %d, optics LOD %d)\n":"[nereid] mobile lite program ready (wave LOD %d, optics LOD %d)\n"):
+                         "[nereid] mobile lite program unavailable; using the mobile program\n",int(mobileWaveLod_),int(mobileOpticsLod_));
+        }
+        nereidMobilePending_=lazyMobile&&mobileBlendPipe_.valid();
+        nereidLitePending_=lazyMobile&&mobileLitePipe_.valid();
+        const char* atlasMode=std::getenv("AIVERSE_NEREID_RIPPLE_ATLAS");
+        rippleAtlasRequested_=atlasMode&&std::strcmp(atlasMode,"1")==0;
+#ifndef __EMSCRIPTEN__
+        if(rippleAtlasRequested_&&mobileBlendPipe_.valid()&&dev.supports(gfx::PixelFormat::RGBA32F)&&dev.maxFragmentTextureSlots()>=8){
+            const char* selectionMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_SELECTION");
+            rippleSchedulerMode_=parseRippleSchedulerMode(selectionMode?selectionMode:"");
+            rippleSchedulerAccepted_=rippleSchedulerAccepted(dev.info().name);
+            const char* feedbackMode=std::getenv("AIVERSE_NEREID_RIPPLE_FEEDBACK");
+            rippleFeedbackEnabled_=feedbackMode&&std::strcmp(feedbackMode,"1")==0;
+            rippleSelectionRequested_=rippleSchedulerRequestsProgram(rippleSchedulerMode_,rippleSchedulerAccepted_);
+            if(rippleSelectionRequested_)rippleSelectionKernel_=createNereidRippleSelection(dev);
+            rippleSelectionShader_=rippleSelectionKernel_.valid();
+            const char* cullMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_CULL");
+            rippleGpuCullRequested_=cullMode&&std::strcmp(cullMode,"1")==0;
+            if(rippleGpuCullRequested_&&!rippleSelectionShader_)rippleGpuCullKernel_=createNereidRippleCull(dev);
+            rippleGpuCullShader_=rippleGpuCullKernel_.valid();
+            const std::string vs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n")+ls.glslVertex;
+            const std::string fs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
+                (rippleGpuCullShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_CULL 1\n":"")+
+                (rippleSelectionShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_SELECTION 1\n":"")+
+                (mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
+                (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+            auto desc=ls;desc.glslVertex=vs.c_str();desc.glslFragment=fs.c_str();
+            desc.textureSlots=rippleSelectionShader_?10:(rippleGpuCullShader_?9:8);desc.requireLinkedProgram=true;desc.label="NEREID ripple atlas";
+            rippleAtlasShader_=dev.createShader(desc);
+            if(rippleAtlasShader_.valid()){
+                auto atlasPipe=mp;atlasPipe.shader=rippleAtlasShader_;
+                rippleAtlasPipe_=dev.createPipeline(atlasPipe);
+            }
+            if(!rippleAtlasPipe_.valid()&&rippleAtlasShader_.valid()){
+                dev.destroyShader(rippleAtlasShader_);rippleAtlasShader_={};
+            }
+        }
+#endif
+    }
+}
+
 } // namespace aiverse::render

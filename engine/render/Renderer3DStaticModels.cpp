@@ -152,4 +152,89 @@ void StaticModelCache::prepare(const Model& source,const mat4& transform) {
     for(int i=0;i<8;++i){auto p=world.transformPoint({c.x+(i&1?e.x:-e.x),c.y+(i&2?e.y:-e.y),c.z+(i&4?e.z:-e.z)});min=min3(min,p);max=max3(max,p);}
 }
 
+void StaticModelCaches::clear() {
+    staticModelCaches_.clear();
+    staticRenderPackets_.clear();
+    staticModelEligibility_.clear();
+    staticMaterialOwners_.clear();
+    staticMaterialOwnerBytes_ = 0;
+    staticMaterialOwnerSerial_ = 0;
+    staticMaterialOwnerEpoch_ = 0;
+    staticRenderPacketBytes_ = 0;
+    staticModelCacheEpoch_ = 0;
+    staticRenderPacketEpoch_ = 0;
+    staticEligibilityEpoch_ = 0;
+}
+
+void StaticModelCaches::beginScene() {
+    static const bool enableCpuStaticCache = [] {
+        const char* value = std::getenv("AIVERSE_PERSISTENT_CPU_MODEL_CACHE");
+        return value && std::strcmp(value, "1") == 0;
+    }();
+    staticModelCacheEnabled_ = enableCpuStaticCache;
+    staticModelCacheStats_ = {};
+    static const bool enablePackets = [] {
+        const char* value = std::getenv("AIVERSE_PERSISTENT_CPU_PACKETS");
+        return value && std::strcmp(value, "1") == 0;
+    }();
+    staticRenderPacketsEnabled_ = enablePackets;
+    staticRenderPacketStats_ = {};
+    staticEligibilityStats_ = {};
+    sharedMaterialStateStats_ = {};
+    if (staticRenderPacketsEnabled_) {
+        ++staticMaterialOwnerEpoch_;
+        if ((staticMaterialOwnerEpoch_ % 64u) == 0u) {
+            for (auto it = staticMaterialOwners_.begin();
+                 it != staticMaterialOwners_.end();) {
+                if (staticMaterialOwnerEpoch_ > it->second.seen + 128u) {
+                    staticMaterialOwnerBytes_ -= it->second.hashes.size() * sizeof(uint64_t);
+                    it = staticMaterialOwners_.erase(it);
+                    ++sharedMaterialStateStats_.evicted;
+                } else ++it;
+            }
+        }
+    }
+    if (staticModelCacheEnabled_ || staticRenderPacketsEnabled_) {
+        ++staticEligibilityEpoch_;
+        // Memo is model-scoped, not per visible entity; keep entries alive
+        // across transient Scene/Game viewports and prune abandoned assets.
+        if ((staticEligibilityEpoch_ % 64u) == 0u) {
+            for (auto it = staticModelEligibility_.begin();
+                 it != staticModelEligibility_.end();) {
+                if (staticEligibilityEpoch_ > it->second.seen + 128u) {
+                    it = staticModelEligibility_.erase(it);
+                    ++staticEligibilityStats_.evicted;
+                } else ++it;
+            }
+        }
+    }
+    if (staticRenderPacketsEnabled_) {
+        ++staticRenderPacketEpoch_;
+        // Bound packet templates by retiring long-unseen object identities.
+        // The grace period protects alternating Scene/Game viewports.
+        if ((staticRenderPacketEpoch_ % 64u) == 0u) {
+            for (auto it = staticRenderPackets_.begin(); it != staticRenderPackets_.end();) {
+                if (it->second.seen + 4 < staticRenderPacketEpoch_) {
+                    staticRenderPacketBytes_ -= staticPacketBytes(it->second);
+                    it = staticRenderPackets_.erase(it);
+                    ++staticRenderPacketStats_.evicted;
+                } else ++it;
+            }
+        }
+    }
+    if (staticModelCacheEnabled_) {
+        ++staticModelCacheEpoch_;
+        // Bounded persistent memory. Delayed removal tolerates alternating
+        // Scene/Game viewports and temporary invisibility without rebuilding.
+        if ((staticModelCacheEpoch_ % 64u) == 0u) {
+            for (auto it = staticModelCaches_.begin(); it != staticModelCaches_.end();) {
+                if (it->second.seen + 4 < staticModelCacheEpoch_) {
+                    it = staticModelCaches_.erase(it);
+                    ++staticModelCacheStats_.evicted;
+                } else ++it;
+            }
+        }
+    }
+}
+
 } // namespace aiverse::render

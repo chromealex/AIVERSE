@@ -139,6 +139,8 @@ public:
     void countRefusal(const char* reason) { ++macroRefusals_[reason]; }
     void dropSurfaceRaySources() { macroSurfaceRaySources_.reset(); }
     bool macroAutoDetail() const { return macroAutoDetail_; }
+    void shutdownTilePrograms(gfx::Device& dev);
+    void clearScene() noexcept;   // selections, receivers, tile requests and counters of one scene
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

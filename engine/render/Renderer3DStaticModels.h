@@ -113,6 +113,8 @@ public:
         const Model& model, const ModelDraw& draw,
         const std::vector<Material>& materials);
     ModelStaticEligibility eligibility(const Model& source);
+    void clear();
+    void beginScene();   // reads the opt-in flags and retires entries no view has used for a while
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

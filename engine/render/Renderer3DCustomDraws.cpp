@@ -51,4 +51,15 @@ bool CustomDrawQueue::drawOpaqueReplayable(Renderer3D& r, Renderer3D::Replayable
     customOpaque_.push_back({{},std::move(draw),std::move(bind)});return true;
 }
 
+void CustomDrawQueue::clearScene() noexcept {
+    custom_.clear();customOpaque_.clear();customShadow_.clear();
+    sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0;
+    customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
+    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
+    customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
+    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
+    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;
+    displayDraws_.clear();
+}
+
 } // namespace aiverse::render

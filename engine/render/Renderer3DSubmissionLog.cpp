@@ -164,4 +164,13 @@ void ModelSubmissionLog::record(Renderer3D& r,
     modelSubmitted_.push_back(std::move(out));
 }
 
+void ModelSubmissionLog::beginScene() {
+    modelDrawInvocation_=0; // frame-scoped Renderer3D source instance IDs
+    trackedModels_.fill(nullptr);
+    trackedModelCount_=0;
+    modelSubmitted_.clear();
+    modelSubmissionTruncated_=false;
+    modelSubmissionMainEncoded_=false;
+}
+
 } // namespace aiverse::render

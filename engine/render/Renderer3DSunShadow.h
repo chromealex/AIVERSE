@@ -36,6 +36,7 @@ public:
     bool hasShadowBounds() const { return hasShadowBounds_; }
     bool hwShadowCompare() const { return hwShadowCompare_; }
     float shadowNormalBiasTexels() const { return shadowNormalBiasTexels_; }
+    void shutdown(Renderer3D& r);
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

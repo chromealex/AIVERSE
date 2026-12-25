@@ -95,6 +95,10 @@ public:
     bool bindLocalVsmSurfaceModel(Renderer3D& r, bool combined=false);
     uint64_t sunVsmAlphaEpoch() const { return sunVsmAlphaEpoch_; }
     bool sunVsmSplitRequested() const { return sunVsmSplitRequested_; }
+    void resetScene() noexcept;       // requests, demand and statistics of one scene
+    void beginScene();
+    void discardScene() noexcept;     // the scene was abandoned: caster pages stop collecting
+    void shutdown(Renderer3D& r);     // the device is idle
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

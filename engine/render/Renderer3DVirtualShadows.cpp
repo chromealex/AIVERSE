@@ -1124,4 +1124,54 @@ bool VirtualShadowPass::bindLocalVsmSurfaceModel(Renderer3D& r, bool combined){
     return r.dev_->gpuHealthy();
 }
 
+void VirtualShadowPass::resetScene() noexcept {
+    sunVsmColourRequested_=sunVsmColourPass_=false;sunVsmLightingStats_={};
+    sunVsmFixedTerrainBase_=false;
+    localVsmFeedbackEpoch_=0;localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFaceBudget_=16;
+    localVsmCasterRequested_=localVsmOnly_=false;localVsmLumaSources_.reset();localVsmLumaGeometryRevision_=0;
+    localVsmSurfaceRequested_=false;localVsmSurfaceStats_={};
+    sunVsmFeedbackEpoch_=0;sunVsmFeedbackPrepared_=false;sunVsmSourceBounds_={};sunVsmAudience_={};sunVsmAudienceChanged_=false;
+    sunVsmSecondaryDemand_.reset();
+    sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackBounds_={};
+    sunVsmSecondaryFeedbackAudience_={};sunVsmSecondaryFeedbackEpoch_=0;sunVsmSecondaryFeedbackPrepared_=false;
+    sunVsmBorrowRequested_=false;sunVsmBorrowed_.reset();sunVsmBorrowOwner_=sunVsmBorrowEpoch_=0;
+    sunVsmBorrowChecked_=sunVsmBorrowMatched_=false;
+    sunVsmCasterRequested_=sunVsmCasterCollecting_=false;sunVsmCasterEpoch_=sunVsmAlphaEpoch_=0;sunVsmSplitRequested_=false;sunVsmPageJobs_=kSunVsmMaxPageJobs;
+}
+
+void VirtualShadowPass::beginScene() {
+    resetScene();
+    if(localVsmCasterPages_)localVsmCasterPages_->begin();
+    if(sunVsmCasterPages_)sunVsmCasterPages_->begin();
+}
+
+void VirtualShadowPass::discardScene() noexcept {
+    resetScene();
+    if(localVsmCasterPages_)localVsmCasterPages_->suspend();
+    if(sunVsmCasterPages_)sunVsmCasterPages_->suspend();
+}
+
+void VirtualShadowPass::shutdown(Renderer3D& r) {
+    if(localVsmFeedback_){localVsmFeedback_->releaseAfterIdle();localVsmFeedback_.reset();}
+    localVsmRegistry_.reset();
+    if(localVsmCasterPages_){localVsmCasterPages_->releaseAfterIdle();localVsmCasterPages_.reset();}
+    if(sunVsmReceiverFeedback_) {
+        sunVsmReceiverFeedback_->releaseAfterIdle();
+        sunVsmReceiverFeedback_.reset();
+    }
+    resetScene();
+    if(sunVsmCasterPages_){sunVsmCasterPages_->releaseAfterIdle();sunVsmCasterPages_.reset();}
+    for(auto& pipe:sunVsmRigidModelPipes_){if(pipe.valid())r.dev_->destroyPipeline(pipe);pipe={};}
+    if(sunVsmTerrainPipe_.valid())r.dev_->destroyPipeline(sunVsmTerrainPipe_);
+    if(sunVsmTerrainShader_.valid())r.dev_->destroyShader(sunVsmTerrainShader_);
+    sunVsmTerrainPipe_={};sunVsmTerrainShader_={};sunVsmTerrainAttempted_=false;
+    sunVsmCasterPipesAttempted_=false;
+    for(auto pipe:sunVsmLitPipe_)if(pipe.valid())r.dev_->destroyPipeline(pipe);
+    if(localVsmSurfacePipe_.valid())r.dev_->destroyPipeline(localVsmSurfacePipe_);
+    if(localVsmSurfaceShader_.valid())r.dev_->destroyShader(localVsmSurfaceShader_);
+    localVsmSurfacePipe_={};localVsmSurfaceShader_={};localVsmSurfaceAttempted_=false;
+    for(auto shader:sunVsmLitShader_)if(shader.valid())r.dev_->destroyShader(shader);
+    sunVsmLitPipe_={};sunVsmLitShader_={};sunVsmLitAttempted_={};
+}
+
 } // namespace aiverse::render

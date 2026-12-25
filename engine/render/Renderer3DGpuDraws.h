@@ -89,6 +89,7 @@ public:
     size_t gpuModelSubmission() const { return gpuModelSubmission_; }
     void markEncoded(uint32_t item) { gpuEncodedCovered_[item] = 1; }
     void countEncodedBatch(uint32_t commands) { ++gpuEncodedDrawCalls_; gpuEncodedCommands_ += commands; }
+    void shutdown(gfx::Device& dev);   // the device is idle
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

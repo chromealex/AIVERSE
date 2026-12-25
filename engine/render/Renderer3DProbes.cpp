@@ -322,4 +322,21 @@ void ReflectionProbePass::updateActive(Renderer3D& r) {
     probeStats_.active = int(probeActive_.size());
 }
 
+void ReflectionProbePass::beginScene(const Renderer3D& r) {
+    // A probe bake this frame needs the models around the probes, not only those the camera sees.
+    probeCaptureKeep_ = false;
+    if (reflectionProbesEnabled_ && probeBakeDelay_ <= 0 && r.dev_) {
+        for (size_t i = 0; i < reflectionProbes_.size(); ++i) {
+            if (i >= probeDirty_.size() || !probeDirty_[i] || !reflectionProbes_[i].enabled) continue;
+            const ReflectionProbe& p = reflectionProbes_[i];
+            const float3 e = p.boxMax - p.boxMin;
+            const float m = std::max(std::max(e.x, e.y), e.z);
+            const float3 lo = p.boxMin - float3{m, m, m}, hi = p.boxMax + float3{m, m, m};
+            probeCaptureMin_ = probeCaptureKeep_ ? min3(probeCaptureMin_, lo) : lo;
+            probeCaptureMax_ = probeCaptureKeep_ ? max3(probeCaptureMax_, hi) : hi;
+            probeCaptureKeep_ = true;
+        }
+    }
+}
+
 } // namespace aiverse::render

@@ -2472,7 +2472,8 @@ list(APPEND AIVERSE_RUNTIME_SRC engine/render/Prisma.cpp engine/render/PhysicalS
 list(APPEND AIVERSE_RUNTIME_SRC engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp
         engine/render/Renderer3DFeedback.cpp engine/render/Renderer3DVirtualShadows.cpp
         engine/render/Renderer3DPipelines.cpp engine/render/Renderer3DCpuBatches.cpp engine/render/Renderer3DStaticModels.cpp
-        engine/render/Renderer3DPersistentScene.cpp engine/render/Renderer3DSubmissionLog.cpp)
+        engine/render/Renderer3DPersistentScene.cpp engine/render/Renderer3DSubmissionLog.cpp
+        engine/render/Renderer3DCustomDraws.cpp)
 add_library(aiverse_shader_graph STATIC engine/render/graph/ShaderGraph.cpp)
 target_link_libraries(aiverse_shader_graph PUBLIC aiverse_engine)
 
@@ -3709,7 +3710,8 @@ if(AIVERSE_BUILD_TESTS)
     target_sources(aiverse_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp
         engine/render/Renderer3DFeedback.cpp engine/render/Renderer3DVirtualShadows.cpp
         engine/render/Renderer3DPipelines.cpp engine/render/Renderer3DCpuBatches.cpp engine/render/Renderer3DStaticModels.cpp
-        engine/render/Renderer3DPersistentScene.cpp engine/render/Renderer3DSubmissionLog.cpp)   # agent-lightbake
+        engine/render/Renderer3DPersistentScene.cpp engine/render/Renderer3DSubmissionLog.cpp
+        engine/render/Renderer3DCustomDraws.cpp)   # agent-lightbake
     target_sources(aiverse_tests PRIVATE engine/ui/UiLua.cpp)    # UI Lua sandbox (no RmlUi)
     target_link_libraries(aiverse_tests PRIVATE aiverse_lua)
     target_link_libraries(aiverse_tests PRIVATE aiverse_plugins)     # native plugins bridge, store/ads services

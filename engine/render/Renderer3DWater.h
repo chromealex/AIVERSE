@@ -42,6 +42,9 @@ public:
     void resolveMobilePrograms(Renderer3D& r, gfx::PixelFormat format);
     const bool& rangeCullingEnabled() const { return nereidRangeCullingEnabled_; }
     bool rippleAtlasBinding() const { return rippleAtlasBinding_; }
+    // Mobile, lite and ripple atlas siblings of the lit blended program; `mp` is its pipeline.
+    void initPrograms(gfx::Device& dev, const gfx::ShaderDesc& ls, gfx::PipelineDesc mp, int diagnosticMode);
+    void shutdown(Renderer3D& r);   // the device is idle
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

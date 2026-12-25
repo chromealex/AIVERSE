@@ -68,6 +68,7 @@ public:
     void setSurfaceGBufferBroken(bool value) { surfaceGBufferBroken_ = value; }
     void setSurfaceGBufferPass(bool value) { surfaceGBufferPass_ = value; }
     bool aoReplayCapture() const { return aoReplayCapture_; }
+    void shutdown(Renderer3D& r);
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

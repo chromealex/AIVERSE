@@ -121,25 +121,9 @@ void Renderer3D::setPresentationTime(float seconds) {
 
 void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     strataProbe_.strataMetalIcbRequests_.clear();
-    virtualShadows_.sunVsmColourRequested_=virtualShadows_.sunVsmColourPass_=false;virtualShadows_.sunVsmLightingStats_={};
-    virtualShadows_.sunVsmFixedTerrainBase_=false;
-    virtualShadows_.localVsmFeedbackEpoch_=0;virtualShadows_.localVsmFeedbackPrepared_=false;virtualShadows_.localVsmGroundPrepared_=false;virtualShadows_.localVsmFaceBudget_=16;
-    virtualShadows_.localVsmCasterRequested_=virtualShadows_.localVsmOnly_=false;virtualShadows_.localVsmLumaSources_.reset();virtualShadows_.localVsmLumaGeometryRevision_=0;
-    virtualShadows_.localVsmSurfaceRequested_=false;virtualShadows_.localVsmSurfaceStats_={};
-    if(virtualShadows_.localVsmCasterPages_)virtualShadows_.localVsmCasterPages_->begin();
-    virtualShadows_.sunVsmFeedbackEpoch_=0;virtualShadows_.sunVsmFeedbackPrepared_=false;virtualShadows_.sunVsmSourceBounds_={};virtualShadows_.sunVsmAudience_={};virtualShadows_.sunVsmAudienceChanged_=false;
-    virtualShadows_.sunVsmSecondaryDemand_.reset();
-    virtualShadows_.sunVsmSecondaryFeedback_.reset();virtualShadows_.sunVsmSecondaryFeedbackBounds_={};
-    virtualShadows_.sunVsmSecondaryFeedbackAudience_={};virtualShadows_.sunVsmSecondaryFeedbackEpoch_=0;virtualShadows_.sunVsmSecondaryFeedbackPrepared_=false;
-    virtualShadows_.sunVsmBorrowRequested_=false;virtualShadows_.sunVsmBorrowed_.reset();virtualShadows_.sunVsmBorrowOwner_=virtualShadows_.sunVsmBorrowEpoch_=0;
-    virtualShadows_.sunVsmBorrowChecked_=virtualShadows_.sunVsmBorrowMatched_=false;
-    virtualShadows_.sunVsmCasterRequested_=virtualShadows_.sunVsmCasterCollecting_=false;virtualShadows_.sunVsmCasterEpoch_=virtualShadows_.sunVsmAlphaEpoch_=0;virtualShadows_.sunVsmSplitRequested_=false;virtualShadows_.sunVsmPageJobs_=kSunVsmMaxPageJobs;
-    if(virtualShadows_.sunVsmCasterPages_)virtualShadows_.sunVsmCasterPages_->begin();
+    virtualShadows_.beginScene();
     water_.rippleSchedulerLoad_={};water_.waterGovernorBudget_={};
-    customDraws_.customMaterialReceiver_.clear();customDraws_.customSurfaceReceiver_.clear();
-    customDraws_.customSpotShadow_.clear();customDraws_.customPlanarMirror_.clear();customDraws_.customAuxiliaryStats_={};
-    customDraws_.staticSurfaceFrame_.clear();customDraws_.staticSurfacePost_=nullptr;
-    customDraws_.checkedReceiverFrame_.clear();customDraws_.checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
+    customDraws_.clearScene();cancelCheckedModelMacroReceivers();
     visibilityMask_ = ~0u;
     if(dev_)checkGpuDevice(*dev_);
     // Atlas identity is per VIEW, never inherited by a different camera.
@@ -147,148 +131,9 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     // Query backend-confirmed GPU completion before allocating new targets;
     // this is nonblocking and never guesses an N-frame CPU delay.
     if (dev_) collectCompletedObjectMotion(dev_->gpuCompletedFence());
-    static const bool enablePersistentScene = [] {
-        const char* value = std::getenv("AIVERSE_PERSISTENT_GPU_SCENE");
-        return value && std::strcmp(value, "1") == 0;
-    }();
-    persistent_.persistentSceneEnabled_ = enablePersistentScene;
-    if (persistent_.persistentSceneEnabled_) ++persistent_.persistentSceneEpoch_;
-    static const bool enableCpuStaticCache = [] {
-        const char* value = std::getenv("AIVERSE_PERSISTENT_CPU_MODEL_CACHE");
-        return value && std::strcmp(value, "1") == 0;
-    }();
-    staticModels_.staticModelCacheEnabled_ = enableCpuStaticCache;
-    staticModels_.staticModelCacheStats_ = {};
-    static const bool enablePackets = [] {
-        const char* value = std::getenv("AIVERSE_PERSISTENT_CPU_PACKETS");
-        return value && std::strcmp(value, "1") == 0;
-    }();
-    staticModels_.staticRenderPacketsEnabled_ = enablePackets;
-    // A separate opt-in for pooled static geometry sorting. It uses existing
-    // CPU MDI submission and honors the global MDI disable/safety flags.
-    static const bool enableStaticCrossModelBatches = [] {
-        const char* value = std::getenv("AIVERSE_STATIC_CROSS_MODEL_BATCHES");
-        return value && std::strcmp(value, "1") == 0;
-    }();
-    // Studio may explicitly opt a single Scene viewport in/out without
-    // changing the process env or the Game view. Re-evaluate at each
-    // beginScene (the view boundary), not during individual draw calls.
-    cpuBatches_.staticCrossModelBatchesEnabled_ =
-        cpuBatches_.staticCrossModelBatchMode_ == StaticCrossModelBatchMode::Enable ||
-        (cpuBatches_.staticCrossModelBatchMode_ == StaticCrossModelBatchMode::Environment &&
-         enableStaticCrossModelBatches);
-    // Every policy is resolved at the view/scene boundary, not from the
-    // inner draw loop. The defaults exactly preserve the old env semantics.
-    static const bool envLayoutCacheEnabled = [] {
-        const char* flag = std::getenv("AIVERSE_MDI_LAYOUT_CACHE");
-        return !flag || (std::strcmp(flag, "off") != 0 &&
-                         std::strcmp(flag, "0") != 0);
-    }();
-    static const bool envGeometrySortEnabled = [] {
-        const char* flag = std::getenv("AIVERSE_MDI_GEOMETRY_SORT");
-        return flag && std::strcmp(flag, "1") == 0;
-    }();
-    cpuBatches_.mdiLayoutCacheEnabled_ =
-        cpuBatches_.mdiLayoutCacheMode_ == CpuMdiPolicyMode::Enable ||
-        (cpuBatches_.mdiLayoutCacheMode_ == CpuMdiPolicyMode::Environment && envLayoutCacheEnabled);
-    cpuBatches_.mdiGeometrySortRequested_ =
-        cpuBatches_.mdiGeometrySortMode_ == CpuMdiPolicyMode::Enable ||
-        (cpuBatches_.mdiGeometrySortMode_ == CpuMdiPolicyMode::Environment &&
-         envGeometrySortEnabled);
-    // Adaptive feedback affects only the Stage 17 static pooled sort, not
-    // ordinary CPU MDI or the separate GPU-authored ICB path.
-    static const bool enableCpuMdiAdaptive = [] {
-        const char* value = std::getenv("AIVERSE_CPU_MDI_ADAPTIVE");
-        return value && std::strcmp(value, "1") == 0;
-    }();
-    static const double cpuMdiMaxUsPerCommand = [] {
-        const char* value = std::getenv("AIVERSE_CPU_MDI_MAX_US_PER_COMMAND");
-        if (!value || !*value) return 25.0; // conservative, tunable experiment
-        char* end = nullptr;
-        const double parsed = std::strtod(value, &end);
-        return end != value && *end == '\0' &&
-            std::isfinite(parsed) && parsed >= 1.0 && parsed <= 1000.0
-            ? parsed : 25.0;
-    }();
-    cpuBatches_.cpuMdiAdaptiveEnabled_ = cpuBatches_.staticCrossModelBatchesEnabled_ &&
-        (cpuBatches_.cpuMdiAdaptiveMode_ == CpuMdiPolicyMode::Enable ||
-         (cpuBatches_.cpuMdiAdaptiveMode_ == CpuMdiPolicyMode::Environment &&
-          enableCpuMdiAdaptive));
-    cpuBatches_.cpuMdiAdaptiveBudgetUs_ = cpuBatches_.cpuMdiAdaptiveBudgetOverrideUs_ > 0.0
-        ? cpuBatches_.cpuMdiAdaptiveBudgetOverrideUs_ : cpuMdiMaxUsPerCommand;
-    cpuBatches_.cpuMdiPageStats_ = {};
-    if (cpuBatches_.cpuMdiAdaptiveEnabled_) {
-        ++cpuBatches_.cpuMdiPageEpoch_;
-        // Track shared pages only while their allocation is live/recent.
-        // Weak lifetime prevents address-reuse from inheriting old costs.
-        if (cpuBatches_.cpuMdiPageEpoch_ % 64u == 0u) {
-            for (auto it = cpuBatches_.cpuMdiPages_.begin(); it != cpuBatches_.cpuMdiPages_.end();) {
-                if (it->second.lifetime.expired() ||
-                    (cpuBatches_.cpuMdiPageEpoch_ > it->second.seen &&
-                     cpuBatches_.cpuMdiPageEpoch_ - it->second.seen > 128u)) {
-                    it = cpuBatches_.cpuMdiPages_.erase(it);
-                    ++cpuBatches_.cpuMdiPageStats_.evicted;
-                } else ++it;
-            }
-        }
-    }
-    staticModels_.staticRenderPacketStats_ = {};
-    staticModels_.staticEligibilityStats_ = {};
-    staticModels_.sharedMaterialStateStats_ = {};
-    if (staticModels_.staticRenderPacketsEnabled_) {
-        ++staticModels_.staticMaterialOwnerEpoch_;
-        if ((staticModels_.staticMaterialOwnerEpoch_ % 64u) == 0u) {
-            for (auto it = staticModels_.staticMaterialOwners_.begin();
-                 it != staticModels_.staticMaterialOwners_.end();) {
-                if (staticModels_.staticMaterialOwnerEpoch_ > it->second.seen + 128u) {
-                    staticModels_.staticMaterialOwnerBytes_ -= it->second.hashes.size() * sizeof(uint64_t);
-                    it = staticModels_.staticMaterialOwners_.erase(it);
-                    ++staticModels_.sharedMaterialStateStats_.evicted;
-                } else ++it;
-            }
-        }
-    }
-    if (staticModels_.staticModelCacheEnabled_ || staticModels_.staticRenderPacketsEnabled_) {
-        ++staticModels_.staticEligibilityEpoch_;
-        // Memo is model-scoped, not per visible entity; keep entries alive
-        // across transient Scene/Game viewports and prune abandoned assets.
-        if ((staticModels_.staticEligibilityEpoch_ % 64u) == 0u) {
-            for (auto it = staticModels_.staticModelEligibility_.begin();
-                 it != staticModels_.staticModelEligibility_.end();) {
-                if (staticModels_.staticEligibilityEpoch_ > it->second.seen + 128u) {
-                    it = staticModels_.staticModelEligibility_.erase(it);
-                    ++staticModels_.staticEligibilityStats_.evicted;
-                } else ++it;
-            }
-        }
-    }
-    if (staticModels_.staticRenderPacketsEnabled_) {
-        ++staticModels_.staticRenderPacketEpoch_;
-        // Bound packet templates by retiring long-unseen object identities.
-        // The grace period protects alternating Scene/Game viewports.
-        if ((staticModels_.staticRenderPacketEpoch_ % 64u) == 0u) {
-            for (auto it = staticModels_.staticRenderPackets_.begin(); it != staticModels_.staticRenderPackets_.end();) {
-                if (it->second.seen + 4 < staticModels_.staticRenderPacketEpoch_) {
-                    staticModels_.staticRenderPacketBytes_ -= StaticModelCaches::staticPacketBytes(it->second);
-                    it = staticModels_.staticRenderPackets_.erase(it);
-                    ++staticModels_.staticRenderPacketStats_.evicted;
-                } else ++it;
-            }
-        }
-    }
-    if (staticModels_.staticModelCacheEnabled_) {
-        ++staticModels_.staticModelCacheEpoch_;
-        // Bounded persistent memory. Delayed removal tolerates alternating
-        // Scene/Game viewports and temporary invisibility without rebuilding.
-        if ((staticModels_.staticModelCacheEpoch_ % 64u) == 0u) {
-            for (auto it = staticModels_.staticModelCaches_.begin(); it != staticModels_.staticModelCaches_.end();) {
-                if (it->second.seen + 4 < staticModels_.staticModelCacheEpoch_) {
-                    it = staticModels_.staticModelCaches_.erase(it);
-                    ++staticModels_.staticModelCacheStats_.evicted;
-                } else ++it;
-            }
-        }
-    }
+    persistent_.beginScene();
+    cpuBatches_.beginScene();
+    staticModels_.beginScene();
     bakedGi_.bakedLightmapped_ = bakedGi_.bakedCountLm_; bakedGi_.bakedProbed_ = bakedGi_.bakedCountPr_; bakedGi_.bakedCountLm_ = bakedGi_.bakedCountPr_ = 0;   // agent-lightbake
     const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     if(graphEpoch_ < 0) graphEpoch_ = now;
@@ -307,13 +152,11 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     water_.reflectionPlaneY_ = 0.f;
     aoGeometry_.opaqueAoGeometryProvider_={};aoGeometry_.opaqueAoGpuGeometryProvider_={};
     aoGeometry_.reset();aoGeometry_.automaticAoCaptureAllowed_=true;
-    items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); customDraws_.custom_.clear(); customDraws_.sunVsmRoadOverlayCount_=customDraws_.sunVsmGroundOverlayCount_=customDraws_.sunVsmGameplayOverlayCount_=0; customDraws_.customOpaque_.clear(); customDraws_.customShadow_.clear(); feedback_.customFeedback_.clear();
+    items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); feedback_.clearCustom();
     sceneCapture_.customCaptureDemand_=sceneCapture_.customCaptureTaken_=false;
-    customDraws_.customAoReplays_.clear();customDraws_.customAoCertifiedOpaque_=0;customDraws_.customAoReplayFailed_=false;
     motion_.motionReactiveDraws_.clear();
-    customDraws_.displayDraws_.clear(); // per-scene extensions register after beginScene
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
-    macro_.macroTileDemandCollector_.clear(); // never carry another view's demands
+    macro_.clearScene(); // never carry another view's demands
     const char* autoDetail=std::getenv("AIVERSE_MACRO_AUTO_DETAIL");
     macro_.macroAutoDetail_=autoDetail&&std::strcmp(autoDetail,"1")==0;
     const char* surfaceRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY");
@@ -324,28 +167,15 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     setMacroSurfaceRayTemporal(temporalRay&&std::strcmp(temporalRay,"1")==0);
     const char* historyRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_HISTORY");
     setMacroSurfaceRayHistory(historyRay&&std::strcmp(historyRay,"1")==0);
-    macro_.macroSurfaceRayMainPass_=false;macro_.macroSurfaceRayWidth_=macro_.macroSurfaceRayHeight_=0;
-    std::fill(macro_.macroInspectedTiers_.begin(),macro_.macroInspectedTiers_.end(),std::array<uint64_t,4>{});
-    macro_.macroRefusals_.clear();macro_.macroDetailDraws_={};macro_.macroThinDetailDraws_={};macro_.macroGranularDetailDraws_={};macro_.macroWindDetailDraws_={};macro_.macroTemporalStamp_={};macro_.macroTemporalIdentityStamp_={};macro_.macroRigidMotion_={};macro_.macroTemporalTracking_=false;macro_.macroPortableReplaySeen_=false;
-    macro_.macroReceiverFrame_={};macro_.macroReceiverSources_.clear();macro_.macroReceiverMrtPass_=nullptr;
-    macro_.macroSelectedCommands_.clear();macro_.macroTileActiveViewEpoch_=0;macro_.macroLocalTileStats_={};
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     markupOpaqueRequest_={};markupOpaqueResult_.reset();
     markupReactiveRequest_={};markupReactiveResult_.reset();
 #endif
-    macro_.macroOpaqueTilePass_={};macro_.macroOpaqueTileSampleBudget_=0;macro_.macroOpaqueTileMaxJobs_=0;
-    macro_.macroLocalTilesRequested_=false;macro_.macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
-    macro_.macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
     if (rayTracing_.rtScene_) rayTracing_.beginFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     strataDiagnosticViewFrame_=dev_?dev_->frameSerial():0;
     cpuBatches_.maintainLayouts(); // prune unused layouts even in empty scenes
-    submissions_.modelDrawInvocation_=0; // frame-scoped Renderer3D source instance IDs
-    submissions_.trackedModels_.fill(nullptr);
-    submissions_.trackedModelCount_=0;
-    submissions_.modelSubmitted_.clear();
-    submissions_.modelSubmissionTruncated_=false;
-    submissions_.modelSubmissionMainEncoded_=false;
+    submissions_.beginScene();
     // Explicit diagnostic/native-size opt-in for existing hosts. No local
     // scene composition is enabled; never change resolution or depth here.
     if(const char* demand=std::getenv("AIVERSE_MACRO_TILE_DEMANDS");demand&&std::strcmp(demand,"1")==0)
@@ -354,49 +184,20 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     modelLod_.modelLodReport_.clear(); // per-draw LOD report is per beginScene too
     // ModelItem pointers are valid only within this scene; never reuse their
     // material identity across frames, asset reloads or another viewport.
-    materialGroups_.materialStateIds_.clear();
-    materialGroups_.materialHashCandidates_.clear();
-    materialGroups_.materialRepresentatives_.clear();
-    materialGroups_.materialItemIds_.clear();
+    materialGroups_.clear();
     geometryStats_ = {}; profile_ = {}; geometryMainView_ = true;
     Camera shadowCamera = cam; shadowCamera.jitter = {};
     sunShadow_.fit(*this, shadowCamera, aspect);
     sunShadow_.fitFar(*this, shadowCamera);
     geometryShadowSize_=sunShadow_.shadowSize_;
     lights.begin(cam, aspect);
-    // A probe bake this frame needs the models around the probes, not only those the camera sees.
-    probes_.probeCaptureKeep_ = false;
-    if (probes_.reflectionProbesEnabled_ && probes_.probeBakeDelay_ <= 0 && dev_) {
-        for (size_t i = 0; i < probes_.reflectionProbes_.size(); ++i) {
-            if (i >= probes_.probeDirty_.size() || !probes_.probeDirty_[i] || !probes_.reflectionProbes_[i].enabled) continue;
-            const ReflectionProbe& p = probes_.reflectionProbes_[i];
-            const float3 e = p.boxMax - p.boxMin;
-            const float m = std::max(std::max(e.x, e.y), e.z);
-            const float3 lo = p.boxMin - float3{m, m, m}, hi = p.boxMax + float3{m, m, m};
-            probes_.probeCaptureMin_ = probes_.probeCaptureKeep_ ? min3(probes_.probeCaptureMin_, lo) : lo;
-            probes_.probeCaptureMax_ = probes_.probeCaptureKeep_ ? max3(probes_.probeCaptureMax_, hi) : hi;
-            probes_.probeCaptureKeep_ = true;
-        }
-    }
+    probes_.beginScene(*this);
 }
 
 void Renderer3D::discardSceneSubmission() noexcept {
     strataProbe_.strataMetalIcbRequests_.clear();
     strataDiagnosticViewFrame_=0;
-    virtualShadows_.sunVsmColourRequested_=virtualShadows_.sunVsmColourPass_=false;virtualShadows_.sunVsmLightingStats_={};
-    virtualShadows_.sunVsmFixedTerrainBase_=false;
-    virtualShadows_.sunVsmCasterRequested_=virtualShadows_.sunVsmCasterCollecting_=false;virtualShadows_.sunVsmCasterEpoch_=virtualShadows_.sunVsmAlphaEpoch_=0;virtualShadows_.sunVsmSplitRequested_=false;virtualShadows_.sunVsmPageJobs_=kSunVsmMaxPageJobs;
-    virtualShadows_.localVsmFeedbackEpoch_=0;virtualShadows_.localVsmFeedbackPrepared_=false;virtualShadows_.localVsmGroundPrepared_=false;virtualShadows_.localVsmFaceBudget_=16;
-    virtualShadows_.localVsmCasterRequested_=virtualShadows_.localVsmOnly_=false;virtualShadows_.localVsmLumaSources_.reset();virtualShadows_.localVsmLumaGeometryRevision_=0;
-    virtualShadows_.localVsmSurfaceRequested_=false;virtualShadows_.localVsmSurfaceStats_={};
-    if(virtualShadows_.localVsmCasterPages_)virtualShadows_.localVsmCasterPages_->suspend();
-    virtualShadows_.sunVsmFeedbackEpoch_=0;virtualShadows_.sunVsmFeedbackPrepared_=false;virtualShadows_.sunVsmSourceBounds_={};virtualShadows_.sunVsmAudience_={};virtualShadows_.sunVsmAudienceChanged_=false;
-    virtualShadows_.sunVsmSecondaryDemand_.reset();
-    virtualShadows_.sunVsmSecondaryFeedback_.reset();virtualShadows_.sunVsmSecondaryFeedbackBounds_={};
-    virtualShadows_.sunVsmSecondaryFeedbackAudience_={};virtualShadows_.sunVsmSecondaryFeedbackEpoch_=0;virtualShadows_.sunVsmSecondaryFeedbackPrepared_=false;
-    virtualShadows_.sunVsmBorrowRequested_=false;virtualShadows_.sunVsmBorrowed_.reset();virtualShadows_.sunVsmBorrowOwner_=virtualShadows_.sunVsmBorrowEpoch_=0;
-    virtualShadows_.sunVsmBorrowChecked_=virtualShadows_.sunVsmBorrowMatched_=false;
-    if(virtualShadows_.sunVsmCasterPages_)virtualShadows_.sunVsmCasterPages_->suspend();
+    virtualShadows_.discardScene();
     discardSceneCpuSubmission();
 }
 
@@ -406,31 +207,17 @@ void Renderer3D::discardSceneCpuSubmission() noexcept {
     dynamicGiAtlas_={};
     sceneCapture_.heightField_={};
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
-    customDraws_.custom_.clear();customDraws_.sunVsmRoadOverlayCount_=customDraws_.sunVsmGroundOverlayCount_=customDraws_.sunVsmGameplayOverlayCount_=0;customDraws_.customOpaque_.clear();customDraws_.customShadow_.clear();feedback_.customFeedback_.clear();
-    customDraws_.customAoReplays_.clear();customDraws_.customAoCertifiedOpaque_=0;customDraws_.customAoReplayFailed_=false;
-    customDraws_.customMaterialReceiver_.clear();customDraws_.customSurfaceReceiver_.clear();
-    customDraws_.customSpotShadow_.clear();customDraws_.customPlanarMirror_.clear();customDraws_.customAuxiliaryStats_={};
-    customDraws_.staticSurfaceFrame_.clear();customDraws_.staticSurfacePost_=nullptr;
-    customDraws_.checkedReceiverFrame_.clear();customDraws_.checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
+    feedback_.clearCustom();
+    customDraws_.clearScene();cancelCheckedModelMacroReceivers();
     motion_.motionReactiveDraws_.clear();
-    customDraws_.displayDraws_.clear();
     modelItems_.clear();jointData_.clear();morphData_.clear();
-    std::fill(macro_.macroInspectedTiers_.begin(),macro_.macroInspectedTiers_.end(),std::array<uint64_t,4>{});
-    macro_.macroTileDemandCollector_.clear();macro_.macroAutoDetail_=false;macro_.macroRefusals_.clear();macro_.macroDetailDraws_={};macro_.macroThinDetailDraws_={};macro_.macroGranularDetailDraws_={};macro_.macroWindDetailDraws_={};
-    macro_.macroTemporalStamp_={};macro_.macroTemporalIdentityStamp_={};macro_.macroRigidMotion_={};macro_.macroTemporalTracking_=false;macro_.macroPortableReplaySeen_=false;
+    macro_.clearScene();
     setMacroSurfaceRay(false);setMacroSurfaceRayAdaptive(false);setMacroSurfaceRayTemporal(false);setMacroSurfaceRayHistory(false);
-    macro_.macroSurfaceRayMainPass_=false;macro_.macroSurfaceRayWidth_=macro_.macroSurfaceRayHeight_=0;
-    macro_.macroReceiverFrame_={};macro_.macroReceiverSources_.clear();macro_.macroReceiverMrtPass_=nullptr;
-    macro_.macroSelectedCommands_.clear();macro_.macroTileActiveViewEpoch_=0;macro_.macroLocalTileStats_={};
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     markupOpaqueRequest_={};markupOpaqueResult_.reset();
     markupReactiveRequest_={};markupReactiveResult_.reset();
 #endif
-    macro_.macroOpaqueTilePass_={};macro_.macroOpaqueTileSampleBudget_=0;macro_.macroOpaqueTileMaxJobs_=0;
-    macro_.macroLocalTilesRequested_=false;macro_.macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
-    macro_.macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
-    materialGroups_.materialStateIds_.clear();materialGroups_.materialHashCandidates_.clear();
-    materialGroups_.materialRepresentatives_.clear();materialGroups_.materialItemIds_.clear();
+    materialGroups_.clear();
     modelStats_={};geometryStats_={};
 }
 

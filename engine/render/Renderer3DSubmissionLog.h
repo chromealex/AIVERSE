@@ -80,6 +80,7 @@ public:
     uint64_t modelDrawInvocation() const { return modelDrawInvocation_; }
     bool modelSubmissionMainEncoded() const { return modelSubmissionMainEncoded_; }
     const std::size_t& trackedModelCount() const { return trackedModelCount_; }
+    void beginScene();
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

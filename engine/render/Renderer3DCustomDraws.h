@@ -76,6 +76,7 @@ public:
     void countMirrorAttempt() { ++customAuxiliaryStats_.mirrorAttempted; }
     void countMirrorFailure() { ++customAuxiliaryStats_.mirrorFailed; }
     void invalidateCheckedReceivers() { checkedReceiverFrame_.invalidate(); }
+    void clearScene() noexcept;   // drop every callback and its evidence
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

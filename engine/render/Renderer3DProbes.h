@@ -39,6 +39,7 @@ public:
     bool probeBakePass() const { return probeBakePass_; }
     bool reflectionProbesEnabled() const { return reflectionProbesEnabled_; }
     const std::vector<ReflectionProbe>& reflectionProbes() const { return reflectionProbes_; }
+    void beginScene(const Renderer3D& r);
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

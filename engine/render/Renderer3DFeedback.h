@@ -108,6 +108,7 @@ public:
         gfx::VirtualTextureFeedbackPass* pass,
         gfx::PipelineHandle meshPipeline,
         FeedbackMeshBinder binder);
+    void clearCustom() { customFeedback_.clear(); }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API
