@@ -51,14 +51,22 @@
   },
   "checks": {
     "implementation": {
-      "status": "pending",
-      "note": "Verify localized page URLs and article navigation before publication.",
-      "evidence": []
+      "status": "pass",
+      "note": "Extensionless navigation and 351 standalone articles per locale. Checked all localized link targets.",
+      "evidence": [
+        "tools/site/render.py",
+        "tools/site/build.py",
+        "site/devlog.js",
+        "site/live.js"
+      ]
     },
     "architecture": {
-      "status": "pending",
-      "note": "Verify localized page URLs and article navigation before publication.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared language paths and common header and footer for the static site and live lists.",
+      "evidence": [
+        "tools/site/render.py",
+        "site/_layout.html"
+      ]
     },
     "native_api": {
       "status": "not_applicable",
@@ -66,9 +74,12 @@
       "evidence": []
     },
     "skill": {
-      "status": "pending",
-      "note": "Verify localized page URLs and article navigation before publication.",
-      "evidence": []
+      "status": "pass",
+      "note": "The existing site publishing and devlog workflows apply.",
+      "evidence": [
+        "skills/workflow/aiverse-site-publish/SKILL.md",
+        "skills/workflow/aiverse-devlog/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_applicable",
@@ -96,19 +107,27 @@
       "evidence": []
     },
     "performance": {
-      "status": "pending",
-      "note": "Verify localized page URLs and article navigation before publication.",
-      "evidence": []
+      "status": "pass",
+      "note": "Article pages are static. The feed keeps its incremental day loading and pagination.",
+      "evidence": [
+        "site/devlog.js",
+        "tests/site_live_parity.mjs"
+      ]
     },
     "platforms": {
-      "status": "pending",
-      "note": "Verify localized page URLs and article navigation before publication.",
-      "evidence": []
+      "status": "pass",
+      "note": "Nine locales verified in Chrome, including article reload, mobile theme and documentation search.",
+      "evidence": [
+        "tests/site_live_parity.mjs",
+        "docs/agent-handoffs/site-routes.md"
+      ]
     },
     "dependencies": {
-      "status": "pending",
-      "note": "Verify localized page URLs and article navigation before publication.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses the existing static generator and browser tests.",
+      "evidence": [
+        "tools/site/build.py"
+      ]
     },
     "headless": {
       "status": "not_applicable",
@@ -121,24 +140,34 @@
       "evidence": []
     },
     "tests": {
-      "status": "pending",
-      "note": "Verify localized page URLs and article navigation before publication.",
-      "evidence": []
+      "status": "pass",
+      "note": "Site graph, shared footer, media, brandbook and targeted regression tests passed.",
+      "evidence": [
+        "docs/evidence/site-routes-20261225.json",
+        "tests/site_routes.py"
+      ]
     },
     "handoff": {
-      "status": "pending",
-      "note": "Verify localized page URLs and article navigation before publication.",
-      "evidence": []
+      "status": "pass",
+      "note": "Implementation SHA, test results and publishing steps.",
+      "evidence": [
+        "docs/agent-handoffs/site-routes.md"
+      ]
     },
     "documentation": {
-      "status": "pending",
-      "note": "Verify localized page URLs and article navigation before publication.",
-      "evidence": []
+      "status": "pass",
+      "note": "Documented the URL structure and unique slug requirement.",
+      "evidence": [
+        "docs/devlog/README.md"
+      ]
     },
     "publishing": {
-      "status": "pending",
-      "note": "Verify localized page URLs and article navigation before publication.",
-      "evidence": []
+      "status": "pass",
+      "note": "Built the static site for GitHub Pages and checked all generated targets before integration.",
+      "evidence": [
+        "docs/evidence/site-routes-20261225.json",
+        "docs/agent-handoffs/site-routes.md"
+      ]
     }
   },
   "integrations": {
@@ -150,5 +179,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/site-routes-20261225.json"
+  ]
 }
