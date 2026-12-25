@@ -145,7 +145,7 @@
       "status": "pass",
       "note": "Site graph, shared footer, media, brandbook and targeted regression tests passed.",
       "evidence": [
-        "docs/evidence/site-routes-20261225.json",
+        "docs/evidence/site-routes-20261225-final.json",
         "tests/site_routes.py"
       ]
     },
@@ -167,7 +167,7 @@
       "status": "pass",
       "note": "Built the static site for GitHub Pages and checked all generated targets before integration.",
       "evidence": [
-        "docs/evidence/site-routes-20261225.json",
+        "docs/evidence/site-routes-20261225-final.json",
         "docs/agent-handoffs/site-routes.md"
       ]
     }
@@ -182,6 +182,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/site-routes-20261225.json"
+    "docs/evidence/site-routes-20261225-final.json"
   ]
 }
