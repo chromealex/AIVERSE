@@ -956,6 +956,8 @@ def cmd_build(args):
                 sys.exit(f'{page.relative_to(out)}: workstation path or internal instructions in public output')
         pages += 6
     (out / '.nojekyll').write_text('', encoding='utf-8')
+    # GitHub Pages reads its custom domain from this file; chromealex.github.io/AIVERSE/ redirects to it.
+    (out / 'CNAME').write_text(manifest['domain'] + '\n', encoding='utf-8')
     # English moved from en/ to the site root: old en/<page> links redirect to the same page.
     legacy = out / 'en'
     legacy.mkdir(exist_ok=True)

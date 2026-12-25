@@ -1,6 +1,6 @@
 # UI sprite constructor
 
-[Open the live constructor](https://chromealex.github.io/AIVERSE/demos/ui-sprites/).
+[Open the live constructor](https://nemi.software/demos/ui-sprites/).
 Choose a style and switch between a control and an atlas. Adjust a frame's
 dimensions and independent edge and center modes, then download the ZIP.
 The ZIP contains both fixed PNGs and a source for the in-game patch decorator.
