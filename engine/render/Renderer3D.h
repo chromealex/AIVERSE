@@ -1525,7 +1525,6 @@ private:
     bool applyWindRig(const ModelDraw& d,bool captureVsm);
     using DrawItem = renderer3d_detail::DrawItem;
     using ModelItem = renderer3d_detail::ModelItem;
-    using CheckedModelMacroItem = MacroSurfacePass::CheckedModelMacroItem;
     void initModels();
     void shutdownModels();
     void retireRenderTargets(gfx::TextureHandle color,
@@ -1632,9 +1631,6 @@ private:
     gfx::Device* dev_ = nullptr;
     gfx::ShaderHandle litShader_, shadowShader_, colorShader_;
     NereidWaterPass water_;   // Renderer3DWater.h
-    using RippleCullSlot = NereidWaterPass::RippleCullSlot;
-    using RippleFeedbackPending = NereidWaterPass::RippleFeedbackPending;
-    using RippleSelectionSlot = NereidWaterPass::RippleSelectionSlot;
     MacroSurfacePass macro_;   // Renderer3DMacro.h
     gfx::PipelineHandle litPipe_, litBlendPipe_, shadowPipe_, linePipe_, triPipe_;
     gfx::BufferHandle lineVB_, triVB_;
@@ -1655,11 +1651,7 @@ private:
     std::vector<std::pair<float3,float3>> receiverBoxes_;   // PostProcess::receiverBounds this frame
     ModelPipelineCache pipelines_;   // Renderer3DPipelines.h
     SurfaceOutputPass surfaces_;   // Renderer3DSurfaces.h
-    using AoReplayBatch = SurfaceOutputPass::AoReplayBatch;
     using AoMotionDeformedPose = SurfaceOutputPass::AoMotionDeformedPose;
-    using AoMotionRigidPose = SurfaceOutputPass::AoMotionRigidPose;
-    using AoMotionKey = SurfaceOutputPass::AoMotionKey;
-    using AoMotionView = SurfaceOutputPass::AoMotionView;
     CustomDrawQueue customDraws_;   // Renderer3DCustomDraws.h
     using CustomOpaqueItem = CustomDrawQueue::CustomOpaqueItem;
     VirtualTextureFeedback feedback_;   // Renderer3DFeedback.h
@@ -1686,7 +1678,6 @@ private:
     float modelEnvironmentRotation_=0.f,modelEnvironmentIntensity_=1.f;
     bool modelReflections_ = false; // opt-in opaque PBR SSR; High trace + HDR only
     bool hdrFrame_ = false;
-    using SceneTarget = SceneCapturePass::SceneTarget;
     double graphEpoch_ = -1;
     float graphTime_ = 0;
     float presentationTime_ = -1;
@@ -1695,13 +1686,11 @@ private:
 
     // models
     ModelRenderStats modelStats_;
-    using CpuMdiRollingHistory = CpuModelBatches::CpuMdiRollingHistory;
     CpuModelBatches cpuBatches_;   // Renderer3DCpuBatches.h
     using IndirectLayoutItem = CpuModelBatches::IndirectLayoutItem;
     using IndirectLayoutEntry = CpuModelBatches::IndirectLayoutEntry;
     static constexpr auto kMaxMdiLayoutsPerPhase = CpuModelBatches::kMaxMdiLayoutsPerPhase;
     static constexpr auto kMaxMdiCachedItems = CpuModelBatches::kMaxMdiCachedItems;
-    static constexpr auto kMdiLayoutIdleScenes = CpuModelBatches::kMdiLayoutIdleScenes;
     uint8_t diagnosticModelPassMask_ = 3u; // full output by default
     using CpuMdiPageEntry = CpuModelBatches::CpuMdiPageEntry;
     GpuModelDraws gpuDraws_;   // Renderer3DGpuDraws.h
@@ -1724,20 +1713,11 @@ private:
     StrataIcbProbePass strataProbe_;   // Renderer3DStrataProbe.h
     StrataPreviewStats strataPreviewStats_{};
     using StaticPacketEntry = StaticModelCaches::StaticPacketEntry;
-    using StaticPacketNodeState = StaticModelCaches::StaticPacketNodeState;
     StaticModelCaches staticModels_;   // Renderer3DStaticModels.h
-    using MaterialOwnerKey = StaticModelCaches::MaterialOwnerKey;
-    using MaterialOwnerKeyHash = StaticModelCaches::MaterialOwnerKeyHash;
     using SharedMaterialEntry = StaticModelCaches::SharedMaterialEntry;
-    using StaticCacheEntry = StaticModelCaches::StaticCacheEntry;
-    using StaticEligibilityEntry = StaticModelCaches::StaticEligibilityEntry;
-    using MotionDeformPose = ObjectMotionPass::MotionDeformPose;
-    using MotionRigidPose = ObjectMotionPass::MotionRigidPose;
-    using ObjectMotionHistory = ObjectMotionPass::ObjectMotionHistory;
     ObjectMotionPass motion_;   // Renderer3DMotion.h
     OpaqueAoGeometry aoGeometry_;   // Renderer3DAoGeometry.h
     RayTracingPass rayTracing_;   // Renderer3DRayTracing.h
-    using RtRegisteredObject = RayTracingPass::RtRegisteredObject;
     ModelSubmissionLog submissions_;   // Renderer3DSubmissionLog.h
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     struct MarkupOpaqueRequest {
@@ -1754,11 +1734,7 @@ private:
     using MaterialStatePointer = ModelMaterialGroups::MaterialStatePointer;
     using MaterialStatePointerHash = ModelMaterialGroups::MaterialStatePointerHash;
     ModelMaterialGroups materialGroups_;   // Renderer3DMaterialGroups.h
-    using GpuBatchPlanItem = GpuModelDraws::GpuBatchPlanItem;
-    using GpuBatchPlan = GpuModelDraws::GpuBatchPlan;
-    using GpuEncodedBatch = GpuModelDraws::GpuEncodedBatch;
     PersistentSceneStaging persistent_;   // Renderer3DPersistentScene.h
-    using PersistentEntry = PersistentSceneStaging::PersistentEntry;
     std::vector<float> jointData_, morphData_, instData_;
     const ModelItem* lastItem_ = nullptr;   // state already bound (material, model textures, palette)
     std::vector<mat4> palette_;
@@ -1770,8 +1746,6 @@ private:
     gfx::TextureHandle particleOwnerHeight_, particleOwnerNormal_;
     std::vector<uint32_t> order_;
     std::vector<std::pair<uint32_t,uint32_t>> geometryRuns_;
-    using ModelShaderKey = ModelPipelineCache::ModelShaderKey;
-    using ShaderEntry = ModelPipelineCache::ShaderEntry;
     gfx::TextureHandle white_, black_, flatNormal_;
     // One-view borrowed atlas; beginScene drops it before the next view.
     // U6 (nine float4, GiDynamicShaders.h): per cascade origin+1/spacing,
