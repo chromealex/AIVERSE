@@ -18,7 +18,7 @@
 #include <unordered_map>
 #include <vector>
 #include "GameGroundCoverConfig.h"
-#include "../../render/GroundTread.h"
+#include "../../render/GroundTreadModel.h"
 #include "../../render/Model.h"
 #include "../../render/NativePresentationRetirement.h"
 #include "../../render/Renderer3D.h"
@@ -57,7 +57,7 @@ public:
 private:
     struct Instance { int model = -1; render::mat4 xf; float root = 0, bend = 0; };
     struct Chunk { std::vector<Instance> items; uint32_t lastUsed = 0; };
-    struct LoadedModel { std::string path; std::unique_ptr<render::Model> model; bool shadow = false; bool rooted = false; float height = 0; };   // rooted: every material bends in the shader
+    struct LoadedModel { std::string path; std::unique_ptr<render::Model> model; bool shadow = false; render::TreadModel tread; };
     int modelIndex(const std::string& path, bool shadow);
     void build(Chunk& c, int ix, int iz, const CellQuery& cell, const HeightQuery& height);
 

@@ -18,6 +18,7 @@ int main() {
     const std::string body = std::string(R"(
 uniform sampler2D tex13;
 layout(location = 0) in vec3 a_pos;
+layout(location = 2) in vec2 a_uv;
 struct Inst { mat4 model; vec4 anim; };
 uniform U1 { Inst u_inst[1]; };
 #define I u_inst[0]

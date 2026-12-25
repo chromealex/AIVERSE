@@ -2310,8 +2310,9 @@ a moving body of a native module) presses the plants under it down and to the si
 `radius`. They lie for a while and rise slowly within `tread.recover` seconds; a plant higher than the body is only
 pushed aside. Objects that fly, structures and objects the viewer does not see leave no trail. The trail is a picture:
 it is not part of the simulation, the checksum or a save, and it covers up to 64 world units around the camera. It
-needs nothing from the model: the shader turns every vertex about the ground point of its plant, so patches bend blade
-by blade. A material with its own shader graph (a wind rig, an authored graph) keeps it and its plant leans as a whole.
+needs nothing from the model: the loader finds the plants of a patch (parts that hang together; a leaf or a flower that
+touches no ground goes with the nearest part that does) and the shader turns each about its own root, so patches bend
+blade by blade. A patch whose texture coordinates go past 4 repeats, or a tilted part, bends vertex by vertex. A material with its own shader graph (a wind rig, an authored graph) keeps it and its plant leans as a whole.
 Code: `engine/render/GroundTread.h` (`TreadField`, `treadGraph`, no game types, any host can use it),
 `engine/view/game/GameTread.h` (which scene objects press); tests `tests/ground_tread_test.cpp`,
 `tests/ground_tread_glsl_test.cpp`. TerraWeave grass meadows (`GrassPatchRenderer`) do not read the field yet.

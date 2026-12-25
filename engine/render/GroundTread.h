@@ -123,11 +123,10 @@ public:
             }
     }
 
-    // How far a point of a plant moves. `at`: the point of the resting plant, world; `root`: world height of its root.
-    // The same words as kBody.
-    float3 bend(const float3& at, float root, float amount = 1) const {
-        const float high = std::max(at.y - root, 0.f);
-        const float u = at.x / cell_ - .5f - float(x_), v = at.z / cell_ - .5f - float(z_);
+    // How far a point of a plant moves, `high` above the root of the plant (world). The same words as kBody.
+    float3 bend(const float3& root, float high, float amount = 1) const {
+        high = std::max(high, 0.f);
+        const float u = root.x / cell_ - .5f - float(x_), v = root.z / cell_ - .5f - float(z_);
         if (!(u >= 0 && v >= 0 && u < float(kTreadSide - 1) && v < float(kTreadSide - 1))) return {0, 0, 0};
         const int iu = int(u), iv = int(v);
         const float fu = u - float(iu), fv = v - float(iv);
@@ -238,12 +237,15 @@ private:
 };
 
 namespace tread_detail {
-// I.anim = {world height of the root, share of the lean, 0, 0} (ModelDraw::vertexParameters).
+// I.anim = {world height of the root, share of the lean, reach, up axis} (TreadModel::parameters): the last two say how to
+// read the way to the root of the plant out of the texture coordinates (GroundTreadModel.h).
 inline constexpr const char* kBody = R"(
 %VEC4% td_a=floor(SG_TEXEL0(0,%SIDE%)*255.0+0.5),td_b=floor(SG_TEXEL0(1,%SIDE%)*255.0+0.5),td_c=floor(SG_TEXEL0(2,%SIDE%)*255.0+0.5);
 %VEC2% td_low=%VEC2%(td_a.x+td_a.y*256.0+td_a.z*65536.0,td_b.x+td_b.y*256.0+td_b.z*65536.0)-8388608.0;
 float td_cell=max((td_c.x+td_c.y*256.0+td_c.z*65536.0)/65536.0,0.001);
-%VEC2% td_uv=sg_world.xz/td_cell-0.5-td_low;
+%VEC2% td_way=(fract(%UV%*8192.0)*2.0-1.0)*I.anim.z;
+%VEC3% td_ca=I.anim.w<0.5?sg_c1:sg_c0,td_cb=I.anim.w>1.5?sg_c1:sg_c2;
+%VEC2% td_uv=(sg_world.xz+td_ca.xz*td_way.x+td_cb.xz*td_way.y)/td_cell-0.5-td_low;
 %VEC3% td_move=%VEC3%(0.0,0.0,0.0);
 if(td_uv.x>=0.0&&td_uv.y>=0.0&&td_uv.x<%SIDE%.0-1.0&&td_uv.y<%SIDE%.0-1.0){
   int td_x=int(td_uv.x),td_y=int(td_uv.y);
@@ -267,6 +269,7 @@ inline std::string specialize(bool metal) {
     const auto rep = [&](const std::string& from, const std::string& to) {
         for (size_t at = 0; (at = s.find(from, at)) != std::string::npos; at += to.size()) s.replace(at, from.size(), to);
     };
+    rep("%UV%", metal ? "in.uv" : "a_uv");
     rep("%SIDE%", std::to_string(kTreadSide));
     rep("%FLAT%", std::to_string(kTreadFlat));
     rep("%TALL%", std::to_string(kTreadTallest));
