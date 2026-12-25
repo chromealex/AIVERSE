@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Frame parity of two builds of the renderer: the same frames from each build, compared.
+
+A renderer refactoring must not change the picture. Metal repeats these frames byte for byte. Another
+GPU or driver may not, so capture the base build twice first: the difference between those two runs is the noise.
+
+  python3 tools/renderbench/museum_showcase.py SCENE_DIR              (needs numpy and Pillow)
+  python3 tools/renderbench/renderer_parity.py capture --bin BASE_BIN_DIR --scene SCENE_DIR --out frames/base1
+  python3 tools/renderbench/renderer_parity.py capture --bin BASE_BIN_DIR --scene SCENE_DIR --out frames/base2
+  python3 tools/renderbench/renderer_parity.py capture --bin NEW_BIN_DIR  --scene SCENE_DIR --out frames/new
+  python3 tools/renderbench/renderer_parity.py compare frames/base1 frames/base2
+  python3 tools/renderbench/renderer_parity.py compare frames/base1 frames/new
+
+BIN_DIR holds aiverse_renderbench and aiverse_client (or AiverseGame). Build both with -DAIVERSE_BUILD_RENDERBENCH=ON
+and the same options. SCENE_DIR and the demo projects (--content, this checkout) must be the same for all captures.
+--gfx gl|vulkan picks the backend on Windows and Linux; run each one on its own. --filter takes a part of a frame name.
+"""
+import argparse
+import concurrent.futures
+import copy
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+DEMOS = ("liqua-pools", "client-command-controls", "construction-preview", "model-triplanar", "selection-targeting")
+MIRRORS = [{"center": [-17, 7.6, -3], "normal": [0, 0, 1], "size": [5, 2.6]},
+           {"center": [0, 3, -8], "normal": [0, 0.2, 1], "size": [4, 4], "tint": [.9, .95, 1]},
+           {"center": [17, 1.4, -4.9], "normal": [0, 0, 1], "size": [6, 2.4], "resolutionScale": .5}]
+PROBES = [{"boxMin": [-22, 6, -5.5], "boxMax": [-11, 10, 5.5]}, {"boxMin": [11, 0, -5.5], "boxMax": [22, 4, 5.5]},
+          {"boxMin": [-10, 0, -10], "boxMax": [10, 16, 10]}]
+WATER = {"surfaces": [{"id": 1, "kind": "river", "shape": "river", "surfaceY": .4, "bottomY": -1.5,
+                       "points": [[-4, -6, 3], [0, 0, 3], [5, 6, 3]], "flow": [0, 0, -1], "lod": "near", "foamWidth": .4,
+                       "style": {"rapidFoamStrength": .5, "rapidFlowThreshold": .2, "rapidNoiseScale": .7,
+                                 "rapidDetail": "high"}}]}
+WET = {"nereidWater": WATER, "look": {"waterReflections": True}}
+# Scene variants: top-level keys replace, "look" merges. Values: (changes, cameras).
+VARIANTS = {
+    "mirrors": ({"planarMirrors": MIRRORS}, (3, 5, 0)),
+    "probes": ({"reflectionProbes": PROBES}, (3, 0, 5)),
+    "water": (WET, (5, 7)),
+    "waterfx": ({**WET, "planarMirrors": MIRRORS, "reflectionProbes": PROBES}, (5,)),
+    "cascade": ({"look": {"sunShadowCascade": 200, "sunShadowCascadeRefresh": 2, "shadowMapSize": 2048}}, (6, 9)),
+    "vsm-auto": ({"look": {"sunVsmMode": "auto"}}, (6, 5)),
+    "vsm-combined": ({"look": {"sunVsmMode": "combined"}}, (6, 5)),
+    "vsm-split": ({"look": {"sunVsmMode": "split"}}, (6, 5)),
+    "rt": ({"rayTracing": {"scene": True}}, (3, 5)),
+    "rtview": ({"rayTracing": {"scene": True, "debugView": "instance"}}, (3,)),
+}
+SWITCHES = {
+    "gpuscene": {"AIVERSE_PERSISTENT_GPU_SCENE": "1"},
+    "cpucache": {"AIVERSE_PERSISTENT_CPU_MODEL_CACHE": "1"},
+    "packets": {"AIVERSE_PERSISTENT_CPU_PACKETS": "1"},
+    "mdi": {"AIVERSE_METAL_CPU_MDI": "1", "AIVERSE_STATIC_CROSS_MODEL_BATCHES": "1", "AIVERSE_MDI_GEOMETRY_SORT": "1",
+            "AIVERSE_CPU_MDI_ADAPTIVE": "1"},
+    "icb": {"AIVERSE_GPU_ICB_RIGID": "1"},
+    "macro": {"AIVERSE_MACRO_AUTO_DETAIL": "1", "AIVERSE_MACRO_LOCAL_TILES": "1", "AIVERSE_MACRO_TILE_DEMANDS": "1"},
+    "layoutoff": {"AIVERSE_MDI_LAYOUT_CACHE": "off"},
+}
+
+
+def write_variants(scene_dir):
+    base = json.loads((scene_dir / "scene.json").read_text(encoding="utf-8"))
+    for name, (changes, _) in VARIANTS.items():
+        scene = copy.deepcopy(base)
+        for key, value in changes.items():
+            if key == "look":
+                scene.setdefault("look", {}).update(value)
+            else:
+                scene[key] = value
+        (scene_dir / f"parity-{name}.json").write_text(json.dumps(scene), encoding="utf-8")
+
+
+def shots():
+    """(name, scene file or demo project, camera or None, profile, extra arguments, environment)"""
+    out = [(f"demo-{d}", f"demos/{d}", None, "", [], {}) for d in DEMOS]
+    out += [(f"museum-{c:02}", "scene.json", c, "full", [], {}) for c in range(17)]
+    for name, (_, cameras) in VARIANTS.items():
+        out += [(f"v-{name}-{c:02}", f"parity-{name}.json", c, "full", [], {}) for c in cameras]
+    out += [(f"rtrefl-{m}", "parity-rt.json", 3, "full", ["--rt-reflections", m], {}) for m in ("ssr", "hybrid", "full")]
+    out += [("low-06", "parity-water.json", 5, "low", [], {}), ("basic-06", "parity-water.json", 5, "baseline", [], {})]
+    for name, env in SWITCHES.items():
+        out += [(f"e-{name}-{c:02}", "scene.json", c, "full", [], env) for c in (0, 5)]
+    return out
+
+
+def program(folder, names):
+    for name in names:
+        for path in (folder / name, folder / f"{name}.exe", folder / f"{name}.app/Contents/MacOS/{name}"):
+            if path.is_file():
+                return str(path)
+    sys.exit(f"none of {', '.join(names)} in the --bin folder")
+
+
+def capture(a):
+    bench = program(a.bin, ("aiverse_renderbench",))
+    client = program(a.bin, ("aiverse_client", "AiverseGame"))
+    write_variants(a.scene)
+    a.out.mkdir(parents=True, exist_ok=True)
+
+    def run(shot):
+        name, source, camera, profile, extra, env = shot
+        image = a.out / f"{name}.ppm"
+        image.unlink(missing_ok=True)
+        e = dict(os.environ, AIVERSE_SEED="7", AIVERSE_ENGINE_DIR=str(a.content), AIVERSE_AUDIO="off",
+                 AIVERSE_NO_FOCUS="1", AIVERSE_BACKGROUND="1", **env)
+        if a.gfx:
+            e["AIVERSE_GFX"] = a.gfx
+        if camera is None:
+            e.update(AIVERSE_SCREENSHOT=str(image), AIVERSE_EXIT_AFTER_FRAMES="90")
+            cmd = [client, "--project", str(a.content / source), "--map", "0"]
+        else:
+            cmd = [bench, "--scene", str(a.scene / source), "--profile", profile, "--camera", str(camera), "--warmup", "24",
+                   "--samples", "30", "--freeze-time", "0.5", "--output", str(a.out / f"{name}.json"),
+                   "--capture", str(image), *extra]
+        with open(a.out / f"{name}.log", "w") as log:
+            try:
+                code = subprocess.run(cmd, env=e, stdout=log, stderr=subprocess.STDOUT, timeout=a.timeout, cwd=a.out).returncode
+            except subprocess.TimeoutExpired:
+                code = "timeout"
+        return name, code, image.is_file()
+
+    bad = 0
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+        for name, code, saved in pool.map(run, [s for s in shots() if a.filter in s[0]]):
+            bad += not saved or code != 0
+            print(f"{name:32} exit {code} {'saved' if saved else 'NO IMAGE'}", flush=True)
+    print(f"failed: {bad}")
+    return 1 if bad else 0
+
+
+def pixels(path):
+    import numpy as np
+    from PIL import Image
+    return np.asarray(Image.open(path).convert("RGB")).astype(int)
+
+
+def compare(a):
+    left, right = ({p.name for p in d.glob("*.ppm")} for d in (a.first, a.second))
+    for name in sorted(left ^ right):
+        print(f"{name}: only in one folder")
+    different = 0
+    for name in sorted(left & right):
+        x, y = a.first / name, a.second / name
+        if x.read_bytes() == y.read_bytes():
+            continue
+        different += 1
+        x, y = pixels(x), pixels(y)
+        if x.shape != y.shape:
+            print(f"{name}: size {x.shape} against {y.shape}")
+            continue
+        d = abs(x - y)
+        print(f"{name}: {100 * (d.max(axis=2) > 0).mean():.3f}% of pixels differ, largest step {d.max()}/255, mean {d.mean():.4f}")
+    print(f"{len(left & right)} compared, {different} different, {len(left ^ right)} without a pair")
+    return 1 if different or left ^ right or not left else 0
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="action", required=True)
+    c = sub.add_parser("capture")
+    c.add_argument("--bin", type=Path, required=True)
+    c.add_argument("--scene", type=Path, required=True)
+    c.add_argument("--out", type=Path, required=True)
+    c.add_argument("--content", type=Path, default=Path(__file__).resolve().parents[2])
+    c.add_argument("--gfx", choices=("gl", "vulkan"))
+    c.add_argument("--filter", default="")
+    c.add_argument("--jobs", type=int, default=1)
+    c.add_argument("--timeout", type=int, default=300)
+    d = sub.add_parser("compare")
+    d.add_argument("first", type=Path)
+    d.add_argument("second", type=Path)
+    a = p.parse_args()
+    if a.action == "compare":
+        return compare(a)
+    a.bin, a.scene, a.out, a.content = (x.resolve() for x in (a.bin, a.scene, a.out, a.content))
+    return capture(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
