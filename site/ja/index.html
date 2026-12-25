@@ -20,21 +20,7 @@
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
-<header class="top">
-<nav class="wrap" aria-label="Main menu">
-<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span class="wordmark" translate="no">Nemi Engine</span></a>
-<div class="menu">
-<a href="#systems">Systems</a>
-<a href="#genres">Genres</a>
-<a href="roadmap.html">Roadmap</a>
-<a href="releases.html">Releases</a>
-<a href="devlog.html">Devlog</a>
-<a href="docs.html">Docs</a>
-</div>
-<a class="lang-switch" href="../ru/index.html" hreflang="ru" lang="ru">RU</a>
-<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
-</nav>
-</header>
+<!--HEADER-->
 
 <main>
 <section class="atrium" aria-labelledby="engine-title">
@@ -45,11 +31,11 @@
 <h1 id="engine-title" translate="no">Nemi Engine</h1>
 <p>AI エージェントがデータからゲームを組み立て、自分で検証するエンジン。</p>
 <div class="actions">
-<a class="btn btn-accent" href="releases.html">エンジンをダウンロード ↓</a>
+<a class="btn btn-accent" href="{{L}}releases">エンジンをダウンロード ↓</a>
 </div>
 </div>
 <div class="atrium-footer">
-<a href="devblog-terraweave.html#2026-12-03-terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>樹冠の中へ ↗</span></a>
+<a href="{{L}}devlog/terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>樹冠の中へ ↗</span></a>
 <button type="button" data-pause="一時停止" data-play="再生" aria-label="再生">▶</button>
 </div>
 </div>
@@ -176,7 +162,7 @@
 <h3 class="h3">非力なモバイル GPU でもきれいに</h3>
 <p>影、パーティクル、地形、ポストエフェクトには品質段階があり、古い Mali や Adreno から Apple Silicon まで GPU に合わせて調整されます。独自の RHI：Metal、GLES3/WebGL2、GL 3.3、Vulkan。</p>
 <div class="pills"><span>PBR</span><span>PRISMA ポストプロセス</span><span>SpectraFX</span><span>Shader Graph</span><span>ボリュメトリッククラウド</span></div>
-<a href="devlog.html" style="font-weight:600">各システムのフレームは開発ログに →</a>
+<a href="{{L}}devlog" style="font-weight:600">各システムのフレームは開発ログに →</a>
 </div>
 </div>
 </section>
@@ -241,7 +227,7 @@
 <div class="start">
 <div><span class="tag">01 — エンジンをビルド</span>
 <pre>./studio_mac.command</pre>
-<span style="font-size:14px;color:var(--muted)">コンパイルしたくない場合は <a href="releases.html">ビルド済みのエディターをダウンロード</a>。</span></div>
+<span style="font-size:14px;color:var(--muted)">コンパイルしたくない場合は <a href="{{L}}releases">ビルド済みのエディターをダウンロード</a>。</span></div>
 <div><span class="tag">02 — ゲームを作る</span><div class="box">ハブで <strong>Make a game</strong> をクリックするか、テンプレートからプロジェクトを作成します。Game ウィンドウですぐにボットと対戦できます。</div></div>
 <div><span class="tag">03 — エージェントを接続</span><div class="box accent">エディターの <strong>Agent</strong> ウィンドウに既製の aiversemcp 設定が表示されます。Claude Code やほかの MCP クライアントに貼り付けてください。</div></div>
 </div>
