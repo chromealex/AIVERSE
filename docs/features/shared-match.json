@@ -10,6 +10,8 @@
     "docs/agent-handoffs/shared-match.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
+    "docs/evidence/shared-match-combat-linux.json",
+    "docs/evidence/shared-match-combat-linux.log.txt",
     "docs/evidence/shared-match-linux.json",
     "docs/evidence/shared-match-linux.log.txt",
     "docs/features/shared-match.json",
@@ -152,9 +154,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "shared_match, voxel_game and related host tests on Linux. Other runs are listed in the handoff.",
+      "note": "shared_match (combat, collision, saves, rollback, replay) and related host tests on Linux. Other runs are listed in the handoff.",
       "evidence": [
-        "docs/evidence/shared-match-linux.json",
+        "docs/evidence/shared-match-combat-linux.json",
         "docs/agent-handoffs/shared-match.md"
       ]
     },
@@ -187,6 +189,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/shared-match-linux.json"
+    "docs/evidence/shared-match-combat-linux.json"
   ]
 }
