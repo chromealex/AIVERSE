@@ -22,54 +22,54 @@
 
 namespace aiverse::render {
 
-bool Renderer3D::setRayTracingScene(bool enabled) {
+bool RayTracingPass::setScene(Renderer3D& r, bool enabled) {
     if (!enabled) {
         rtScene_.reset();   // structures are retired through the backend's deferred destruction
-        releaseRayTracingDeform();
+        releaseDeform(r);
         return true;
     }
     if (rtScene_) return true;
-    if (!dev_ || !dev_->info().rayTracing) return false;
-    rtScene_ = std::make_shared<RtScene>(makeDeviceRtBackend(*dev_));
+    if (!r.dev_ || !r.dev_->info().rayTracing) return false;
+    rtScene_ = std::make_shared<RtScene>(makeDeviceRtBackend(*r.dev_));
     // Deforming geometry: pose buffers written by compute, only for objects RtScene builds / refits.
-    if (dev_->supportsCompute()) {
+    if (r.dev_->supportsCompute()) {
         rtDeform_ = std::make_shared<RtDeform>();
-        rtScene_->setPoseUpdater([this](RtSourceItem& item) { return updateRayTracingPose(item); });
+        rtScene_->setPoseUpdater([this,&r](RtSourceItem& item) { return updatePose(r, item); });
     }
     return true;
 }
 
-void Renderer3D::beginRayTracingFrame() {
+void RayTracingPass::beginFrame() {
     rtScene_->beginFrame();
     if (rtDeform_) rtDeform_->beginFrame();
     rtPoseOrdinals_.clear();
     rtProvidersCalled_ = false;
 }
 
-void Renderer3D::releaseRayTracingDeform() {
-    if (rtDeform_ && dev_) rtDeform_->releaseAll(*dev_);
+void RayTracingPass::releaseDeform(Renderer3D& r) {
+    if (rtDeform_ && r.dev_) rtDeform_->releaseAll(*r.dev_);
     rtDeform_.reset();
 }
 
 // RtScene pose updater: the object's pose buffer (created on first use) receives this frame's pose;
 // RtScene encodes the BLAS build / refit from it right after.
-bool Renderer3D::updateRayTracingPose(RtSourceItem& item) {
-    if (!rtDeform_ || !dev_) return false;
+bool RayTracingPass::updatePose(Renderer3D& r, RtSourceItem& item) {
+    if (!rtDeform_ || !r.dev_) return false;
     const RtDeformJob* job = rtDeform_->job(item.poseJob);
     if (!job) return false;
-    const gfx::BufferHandle pose = rtDeform_->poseBuffer(*dev_, job->poseKey, job->bufferVertices);
+    const gfx::BufferHandle pose = rtDeform_->poseBuffer(*r.dev_, job->poseKey, job->bufferVertices);
     if (!pose.valid()) return false;
     item.geometry.vertexBuffer = pose;
     item.geometry.vertexOffset = 0;
     item.geometry.vertexCount = job->bufferVertices;
-    return rtDeform_->dispatch(*dev_, item.poseJob);
+    return rtDeform_->dispatch(*r.dev_, item.poseJob);
 }
 
 // Engine-wide switches for any host (client, editor, renderbench, tools), read once at init:
 //   AIVERSE_RT_SCENE=1            build the ray tracing scene (no visible change)
 //   AIVERSE_RT_DEBUG=<view>       instance|distance|mask|primitive: scene + full-screen debug view
 // On a device without ray tracing both only log once; rendering is unchanged.
-void Renderer3D::applyRayTracingEnvironment() {
+void RayTracingPass::applyEnvironment(Renderer3D& r) {
     const char* scene = std::getenv("AIVERSE_RT_SCENE");
     const char* debug = std::getenv("AIVERSE_RT_DEBUG");
     RtDebugView view = RtDebugView::Off;
@@ -77,182 +77,184 @@ void Renderer3D::applyRayTracingEnvironment() {
         std::fprintf(stderr, "[rt] AIVERSE_RT_DEBUG=%s: expected off|instance|distance|mask|primitive\n", debug);
     const bool wantScene = (scene && scene[0] == '1') || view != RtDebugView::Off;
     if (!wantScene) return;
-    if (!setRayTracingScene(true)) {
+    if (!setScene(r, true)) {
         std::fprintf(stderr, "[rt] ray tracing scene requested but %s has no ray tracing\n",
-                     dev_ ? dev_->info().name.c_str() : "the device");
+                     r.dev_ ? r.dev_->info().name.c_str() : "the device");
         return;
     }
-    setRayTracingDebugView(view);
+    r.setRayTracingDebugView(view);
     if (const char* distance = std::getenv("AIVERSE_RT_DISTANCE")) {   // metres, default 64
         const float metres = std::strtof(distance, nullptr);
         if (std::isfinite(metres) && metres > 0) rtDistance_ = metres;
     }
     if (const char* whole = std::getenv("AIVERSE_RT_WHOLE_SCENE")) rtWholeScene_ = whole[0] == '1';
     std::fprintf(stderr, "[rt] ray tracing scene on (%s), debug view %s, ray distance %.1f m%s\n",
-                 dev_->info().rayTracingHardware ? "hardware" : "software", rtDebugViewName(view), double(rtDistance_),
+                 r.dev_->info().rayTracingHardware ? "hardware" : "software", rtDebugViewName(view), double(rtDistance_),
                  rtWholeScene_ ? ", whole scene when it fits" : "");
 }
 
-bool Renderer3D::automaticAoCaptureActive()const {
+bool OpaqueAoGeometry::captureActive()const {
     return automaticAoCapture_&&automaticAoCapture_->active();
 }
-bool Renderer3D::beginAutomaticOpaqueAoGeometry(const hybrid::HybridAoAutomaticCaptureSettings& settings){
-    if(!dev_||!automaticAoCaptureAllowed_||modelDrawInvocation_||!items_.empty()||
-       !custom_.empty()||!customOpaque_.empty()||opaqueAoGeometryProvider_||opaqueAoGpuGeometryProvider_)return false;
+bool OpaqueAoGeometry::begin(Renderer3D& r, const hybrid::HybridAoAutomaticCaptureSettings& settings){
+    if(!r.dev_||!automaticAoCaptureAllowed_||r.submissions_.modelDrawInvocation()||!r.items_.empty()||
+       !r.customDraws_.custom().empty()||!r.customDraws_.customOpaque().empty()||opaqueAoGeometryProvider_||opaqueAoGpuGeometryProvider_)return false;
     try{
         if(!automaticAoCapture_)automaticAoCapture_=std::make_shared<hybrid::HybridAoRendererCapture>();
-        if(!automaticAoCapture_->begin(*dev_,settings))return false;
-        opaqueAoGpuGeometryProvider_=[this](uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out){
-            return publishAutomaticOpaqueAoGeometry(token,out);
+        if(!automaticAoCapture_->begin(*r.dev_,settings))return false;
+        opaqueAoGpuGeometryProvider_=[this,&r](uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out){
+            return publish(r, token,out);
         };
         return true;
-    }catch(...){cancelAutomaticOpaqueAoGeometry();return false;}
+    }catch(...){cancel();return false;}
 }
-hybrid::HybridAoAutomaticCaptureStats Renderer3D::automaticOpaqueAoStats()const{
+hybrid::HybridAoAutomaticCaptureStats OpaqueAoGeometry::stats()const{
     return automaticAoCapture_?automaticAoCapture_->stats():hybrid::HybridAoAutomaticCaptureStats{};
 }
-hybrid::HybridAoReceiverRegion Renderer3D::automaticOpaqueAoReceiverRegion()const noexcept {
+hybrid::HybridAoAutomaticCaptureStats Renderer3D::automaticOpaqueAoStats()const{return aoGeometry_.stats();}
+hybrid::HybridAoReceiverRegion Renderer3D::automaticOpaqueAoReceiverRegion()const noexcept{return aoGeometry_.receiverRegion();}
+hybrid::HybridAoReceiverRegion OpaqueAoGeometry::receiverRegion()const noexcept {
     return automaticAoCapture_&&automaticAoCapture_->enabled()?automaticAoCapture_->config().receiverRegion:hybrid::HybridAoReceiverRegion{};
 }
-void Renderer3D::resetAutomaticOpaqueAoGeometry() noexcept {
+void OpaqueAoGeometry::reset() noexcept {
     if(automaticAoCapture_)automaticAoCapture_->resetScene();
     automaticAoCaptureAllowed_=false;
 }
-void Renderer3D::cancelAutomaticOpaqueAoGeometry() noexcept{
+void OpaqueAoGeometry::cancel() noexcept{
     if(automaticAoCapture_&&automaticAoCapture_->enabled()){
-        opaqueAoGpuGeometryProvider_={};resetAutomaticOpaqueAoGeometry();
+        opaqueAoGpuGeometryProvider_={};reset();
     }
 }
-void Renderer3D::invalidateAutomaticAoModels(){
+void OpaqueAoGeometry::invalidateModels(){
     if(automaticAoCapture_)automaticAoCapture_->invalidateModels();
 }
-void Renderer3D::releaseAutomaticAoCapture(){
+void OpaqueAoGeometry::release(Renderer3D& r){
     if(automaticAoCapture_&&automaticAoCapture_->enabled())opaqueAoGpuGeometryProvider_={};
-    if(automaticAoCapture_&&dev_)automaticAoCapture_->shutdown(*dev_);
-    automaticAoCapture_.reset();resetAutomaticOpaqueAoGeometry();
+    if(automaticAoCapture_&&r.dev_)automaticAoCapture_->shutdown(*r.dev_);
+    automaticAoCapture_.reset();reset();
 }
-void Renderer3D::captureAutomaticAoModel(const ModelDraw& d,bool deformableStream) noexcept{
-    if(!automaticAoCaptureActive())return;
-    try{collectRayTracingModel(d,deformableStream,false,true);}
+void OpaqueAoGeometry::captureModel(Renderer3D& r, const ModelDraw& d,bool deformableStream) noexcept{
+    if(!captureActive())return;
+    try{r.rayTracing_.collectModel(r, d,deformableStream,false,true);}
     catch(...){automaticAoCapture_->reject(hybrid::HybridAoCaptureRejection::Exception);}
 }
-bool Renderer3D::publishAutomaticOpaqueAoGeometry(uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out){
-    if(!automaticAoCaptureActive()||!dev_)return false;
+bool OpaqueAoGeometry::publish(Renderer3D& r, uint64_t token,hybrid::HybridAoGpuGeometrySnapshot& out){
+    if(!captureActive()||!r.dev_)return false;
     auto& capture=*automaticAoCapture_;
     try{
         if(capture.failed())return false;
         // Generic custom geometry is not discoverable from opaque callbacks.
         // Require an explicit host assertion that corresponding sources exist.
         const auto& cfg=capture.config();
-        const bool late=!custom_.empty()||!tris_.empty()||!lines_.empty();
+        const bool late=!r.customDraws_.custom().empty()||!r.tris_.empty()||!r.lines_.empty();
         // Individually certified custom draws do not authorize any other
         // callback. The first custom receiver route has one exact replay;
         // raw immediate opaque meshes could otherwise share its depth.
-        if(!customAoReplays_.empty()){
-            if(customAoReplays_.size()!=1||customOpaque_.size()!=customAoCertifiedOpaque_||
-               !dev_->supportsExactDepthReplay()||cfg.certificate.alphaCutoutCertified||
+        if(!r.customDraws_.customAoReplays().empty()){
+            if(r.customDraws_.customAoReplays().size()!=1||r.customDraws_.customOpaque().size()!=r.customDraws_.customAoCertifiedOpaque()||
+               !r.dev_->supportsExactDepthReplay()||cfg.certificate.alphaCutoutCertified||
                cfg.customSourcesCertified){
                 capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;
             }
-            for(const auto& item:items_)
+            for(const auto& item:r.items_)
                 if(item.color.w>=.99f){capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;}
         }
         if(!cfg.customSourcesCertified){
-            if(customOpaque_.size()!=customAoCertifiedOpaque_){capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;}
-            if(!cfg.includeRegisteredSources&&!rtProviders_.empty()){capture.reject(hybrid::HybridAoCaptureRejection::ExternalProvider);return false;}
+            if(r.customDraws_.customOpaque().size()!=r.customDraws_.customAoCertifiedOpaque()){capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;}
+            if(!cfg.includeRegisteredSources&&!r.rayTracing_.providers().empty()){capture.reject(hybrid::HybridAoCaptureRejection::ExternalProvider);return false;}
             if((late&&!cfg.excludePostOpaqueOverlays)||
-               (cfg.certificate.transmissionCertified&&!custom_.empty())){
+               (cfg.certificate.transmissionCertified&&!r.customDraws_.custom().empty())){
                 capture.reject(hybrid::HybridAoCaptureRejection::LateDraw);return false;
             }
         }
         // Providers may add sources even with native RT disabled. When a native
         // scene is already collecting this view, deliver the same provider
         // records to both consumers rather than invoking it a second time.
-        if(!rtScene_||!rtProvidersCalled_){
-            for(auto& [id,provider]:rtProviders_){(void)id;provider(*this);}
-            if(rtScene_)rtProvidersCalled_=true;
-        }else if(!rtProviders_.empty()){
+        if(!r.rayTracing_.scene()||!r.rayTracing_.providersCalled()){
+            for(auto& [id,provider]:r.rayTracing_.providers()){(void)id;provider(r);}
+            if(r.rayTracing_.scene())r.rayTracing_.noteProvidersCalled();
+        }else if(!r.rayTracing_.providers().empty()){
             // A previous native build may have run before automatic capture
             // consumed the provider records. Do not silently omit them.
             capture.reject(hybrid::HybridAoCaptureRejection::ExternalProvider);return false;
         }
-        for(const auto& it:items_){
+        for(const auto& it:r.items_){
             if(!it.mesh){capture.reject();break;}
             const bool nonOpaque=(it.flags&(kDrawWaterSurface|kDrawTransparent|kDrawFadeDepth))||it.color.w<.99f;
             if(nonOpaque&&capture.config().excludeNonOpaque){capture.excluded();continue;}
             if((it.flags&kDrawActorReveal)||nonOpaque){capture.reject();break;}
-            collectRayTracingMesh(*it.mesh,it.model,0,false,it.color,true);
+            r.rayTracing_.collectMesh(r, *it.mesh,it.model,0,false,it.color,true);
         }
         // Offscreen registrations supplement the pre-culling draw list. A
         // submitted persistent entity supersedes its registered bind pose.
-        std::vector<uint64_t> ids;ids.reserve(rtRegistered_.size());
-        if(cfg.includeRegisteredSources)for(const auto& [id,o]:rtRegistered_){(void)o;ids.push_back(id);}
+        std::vector<uint64_t> ids;ids.reserve(r.rayTracing_.registeredObjects().size());
+        if(cfg.includeRegisteredSources)for(const auto& [id,o]:r.rayTracing_.registeredObjects()){(void)o;ids.push_back(id);}
         std::sort(ids.begin(),ids.end());
         for(uint64_t id:ids){
             if(capture.failed())break;
             if(capture.drawn(id))continue;
-            const auto& o=rtRegistered_.at(id);
+            const auto& o=r.rayTracing_.registeredObjects().at(id);
             if(o.model){
                 ModelDraw md;md.model=o.model;md.world=o.world;md.persistentId=id;
-                collectRayTracingModel(md,false,true,true);
-            }else if(o.mesh)collectRayTracingMesh(*o.mesh,o.world,id,false,{1,1,1,1},true);
+                r.rayTracing_.collectModel(r, md,false,true,true);
+            }else if(o.mesh)r.rayTracing_.collectMesh(r, *o.mesh,o.world,id,false,{1,1,1,1},true);
             else capture.reject();
         }
-        return capture.publish(*dev_,token,out);
+        return capture.publish(*r.dev_,token,out);
     }catch(...){capture.reject(hybrid::HybridAoCaptureRejection::Exception);return false;}
 }
-void Renderer3D::addRayTracingSource(const RtSourceItem& item,bool includeAutomatic) {
+void RayTracingPass::addSource(Renderer3D& r, const RtSourceItem& item,bool includeAutomatic) {
     if (rtScene_) rtScene_->add(item);   // frame-scoped (cleared at the next beginScene)
-    if(includeAutomatic)addAutomaticOpaqueAoSource(item);
+    if(includeAutomatic)r.addAutomaticOpaqueAoSource(item);
 }
-void Renderer3D::drawCustomOpaqueAo(CustomDraw draw,std::span<const RtSourceItem> sources,
+void CustomDrawQueue::drawOpaqueAo(Renderer3D& r, CustomDraw draw,std::span<const RtSourceItem> sources,
                                     CustomAoReplay replay){
-    drawCustomOpaque(std::move(draw));
-    if(!automaticAoCaptureActive())return;
-    auto& capture=*automaticAoCapture_;
+    r.drawCustomOpaque(std::move(draw));
+    if(!r.aoGeometry_.captureActive())return;
+    auto& capture=*r.aoGeometry_.automaticAoCapture();
     try{
-        if(!dev_||!dev_->supportsExactDepthReplay()||sources.empty()||!replay||
+        if(!r.dev_||!r.dev_->supportsExactDepthReplay()||sources.empty()||!replay||
            !customAoReplays_.empty()||capture.config().certificate.alphaCutoutCertified){
             capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return;
         }
         for(const auto& item:sources){
             if(item.mask!=gfx::kAccelMaskOpaque||!item.geometry.opaque||
                item.deformable||item.deforming||!capture.beginDraw(item.objectId)||
-               !capture.append(*dev_,item,item.objectId,false)){
+               !capture.append(*r.dev_,item,item.objectId,false)){
                 capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return;
             }
         }
         customAoReplays_.push_back(std::move(replay));++customAoCertifiedOpaque_;
     }catch(...){capture.reject(hybrid::HybridAoCaptureRejection::Exception);}
 }
-void Renderer3D::drawCustomAoBackground(CustomDraw draw){
-    if(!automaticAoCaptureActive()){drawCustomOpaque(std::move(draw));return;}
+void CustomDrawQueue::drawAoBackground(Renderer3D& r, CustomDraw draw){
+    if(!r.aoGeometry_.captureActive()){r.drawCustomOpaque(std::move(draw));return;}
     // Depthless background must precede all depth-writing opaque sources.
     // A far-depth sky drawn later could replace colour without changing
     // depth and make an otherwise depth-equal terrain replay incorrect.
     customOpaque_.insert(customOpaque_.begin(),CustomOpaqueItem{std::move(draw),{}, {}});
     ++customAoCertifiedOpaque_;
 }
-void Renderer3D::rejectAutomaticOpaqueAoSource() noexcept{
-    if(automaticAoCaptureActive())automaticAoCapture_->reject();
+void OpaqueAoGeometry::rejectSource() noexcept{
+    if(captureActive())automaticAoCapture_->reject();
 }
-void Renderer3D::addAutomaticOpaqueAoSource(const RtSourceItem& item){
-    if(automaticAoCaptureActive()){
+void OpaqueAoGeometry::addSource(Renderer3D& r, const RtSourceItem& item){
+    if(captureActive()){
         auto& capture=*automaticAoCapture_;
         if(item.mask==gfx::kAccelMaskTransparent&&capture.config().excludeNonOpaque){capture.excluded();return;}
         try{
-            if(!capture.beginDraw(item.objectId)||!capture.append(*dev_,item,item.objectId,false))capture.reject();
+            if(!capture.beginDraw(item.objectId)||!capture.append(*r.dev_,item,item.objectId,false))capture.reject();
         }catch(...){capture.reject();}
     }
 }
 
-void Renderer3D::registerRayTracingModel(uint64_t objectId, const Model* model, const mat4& world) {
+void RayTracingPass::registerModel(uint64_t objectId, const Model* model, const mat4& world) {
     if (!objectId || !model) return;
     RtRegisteredObject o; o.model = model; o.world = world;
     rtRegistered_[objectId] = o;
 }
 
-void Renderer3D::registerRayTracingMesh(uint64_t objectId, const Mesh* mesh, const mat4& world) {
+void RayTracingPass::registerMesh(uint64_t objectId, const Mesh* mesh, const mat4& world) {
     if (!objectId || !mesh) return;
     RtRegisteredObject o; o.mesh = mesh; o.world = world;
     rtRegistered_[objectId] = o;
@@ -270,9 +272,9 @@ constexpr float kRtInvisibleAlpha = 1.0f / 255.0f;
 
 // Every rigid primitive of a submitted model, BEFORE frustum / shadow / BSP / size culling:
 // reflections need what the camera does not rasterize. Base mesh (LOD 0) of every node.
-void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableStream, bool transient, bool automatic) {
-    if ((!rtScene_&&!automatic) || !dev_) return;
-    auto* capture=automatic?automaticAoCapture_.get():nullptr;
+void RayTracingPass::collectModel(Renderer3D& r, const ModelDraw& drawn, bool deformableStream, bool transient, bool automatic) {
+    if ((!rtScene_&&!automatic) || !r.dev_) return;
+    auto* capture=automatic?r.aoGeometry_.capture().get():nullptr;
     if(automatic&&(!capture||!capture->active()||!capture->beginDraw(drawn.persistentId)))return;
     const auto reject=[&](hybrid::HybridAoCaptureRejection reason=hybrid::HybridAoCaptureRejection::ModelContract){
         if(capture)capture->reject(reason);
@@ -311,7 +313,7 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
     gfx::BufferInfo info;
     const uint64_t base = uint64_t(m.gpuBaseVertex) * sizeof(ModelVertex);
     if (m.geometryPoolPage && m.gpuPoolVertexBytes) count = m.gpuPoolVertexBytes / sizeof(ModelVertex);
-    else if (dev_->bufferInfo(m.vb, info) && info.logicalBytes > base) count = (info.logicalBytes - base) / sizeof(ModelVertex);
+    else if (r.dev_->bufferInfo(m.vb, info) && info.logicalBytes > base) count = (info.logicalBytes - base) / sizeof(ModelVertex);
     else for (const auto& mesh : m.meshes)
         for (const auto& p : mesh.primitives) count = std::max<uint64_t>(count, uint64_t(p.firstVertex) + p.vertexCount);
     const uint32_t vertexCount = uint32_t(std::min<uint64_t>(count, 0xFFFFFFFFull));
@@ -327,7 +329,7 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
         (capture&&d.pose&&d.pose->size()!=m.nodes.size())){reject();return;}
     const bool transparentDraw = d.tint.w < 0.99f || (d.flags & kDrawTransparent);
     // Deforming draws get pose jobs (RtDeform) when compute ray tracing is available.
-    const bool canPose = deform && deform->supported(*dev_,capture!=nullptr);
+    const bool canPose = deform && deform->supported(*r.dev_,capture!=nullptr);
     const bool canBake = d.baked && m.baked.tex.valid();
     const bool usePose = d.pose && d.pose->size() == m.nodes.size();
     uint64_t poseKey = 0;
@@ -350,7 +352,7 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
         job.model = &m;
         job.source = source;
         job.sourceOffset = sourceOffset;
-        job.sourceStorageBindable=capture&&hybrid::hybridAoStorageBindable(*dev_,source);
+        job.sourceStorageBindable=capture&&hybrid::hybridAoStorageBindable(*r.dev_,source);
         job.bufferVertices = bufferVertices;
         job.firstVertex = p.vertexCount ? p.firstVertex : 0;
         job.vertexCount = p.vertexCount ? p.vertexCount : bufferVertices;
@@ -480,11 +482,11 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
                     // Raster cutout ignores draw tint at cutoff; a faded
                     // transparent draw is not the certified binary path.
                     if(transparentDraw){reject(hybrid::HybridAoCaptureRejection::Material);return;}
-                    auto desc=capture->resolveAlpha(*dev_,m,mat);
+                    auto desc=capture->resolveAlpha(*r.dev_,m,mat);
                     if(!desc){reject(hybrid::HybridAoCaptureRejection::Material);return;}
                     alpha=*desc;
                 }else if(capture->config().certificate.transmissionCertified&&mat.alpha==AlphaMode::Blend){
-                    auto desc=capture->resolveAlpha(*dev_,m,mat,true,d.tint.w);
+                    auto desc=capture->resolveAlpha(*r.dev_,m,mat,true,d.tint.w);
                     if(!desc){reject(hybrid::HybridAoCaptureRejection::Material);return;}
                     alpha=*desc;
                 }else{
@@ -567,19 +569,19 @@ void Renderer3D::collectRayTracingModel(const ModelDraw& drawn, bool deformableS
                 // the approximate animation bounds, supplies history support.
                 const bool poseBounds=s.deforming&&!s.deformable&&!substitute&&
                     !d.gpuIndexed.valid()&&d.gpuIndexedPrimitives.empty()&&!m.geometry&&!alpha.enabled;
-                if(capture->failed()||!capture->append(*dev_,s,d.persistentId,true,alpha,stable,rigidBounds,poseBounds)){reject();return;}
+                if(capture->failed()||!capture->append(*r.dev_,s,d.persistentId,true,alpha,stable,rigidBounds,poseBounds)){reject();return;}
             }else if (transient) rtScene_->addExternal(s); else rtScene_->add(s);
         }
     }
 }
 
 // Renderer3D meshes (MeshBuilder geometry: 28-byte MeshVertex, UInt32 indices).
-void Renderer3D::collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent, float4 tint, bool automatic) {
-    if ((!rtScene_&&!automatic) || !dev_ || !mesh.indexCount) return;
-    auto* capture=automatic?automaticAoCapture_.get():nullptr;
+void RayTracingPass::collectMesh(Renderer3D& r, const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent, float4 tint, bool automatic) {
+    if ((!rtScene_&&!automatic) || !r.dev_ || !mesh.indexCount) return;
+    auto* capture=automatic?r.aoGeometry_.capture().get():nullptr;
     if(capture&&!capture->beginDraw(objectId))return;
     gfx::BufferInfo info;
-    if (!dev_->bufferInfo(mesh.vb, info) || info.logicalBytes < sizeof(MeshVertex)||
+    if (!r.dev_->bufferInfo(mesh.vb, info) || info.logicalBytes < sizeof(MeshVertex)||
         (capture&&(mesh.indexCount%3||info.logicalBytes/sizeof(MeshVertex)>UINT32_MAX))){
         if(capture)capture->reject();return;
     }
@@ -603,12 +605,12 @@ void Renderer3D::collectRayTracingMesh(const Mesh& mesh, const mat4& world, uint
     s.boundsMin[0] = mesh.boundsMin.x; s.boundsMin[1] = mesh.boundsMin.y; s.boundsMin[2] = mesh.boundsMin.z;
     s.boundsMax[0] = mesh.boundsMax.x; s.boundsMax[1] = mesh.boundsMax.y; s.boundsMax[2] = mesh.boundsMax.z;
     std::memcpy(s.world, world.m, sizeof s.world);
-    if(capture){if(!capture->append(*dev_,s,objectId,false))capture->reject();}
+    if(capture){if(!capture->append(*r.dev_,s,objectId,false))capture->reject();}
     else rtScene_->addExternal(s);   // consumed by the next build (render() may be called again)
 }
 
-void Renderer3D::updateRayTracingScene() {
-    if (!rtScene_ || !dev_) return;
+void RayTracingPass::updateScene(Renderer3D& r) {
+    if (!rtScene_ || !r.dev_) return;
     RtScene& scene = *rtScene_;
     RtSceneSettings settings = scene.settings();
     settings.rayDistance = rtDistance_;
@@ -622,15 +624,15 @@ void Renderer3D::updateRayTracingScene() {
     // Custom renderers (terrain chunks, ...): their sources for this build.
     if (!rtProvidersCalled_) {
         rtProvidersCalled_ = true;   // sources_ are scene-scoped: once per beginScene
-        for (auto& [id, provider] : rtProviders_) { (void)id; provider(*this); }
+        for (auto& [id, provider] : rtProviders_) { (void)id; provider(r); }
     }
-    const float eye[3] = {camPos_.x, camPos_.y, camPos_.z};
+    const float eye[3] = {r.camPos_.x, r.camPos_.y, r.camPos_.z};
     scene.setViewer(eye);
     // Models arrived through drawModel (before culling). Meshes: every drawMesh of this scene
     // (NEREID water is animated in the vertex shader: not traced yet).
-    for (const DrawItem& it : items_) {
+    for (const Renderer3D::DrawItem& it : r.items_) {
         if (!it.mesh || (it.flags & kDrawWaterSurface)) continue;
-        collectRayTracingMesh(*it.mesh, it.model, 0, it.color.w < 0.99f, it.color);
+        collectMesh(r, *it.mesh, it.model, 0, it.color.w < 0.99f, it.color);
     }
     // Registered objects: traced without being drawn this frame.
     for (const auto& [id, o] : rtRegistered_) {
@@ -639,16 +641,16 @@ void Renderer3D::updateRayTracingScene() {
             md.model = o.model;
             md.world = o.world;
             md.persistentId = id;   // same objectId mix as a drawn copy: duplicates are traced once
-            collectRayTracingModel(md, false, true);
+            collectModel(r, md, false, true);
         } else if (o.mesh) {
-            collectRayTracingMesh(*o.mesh, o.world, id, false, float4{1, 1, 1, 1});
+            collectMesh(r, *o.mesh, o.world, id, false, float4{1, 1, 1, 1});
         }
     }
     const uint64_t failedBefore = scene.stats().blasFailed;
     const bool built = scene.build();
     if (rtDeform_) {
         // Pose buffers unused for longer than the BLAS eviction are retired.
-        rtDeform_->collect(*dev_, scene.stats().frames, settings.evictAfterFrames + 60);
+        rtDeform_->collect(*r.dev_, scene.stats().frames, settings.evictAfterFrames + 60);
         if (rtDeform_->stats().failed) {
             static uint64_t logged = 0;
             if (logged++ < 8) std::fprintf(stderr, "[rt] pose update failed: %s\n", rtDeform_->lastError().c_str());
@@ -658,30 +660,30 @@ void Renderer3D::updateRayTracingScene() {
         static uint64_t logged = 0;
         if (logged < 8 || logged % 1000 == 0)
             std::fprintf(stderr, "[rt] BLAS build refused (%llu total): %s\n",
-                         static_cast<unsigned long long>(scene.stats().blasFailed), dev_->lastError().c_str());
+                         static_cast<unsigned long long>(scene.stats().blasFailed), r.dev_->lastError().c_str());
         ++logged;
     }
     if (!built) {
         static uint64_t reported = 0;
         if (scene.stats().frames - reported >= 300 || !reported) {
             reported = scene.stats().frames;
-            std::fprintf(stderr, "[rt] scene build failed: %s\n", dev_->lastError().c_str());
+            std::fprintf(stderr, "[rt] scene build failed: %s\n", r.dev_->lastError().c_str());
         }
     }
     if (rtDebugView_ != RtDebugView::Off) {
         RtDebugPass& debug = scene.debugPass();
-        if (debug.init(*dev_)) {
-            const int w = sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth();
-            const int h = sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight();
-            const mat4 inv = viewProj_.inverse();
-            const float eye[3] = {camPos_.x, camPos_.y, camPos_.z};
-            const float range = cam_.ortho ? 1000.0f : std::max(cam_.zFar, 1.0f);
+        if (debug.init(*r.dev_)) {
+            const int w = r.sceneW_ > 0 ? r.sceneW_ : r.dev_->framebufferWidth();
+            const int h = r.sceneH_ > 0 ? r.sceneH_ : r.dev_->framebufferHeight();
+            const mat4 inv = r.viewProj_.inverse();
+            const float eye[3] = {r.camPos_.x, r.camPos_.y, r.camPos_.z};
+            const float range = r.cam_.ortho ? 1000.0f : std::max(r.cam_.zFar, 1.0f);
             debug.dispatch(scene.topLevel(), rtDebugView_, inv.m, eye, w, h, range);
         }
     }
 }
 
-void Renderer3D::drawRayTracingDebug(gfx::Device& dev, int width, int height) {
+void RayTracingPass::drawDebug(gfx::Device& dev, int width, int height) {
     if (!rtScene_ || rtDebugView_ == RtDebugView::Off) return;
     dev.setViewport({0, 0, width, height});
     dev.setScissor({0, 0, 0, 0});
@@ -690,33 +692,33 @@ void Renderer3D::drawRayTracingDebug(gfx::Device& dev, int width, int height) {
 
 
 // ---- RT reflections (RtReflections.h): the post chain asks, the renderer traces its own scene.
-bool Renderer3D::prepareRayTracedReflections(PostProcess* post) {
-    const bool wanted = post && post->active() && post->wantsRayTracingScene() && dev_;
+bool RayTracingPass::prepareReflections(Renderer3D& r, PostProcess* post) {
+    const bool wanted = post && post->active() && post->wantsRayTracingScene() && r.dev_;
     if (!wanted) {
         if (rtSceneForReflections_) {
             // Switched on only for the reflections: off again (the debug view / env keep their own).
             if (rtDebugView_ == RtDebugView::Off) rtScene_.reset();
             rtSceneForReflections_ = false;
         }
-        releaseRayTracedReflections();
+        releaseReflections(r);
         return false;
     }
-    if (!rtScene_ && setRayTracingScene(true)) rtSceneForReflections_ = true;
+    if (!rtScene_ && setScene(r, true)) rtSceneForReflections_ = true;
     return true;
 }
 
-void Renderer3D::releaseRayTracedReflections() {
-    if (rtTables_ && dev_) rtTables_->releaseGpu(*dev_);   // buffers/table destroyed through deferred destruction
+void RayTracingPass::releaseReflections(Renderer3D& r) {
+    if (rtTables_ && r.dev_) rtTables_->releaseGpu(*r.dev_);   // buffers/table destroyed through deferred destruction
     rtTables_.reset();
     rtFrame_.reset();
 }
 
-void Renderer3D::rayTracingDrawObjects(std::vector<rt::RtDrawObject>& out) const {
+void RayTracingPass::drawObjects(std::vector<rt::RtDrawObject>& out) const {
     out.clear();
     if (rtScene_) rtDrawObjectsFromScene(*rtScene_, out);
 }
 
-std::vector<Renderer3D::RtInstanceInfo> Renderer3D::rayTracingInstanceInfo() const {
+std::vector<Renderer3D::RtInstanceInfo> RayTracingPass::instanceInfo() const {
     std::vector<RtInstanceInfo> out;
     if (!rtScene_) return out;
     for (const RtInstanceRecord& r : rtScene_->instances()) {
@@ -761,21 +763,21 @@ std::vector<Renderer3D::RtInstanceInfo> Renderer3D::rayTracingInstanceInfo() con
     return out;
 }
 
-bool Renderer3D::publishRayTracedReflections(PostProcess* post) {
+bool RayTracingPass::publishReflections(Renderer3D& r, PostProcess* post) {
     if (!rtFrame_) rtFrame_ = std::make_shared<RtFrameResources>();
     RtFrameResources& f = *rtFrame_;
     f = RtFrameResources{};
-    f.environment = modelEnvironment_;
-    f.environmentRotation = modelEnvironmentRotation_;
-    f.environmentIntensity = modelEnvironmentIntensity_;
+    f.environment = r.modelEnvironment_;
+    f.environmentRotation = r.modelEnvironmentRotation_;
+    f.environmentIntensity = r.modelEnvironmentIntensity_;
     f.sceneRayDistance = rtDistance_;
     const auto publish = [&](const char* reason) {
         if (reason) { f.available = false; f.reason = reason; }
         post->acceptRayTracing(f);
         return f.available;
     };
-    if (!dev_->info().rayTracing) return publish("device has no ray tracing");
-    const gfx::TextureTableCaps caps = dev_->textureTableCaps();
+    if (!r.dev_->info().rayTracing) return publish("device has no ray tracing");
+    const gfx::TextureTableCaps caps = r.dev_->textureTableCaps();
     if (!caps.supported) return publish(caps.reason ? caps.reason : "bindless texture tables unavailable");
     if (!rtScene_) return publish("ray tracing scene unavailable");
     const RtScene& scene = *rtScene_;
@@ -786,7 +788,7 @@ bool Renderer3D::publishRayTracedReflections(PostProcess* post) {
     if (!rtTables_) rtTables_ = std::make_shared<rt::RtSceneTables>();
     std::vector<rt::RtDrawObject> objects;
     rtDrawObjectsFromScene(scene, objects);
-    gfx::Device& dev = *dev_;
+    gfx::Device& dev = *r.dev_;
     const rt::RtGeometryResolver resolve = [&dev](const rt::RtDrawObject& o) {
         return rt::RtGeometryAddress{dev.bufferDeviceAddress(o.vertexBuffer), dev.bufferDeviceAddress(o.indexBuffer)};
     };
@@ -815,19 +817,19 @@ bool Renderer3D::publishRayTracedReflections(PostProcess* post) {
 
 // Hit lighting (RtReflections.h): the same light block / texture the lit draws bind, and the dynamic GI
 // overlay of the model shaders, copied into the frame resources the post chain traces with.
-void Renderer3D::refreshRayTracedReflectionLights(PostProcess* post) {
+void RayTracingPass::refreshReflectionLights(Renderer3D& r, PostProcess* post) {
     if (!rtFrame_ || !rtFrame_->available || !post) return;
     RtFrameResources& f = *rtFrame_;
     LightUniforms lu{};
-    f.lights = lights.rayTracingSnapshot(lu, f.lightTexture);
+    f.lights = r.lights.rayTracingSnapshot(lu, f.lightTexture);
     std::memcpy(f.lightBlock.data(), &lu, sizeof lu);
-    f.dynamicGi = dynamicGiAtlas_.valid();
-    f.dynamicGiAtlas = dynamicGiAtlas_;
-    std::copy(dynamicGiUniforms_.begin(), dynamicGiUniforms_.end(), f.dynamicGiBlock.begin());
-    f.reflectionProbes = reflectionProbesBound();
-    f.probeAtlas = f.reflectionProbes ? probeAtlas_ : gfx::TextureHandle{};
-    static_assert(sizeof(probeUniforms_) == sizeof(f.probeBlock), "probe block = reflection_probe::packUniforms");
-    std::copy(probeUniforms_.begin(), probeUniforms_.end(), f.probeBlock.begin());
+    f.dynamicGi = r.dynamicGiAtlas_.valid();
+    f.dynamicGiAtlas = r.dynamicGiAtlas_;
+    std::copy(r.dynamicGiUniforms_.begin(), r.dynamicGiUniforms_.end(), f.dynamicGiBlock.begin());
+    f.reflectionProbes = r.reflectionProbesBound();
+    f.probeAtlas = f.reflectionProbes ? r.probes_.atlas() : gfx::TextureHandle{};
+    static_assert(sizeof(r.probes_.uniforms()) == sizeof(f.probeBlock), "probe block = reflection_probe::packUniforms");
+    std::copy(r.probes_.uniforms().begin(), r.probes_.uniforms().end(), f.probeBlock.begin());
     post->acceptRayTracing(f);
 }
 

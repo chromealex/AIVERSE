@@ -38,9 +38,9 @@ void Renderer3D::renderReflection() {
     const float planeY = water->model.transformPoint((water->mesh->boundsMin + water->mesh->boundsMax) * 0.5f).y;
     const int w = sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(), h = sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight();
     const bool tagged=(water->flags&kDrawWaterSurface)!=0;
-    if(tagged)nereidTaggedReflectionSeen_=true;
-    const int divisor=tagged?int(waterGovernorBudget_.reflectionDivisor):2;
-    lights.setNereidReflectionWeight(tagged?waterGovernorBudget_.reflectionWeight:1.f);
+    if(tagged)water_.nereidTaggedReflectionSeen_=true;
+    const int divisor=tagged?int(water_.waterGovernorBudget_.reflectionDivisor):2;
+    lights.setNereidReflectionWeight(tagged?water_.waterGovernorBudget_.reflectionWeight:1.f);
 
     // mirror across y = planeY; flipping clip-space x as well keeps the triangle winding (back-face
     // culling stays valid), the shader flips u back
@@ -52,10 +52,10 @@ void Renderer3D::renderReflection() {
     viewProj_ = mat4::scale({-1, 1, 1}) * viewProj_ * mirror;
     camPos_ = {camPos_.x, 2 * planeY - camPos_.y, camPos_.z};
     const float3 sky = (lighting.fogColor + lighting.skyColor) * 0.5f;
-    const unsigned second=waterGovernorBudget_.reflectionSecondaryDivisor;
+    const unsigned second=water_.waterGovernorBudget_.reflectionSecondaryDivisor;
     const auto pairBytes=nereidReflectionPairBytes(w,h,unsigned(divisor),second);
-    const bool dual=tagged&&nereidDualReflectionPipelineReady_&&second>=2&&second<=4&&
-        pairBytes<=waterGovernorBudget_.reflectionPairMaxBytes&&pendingTargetRetirements()<=2;
+    const bool dual=tagged&&water_.nereidDualReflectionPipelineReady_&&second>=2&&second<=4&&
+        pairBytes<=water_.waterGovernorBudget_.reflectionPairMaxBytes&&pendingTargetRetirements()<=2;
     if(dual)lights.orientNereidReflectionPair(w,h,divisor,int(second));
     else lights.releaseNereidSecondaryReflection();
     const auto renderTarget=[&](int targetDivisor,bool secondary){
@@ -65,13 +65,13 @@ void Renderer3D::renderReflection() {
         const bool opened=secondary?lights.beginNereidSecondaryReflection(w,h,sky,targetDivisor):
             lights.beginReflection(w,h,sky,targetDivisor);
         if(!opened)return false;
-        reflectionPlaneY_ = planeY;
-        reflectionPlaneValid_ = true;
+        water_.reflectionPlaneY_ = planeY;
+        water_.reflectionPlaneValid_ = true;
         dev_->setPipeline(litPipe_);
         uploadFrameUniforms(false);
         bindShadowMap(0);
         lights.bind(2, 1, 2);   // not ready yet: binds black for the reflection slot
-        bindTraceTextures();    // height field (terrain shadows in the mirror image), scene placeholders
+        sceneCapture_.bindTraceTextures(*this);    // height field (terrain shadows in the mirror image), scene placeholders
         dev_->setTexture(6,white_);
         for (const auto& it : items_) {
             if (it.color.w < 0.99f) continue;
@@ -102,12 +102,12 @@ void Renderer3D::renderReflection() {
     };
     const bool secondaryOk=dual&&renderTarget(int(second),true);
     bool primaryOk=renderTarget(divisor,false);
-    if(secondaryOk&&primaryOk)lights.activateNereidDualReflection(waterGovernorBudget_.reflectionSecondaryWeight,pairBytes);
+    if(secondaryOk&&primaryOk)lights.activateNereidDualReflection(water_.waterGovernorBudget_.reflectionSecondaryWeight,pairBytes);
     else if(dual){
         if(!primaryOk&&secondaryOk)primaryOk=lights.promoteNereidSecondaryReflection();
         lights.releaseNereidSecondaryReflection();
     }
-    reflectionPlaneValid_=primaryOk;
+    water_.reflectionPlaneValid_=primaryOk;
     viewProj_ = savedVP;
     camPos_ = savedCam;
     lights.noteReflectionTime(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count());
@@ -117,13 +117,13 @@ void Renderer3D::renderSpotShadow() {
     if (!lights.prepareSpotShadow()) return;
     // the sun shadow pipeline and casters, seen from the spot (perspective; the sun pass culling
     // decides what may cast — good enough for the area around the camera)
-    const mat4 savedLVP = lightViewProj_;
-    lightViewProj_ = lights.spotShadowMatrix();
+    const mat4 savedLVP = sunShadow_.lightViewProj_;
+    sunShadow_.lightViewProj_ = lights.spotShadowMatrix();
     geometryShadowSize_=lights.spotShadowSize();
     // Spot shadow uses a DIFFERENT light matrix from the sun. Build a
     // fresh GPU cluster selection before opening this depth render pass.
     prepareStrataAuxiliaryGpuPackets(
-        GpuIndexedPass::SpotShadow,lightViewProj_,
+        GpuIndexedPass::SpotShadow,sunShadow_.lightViewProj_,
         geometryShadowSize_,geometryShadowSize_);
     dev_->beginPass(lights.spotShadowPass());
     dev_->setViewport({0, 0, lights.spotShadowSize(), lights.spotShadowSize()});
@@ -141,18 +141,18 @@ void Renderer3D::renderSpotShadow() {
     }
     auxiliaryModelPass_ = true; renderModels(0); auxiliaryModelPass_ = false;
     bool complete=true;
-    for(auto& fn:customSpotShadow_){
-        ++customAuxiliaryStats_.spotAttempted;
+    for(auto& fn:customDraws_.customSpotShadow_){
+        ++customDraws_.customAuxiliaryStats_.spotAttempted;
         if(!fn(*dev_)||!dev_->gpuHealthy()){
-            ++customAuxiliaryStats_.spotFailed;complete=false;
+            ++customDraws_.customAuxiliaryStats_.spotFailed;complete=false;
         }
     }
     dev_->endPass();
     // Never let the light map sample an incomplete spot shadow. Keep
     // the selected light as an ordinary unshadowed light for this frame.
     if(!complete)lights.invalidateSpotShadowForFrame();
-    lightViewProj_ = savedLVP;
-    geometryShadowSize_=shadowSize_;
+    sunShadow_.lightViewProj_ = savedLVP;
+    geometryShadowSize_=sunShadow_.shadowSize_;
 }
 
 } // namespace aiverse::render

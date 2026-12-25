@@ -712,7 +712,7 @@ See docs/agent-handoffs/ecs-only-migration-e6-runtime.md for focused checks.
 | `game.cast_lifetime` | `engine/game/Encounters.h` | Allocate and retire cast handles in stable order. Attack evaluation is unchanged. |
 | `game.trigger_registration` | `engine/game/Triggers.h` | Initialize fixed handler slots and read indexed flags. |
 | `game.flash_lifetime` | `engine/view/game/GameFlashLights.h` | Maintain up to 512 live flash handles and submit existing lighting parameters. |
-| `render.model_submission` | `engine/render/Renderer3DSubmission.cpp` | Optional per-draw command diagnostics and sparse cache lifetime checks run on the submitting thread. |
+| `render.model_submission` | `engine/render/Renderer3DSubmissionLog.cpp` | Optional per-draw command diagnostics and sparse cache lifetime checks run on the submitting thread. |
 | `game.attachment_order` | `engine/view/game/EntityHierarchy.h` | Host attachment ordering and cycle rejection depend on the parent chain. |
 | `game.sprite_lifetime` | `engine/view/game/Game2DView.h` | View lifetime decisions precede sprite submission. |
 
