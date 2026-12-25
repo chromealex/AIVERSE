@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VIVID: Character Creator and MetaHuman — AIVERSE</title>
+<title>VIVID: Character Creator and MetaHuman — Nemi Engine</title>
 <meta name="description" content="The digital-human appearance editor in Studio and the MetaHuman export adapter.">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
@@ -65,12 +65,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=0156f0bea8">
+<link rel="stylesheet" href="../style.css?v=b21fea5f06">
 </head>
 <body>
 <header class="top">
 <nav class="wrap" aria-label="주 메뉴">
-<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><img class="wordmark" src="../brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="menu">
 <a href="./#systems" data-nav="systems">시스템</a>
 <a href="./#genres" data-nav="genres">장르</a>
@@ -101,7 +101,7 @@
 
 <main class="wrap docs-main">
 <div class="docs-layout"><nav class="docs-nav" aria-label="문서"><div class="ds-box"><input class="ds-input" type="search" placeholder="문서 검색  /" aria-label="문서 검색  /" autocomplete="off" spellcheck="false"><div class="ds-results" hidden></div></div><div class="dn-sec"><span>Getting started</span><a href="docs-overview.html">Engine overview</a><a href="docs-engine-import.html">Porting a project from another engine</a><a href="docs-warcraft3-import.html">Importing Warcraft III maps</a></div><div class="dn-sec"><span>Making a game</span><a href="docs-game-format.html">Game data format</a><a href="docs-packages.html">Packages and the catalog</a><a href="docs-scripting.html">Lua scripting</a><a href="docs-transmute.html">TRANSMUTE property exchange</a><a href="docs-mechanics-packages.html">Mechanics packages</a><a href="docs-fps.html">FPS</a><a href="docs-meta-service.html">Meta service</a><a href="docs-battle-net.html">Hosted battles</a><a href="docs-pulse.html">Investigating slow frames with PULSE</a><a href="docs-editor-windows.html">Editor windows</a></div><div class="dn-sec"><span>Engine systems</span><a href="docs-terraweave.html">TerraWeave</a><a href="docs-physis.html">PHYSIS</a><a href="docs-nereid.html">NEREID</a><a href="docs-strata.html">STRATA</a><a href="docs-lens.html">LENS</a><a href="docs-camera-behaviors.html">LENS: camera behaviours</a><a href="docs-prisma.html">PRISMA</a><a href="docs-spectrafx.html">SpectraFX</a><a href="docs-motionweave.html">MotionWeave</a><a href="docs-ui-scripting.html">Game screens and UI sprites</a><a href="docs-ui-model-view.html">3D models in UI</a><a href="docs-vivid-creator.html" aria-current="page">VIVID: Character Creator and MetaHuman</a><a href="docs-dynamic-gi.html">LUMA: dynamic indirect light</a><a href="docs-lightbake.html">Light baking</a></div></nav><article class="doc" lang="ru"><p class="doc-note">이 문서는 러시아어로 관리됩니다.</p><h1 id="vivid-character-creator-и-адаптер-metahuman">VIVID Character Creator и адаптер MetaHuman<a class="anchor" href="#vivid-character-creator-и-адаптер-metahuman" aria-label="#">#</a></h1>
-<p>Character Creator — редактор внешности цифрового человека в AIVERSE Studio. Он работает с персонажем проекта (glTF / GLB / FBX) или с процедурной ДНК VIVID и показывает результат в нативном вьюпорте. В обновлённых VividActors и VividHeads плотность волос снижается в двух крайних рядах сетки. Для проверки висков выберите короткую стрижку и поверните голову в профиль. Чтобы оценить форму завитков, сравните макушку в профиль и в три четверти. В длинной причёске проверьте просветы между прядями на фоне плеч. Обновляйте текстуру vivid-strands.png вместе с геометрией из одного пакета.</p>
+<p>Character Creator — редактор внешности цифрового человека в Nemi Engine Studio. Он работает с персонажем проекта (glTF / GLB / FBX) или с процедурной ДНК VIVID и показывает результат в нативном вьюпорте. В обновлённых VividActors и VividHeads плотность волос снижается в двух крайних рядах сетки. Для проверки висков выберите короткую стрижку и поверните голову в профиль. Чтобы оценить форму завитков, сравните макушку в профиль и в три четверти. В длинной причёске проверьте просветы между прядями на фоне плеч. Обновляйте текстуру vivid-strands.png вместе с геометрией из одного пакета.</p>
 <p>Редактор открывается в рабочем пространстве <strong>Character</strong> (⌘7 или вкладка вверху).</p>
 <p><img src="https://raw.githubusercontent.com/chromealex/AIVERSE/main/docs/devlog/media/2026-11-22-vivid-creator-metahuman/metahuman-adapter.jpg" alt="Адаптер MetaHuman в Studio" loading="lazy"></p>
 <h2 id="быстрый-старт">Быстрый старт<a class="anchor" href="#быстрый-старт" aria-label="#">#</a></h2>
@@ -202,14 +202,14 @@
 <footer class="dark">
 <div class="wrap">
 <div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="foot-cols">
 <div><span>엔진</span><a href="./#pillars">기능</a><a href="./#genres">장르</a><a href="./#templates">템플릿</a><a href="catalog.html">카탈로그</a><a href="brand.html">브랜드 가이드</a></div>
 <div><span>개발자</span><a href="docs.html">문서</a><a href="devlog.html">개발 로그</a><a href="roadmap.html">로드맵</a><a href="releases.html">릴리스</a></div>
 <div><span>커뮤니티</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
 </div><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small id="generated">AIVERSE, MIT 라이선스</small>
+<small id="generated">Nemi Engine, MIT 라이선스</small>
 </div>
 </div>
 </footer>

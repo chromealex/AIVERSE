@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SpectraFX — AIVERSE</title>
+<title>SpectraFX — Nemi Engine</title>
 <meta name="description" content="Эффекты частиц и графы эффектов.">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
@@ -65,12 +65,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=0156f0bea8">
+<link rel="stylesheet" href="../style.css?v=b21fea5f06">
 </head>
 <body>
 <header class="top">
 <nav class="wrap" aria-label="Главное меню">
-<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><img class="wordmark" src="../brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="menu">
 <a href="./#systems" data-nav="systems">Системы</a>
 <a href="./#genres" data-nav="genres">Жанры</a>
@@ -125,8 +125,8 @@
 {<span class="hl-key">&quot;action&quot;</span>:<span class="hl-str">&quot;stop&quot;</span>}</code></pre>
 <p>Загрузка также принимает <code>graph</code> (объект Graph v2) либо <code>graphName</code> + <code>draft:true</code>. Пути строго ограничены проектом. MCP без запущенного нативного Studio явно сообщает об отсутствии GPU-viewport; фальшивых частиц нет. Изолированная камера не даёт менять сущности карты через клики в FX-превью.</p>
 <p><strong>Результаты новых тестов пока не подтверждены:</strong> предыдущее успешное CTest 2/2 на Mac относилось к старому предпросмотру в Scene.</p>
-<h1 id="aiverse-spectrafx">AIVERSE SpectraFX<a class="anchor" href="#aiverse-spectrafx" aria-label="#">#</a></h1>
-<p><strong>SpectraFX</strong> — официальное название универсальной, не зависящей от жанра системы визуальных эффектов в AIVERSE. Её устройство вдохновлено процессом авторинга и событийной моделью Unreal Niagara, но это <strong>не</strong> копия кода, форматов ассетов или редактора Unreal. <code>aiverse::spectra</code> — пространство имён публичного C++ API.</p>
+<h1 id="nemi-engine-spectrafx">Nemi Engine SpectraFX<a class="anchor" href="#nemi-engine-spectrafx" aria-label="#">#</a></h1>
+<p><strong>SpectraFX</strong> — официальное название универсальной, не зависящей от жанра системы визуальных эффектов в Nemi Engine. Её устройство вдохновлено процессом авторинга и событийной моделью Unreal Niagara, но это <strong>не</strong> копия кода, форматов ассетов или редактора Unreal. <code>aiverse::spectra</code> — пространство имён публичного C++ API.</p>
 <blockquote><p><strong>Текущий объём (2026-11-18):</strong> фронтенд Graph v1, переиспользуемый CPU-бэкенд частиц, варианты графовых ассетов и горячая перезагрузка, а также необязательный адаптер ECS-представления только для чтения <strong>закоммичены</strong>. Базовый редактор графа v1 на холсте узлов и предпросмотр на CPU в памяти <strong>закоммичены, но не проверены</strong>; ограниченный прототип GPU-частиц на Metal <strong>закоммичен, но не проверен</strong>; полная интеграция GPU/CPU, поток данных в духе Niagara и автоматическая продакшн-интеграция в RTS/FPS <strong>не завершены</strong>. Тесты добавлены, но в среде разработки <strong>ещё не запускались</strong>.</p></blockquote>
 <h2 id="граница-интеграции-с-prisma">Граница интеграции с PRISMA<a class="anchor" href="#граница-интеграции-с-prisma" aria-label="#">#</a></h2>
 <p><strong>SpectraFX — НЕ движок постобработки.</strong> Ей принадлежат эмиттеры, симуляция частиц, FX-графы (VFX <code>fx/graphs/*.vfx.json</code>), FX-источники в ECS и кратковременные визуальные события. <strong>PRISMA</strong> в <code>engine/render/Prisma.{h,cpp}</code> отвечает за HDR-композит и тональную компрессию, bloom, глубину резкости, motion blur, временное сглаживание, экранное освещение и объёмы постобработки для камеры. FX-спрайты и меши записывают HDR сцены до PRISMA; полноэкранный домен Shader Graph <code>postfx</code> принадлежит PRISMA. Общий компилятор Shader Graph и RHI — разделяемая инфраструктура, а не вторая реализация VFX или постобработки.</p>
@@ -227,7 +227,7 @@ fx_preview {&quot;effect&quot;:&quot;engine_fire_cpu&quot;,&quot;advance&quot;:1
 view_screenshot {&quot;window&quot;:&quot;scene&quot;}</code></pre>
 <p><strong>Объём:</strong> запекание — это шаг материализации, совместимый с CPU, а не исполнение графа на GPU и не живая ссылка: повторное редактирование графа не обновляет уже запечённый эффект, пока его не запечь заново. У графов пока нет отдельного холста узлов в редакторе; это следующий этап авторинга. Старые <code>fx/&lt;name&gt;.json</code>, <code>fx/fx.json</code> и привязки событий RTS не затронуты. Новый тест <code>vfx_graph_ops</code> требует сборки <code>aiverse_editor_core</code>; тест закоммичен, но в среде, работающей только через коннектор, <strong>НЕ ЗАПУСКАЛСЯ</strong>.</p>
 <h2 id="визуальный-редактор-графов-spectrafx-этап-8">Визуальный редактор графов SpectraFX (этап 8)<a class="anchor" href="#визуальный-редактор-графов-spectrafx-этап-8" aria-label="#">#</a></h2>
-<p>В стандартном редакторе AIVERSE есть необязательное окно <strong>SpectraFX</strong> в группе <strong>Графика / Look</strong>, определённое в <code>apps/editor/windows/SpectraGraphWindow.cpp</code>. Его исходник автоматически попадает в сборку через CMake GLOB редактора <code>apps/editor/windows/*.cpp</code>.</p>
+<p>В стандартном редакторе Nemi Engine есть необязательное окно <strong>SpectraFX</strong> в группе <strong>Графика / Look</strong>, определённое в <code>apps/editor/windows/SpectraGraphWindow.cpp</code>. Его исходник автоматически попадает в сборку через CMake GLOB редактора <code>apps/editor/windows/*.cpp</code>.</p>
 <ul><li>Открывайте и создавайте <code>fx/graphs/&lt;name&gt;.vfx.json</code> прямо из проекта.</li><li>Добавляйте узлы типов <code>Spawn</code>, <code>Initialize</code>, <code>Update</code>, <code>SpriteOutput</code>, <code>MeshOutput</code>, <code>RibbonOutput</code>; перетаскивайте узлы и сдвигайте холст средней кнопкой мыши.</li><li>Чтобы создать связь, щёлкните по выходному пину исходного узла, затем по входному пину целевого; у входа может быть только одно входящее ребро. Циклы и недопустимые типы концов блокируются; незавершённые графы показывают ошибки компилятора, пока не будут соединены.</li><li>Выберите узел, чтобы редактировать его JSON <code>properties</code>. Редактируйте открытые <code>parameters</code> как JSON-объект; правки графа можно отменять и повторять.</li><li>Сохранение идёт через <code>fx_graph_set</code>; диагностика компиляции поступает от той же реализации <code>spectra::compileGraph</code>, что используется в рантайме.</li><li><strong>Предпросмотр</strong> вызывает новую команду <code>fx_graph_preview</code>, доступную только в GUI: она компилирует <code>graph</code> в памяти, определяет временный эффект в <code>Editor::gameFx_</code> и проигрывает его в Scene/Game. Временные FX-файлы не пишутся; снимки экрана по-прежнему работают через <code>view_screenshot</code>.</li></ul>
 <p>Узлы графа могут дополнительно содержать метаданные авторинга <code>&quot;position&quot;:[x,y]</code> (две конечные ограниченные числовые координаты), которые проверяются компилятором v1, но игнорируются при построении эффекта на CPU. Существующие графовые ассеты без координат остаются корректными; редактор раскладывает их слева направо по умолчанию. Эти метаданные не попадают ни в состояние игровой ECS, ни в ресурсы шейдеров рантайма.</p>
 <p>Это <strong>лишь базовый редактор v1</strong>, а не полное соответствие Niagara: нет произвольного типизированного потока данных, графов функций, исполнения на GPU compute, столкновений по глубине, связанного предпросмотра графов в поставляемых клиентах и полноценного UI модулей в стиле UE. В <code>tests/vfx_graph_compiler_test.cpp</code> добавлена проверка на уровне исходников для метаданных раскладки узлов; запуск GUI, взаимодействия перетаскивания и связывания, а также GPU-скриншоты в среде разработки через коннектор <strong>НЕ ЗАПУСКАЛИСЬ</strong>. Требуется ручная проверка.</p>
@@ -1033,11 +1033,11 @@ engine/fx/SpectraDiagnosticReport.h      2c4be4c9f993fdad2e67dddc46125cfda95b15a
 engine/fx/SpectraDiagnosticBundle.h      747489406e60249da5e3a4d62d8e9d5bdcd5f808
 tools/spectrafx/inspect_spfx.cpp         69a2b3ca2f474503e0d168fda13a61f706a7cd14
 tests/vfx_spfx_diagnostics_test.cpp      94884afbc46b7cd41b2aff12f5b8d1cc07356d94</code></pre>
-<p>Локально были воспроизведены только небольшие объявления ABI <code>render::float4</code> и данных контрольной точки, чтобы изолировать независимый от GPU код, не клонируя весь движок AIVERSE; сами шесть исходных файлов тестов/компилятора были <strong>побайтно идентичны GitHub</strong>. Поэтому эти результаты проверяют переносимое подмножество диагностики, <strong>а не</strong> весь движок или интеграцию Objective-C++/Metal.</p>
+<p>Локально были воспроизведены только небольшие объявления ABI <code>render::float4</code> и данных контрольной точки, чтобы изолировать независимый от GPU код, не клонируя весь движок Nemi Engine; сами шесть исходных файлов тестов/компилятора были <strong>побайтно идентичны GitHub</strong>. Поэтому эти результаты проверяют переносимое подмножество диагностики, <strong>а не</strong> весь движок или интеграцию Objective-C++/Metal.</p>
 <p>Тесты, фактически запущенные на Linux:</p>
 <ul><li>Компиляция GCC 14.2 C++20 с <code>-Wall -Wextra -Werror -O2</code> и исполнение экспортёра контрольных точек, инспектора, отредактированного отчёта, записи безопасного ZIP, полного <code>vfx_spfx_diagnostics_test.cpp</code> и офлайн-CLI <code>inspect_spfx</code> — <strong>PASS</strong>.</li><li><code>zipfile</code> из стандартной библиотеки Python успешно открыл и проверил CRC вывода скомпилированной записи ZIP на C++; все три фиксированные записи содержали корректный JSON, без сырых скаляров VM/мировых границ или идентификаторов RHI при редактировании по умолчанию — <strong>PASS</strong>.</li><li>Сквозной вызов CLI <code>--json --report --bundle</code> со сгенерированной корректной фикстурой, явными включениями чувствительных данных, кодом выхода 1 при повреждении и кодом выхода 2 при отсутствии файла — <strong>PASS</strong>.</li><li>Изолированный CMake/CTest <code>ctest --test-dir build --output-on-failure -L SpectraFX</code> — <strong>1/1 PASS</strong>.</li><li>Сборки автономной регрессии и офлайн-CLI с GCC AddressSanitizer и UndefinedBehaviorSanitizer, с последующей распаковкой ZIP — <strong>PASS</strong>, диагностических сообщений санитайзеров не наблюдалось.</li></ul>
 <h3 id="всё-ещё-не-проверено">Всё ещё НЕ проверено<a class="anchor" href="#всё-ещё-не-проверено" aria-label="#">#</a></h3>
-<ul><li>Полная конфигурация CMake AIVERSE или линковка нативного редактора, клиента и полного рендерера SpectraFX.</li><li>Компиляция Apple Clang/Objective-C++/шейдеров Metal, реальные вычисления/рисование на устройстве Metal, восстановление GPU, отмена асинхронных обратных вызовов, интеграция привязок рендерера к ECS или визуальный паритет CPU/GPU.</li><li><strong>Успешность</strong> кроссплатформенного процесса GitHub Actions: последние экземпляры процесса на момент проверки были <strong>в ожидании или в очереди</strong>, а не завершены/пройдены.</li></ul>
+<ul><li>Полная конфигурация CMake Nemi Engine или линковка нативного редактора, клиента и полного рендерера SpectraFX.</li><li>Компиляция Apple Clang/Objective-C++/шейдеров Metal, реальные вычисления/рисование на устройстве Metal, восстановление GPU, отмена асинхронных обратных вызовов, интеграция привязок рендерера к ECS или визуальный паритет CPU/GPU.</li><li><strong>Успешность</strong> кроссплатформенного процесса GitHub Actions: последние экземпляры процесса на момент проверки были <strong>в ожидании или в очереди</strong>, а не завершены/пройдены.</li></ul>
 <p>Эти различия обязательны: изолированный PASS диагностики на Linux не является ни успешным полным набором CTest, ни доказательством того, что вычисления на GPU Apple уже работают.</p>
 <h2 id="интеграция-graph-v2-из-inspector-с-текущим-main-2026-11-20">Интеграция graph-v2 из Inspector с текущим main (2026-11-20)<a class="anchor" href="#интеграция-graph-v2-из-inspector-с-текущим-main-2026-11-20" aria-label="#">#</a></h2>
 <p>Средства авторинга/компилятор graph-v2, VM выражений, общий <code>spectra::BatchWorld</code> и необязательный <code>spectra::GpuPoolWorld</code> из ветки Inspector сосуществуют с <code>fx::SpectraFxSceneHost</code> из main. Это альтернативные владельцы презентации: нативный хост должен отправлять эффект ровно через одного владельца и продвигать этого владельца один раз за кадр презентации. Эта интеграция не переключает существующие хосты FPS/RTS и не включает экспериментальные флаги GPU/ICB.</p>
@@ -1058,14 +1058,14 @@ tests/vfx_spfx_diagnostics_test.cpp      94884afbc46b7cd41b2aff12f5b8d1cc07356d9
 <footer class="dark">
 <div class="wrap">
 <div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="foot-cols">
 <div><span>Движок</span><a href="./#pillars">Возможности</a><a href="./#genres">Жанры</a><a href="./#templates">Шаблоны</a><a href="catalog.html">Каталог</a><a href="brand.html">Брендбук</a></div>
 <div><span>Разработчикам</span><a href="docs.html">Документация</a><a href="devlog.html">Ход разработки</a><a href="roadmap.html">Роадмап</a><a href="releases.html">Релизы</a></div>
 <div><span>Сообщество</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
 </div><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small id="generated">AIVERSE, MIT License</small>
+<small id="generated">Nemi Engine, MIT License</small>
 </div>
 </div>
 </footer>

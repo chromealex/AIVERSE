@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
-<title>Генератор UI · AIVERSE</title>
+<title>Генератор UI · Nemi Engine</title>
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -100,7 +100,7 @@ summary span{font-weight:500;float:right}
 @media(max-width:390px){.tints{grid-template-columns:minmax(0,1fr)}}
 </style>
 <main>
-<header><b>AIVERSE / UI</b><span><span id="count"></span><span class="local"> · генерация на устройстве</span></span></header>
+<header><b>Nemi Engine / UI</b><span><span id="count"></span><span class="local"> · генерация на устройстве</span></span></header>
 <div class="heading">
   <h1>Генератор стилей</h1>
   <div class="switcher" role="group" aria-label="Режим генерации">
@@ -468,7 +468,7 @@ function generate(changeArt=true){
   }
   render();
 }
-var Module={locateFile:function(p){return p+"?v=77b7b3a0410f"},onRuntimeInitialized(){
+var Module={locateFile:function(p){return p+"?v=f49f5c9a1e1c"},onRuntimeInitialized(){
   chooseKind('frame');
   el('roll').disabled=false;
   el('builder').onclick=()=>{builder=true; render()};

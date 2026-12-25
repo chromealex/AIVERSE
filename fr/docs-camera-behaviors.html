@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LENS: camera behaviours — AIVERSE</title>
+<title>LENS: camera behaviours — Nemi Engine</title>
 <meta name="description" content="Camera bodies, rig modes and presets.">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
@@ -65,12 +65,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=0156f0bea8">
+<link rel="stylesheet" href="../style.css?v=b21fea5f06">
 </head>
 <body>
 <header class="top">
 <nav class="wrap" aria-label="Menu principal">
-<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><img class="wordmark" src="../brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="menu">
 <a href="./#systems" data-nav="systems">Systèmes</a>
 <a href="./#genres" data-nav="genres">Genres</a>
@@ -101,7 +101,7 @@
 
 <main class="wrap docs-main">
 <div class="docs-layout"><nav class="docs-nav" aria-label="Docs"><div class="ds-box"><input class="ds-input" type="search" placeholder="Rechercher dans les docs  /" aria-label="Rechercher dans les docs  /" autocomplete="off" spellcheck="false"><div class="ds-results" hidden></div></div><div class="dn-sec"><span>Getting started</span><a href="docs-overview.html">Engine overview</a><a href="docs-engine-import.html">Porting a project from another engine</a><a href="docs-warcraft3-import.html">Importing Warcraft III maps</a></div><div class="dn-sec"><span>Making a game</span><a href="docs-game-format.html">Game data format</a><a href="docs-packages.html">Packages and the catalog</a><a href="docs-scripting.html">Lua scripting</a><a href="docs-transmute.html">TRANSMUTE property exchange</a><a href="docs-mechanics-packages.html">Mechanics packages</a><a href="docs-fps.html">FPS</a><a href="docs-meta-service.html">Meta service</a><a href="docs-battle-net.html">Hosted battles</a><a href="docs-pulse.html">Investigating slow frames with PULSE</a><a href="docs-editor-windows.html">Editor windows</a></div><div class="dn-sec"><span>Engine systems</span><a href="docs-terraweave.html">TerraWeave</a><a href="docs-physis.html">PHYSIS</a><a href="docs-nereid.html">NEREID</a><a href="docs-strata.html">STRATA</a><a href="docs-lens.html">LENS</a><a href="docs-camera-behaviors.html" aria-current="page">LENS: camera behaviours</a><a href="docs-prisma.html">PRISMA</a><a href="docs-spectrafx.html">SpectraFX</a><a href="docs-motionweave.html">MotionWeave</a><a href="docs-ui-scripting.html">Game screens and UI sprites</a><a href="docs-ui-model-view.html">3D models in UI</a><a href="docs-vivid-creator.html">VIVID: Character Creator and MetaHuman</a><a href="docs-dynamic-gi.html">LUMA: dynamic indirect light</a><a href="docs-lightbake.html">Light baking</a></div></nav><article class="doc" lang="en"><h1 id="lens-camera-behaviours-and-presets">LENS camera behaviours and presets<a class="anchor" href="#lens-camera-behaviours-and-presets" aria-label="#">#</a></h1>
-<p>Every view camera in AIVERSE comes from one set of camera bodies (<code>CameraSphereOrbit.h</code> holds the sphere orbit) in <code>engine/render/CameraBehavior.h</code>, and the ECS camera rig (<code>CameraRigComponent</code>, <code>engine/render/CameraRig.h</code>) runs the same math. A project picks a body by the camera block it writes and starts from a named preset; there are no per-game camera classes.</p>
+<p>Every view camera in Nemi Engine comes from one set of camera bodies (<code>CameraSphereOrbit.h</code> holds the sphere orbit) in <code>engine/render/CameraBehavior.h</code>, and the ECS camera rig (<code>CameraRigComponent</code>, <code>engine/render/CameraRig.h</code>) runs the same math. A project picks a body by the camera block it writes and starts from a named preset; there are no per-game camera classes.</p>
 <div class="table"><table><thead><tr><th>Body</th><th>Block</th><th>What it does</th></tr></thead><tbody><tr><td>overhead</td><td>game.json <code>&quot;camera&quot;</code></td><td>Free map camera: projection, pitch, yaw, lens, zoom limits, pixel-perfect ortho zoom</td></tr><tr><td>follow</td><td>game.json <code>topDown.camera</code>, a map's <code>&quot;camera&quot;</code></td><td>Keeps a focus point in frame: smoothing, look-ahead along the move and the aim, speed zoom, velocity lead, map bounds, lens and clip planes</td></tr><tr><td>chase</td><td>rules / map <code>&quot;camera&quot;: {&quot;chase&quot;: {...}}</code></td><td>Behind and above a heading (vehicles): distance, height, pitch, lead, lens</td></tr><tr><td>first person</td><td>rules / map <code>&quot;camera&quot;: {&quot;firstPerson&quot;: {...}}</code></td><td>Eyes with mouse look: sensitivity (and while aiming), pitch limit, lens</td></tr><tr><td>sphere orbit</td><td>planet maps (<code>engine/render/CameraSphereOrbit.h</code>)</td><td>Orbit over a sphere's surface, zooming out to the whole sphere and the system; parallel-transported heading (no poles), smooth focus changes, a view frame with the focus at the origin</td></tr></tbody></table></div>
 <h2 id="shoulder-camera">Shoulder camera<a class="anchor" href="#shoulder-camera" aria-label="#">#</a></h2>
 <p>Set <code>&quot;camera&quot;:{&quot;shoulder&quot;:{&quot;enabled&quot;:true,&quot;distance&quot;:4.5,&quot;offset&quot;:0.6,&quot;height&quot;:1.6,&quot;radius&quot;:0.25}}</code> in the character rules or map. The camera follows the player's view angles and shows the local character. Set <code>left</code> to true to switch sides. A side probe and a backwards probe use the map collision geometry. If less than <code>minDistance</code> is free, the view returns to eye level and hides the body. Moving obstacles participate only if the host includes them in the probe.</p>
@@ -135,14 +135,14 @@
 <footer class="dark">
 <div class="wrap">
 <div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="foot-cols">
 <div><span>Moteur</span><a href="./#pillars">Fonctionnalités</a><a href="./#genres">Genres</a><a href="./#templates">Modèles</a><a href="catalog.html">Catalogue</a><a href="brand.html">Charte graphique</a></div>
 <div><span>Développeurs</span><a href="docs.html">Docs</a><a href="devlog.html">Devlog</a><a href="roadmap.html">Feuille de route</a><a href="releases.html">Versions</a></div>
 <div><span>Communauté</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
 </div><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small id="generated">AIVERSE, licence MIT</small>
+<small id="generated">Nemi Engine, licence MIT</small>
 </div>
 </div>
 </footer>

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tracks in soft ground · AIVERSE</title><link rel="icon" href="data:,">
+<title>Tracks in soft ground · Nemi Engine</title><link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;background:#141210;color:#f3efe8;font:15px/1.4 system-ui,sans-serif;overflow:hidden}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}canvas:active{cursor:grabbing}
@@ -21,7 +21,7 @@ table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:ta
 <style>aside p{margin:0;font-size:13px;color:#cfc7ba}.seg{flex-wrap:wrap}.seg button{white-space:normal}#depths{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:14px;margin:0}#depths dd{margin:0;font-weight:600;color:#ffb35c;font-variant-numeric:tabular-nums}
 @media(max-width:700px){#hint,#what,#license{display:none}#depths{grid-template-columns:auto auto auto auto}}</style></head><body>
 <canvas id="canvas" tabindex="0"></canvas>
-<header><b>AIVERSE</b><h1 id="page"></h1><a id="lang"></a></header>
+<header><b>Nemi Engine</b><h1 id="page"></h1><a id="lang"></a></header>
 <aside>
 <p id="what"></p>
 <div class="seg"><button id="walk" disabled></button><button id="roll" disabled></button><button id="smooth" disabled></button></div>
@@ -53,7 +53,7 @@ function widget(b,id,value,text){
   b.onclick=e=>command(e.pointerType==="touch"?1:e.detail?0:code==="Space"?3:2,id,value(),text);
 }
 function slider(s,id,text){s.disabled=false;s[text?"onchange":"oninput"]=()=>command(0,id,+s.value,text)}
-var Module={locateFile:function(p){return p+"?v=0ac0a8e43b65"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
+var Module={locateFile:function(p){return p+"?v=c2ab1084ea7d"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
 Module.canvas.addEventListener("webglcontextlost",()=>say(t("WebGL недоступен.","WebGL is unavailable.")));
 // Calls `ready` after the first picture.
 function engine(ready){window.stageReady=()=>{ready();for(const type of ["blur","visibilitychange"])window.addEventListener(type,()=>Module._cancelInput(),true);say("");document.body.dataset.ready="true"}}
@@ -74,4 +74,4 @@ window.groundStatus=(crossing,what,deep,prints,stones,blocks)=>{
 };
 engine(()=>{widget($("walk"),0,next);widget($("roll"),1,next);drops.forEach((b,i)=>widget(b,2,()=>i));widget($("smooth"),3,()=>0)});
 </script>
-<script src="index.js?v=0ac0a8e43b65"></script></body></html>
+<script src="index.js?v=c2ab1084ea7d"></script></body></html>

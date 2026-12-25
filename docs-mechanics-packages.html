@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mechanics packages — AIVERSE</title>
+<title>Mechanics packages — Nemi Engine</title>
 <meta name="description" content="Ready-made C++ gameplay mechanics libraries.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
@@ -65,12 +65,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=0156f0bea8">
+<link rel="stylesheet" href="style.css?v=b21fea5f06">
 </head>
 <body>
 <header class="top">
 <nav class="wrap" aria-label="Main menu">
-<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><img class="wordmark" src="brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="menu">
 <a href="./#systems" data-nav="systems">Systems</a>
 <a href="./#genres" data-nav="genres">Genres</a>
@@ -135,7 +135,7 @@
 <p>Run catalog.py check, generate_gameplay.py --check, tests/libraries/run.py and native_consumer.py. Run root <code>aiverse_library_action_bots_tests</code> and the standalone test under ASan/UBSan. For engine wiring, add real gameplay acceptance and replay/save checks. Current tests exercise the C++ policies and real collision; they are not a claim that a complete platformer/fighting/story UI is shipped. No rendering changes in this batch. Windows, Metal presentation, mobile and web runtime paths remain unverified.</p>
 <p>The broader proposed scope is in <a href="https://github.com/chromealex/AIVERSE/blob/main/docs/genre-mechanics-roadmap.md">genre-mechanics-roadmap.md</a>.</p>
 <h2 id="verified-integration-snapshot-2026-11-11">Verified integration snapshot (2026-11-11)<a class="anchor" href="#verified-integration-snapshot-2026-11-11" aria-label="#">#</a></h2>
-<p>AIVERSE namespace/targets/includes were used for the final integration. All 5771 engine checks, 9 standalone library suites, native/export consumer builds and all three 200-tick native restore modes passed. Separate RTS/FPS controller tests compare 300 ticks after a fresh restore. Real library-controlled matches completed: skirmish at tick 8081 (217 commands), FPS arena at tick 264 (2640 commands, 58 shots, 5 deaths). All 30 templates ran without process errors; fourages reached its 1800-second limit, and the four FPS reference-template runs were 30-second smoke tests without winners. ASan/UBSan passed the genre and navmesh regression scenarios. Cross-platform runtime and rendered UI remain outside this verification.</p>
+<p>Nemi Engine namespace/targets/includes were used for the final integration. All 5771 engine checks, 9 standalone library suites, native/export consumer builds and all three 200-tick native restore modes passed. Separate RTS/FPS controller tests compare 300 ticks after a fresh restore. Real library-controlled matches completed: skirmish at tick 8081 (217 commands), FPS arena at tick 264 (2640 commands, 58 shots, 5 deaths). All 30 templates ran without process errors; fourages reached its 1800-second limit, and the four FPS reference-template runs were 30-second smoke tests without winners. ASan/UBSan passed the genre and navmesh regression scenarios. Cross-platform runtime and rendered UI remain outside this verification.</p>
 <h2 id="combat-actions-combat-actions-010">Combat actions (combat-actions 0.1.0)<a class="anchor" href="#combat-actions-combat-actions-010" aria-label="#">#</a></h2>
 <p>Header <code>genre/CombatActions.h</code> (+ <code>CombatConfigured.h</code> settings adapters, <code>CombatData.h</code> hitbox JSON). Target <code>AIVERSE::lib_combat_actions</code> (depends on <code>lib_melee_combat</code>, <code>aiverse_engine</code>); native OBJECT modules call <code>aiverse_native_use_libraries(target combat-actions)</code>. Skill: <code>skills/gameplay/aiverse-combat-actions</code>.</p>
 <p><strong>Shapes and hits:</strong> Fixed metres; yaw in turns around +Y (yaw 0 faces +Z, +X is right). <code>CombatShape</code> is a sphere (centre a), capsule (segment a..b) or box (centre a, half extents, yaw-only rotation, radius 0). <code>overlaps</code> is exact for sphere/box/box-box (SAT) and uses a deterministic integer ternary search over the segment parameter for capsules; touching counts. <code>HitboxDef{id,from,to,shape}</code> is live for attack ages <code>[from,to)</code> which must lie inside the attack's active window. <code>collectMeleeHits</code> transforms hitboxes by the attacker pose and hurtboxes by each target pose, skips self, same nonzero team (unless friendlyFire) and targets already hit this swing, and records hits through <code>recordMeleeHit</code>. Contacts are sorted by target ID and name the first overlapping hitbox/hurtbox by ascending IDs. Invalid data or duplicate target IDs return nullopt without touching state. Overlaps are sampled per tick (no sweep between ticks).</p>
@@ -482,14 +482,14 @@ recording.tickRate = <span class="hl-num">20</span>;
 <footer class="dark">
 <div class="wrap">
 <div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="foot-cols">
 <div><span>Engine</span><a href="./#pillars">Features</a><a href="./#genres">Genres</a><a href="./#templates">Templates</a><a href="catalog.html">Catalog</a><a href="brand.html">Brand guidelines</a></div>
 <div><span>Developers</span><a href="docs.html">Docs</a><a href="devlog.html">Devlog</a><a href="roadmap.html">Roadmap</a><a href="releases.html">Releases</a></div>
 <div><span>Community</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
 </div><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small id="generated">AIVERSE, MIT License</small>
+<small id="generated">Nemi Engine, MIT License</small>
 </div>
 </div>
 </footer>

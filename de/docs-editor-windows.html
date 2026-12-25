@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Editor windows — AIVERSE</title>
+<title>Editor windows — Nemi Engine</title>
 <meta name="description" content="Adding a window to the editor.">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
@@ -65,12 +65,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=0156f0bea8">
+<link rel="stylesheet" href="../style.css?v=b21fea5f06">
 </head>
 <body>
 <header class="top">
 <nav class="wrap" aria-label="Hauptmenü">
-<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><img class="wordmark" src="../brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="menu">
 <a href="./#systems" data-nav="systems">Systeme</a>
 <a href="./#genres" data-nav="genres">Genres</a>
@@ -100,7 +100,7 @@
 </header>
 
 <main class="wrap docs-main">
-<div class="docs-layout"><nav class="docs-nav" aria-label="Doku"><div class="ds-box"><input class="ds-input" type="search" placeholder="Doku durchsuchen  /" aria-label="Doku durchsuchen  /" autocomplete="off" spellcheck="false"><div class="ds-results" hidden></div></div><div class="dn-sec"><span>Getting started</span><a href="docs-overview.html">Engine overview</a><a href="docs-engine-import.html">Porting a project from another engine</a><a href="docs-warcraft3-import.html">Importing Warcraft III maps</a></div><div class="dn-sec"><span>Making a game</span><a href="docs-game-format.html">Game data format</a><a href="docs-packages.html">Packages and the catalog</a><a href="docs-scripting.html">Lua scripting</a><a href="docs-transmute.html">TRANSMUTE property exchange</a><a href="docs-mechanics-packages.html">Mechanics packages</a><a href="docs-fps.html">FPS</a><a href="docs-meta-service.html">Meta service</a><a href="docs-battle-net.html">Hosted battles</a><a href="docs-pulse.html">Investigating slow frames with PULSE</a><a href="docs-editor-windows.html" aria-current="page">Editor windows</a></div><div class="dn-sec"><span>Engine systems</span><a href="docs-terraweave.html">TerraWeave</a><a href="docs-physis.html">PHYSIS</a><a href="docs-nereid.html">NEREID</a><a href="docs-strata.html">STRATA</a><a href="docs-lens.html">LENS</a><a href="docs-camera-behaviors.html">LENS: camera behaviours</a><a href="docs-prisma.html">PRISMA</a><a href="docs-spectrafx.html">SpectraFX</a><a href="docs-motionweave.html">MotionWeave</a><a href="docs-ui-scripting.html">Game screens and UI sprites</a><a href="docs-ui-model-view.html">3D models in UI</a><a href="docs-vivid-creator.html">VIVID: Character Creator and MetaHuman</a><a href="docs-dynamic-gi.html">LUMA: dynamic indirect light</a><a href="docs-lightbake.html">Light baking</a></div></nav><article class="doc" lang="en"><h1 id="aiverse-editor-windows">AIVERSE editor windows<a class="anchor" href="#aiverse-editor-windows" aria-label="#">#</a></h1>
+<div class="docs-layout"><nav class="docs-nav" aria-label="Doku"><div class="ds-box"><input class="ds-input" type="search" placeholder="Doku durchsuchen  /" aria-label="Doku durchsuchen  /" autocomplete="off" spellcheck="false"><div class="ds-results" hidden></div></div><div class="dn-sec"><span>Getting started</span><a href="docs-overview.html">Engine overview</a><a href="docs-engine-import.html">Porting a project from another engine</a><a href="docs-warcraft3-import.html">Importing Warcraft III maps</a></div><div class="dn-sec"><span>Making a game</span><a href="docs-game-format.html">Game data format</a><a href="docs-packages.html">Packages and the catalog</a><a href="docs-scripting.html">Lua scripting</a><a href="docs-transmute.html">TRANSMUTE property exchange</a><a href="docs-mechanics-packages.html">Mechanics packages</a><a href="docs-fps.html">FPS</a><a href="docs-meta-service.html">Meta service</a><a href="docs-battle-net.html">Hosted battles</a><a href="docs-pulse.html">Investigating slow frames with PULSE</a><a href="docs-editor-windows.html" aria-current="page">Editor windows</a></div><div class="dn-sec"><span>Engine systems</span><a href="docs-terraweave.html">TerraWeave</a><a href="docs-physis.html">PHYSIS</a><a href="docs-nereid.html">NEREID</a><a href="docs-strata.html">STRATA</a><a href="docs-lens.html">LENS</a><a href="docs-camera-behaviors.html">LENS: camera behaviours</a><a href="docs-prisma.html">PRISMA</a><a href="docs-spectrafx.html">SpectraFX</a><a href="docs-motionweave.html">MotionWeave</a><a href="docs-ui-scripting.html">Game screens and UI sprites</a><a href="docs-ui-model-view.html">3D models in UI</a><a href="docs-vivid-creator.html">VIVID: Character Creator and MetaHuman</a><a href="docs-dynamic-gi.html">LUMA: dynamic indirect light</a><a href="docs-lightbake.html">Light baking</a></div></nav><article class="doc" lang="en"><h1 id="nemi-engine-editor-windows">Nemi Engine editor windows<a class="anchor" href="#nemi-engine-editor-windows" aria-label="#">#</a></h1>
 <p>For new HTML Studio panels, follow the <a href="https://github.com/chromealex/AIVERSE/blob/main/docs/studio-ui-agent-guide.md">Studio UI implementation guide</a> and the <a href="https://github.com/chromealex/AIVERSE/blob/main/docs/studio-design-system.md">shared design system</a>.</p>
 <h2 id="game-preview-in-html-studio">Game preview in HTML Studio<a class="anchor" href="#game-preview-in-html-studio" aria-label="#">#</a></h2>
 <ol><li>Open the Game tab. To keep Scene visible alongside it, choose <strong>Open in New Window</strong> from the Game dock menu.</li><li>Choose a device in the Game panel. Use the <strong>Landscape</strong> or <strong>Portrait</strong> button to rotate it and <strong>Safe area</strong> to toggle the inset preview. The dimensions are logical screen points.</li><li>Choose <strong>Project menu</strong> to start from the project's menus. Click the viewport to give it input focus. The title bar contains the playback controls.</li></ol>
@@ -111,14 +111,14 @@
 <footer class="dark">
 <div class="wrap">
 <div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="foot-cols">
 <div><span>Engine</span><a href="./#pillars">Funktionen</a><a href="./#genres">Genres</a><a href="./#templates">Vorlagen</a><a href="catalog.html">Katalog</a><a href="brand.html">Markenhandbuch</a></div>
 <div><span>Entwickler</span><a href="docs.html">Doku</a><a href="devlog.html">Devlog</a><a href="roadmap.html">Roadmap</a><a href="releases.html">Releases</a></div>
 <div><span>Community</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
 </div><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small id="generated">AIVERSE, MIT-Lizenz</small>
+<small id="generated">Nemi Engine, MIT-Lizenz</small>
 </div>
 </div>
 </footer>

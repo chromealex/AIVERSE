@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Пакеты механик — AIVERSE</title>
+<title>Пакеты механик — Nemi Engine</title>
 <meta name="description" content="Готовые библиотеки игровых механик на C++.">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
@@ -65,12 +65,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=0156f0bea8">
+<link rel="stylesheet" href="../style.css?v=b21fea5f06">
 </head>
 <body>
 <header class="top">
 <nav class="wrap" aria-label="Главное меню">
-<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><img class="wordmark" src="../brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="menu">
 <a href="./#systems" data-nav="systems">Системы</a>
 <a href="./#genres" data-nav="genres">Жанры</a>
@@ -136,7 +136,7 @@
 <p>Запустите catalog.py check, generate_gameplay.py --check, tests/libraries/run.py и native_consumer.py. Запустите корневой <code>aiverse_library_action_bots_tests</code> и автономный тест под ASan/UBSan. Для подключения к движку добавьте настоящие приёмочные проверки геймплея, а также проверки реплея и сохранений. Текущие тесты проверяют политики C++ и настоящие коллизии; это не заявление о том, что поставляется законченный UI платформера, файтинга или сюжетной игры. В этом наборе нет изменений рендеринга. Пути выполнения Windows, подачи на Metal, мобильных платформ и веба остаются непроверенными.</p>
 <p>Более широкий предлагаемый объём описан в <a href="https://github.com/chromealex/AIVERSE/blob/main/docs/genre-mechanics-roadmap.md">genre-mechanics-roadmap.md</a>.</p>
 <h2 id="снимок-проверенной-интеграции-2026-11-11">Снимок проверенной интеграции (2026-11-11)<a class="anchor" href="#снимок-проверенной-интеграции-2026-11-11" aria-label="#">#</a></h2>
-<p>Для финальной интеграции использовались пространство имён, цели и подключаемые заголовки AIVERSE. Прошли все 5771 проверка движка, 9 автономных наборов тестов библиотек, сборки потребителей native/export и все три режима native-восстановления на 200 тиков. Отдельные тесты контроллеров RTS/FPS сравнивают 300 тиков после свежего восстановления. Завершились настоящие матчи под управлением библиотек: skirmish на тике 8081 (217 команд), FPS arena на тике 264 (2640 команд, 58 выстрелов, 5 смертей). Все 30 шаблонов отработали без ошибок процесса; fourages достиг своего предела в 1800 секунд, а четыре прогона эталонных шаблонов FPS были 30-секундными smoke-тестами без победителей. ASan/UBSan прошли сценарии регрессии genre и navmesh. Кроссплатформенное выполнение и отрисованный UI остаются вне этой проверки.</p>
+<p>Для финальной интеграции использовались пространство имён, цели и подключаемые заголовки Nemi Engine. Прошли все 5771 проверка движка, 9 автономных наборов тестов библиотек, сборки потребителей native/export и все три режима native-восстановления на 200 тиков. Отдельные тесты контроллеров RTS/FPS сравнивают 300 тиков после свежего восстановления. Завершились настоящие матчи под управлением библиотек: skirmish на тике 8081 (217 команд), FPS arena на тике 264 (2640 команд, 58 выстрелов, 5 смертей). Все 30 шаблонов отработали без ошибок процесса; fourages достиг своего предела в 1800 секунд, а четыре прогона эталонных шаблонов FPS были 30-секундными smoke-тестами без победителей. ASan/UBSan прошли сценарии регрессии genre и navmesh. Кроссплатформенное выполнение и отрисованный UI остаются вне этой проверки.</p>
 <h2 id="боевые-действия-combat-actions-010">Боевые действия (combat-actions 0.1.0)<a class="anchor" href="#боевые-действия-combat-actions-010" aria-label="#">#</a></h2>
 <p>Заголовок <code>genre/CombatActions.h</code> (+ адаптеры настроек <code>CombatConfigured.h</code>, JSON хитбоксов <code>CombatData.h</code>). Цель <code>AIVERSE::lib_combat_actions</code> (зависит от <code>lib_melee_combat</code>, <code>aiverse_engine</code>); native OBJECT-модули вызывают <code>aiverse_native_use_libraries(target combat-actions)</code>. Навык: <code>skills/gameplay/aiverse-combat-actions</code>.</p>
 <p><strong>Формы и попадания:</strong> метры в Fixed; yaw в оборотах вокруг +Y (yaw 0 смотрит на +Z, +X — вправо). <code>CombatShape</code> — это сфера (центр a), капсула (отрезок a..b) или бокс (центр a, половинные размеры, вращение только по yaw, радиус 0). <code>overlaps</code> точен для сферы/бокса/бокс-бокс (SAT) и использует детерминированный целочисленный тернарный поиск по параметру отрезка для капсул; касание считается пересечением. <code>HitboxDef{id,from,to,shape}</code> активен для возрастов атаки <code>[from,to)</code>, которые должны лежать внутри активного окна атаки. <code>collectMeleeHits</code> преобразует хитбоксы позой атакующего, а хёртбоксы — позой каждой цели, пропускает себя, ту же ненулевую команду (если нет friendlyFire) и цели, уже поражённые этим взмахом, и записывает попадания через <code>recordMeleeHit</code>. Контакты сортируются по ID цели и называют первый пересекающийся хитбокс/хёртбокс по возрастанию ID. Недопустимые данные или повторяющиеся ID целей возвращают nullopt, не трогая состояние. Пересечения проверяются по тикам (без sweep между тиками).</p>
@@ -358,14 +358,14 @@
 <footer class="dark">
 <div class="wrap">
 <div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="foot-cols">
 <div><span>Движок</span><a href="./#pillars">Возможности</a><a href="./#genres">Жанры</a><a href="./#templates">Шаблоны</a><a href="catalog.html">Каталог</a><a href="brand.html">Брендбук</a></div>
 <div><span>Разработчикам</span><a href="docs.html">Документация</a><a href="devlog.html">Ход разработки</a><a href="roadmap.html">Роадмап</a><a href="releases.html">Релизы</a></div>
 <div><span>Сообщество</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
 </div><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small id="generated">AIVERSE, MIT License</small>
+<small id="generated">Nemi Engine, MIT License</small>
 </div>
 </div>
 </footer>

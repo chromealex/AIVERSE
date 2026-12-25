@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sprite deformation · AIVERSE</title><link rel="icon" href="data:,">
+<title>Sprite deformation · Nemi Engine</title><link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;background:#141210;color:#f3efe8;font:15px/1.4 system-ui,sans-serif;overflow:hidden}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}canvas:active{cursor:grabbing}
@@ -20,7 +20,7 @@ table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:ta
 </style>
 <style>#preset{background:#e9c3a4;color:#141210}</style></head><body>
 <canvas id="canvas" tabindex="0"></canvas>
-<header><b>AIVERSE</b><h1 id="page"></h1><a id="lang"></a></header>
+<header><b>Nemi Engine</b><h1 id="page"></h1><a id="lang"></a></header>
 <aside>
 <p id="facts"></p>
 <label><span id="nColumns"></span><output id="oColumns"></output><input id="columns" type="range" min="2" max="48" value="18" disabled></label>
@@ -53,7 +53,7 @@ function widget(b,id,value,text){
   b.onclick=e=>command(e.pointerType==="touch"?1:e.detail?0:code==="Space"?3:2,id,value(),text);
 }
 function slider(s,id,text){s.disabled=false;s[text?"onchange":"oninput"]=()=>command(0,id,+s.value,text)}
-var Module={locateFile:function(p){return p+"?v=329bd36c6ece"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
+var Module={locateFile:function(p){return p+"?v=5f328f25907a"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
 Module.canvas.addEventListener("webglcontextlost",()=>say(t("WebGL недоступен.","WebGL is unavailable.")));
 // Calls `ready` after the first picture.
 function engine(ready){window.stageReady=()=>{ready();for(const type of ["blur","visibilitychange"])window.addEventListener(type,()=>Module._cancelInput(),true);say("");document.body.dataset.ready="true"}}
@@ -76,4 +76,4 @@ engine(()=>{
   $("reset").addEventListener("click",()=>mesh.setAttribute("aria-pressed","false"));
 });
 </script>
-<script src="index.js?v=329bd36c6ece"></script></body></html>
+<script src="index.js?v=5f328f25907a"></script></body></html>

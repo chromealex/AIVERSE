@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AIVERSE · Lift</title>
+<title>Nemi Engine · Lift</title>
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}
@@ -21,7 +21,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 p{color:#c6bdb3;font-size:14px;margin:0}
 </style>
 <main>
-<header><span>◆ AIVERSE</span><span id="status" role="status">Loading…</span></header>
+<header><span>◆ Nemi Engine</span><span id="status" role="status">Loading…</span></header>
 <h1 id="heading">Lift cabin and landing doors</h1>
 <section><canvas id="canvas" width="512" height="512" tabindex="0"></canvas></section>
 <nav><button disabled id="low">Floor 1</button><button disabled id="high">Floor 2</button><button disabled id="toggle">Pause</button></nav>
@@ -52,9 +52,9 @@ window.liftStatus=(phase,floor,paused)=>{
 byId("low").onclick=()=>Module._control(0);
 byId("high").onclick=()=>Module._control(1);
 byId("toggle").onclick=()=>Module._control(2);
-var Module={locateFile:function(p){return p+"?v=03177483ba78"},canvas:canvas,onAbort:()=>{statusLine.textContent=t("Cannot start","Ошибка запуска")}};
+var Module={locateFile:function(p){return p+"?v=07e2655c5311"},canvas:canvas,onAbort:()=>{statusLine.textContent=t("Cannot start","Ошибка запуска")}};
 window.onerror=()=>{statusLine.textContent=t("Loading failed","Ошибка загрузки")};
 canvas.addEventListener("webglcontextlost",()=>{statusLine.textContent=t("WebGL unavailable","WebGL недоступен")});
 </script>
-<script src="index.js?v=03177483ba78"></script>
+<script src="index.js?v=07e2655c5311"></script>
 </html>

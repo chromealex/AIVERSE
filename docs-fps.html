@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FPS — AIVERSE</title>
+<title>FPS — Nemi Engine</title>
 <meta name="description" content="The shooter module: client, authoritative server, examples.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
@@ -65,12 +65,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=0156f0bea8">
+<link rel="stylesheet" href="style.css?v=b21fea5f06">
 </head>
 <body>
 <header class="top">
 <nav class="wrap" aria-label="Main menu">
-<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><img class="wordmark" src="brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="menu">
 <a href="./#systems" data-nav="systems">Systems</a>
 <a href="./#genres" data-nav="genres">Genres</a>
@@ -101,7 +101,7 @@
 
 <main class="wrap docs-main">
 <div class="docs-layout"><nav class="docs-nav" aria-label="Docs"><div class="ds-box"><input class="ds-input" type="search" placeholder="Search the docs  /" aria-label="Search the docs  /" autocomplete="off" spellcheck="false"><div class="ds-results" hidden></div></div><div class="dn-sec"><span>Getting started</span><a href="docs-overview.html">Engine overview</a><a href="docs-engine-import.html">Porting a project from another engine</a><a href="docs-warcraft3-import.html">Importing Warcraft III maps</a></div><div class="dn-sec"><span>Making a game</span><a href="docs-game-format.html">Game data format</a><a href="docs-packages.html">Packages and the catalog</a><a href="docs-scripting.html">Lua scripting</a><a href="docs-transmute.html">TRANSMUTE property exchange</a><a href="docs-mechanics-packages.html">Mechanics packages</a><a href="docs-fps.html" aria-current="page">FPS</a><a href="docs-meta-service.html">Meta service</a><a href="docs-battle-net.html">Hosted battles</a><a href="docs-pulse.html">Investigating slow frames with PULSE</a><a href="docs-editor-windows.html">Editor windows</a></div><div class="dn-sec"><span>Engine systems</span><a href="docs-terraweave.html">TerraWeave</a><a href="docs-physis.html">PHYSIS</a><a href="docs-nereid.html">NEREID</a><a href="docs-strata.html">STRATA</a><a href="docs-lens.html">LENS</a><a href="docs-camera-behaviors.html">LENS: camera behaviours</a><a href="docs-prisma.html">PRISMA</a><a href="docs-spectrafx.html">SpectraFX</a><a href="docs-motionweave.html">MotionWeave</a><a href="docs-ui-scripting.html">Game screens and UI sprites</a><a href="docs-ui-model-view.html">3D models in UI</a><a href="docs-vivid-creator.html">VIVID: Character Creator and MetaHuman</a><a href="docs-dynamic-gi.html">LUMA: dynamic indirect light</a><a href="docs-lightbake.html">Light baking</a></div></nav><article class="doc" lang="en"><h1 id="fps-reference-runtime-and-examples">FPS: reference runtime and examples<a class="anchor" href="#fps-reference-runtime-and-examples" aria-label="#">#</a></h1>
-<p>Optional FPS skeletal animations are powered by <strong>AIVERSE MotionWeave</strong>. New native modules link <code>AIVERSE::MotionWeave</code> and include <code>&quot;engine/animation/MotionWeave.h&quot;</code>. See <a href="docs-motionweave.html">MotionWeave</a>. The old animation ECS target remains valid.</p>
+<p>Optional FPS skeletal animations are powered by <strong>Nemi Engine MotionWeave</strong>. New native modules link <code>AIVERSE::MotionWeave</code> and include <code>&quot;engine/animation/MotionWeave.h&quot;</code>. See <a href="docs-motionweave.html">MotionWeave</a>. The old animation ECS target remains valid.</p>
 <p>FPS projects use <code>game.json</code> with <code>module: &quot;fps&quot;</code> and <code>genre: &quot;fps&quot;</code>. Choose FPS in New Project: <code>fps_training</code> (stationary targets), <code>fps_arena</code> (5 vs 5 bots), or <code>fps_survival</code> (100 slots, sparse large world, battle royale with air insertion and a phased zone). The editor launches a separate FPS client. Existing copied projects are not overwritten when engine templates change.</p>
 <h2 id="shared-blocks-at-the-top-level-of-rules">Shared blocks at the top level of rules<a class="anchor" href="#shared-blocks-at-the-top-level-of-rules" aria-label="#">#</a></h2>
 <p>The actor-session host (game.json <code>&quot;module&quot;: &quot;actor&quot;</code>, legacy name) reads its settings from <code>rules.actor</code>. The blocks that describe capabilities rather than this host - <code>lastStanding</code> (legacy <code>royale</code>), <code>gear</code>, <code>crate</code>, <code>vehicleTypes</code>, <code>bots</code>, <code>weapons</code>, <code>weapon</code>, <code>locomotion</code> - may also be written at the top level of the rules (<code>rules.royale</code>, ...), which is where shared systems read them as they are extracted from the legacy hosts (docs/no-genre-split-audit.md, G6). A block may sit in only one of the two places; both at once is a load error. Existing projects keep <code>rules.actor.&lt;block&gt;</code> unchanged.</p>
@@ -212,14 +212,14 @@
 <footer class="dark">
 <div class="wrap">
 <div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="foot-cols">
 <div><span>Engine</span><a href="./#pillars">Features</a><a href="./#genres">Genres</a><a href="./#templates">Templates</a><a href="catalog.html">Catalog</a><a href="brand.html">Brand guidelines</a></div>
 <div><span>Developers</span><a href="docs.html">Docs</a><a href="devlog.html">Devlog</a><a href="roadmap.html">Roadmap</a><a href="releases.html">Releases</a></div>
 <div><span>Community</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
 </div><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small id="generated">AIVERSE, MIT License</small>
+<small id="generated">Nemi Engine, MIT License</small>
 </div>
 </div>
 </footer>

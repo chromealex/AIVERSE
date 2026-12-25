@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Engine overview — AIVERSE</title>
+<title>Engine overview — Nemi Engine</title>
 <meta name="description" content="Layout, building, formats, subsystems and platforms.">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
@@ -65,12 +65,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=0156f0bea8">
+<link rel="stylesheet" href="../style.css?v=b21fea5f06">
 </head>
 <body>
 <header class="top">
 <nav class="wrap" aria-label="メインメニュー">
-<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><img class="wordmark" src="../brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="menu">
 <a href="./#systems" data-nav="systems">システム</a>
 <a href="./#genres" data-nav="genres">ジャンル</a>
@@ -100,7 +100,7 @@
 </header>
 
 <main class="wrap docs-main">
-<div class="docs-layout"><nav class="docs-nav" aria-label="ドキュメント"><div class="ds-box"><input class="ds-input" type="search" placeholder="ドキュメントを検索  /" aria-label="ドキュメントを検索  /" autocomplete="off" spellcheck="false"><div class="ds-results" hidden></div></div><div class="dn-sec"><span>Getting started</span><a href="docs-overview.html" aria-current="page">Engine overview</a><a href="docs-engine-import.html">Porting a project from another engine</a><a href="docs-warcraft3-import.html">Importing Warcraft III maps</a></div><div class="dn-sec"><span>Making a game</span><a href="docs-game-format.html">Game data format</a><a href="docs-packages.html">Packages and the catalog</a><a href="docs-scripting.html">Lua scripting</a><a href="docs-transmute.html">TRANSMUTE property exchange</a><a href="docs-mechanics-packages.html">Mechanics packages</a><a href="docs-fps.html">FPS</a><a href="docs-meta-service.html">Meta service</a><a href="docs-battle-net.html">Hosted battles</a><a href="docs-pulse.html">Investigating slow frames with PULSE</a><a href="docs-editor-windows.html">Editor windows</a></div><div class="dn-sec"><span>Engine systems</span><a href="docs-terraweave.html">TerraWeave</a><a href="docs-physis.html">PHYSIS</a><a href="docs-nereid.html">NEREID</a><a href="docs-strata.html">STRATA</a><a href="docs-lens.html">LENS</a><a href="docs-camera-behaviors.html">LENS: camera behaviours</a><a href="docs-prisma.html">PRISMA</a><a href="docs-spectrafx.html">SpectraFX</a><a href="docs-motionweave.html">MotionWeave</a><a href="docs-ui-scripting.html">Game screens and UI sprites</a><a href="docs-ui-model-view.html">3D models in UI</a><a href="docs-vivid-creator.html">VIVID: Character Creator and MetaHuman</a><a href="docs-dynamic-gi.html">LUMA: dynamic indirect light</a><a href="docs-lightbake.html">Light baking</a></div></nav><article class="doc" lang="en"><p class="doc-note">翻訳です。原文のほうが新しい場合があります：<a href="https://github.com/chromealex/AIVERSE/blob/main/docs/overview.md">原文</a>。</p><h1 id="aiverse-詳細な概要">AIVERSE — 詳細な概要<a class="anchor" href="#aiverse-詳細な概要" aria-label="#">#</a></h1>
+<div class="docs-layout"><nav class="docs-nav" aria-label="ドキュメント"><div class="ds-box"><input class="ds-input" type="search" placeholder="ドキュメントを検索  /" aria-label="ドキュメントを検索  /" autocomplete="off" spellcheck="false"><div class="ds-results" hidden></div></div><div class="dn-sec"><span>Getting started</span><a href="docs-overview.html" aria-current="page">Engine overview</a><a href="docs-engine-import.html">Porting a project from another engine</a><a href="docs-warcraft3-import.html">Importing Warcraft III maps</a></div><div class="dn-sec"><span>Making a game</span><a href="docs-game-format.html">Game data format</a><a href="docs-packages.html">Packages and the catalog</a><a href="docs-scripting.html">Lua scripting</a><a href="docs-transmute.html">TRANSMUTE property exchange</a><a href="docs-mechanics-packages.html">Mechanics packages</a><a href="docs-fps.html">FPS</a><a href="docs-meta-service.html">Meta service</a><a href="docs-battle-net.html">Hosted battles</a><a href="docs-pulse.html">Investigating slow frames with PULSE</a><a href="docs-editor-windows.html">Editor windows</a></div><div class="dn-sec"><span>Engine systems</span><a href="docs-terraweave.html">TerraWeave</a><a href="docs-physis.html">PHYSIS</a><a href="docs-nereid.html">NEREID</a><a href="docs-strata.html">STRATA</a><a href="docs-lens.html">LENS</a><a href="docs-camera-behaviors.html">LENS: camera behaviours</a><a href="docs-prisma.html">PRISMA</a><a href="docs-spectrafx.html">SpectraFX</a><a href="docs-motionweave.html">MotionWeave</a><a href="docs-ui-scripting.html">Game screens and UI sprites</a><a href="docs-ui-model-view.html">3D models in UI</a><a href="docs-vivid-creator.html">VIVID: Character Creator and MetaHuman</a><a href="docs-dynamic-gi.html">LUMA: dynamic indirect light</a><a href="docs-lightbake.html">Light baking</a></div></nav><article class="doc" lang="en"><p class="doc-note">翻訳です。原文のほうが新しい場合があります：<a href="https://github.com/chromealex/AIVERSE/blob/main/docs/overview.md">原文</a>。</p><h1 id="nemi-engine-詳細な概要">Nemi Engine — 詳細な概要<a class="anchor" href="#nemi-engine-詳細な概要" aria-label="#">#</a></h1>
 <p>エンジンのあらゆる部分のリファレンスです：構成、ビルド、フォーマット、サブシステム、プラットフォーム、検証状況。 短い紹介（エンジンの目的と解決する課題）は <a href="https://github.com/chromealex/AIVERSE/blob/main/../README.ja.md">README</a> にあります。</p>
 <h2 id="構成">構成<a class="anchor" href="#構成" aria-label="#">#</a></h2>
 <pre><code>engine/
@@ -202,7 +202,7 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)</code>
 <h2 id="プロジェクトファイル-aiverse">プロジェクトファイル .aiverse<a class="anchor" href="#プロジェクトファイル-aiverse" aria-label="#">#</a></h2>
 <p>プロジェクトはディスク上の任意の場所にあるフォルダです（<code>game.json</code>、<code>rules.json</code>、<code>maps/</code> など）。そのルートにプロジェクトファイル <strong><code>&lt;名前&gt;.aiverse</code></strong> があり、Unreal の <code>.uproject</code> や <code>project.godot</code> と同じくダブルクリックで開けます。<code>game.json</code> は引き続きゲームの マニフェスト（クライアント、aiversebuild、パックが読む）で、<code>.aiverse</code> はフォルダをプロジェクトとしてマークし、エディターの情報を保存する だけです：</p>
 <pre><code class="lang-json">{<span class="hl-key">&quot;format&quot;</span>: <span class="hl-num">1</span>, <span class="hl-key">&quot;name&quot;</span>: <span class="hl-str">&quot;My Strategy&quot;</span>, <span class="hl-key">&quot;engine&quot;</span>: <span class="hl-str">&quot;0.2.0&quot;</span>, <span class="hl-key">&quot;manifest&quot;</span>: <span class="hl-str">&quot;game.json&quot;</span>, <span class="hl-key">&quot;created&quot;</span>: <span class="hl-str">&quot;2026-10-28&quot;</span>}</code></pre>
-<ul><li>プロジェクトと一緒に作られます（ハブの「新しいプロジェクト」、MCP <code>create_project</code>）。これがない古いプロジェクトは、エディターで初めて開いた ときに作られます。<code>templates/*/</code> のテンプレートには既にあります（新しいプロジェクトにはコピーされず、新しいプロジェクトは自分のものを持ちます）。</li><li>エディターがプロジェクトのパスを受け付けるところでは、<code>.aiverse</code> とフォルダのどちらも使えます：<code>AiverseStudio.exe --project &quot;My Strategy.aiverse&quot;</code>、 <code>--project</code>、ハブの「開く…」（<code>.aiverse</code> とプロジェクトフォルダを表示）、最近使ったもの、MCP <code>open_game</code>、 <code>aiversebuild --project x.aiverse</code>。<code>.aiverse</code> はビルドに含まれません。</li><li>AIVERSE への改名前に作られたプロジェクトは <code>&lt;名前&gt;.rtsproj</code> をそのまま使います。どこでも同じように開け、その場で 上書きされ、名前は変わりません。フォルダーに両方ある場合は <code>.aiverse</code> が優先されます。</li><li><strong>HTML5 Studio</strong><ul><li>macOS (Finder / Terminal): <code>open -a AiverseStudioHTML5 &quot;My Game.aiverse&quot;</code>.</li><li>Windows (PowerShell): <code>.\AiverseStudio.exe --project &quot;My Game.aiverse&quot;</code>.</li></ul></li></ul>
+<ul><li>プロジェクトと一緒に作られます（ハブの「新しいプロジェクト」、MCP <code>create_project</code>）。これがない古いプロジェクトは、エディターで初めて開いた ときに作られます。<code>templates/*/</code> のテンプレートには既にあります（新しいプロジェクトにはコピーされず、新しいプロジェクトは自分のものを持ちます）。</li><li>エディターがプロジェクトのパスを受け付けるところでは、<code>.aiverse</code> とフォルダのどちらも使えます：<code>AiverseStudio.exe --project &quot;My Strategy.aiverse&quot;</code>、 <code>--project</code>、ハブの「開く…」（<code>.aiverse</code> とプロジェクトフォルダを表示）、最近使ったもの、MCP <code>open_game</code>、 <code>aiversebuild --project x.aiverse</code>。<code>.aiverse</code> はビルドに含まれません。</li><li>従来のプロジェクトは <code>&lt;名前&gt;.rtsproj</code> をそのまま使います。どこでも同じように開け、その場で 上書きされ、名前は変わりません。フォルダーに両方ある場合は <code>.aiverse</code> が優先されます。</li><li><strong>HTML5 Studio</strong><ul><li>macOS (Finder / Terminal): <code>open -a AiverseStudioHTML5 &quot;My Game.aiverse&quot;</code>.</li><li>Windows (PowerShell): <code>.\AiverseStudio.exe --project &quot;My Game.aiverse&quot;</code>.</li></ul></li></ul>
 <h2 id="ゲームを作るウィザード">ゲームを作る（ウィザード）<a class="anchor" href="#ゲームを作るウィザード" aria-label="#">#</a></h2>
 <p>プロジェクトウィンドウの <strong>ゲームを作る</strong> ボタン（および <strong>プロジェクト → ゲームを作る…</strong>）：アート、音楽、テキストのフォルダかリンクを 渡し、アイデアを書けば（何も書かなくてもウィザードが自分で選びます）、完成した <code>.aiverse</code> プロジェクトができあがります。適したテンプレートに 基づくゲーム、段階的なチュートリアル（強制）と戦闘中のヒント（さりげない）、星と報酬のあるレベル、メタ（メニュー、アップグレード、ショップ、 デイリー報酬、プロフィール、設定）、必要なら広告と課金、言語、アートから作るアイコンとスプラッシュ画面。ウィザードはボットでチュートリアルを 自らクリアし、レベルを検証します。何が割り当てられ、何を確認すべきかはプロジェクトの <code>WIZARD.md</code> にあります。エージェント向け：MCP <code>game_make_options</code> / <code>game_make_plan</code> / <code>game_make</code>。詳細：<a href="https://github.com/chromealex/AIVERSE/blob/main/docs/game-wizard.md">game-wizard.md</a>。</p>
 <h2 id="ゲームの記述のしかた">ゲームの記述のしかた<a class="anchor" href="#ゲームの記述のしかた" aria-label="#">#</a></h2>
@@ -292,11 +292,11 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)</code>
 <h3 id="ビルド済みエンジンbuilds-ブランチとコンパイラー不要の-aiversemcp">ビルド済みエンジン（<code>builds</code> ブランチ）とコンパイラー不要の aiversemcp<a class="anchor" href="#ビルド済みエンジンbuilds-ブランチとコンパイラー不要の-aiversemcp" aria-label="#">#</a></h3>
 <p>ビルド済みのエディターとツールは <strong><code>builds</code></strong> ブランチで公開されます：<code>&lt;platform&gt;/AIVERSE-&lt;version&gt;-&lt;commit&gt;-&lt;platform&gt;.zip</code>（現在は <code>windows</code> x86_64 と <code>macos</code> arm64。<code>linux</code> x86_64 はインテグレーターが公開したとき）。中にはそのコミット時点のエンジンのソース（テンプレート <code>templates/</code>、<code>engine/assets</code>、<code>docs/</code> — MCP サーバーが読む）を含む <code>AIVERSE/</code> フォルダと、プログラムを入れた <code>AIVERSE/bin/</code> があります。 パッケージ化は <code>tools/release/package_engine.py</code>、公開は <code>tools/release/publish_builds.py</code>。Linux パッケージはエディター なしで、<code>aiversemcp</code> と <code>aiverse_headless</code> だけのこともあります。</p>
 <p>展開したフォルダから MCP サーバーを起動（ボット対戦と <code>balance_*</code> は aiversemcp の中で動くので別の <code>aiverse_headless</code> は不要。エディターは 任意で、なければ <code>--no-editor</code>）：</p>
-<pre><code class="lang-bash"><span class="hl-com"># ARCHIVE is the path to the AIVERSE archive downloaded from index.json.</span>
+<pre><code class="lang-bash"><span class="hl-com"># ARCHIVE is the path to the Nemi Engine archive downloaded from index.json.</span>
 <span class="hl-fn">unzip</span> <span class="hl-str">&quot;$ARCHIVE&quot;</span> <span class="hl-opt">-d</span> ~/aiverse      <span class="hl-com"># unzip keeps the executable bit</span>
 ~/aiverse/AIVERSE/bin/aiversemcp <span class="hl-opt">--no-editor</span> <span class="hl-opt">--engine</span> ~/aiverse/AIVERSE</code></pre>
 <p>aiversemcp が自分の隣でエンジンを探すようになったコミット（<code>engine/platform/EngineDir.h</code>、エディターと同じ）以降のビルドでは <code>--engine</code> を 省略できます。それより前に公開されたビルドでは必須です。権限を復元しない展開ツール（Python の <code>zipfile</code>）を使った場合は、<code>bin/</code> のファイルに <code>chmod +x</code> を実行してください。macOS では、ブラウザーでダウンロードしたファイルが隔離されることがあります： <code>xattr -dr com.apple.quarantine ~/aiverse/AIVERSE</code>。</p>
-<p>エンジンを自分でダウンロードするプログラムは、README ではなくブランチのルートにある <strong><code>index.json</code></strong> （<code>https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json</code>）を読みます。以下は過去の AIVERSE のエントリの例です。新しい ビルドではパスに AIVERSE が含まれ、キー <code>rtsmcp</code> は維持されます：</p>
+<p>エンジンを自分でダウンロードするプログラムは、README ではなくブランチのルートにある <strong><code>index.json</code></strong> （<code>https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json</code>）を読みます。以下は過去の Nemi Engine のエントリの例です。新しい ビルドではパスに <code>AIVERSE</code> が含まれ、キー <code>rtsmcp</code> は維持されます：</p>
 <pre><code class="lang-json">{
   <span class="hl-key">&quot;schema&quot;</span>: <span class="hl-num">1</span>,
   <span class="hl-key">&quot;repository&quot;</span>: <span class="hl-str">&quot;chromealex/AIVERSE&quot;</span>,
@@ -338,14 +338,14 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)</code>
 <footer class="dark">
 <div class="wrap">
 <div class="foot">
-<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="../brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./" style="color:var(--on-ink)"><span class="wordmark" translate="no">Nemi Engine</span></a>
 <div class="foot-cols">
 <div><span>エンジン</span><a href="./#pillars">機能</a><a href="./#genres">ジャンル</a><a href="./#templates">テンプレート</a><a href="catalog.html">カタログ</a><a href="brand.html">ブランドガイド</a></div>
 <div><span>開発者向け</span><a href="docs.html">ドキュメント</a><a href="devlog.html">開発ログ</a><a href="roadmap.html">ロードマップ</a><a href="releases.html">リリース</a></div>
 <div><span>コミュニティ</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
 </div><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
-<small id="generated">AIVERSE、MIT ライセンス</small>
+<small id="generated">Nemi Engine、MIT ライセンス</small>
 </div>
 </div>
 </footer>

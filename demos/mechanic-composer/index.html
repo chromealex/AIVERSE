@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mechanics from words · AIVERSE</title><link rel="icon" href="data:,">
+<title>Mechanics from words · Nemi Engine</title><link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;background:#141210;color:#f3efe8;font:15px/1.4 system-ui,sans-serif;overflow:hidden}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}canvas:active{cursor:grabbing}
@@ -24,7 +24,7 @@ textarea:focus-visible{outline:2px solid #e9c3a4}#make{background:#e9c3a4;color:
 .two div+div{box-shadow:inset 0 0 0 1px #65efc3}.two div+div strong{color:#65efc3}pre{margin:0;font:11px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#cfc7ba}ins{color:#65efc3;text-decoration:none}del{color:#ff8b7d}
 summary{cursor:pointer;font-size:14px}@media(max-width:700px){#examples button:nth-child(n+4),#license,#how{display:none}}</style></head><body>
 <canvas id="canvas" tabindex="0"></canvas>
-<header><b>AIVERSE</b><h1 id="page"></h1><a id="lang"></a></header>
+<header><b>Nemi Engine</b><h1 id="page"></h1><a id="lang"></a></header>
 <aside>
 <textarea id="say" rows="3" maxlength="600" disabled></textarea>
 <div class="seg"><button id="make" disabled></button></div>
@@ -61,7 +61,7 @@ function widget(b,id,value,text){
   b.onclick=e=>command(e.pointerType==="touch"?1:e.detail?0:code==="Space"?3:2,id,value(),text);
 }
 function slider(s,id,text){s.disabled=false;s[text?"onchange":"oninput"]=()=>command(0,id,+s.value,text)}
-var Module={locateFile:function(p){return p+"?v=302be4899e32"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
+var Module={locateFile:function(p){return p+"?v=b8e8e94b1d09"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
 Module.canvas.addEventListener("webglcontextlost",()=>say(t("WebGL недоступен.","WebGL is unavailable.")));
 // Calls `ready` after the first picture.
 function engine(ready){window.stageReady=()=>{ready();for(const type of ["blur","visibilitychange"])window.addEventListener(type,()=>Module._cancelInput(),true);say("");document.body.dataset.ready="true"}}
@@ -111,4 +111,4 @@ window.matchStatus=(part,without,withIt)=>{
 };
 engine(()=>{$("say").disabled=$("make").disabled=false;$("say").value=t("Лучник замедляет врагов на 50% на 3 секунды при попадании","The archer slows enemies by 50 % for 3 seconds on a hit");$("make").onclick=make;[...$("examples").children].forEach(b=>b.disabled=false)});
 </script>
-<script src="index.js?v=302be4899e32"></script></body></html>
+<script src="index.js?v=b8e8e94b1d09"></script></body></html>

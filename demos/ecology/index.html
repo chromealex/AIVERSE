@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ecology · TerraWeave · AIVERSE</title><link rel="icon" href="data:,">
+<title>Ecology · TerraWeave · Nemi Engine</title><link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;background:#141210;color:#f3efe8;font:15px/1.4 system-ui,sans-serif;overflow:hidden}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}canvas:active{cursor:grabbing}
@@ -55,7 +55,7 @@ function widget(b,id,value,text){
   b.onclick=e=>command(e.pointerType==="touch"?1:e.detail?0:code==="Space"?3:2,id,value(),text);
 }
 function slider(s,id,text){s.disabled=false;s[text?"onchange":"oninput"]=()=>command(0,id,+s.value,text)}
-var Module={locateFile:function(p){return p+"?v=1d38d71f6c4f"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
+var Module={locateFile:function(p){return p+"?v=8b3b6493f0ad"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
 Module.canvas.addEventListener("webglcontextlost",()=>say(t("WebGL недоступен.","WebGL is unavailable.")));
 // Calls `ready` after the first picture.
 function engine(ready){window.stageReady=()=>{ready();for(const type of ["blur","visibilitychange"])window.addEventListener(type,()=>Module._cancelInput(),true);say("");document.body.dataset.ready="true"}}
@@ -91,4 +91,4 @@ engine(()=>{
   play.onclick=()=>{if(timer){clearInterval(timer);timer=0}else timer=setInterval(()=>Module._control(0,4,0),1200);play.setAttribute("aria-pressed",String(!!timer))};
 });
 </script>
-<script src="index.js?v=1d38d71f6c4f"></script></body></html>
+<script src="index.js?v=8b3b6493f0ad"></script></body></html>

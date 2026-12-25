@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AIVERSE · XR room</title>
+<title>Nemi Engine · XR room</title>
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}
@@ -21,7 +21,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 p{color:#b9c1cc;font-size:14px;margin:0}
 </style>
 <main>
-<header><span>◆ AIVERSE</span><span id="status" role="status">Loading…</span></header>
+<header><span>◆ Nemi Engine</span><span id="status" role="status">Loading…</span></header>
 <h1 id="heading">XR room</h1>
 <section><canvas id="canvas" width="1280" height="720" tabindex="0"></canvas></section>
 <nav><button disabled id="vr">Enter VR</button><button disabled id="ar">Enter AR</button></nav>
@@ -48,8 +48,8 @@ function poll(){
 }
 byId("vr").onclick=()=>Module._xr_room_enter(0);
 byId("ar").onclick=()=>Module._xr_room_enter(1);
-var Module={locateFile:function(p){return p+"?v=b96609d20c8a"},canvas:canvas,onRuntimeInitialized:()=>poll(),onAbort:()=>{statusLine.textContent=t("Cannot start","Ошибка запуска")}};
+var Module={locateFile:function(p){return p+"?v=43a5ea142eee"},canvas:canvas,onRuntimeInitialized:()=>poll(),onAbort:()=>{statusLine.textContent=t("Cannot start","Ошибка запуска")}};
 window.onerror=()=>{statusLine.textContent=t("Loading failed","Ошибка загрузки")};
 </script>
-<script src="index.js?v=b96609d20c8a"></script>
+<script src="index.js?v=43a5ea142eee"></script>
 </html>
