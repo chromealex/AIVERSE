@@ -1,6 +1,6 @@
 #pragma once
 // Weather one can see, over the HDR scene: funnels of tornadoes and waterspouts, a hurricane of
-// cloud with an eye, a wall and arms, the veil of rain, snow, fog or dust, falling drops and flakes,
+// cloud with an eye, a wall and arms, a wall of dust that comes nearer, the veil of rain, snow, fog or dust, falling drops and flakes,
 // lightning. Presentation only: what the weather does is PHYSIS; world/PhysisWeatherPresentation.h
 // turns a PHYSIS world into a WeatherView. World units are metres, Y is up.
 #include "Math3D.h"
@@ -35,6 +35,18 @@ struct WeatherHurricane {
     bool clockwise=false;
     double turned=0;            // radians of the wall, summed up like that of a funnel
 };
+// A storm of dust one can stand before and be swallowed by. The veil of WeatherFall takes over where the eye is in it.
+struct WeatherDustFront {
+    bool enabled=false;
+    float3 center{};            // of the whole body, on the ground
+    float3 way{0,0,1};          // where it goes; y is ignored
+    float halfWidth=20000;      // across its way; along it half of that
+    float height=1500;          // of the full wall
+    float grown=1;              // 0..1: it rises from the ground and settles again
+    float strength=1;           // 0..1: how thick
+    double rolled=0;            // metres it has gone, summed up over time: its billows roll by them
+    float3 color{.70f,.49f,.30f};   // share of light a grain gives back
+};
 struct WeatherBoltPoint { float3 position{};float bright=0; };   // bright 0 breaks the line
 struct WeatherBolt { std::vector<WeatherBoltPoint> points;float light=1; };  // light: of this moment
 struct WeatherFall {
@@ -46,12 +58,14 @@ struct WeatherFall {
     std::array<double,3> carried{}; // metres, the wind summed up
     float extinction=0;         // of light by everything in the air, 1/m
     float3 color{.80f,.84f,.90f};   // of the veil under a white sky; dust is brown
+    float grains=0;             // 0..1: sand that flies past with the wind
 };
 struct WeatherView {
     static constexpr size_t kFunnels=4,kBolts=4,kBoltPoints=96;
     bool enabled=false;
     std::array<WeatherFunnel,kFunnels> funnels{};
     WeatherHurricane hurricane;
+    WeatherDustFront front;
     std::vector<WeatherBolt> bolts;
     WeatherFall fall;
     float flash=0;              // light of strokes hidden in the cloud, 0..4
@@ -61,6 +75,12 @@ struct WeatherView {
 // Clamps every number into the range the shaders are made for; drops what is not finite.
 WeatherView sanitizeWeather(WeatherView);
 bool weatherVisible(const WeatherView&);
+
+// Metres behind the edge at the foot of a wall of dust, below zero before it: the outline the shader draws
+// and physis::dustFrontInside() computes.
+float dustFrontInside(const WeatherDustFront&,float3 position);
+// Share of the star's rays it leaves at a point outside: its shadow runs ahead of it when the star stands behind.
+float dustFrontLight(const WeatherDustFront&,float3 position,float3 sun);
 
 // Corner of a camera-facing line of two world points; what a drop, a flake and a stroke are drawn with.
 struct WeatherLineVertex { float3 a,b;float side=0,end=0,width=0,bright=0;float4 color{}; };

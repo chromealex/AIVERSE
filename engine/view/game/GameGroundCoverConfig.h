@@ -20,6 +20,14 @@ struct GroundCoverKind {
     float sink = 0;                           // world units below the ground
     bool castShadow = false;
     float bend = 1;                           // 0..1: how far it gives way to bodies (0: stones, logs)
+    // A kind with `stones` stands a body on every stone that the picture of its layer shows, instead of random places
+    // (engine/render/PictureStones.h). `models` may be empty: built-in rocks. perCell, scale and yaw do not apply.
+    std::string stones;                       // *.stones.json beside the texture
+    std::string layer;                        // the terrain layer that shows the picture
+    float radius = 8;                         // world units; small stones start nearer, where they are a few pixels wide
+    float minSize = 0;                        // world units, long axis; smaller ones stay picture
+    float bury = .35f;                        // share of a body below the ground
+    bool pictured() const { return !stones.empty(); }
 };
 
 struct GroundCoverConfig {
@@ -75,6 +83,19 @@ inline GroundCoverConfig parseGroundCover(const Json& j, std::vector<std::string
         k.id = kj.getStr("id", "kind" + std::to_string(c.kinds.size()));
         if (kj["model"].isString()) k.models.push_back(kj["model"].str());
         for (const auto& m : kj["model"].items()) if (m.isString()) k.models.push_back(m.str());
+        k.maxSlope = number(kj["maxSlope"], k.maxSlope, 0, 100);
+        k.castShadow = kj.getBool("castShadow", false);
+        if (kj["stones"].isString()) {
+            k.stones = kj["stones"].str();
+            k.layer = kj.getStr("layer");
+            if (k.stones.empty() || k.layer.empty()) { warn("kind '" + k.id + "': stones needs a file and a layer"); continue; }
+            if (!kj["perCell"].isNull() || !kj["scale"].isNull()) warn("kind '" + k.id + "': perCell and scale do not apply to stones");
+            k.radius = number(kj["radius"], k.radius, 1, 64);
+            k.minSize = number(kj["minSize"], 0, 0, 10);
+            k.bury = number(kj["bury"], k.bury, 0, .9f);
+            c.kinds.push_back(std::move(k));
+            continue;
+        }
         if (k.models.empty()) { warn("kind '" + k.id + "' has no model"); continue; }
         for (const auto& [layer, n] : kj["perCell"].members()) {
             const float v = number(n, -1, 0, 64);
@@ -85,9 +106,7 @@ inline GroundCoverConfig parseGroundCover(const Json& j, std::vector<std::string
         if (kj["scale"].isArray() && kj["scale"].size() >= 2) {
             k.scaleMin = number(kj["scale"][0], 1, 0.01f, 100); k.scaleMax = std::max(k.scaleMin, number(kj["scale"][1], 1, 0.01f, 100));
         } else if (kj["scale"].isNumber()) k.scaleMin = k.scaleMax = number(kj["scale"], 1, 0.01f, 100);
-        k.maxSlope = number(kj["maxSlope"], k.maxSlope, 0, 100);
         k.sink = number(kj["sink"], 0, -10, 10);
-        k.castShadow = kj.getBool("castShadow", false);
         k.bend = number(kj["bend"], k.bend, 0, 1);
         c.kinds.push_back(std::move(k));
     }

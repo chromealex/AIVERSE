@@ -64,6 +64,14 @@ int main(){
     for(size_t i=0;i<b.size();++i){const auto p=(b[i].a+b[i].b)*.5f,q=(c[i].a+c[i].b)*.5f;CHECK(length(p-q)<1e-2f);}
     rain.fall.amount=0;a.clear();buildWeatherFall(rain,eye,4000,{1,1,1},a);CHECK(a.empty());
 
+    // Sand: along the wind, as many every time; a wall of dust: bounds, and which side of its edge is which.
+    WeatherView dust;dust.enabled=true;dust.fall.grains=1;dust.fall.wind={12,0,0};CHECK(weatherVisible(dust));buildWeatherFall(dust,eye,4000,{1,1,1},a);
+    CHECK(a.size()>4000&&a.size()<=2000*6);for(const auto& p:a){const auto way=p.b-p.a;CHECK(way.x>0&&way.y==0&&length(p.a-eye)<30);}a.clear();
+    WeatherView wall;wall.enabled=true;wall.front.enabled=true;CHECK(weatherVisible(wall));
+    CHECK(dustFrontInside(wall.front,{0,0,0})>0&&dustFrontInside(wall.front,{0,0,30000})<0&&dustFrontLight(wall.front,{0,0,0},{0,1,0})<.01f);
+    wall.front.height=nan;wall.front.halfWidth=5;wall.front.way={0,0,0};CHECK(!sanitizeWeather(wall).front.enabled&&sanitizeWeather(wall).front.halfWidth==6000);
+    wall.front.way={3,9,4};CHECK(sanitizeWeather(wall).front.enabled&&std::fabs(sanitizeWeather(wall).front.way.x-.6f)<1e-5f&&sanitizeWeather(wall).front.way.y==0);
+
     WeatherView storm;storm.enabled=true;WeatherBolt bolt;
     bolt.points={{{0,900,0},1},{{10,400,0},1},{{0,0,0},1},{{10,400,0},0},{{90,300,0},.4f},{{160,250,0},.3f}};
     storm.bolts.push_back(bolt);buildWeatherBolts(storm,a);CHECK(a.size()==3*6);    // two of the trunk, one of the branch

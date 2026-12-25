@@ -1,0 +1,9 @@
+{
+  "types": {
+    "marker": {}
+  },
+  "terrain": {
+    "model": "heightfield"
+  },
+  "victory": "noEntities"
+}

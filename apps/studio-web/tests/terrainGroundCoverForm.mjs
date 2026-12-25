@@ -108,5 +108,26 @@ try {
   assert.equal(await page.evaluate(()=>window.writes[3].params.params.cover.kinds[0].model),'content/fern.glb');
   assert.equal(await page.evaluate(()=>window.writes[3].params.params.cover.tread.enabled),false);
   assert.equal(await page.evaluate(()=>window.changed),3);
-  console.log('PASS ground cover React form at 240 and 1440 px, locales, bounds, layers, variants, guards, clear and recreate');
+  // A kind of terrain_picture_stones keeps its own fields and gets none of the random ones.
+  await page.evaluate(()=>window.language('en'));
+  await page.evaluate(()=>window.__aiverseLinux.postMessage({id:0,method:'studio.op',params:{params:{cover:{kinds:[
+    {id:'gravel-stones',stones:'textures/gravel.stones.json',layer:'gravel',radius:5}]}}}}));
+  await page.setViewportSize({width:240,height:900});
+  await button('Reload').click();
+  await field('Stone list').waitFor();
+  assert.equal(await field('Stone radius').inputValue(),'5');
+  assert.equal(await field('Models per cell').count(),0);
+  await fits();
+  const before = await page.evaluate(()=>window.writes.length);
+  await field('Stone list').fill('../gravel.stones.json');
+  await button('Apply cover').click();
+  await page.getByText(/project-relative paths/).waitFor();
+  assert.equal(await page.evaluate(()=>window.writes.length),before);
+  await field('Stone list').fill('textures/gravel.stones.json');
+  await field('Share underground').fill('0.5');
+  await button('Apply cover').click();
+  await page.getByText('Saved',{exact:true}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.writes.at(-1).params.params.cover.kinds),[
+    {id:'gravel-stones',stones:'textures/gravel.stones.json',layer:'gravel',model:undefined,radius:5,minSize:0,bury:0.5,maxSlope:0.7,castShadow:false}]);
+  console.log('PASS ground cover React form at 240 and 1440 px, locales, bounds, layers, variants, guards, clear and recreate, picture stones');
 } finally { await browser.close(); }

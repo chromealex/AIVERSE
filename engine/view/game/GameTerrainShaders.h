@@ -276,7 +276,8 @@ vec4 terrainSplatNormal(sampler2D t,int layer,vec2 uv,vec2 dx,vec2 dy) {
 #else
             vec4 r=textureGrad(t,c.uv[i],sdx,sdy);
 #endif
-            vec3 tn=unpackN(r);tn.xy=avStochasticNormalXY(tn.xy,c.turn[i]);
+            // Green points against v here (planarNormal), which turns the way back into the way there.
+            vec3 tn=unpackN(r);tn.xy=avStochasticTurn(tn.xy,c.turn[i]);
             v+=c.weight[i]*vec4(tn,r.a);
         }
         v.xy*=c.gain;
@@ -649,7 +650,7 @@ static float4 terrainSplatNormal(texture2d<float> t,sampler s,int layer,float ma
         float4 v=float4(0.0);
         for(int i=0;i<3;++i) {
             float4 r=t.sample(s,c.uv[i],gradient2d(avStochasticTurn(dx,c.turn[i]),avStochasticTurn(dy,c.turn[i])));
-            float3 tn=unpackN(r);tn.xy=avStochasticNormalXY(tn.xy,c.turn[i]);
+            float3 tn=unpackN(r);tn.xy=avStochasticTurn(tn.xy,c.turn[i]);  // green against v, as above
             v+=c.weight[i]*float4(tn,r.a);
         }
         v.xy*=c.gain;

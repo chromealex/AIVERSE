@@ -2629,6 +2629,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     for (int i=6;i<13;++i) if (pipes_[i].valid() && pipes_[i]==pipe)
         giPipeline=true;
     const bool compactGi=giPipeline && pipes_[12].valid() && pipe==pipes_[12];
+    drawnTier_=effectiveTier;
     TU0 u{};
     u.pbr[0]=look_.pbr ? 1.0f:0.0f;
     u.pbr[1]=look_.pbrRoughness;

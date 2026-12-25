@@ -32,6 +32,10 @@ Authority: `docs/terrain.md` (contract and branches), `docs/game-format.md` (key
    In Studio open Terrain → Ground cover. Set radius, chunk size and seed. Add a kind, enter project-relative
    model paths (one per line) and layer IDs with densities, then apply. Re-read after a concurrent edit.
    The same MCP operation reads with no arguments, replaces with {cover} and clears with {cover: null}.
+   Stones that a gravel or soil texture shows get bodies with `terrain_picture_stones {layer}` (or `{layer, height,
+   depth}` with a height map): it finds them, writes `<texture>.stones.json` and adds a `stones` kind to the block
+   (`engine/render/PictureStones.h`, docs/game-format.md § Stones of the ground texture). Try `apply: false` first and
+   look at a close frame; use it on stony layers only. Never scatter random pebbles over a texture that already shows some.
    Winter on scenery models: `terrain.cover "models"` (with `"level": "physis"`) is the mean snowpack of a full snow
    coat; PBR models whiten on upward faces and foliage, movers keep their colour (`terrain_season_set {"modelSnow"}`,
    docs/game-format.md § Season cover).

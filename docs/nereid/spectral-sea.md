@@ -64,8 +64,12 @@ It needs `SeaHost::heights`. Swell bent round a headland is not computed.
 `SeaHost::ice` may tell the share of the water under ice round a place. Waves and surf die out some hundred metres behind the edge of
 whole ice, sooner or later with its share, and open water between floes only ripples. The sea draws no ice.
 
-`SeaHost::murk`: g of `SeaFrame::marks` is how thick the water stands with silt at a pixel, 0..1. Such water has the colour of mud and hides its bed within
-a few metres. For the water seen from above; under water the whole view has the one clarity of the model.
+`SeaHost::murk`: g of `SeaFrame::marks` is how thick the water stands at a pixel, 0..1: silt, algae or peat. Such water hides its bed within a few
+metres and has the colour of the sheet there, so a host paints the bed under thick water in the colour of that water. A host whose sheet is the picture
+of the scene (`sees`) gets the colour of silt.
+
+`water()`: what the water round the eye was measured to be, metres of sight and colour. A diver then sees tens of metres in a clear sea, less than one in
+thick silt, green among algae, brown to black in peat. Without it the clarity goes by the latitude and the depth.
 
 The front of a breaker is as wide as three points of the mesh or wider, so far fronts are rounder and then flat; the shader of the pixel keeps the
 thin line of light and foam. Surf follows the smooth bed, land over 1.2 m counts as 1.2 m.

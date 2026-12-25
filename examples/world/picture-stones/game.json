@@ -1,0 +1,47 @@
+{
+  "id": "com.aiverse.picture_stones",
+  "name": "Picture stones",
+  "description": "Two ground textures whose stones stand as bodies near the camera.",
+  "module": "game",
+  "version": "0.1.0",
+  "rules": "rules.json",
+  "maps": [
+    {"file": "maps/bed.json", "title": "Stream bed"}
+  ],
+  "window": {"width": 1280, "height": 720},
+  "terrain": {
+    "style": "smooth",
+    "layers": [
+      {
+        "id": "soil",
+        "texture": "textures/soil.jpg",
+        "normal": "textures/soil_normal.png",
+        "scale": 1.4,
+        "stochastic": true
+      },
+      {
+        "id": "gravel",
+        "texture": "textures/gravel.jpg",
+        "normal": "textures/gravel_normal.png",
+        "scale": 0.9,
+        "stochastic": true
+      }
+    ],
+    "cells": {
+      "grass": "soil",
+      "sand": "soil",
+      "ramp": "soil",
+      "rock": "soil",
+      "blocked": "soil",
+      "lakebed": "soil",
+      "shallows": "soil",
+      "dug": "soil"
+    },
+    "groundCover": {
+      "kinds": [
+        {"id": "gravel-stones", "stones": "textures/gravel.stones.json", "layer": "gravel"},
+        {"id": "soil-stones", "stones": "textures/soil.stones.json", "layer": "soil"}
+      ]
+    }
+  }
+}

@@ -286,35 +286,41 @@ void surf(gfx::Device& d) {
     std::printf("surf on an aslant shore: %ld short pieces, %ld pixels raised\n",teeth,raised);
     require(raised>15000&&teeth<300,"the surf breaks in lines, not in teeth");
 }
-// Silt in the water (SeaHost::murk), seen from right above over a bed four metres deep, white and black: clear water shows which it is and is blue, thick water
-// hides it and has the colour of mud, and a host that does not ask for it sees no difference.
+// Thick water (SeaHost::murk), seen from right above: clear water shows how deep its bed lies and is blue, thick water looks the same over four metres and
+// over twelve and has the colour of the sheet, silt or algae, and a host that does not ask for it sees no difference. Then an eye two metres under the
+// surface: with a sight of a metre (NereidSea::water) it sees water of the colour that was measured.
 void murk(gfx::Device& d) {
-    namespace sea=nereidsea;constexpr int n=32;constexpr double R=1e9,high=60,deep=4;constexpr float fov=.3f,zNear=1,zFar=1e4;
-    const auto look=[&](bool asks,float silt,float bed) {
+    namespace sea=nereidsea;constexpr int n=32;constexpr double R=1e9;constexpr float fov=.3f,zNear=1,zFar=1e4;
+    const auto look=[&](bool asks,float silt,std::array<float,3> bed,double deep,double sight=-1) {
+        const bool diver=sight>=0;const double high=diver?-2:60;
         sea::SeaHost h;h.murk=asks;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
         h.air=[](int){return std::string("vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"
             "vec3 seaOut(vec3 c){ return sqrt(c); } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(0.); }\n");};
-        h.heights=[](sea::Vec,double){return -deep;};
+        h.heights=[deep](sea::Vec,double){return -deep;};
         d.beginFrame(n,n);sea::NereidSea s;if(!s.init(d,std::move(h))){d.endFrame();throw std::runtime_error("the sea alone: "+s.error());}
-        sea::SeaModel m=sea::SeaModel::plane();m.windMS=0;s.set(m);s.instant(true);
+        sea::SeaModel m=sea::SeaModel::plane();m.windMS=0;s.set(m);s.instant(true);if(sight>0)s.water({sight,{bed[0],bed[1],bed[2]}});
         const auto picture=[&](gfx::PixelFormat p){gfx::TextureDesc t;t.width=t.height=n;t.format=p;t.renderTarget=true;return d.createTexture(t);};
         const auto out=picture(gfx::PixelFormat::RGBA8),depth=picture(gfx::PixelFormat::Depth),sheet=picture(gfx::PixelFormat::RGBA16F),marks=picture(gfx::PixelFormat::RGBA8),behind=picture(gfx::PixelFormat::Depth);
-        {gfx::PassDesc p;p.colorTarget=sheet;for(int i=0;i<3;++i)p.clearColor[i]=bed;p.clearColor[3]=-float(deep);p.depthTarget=behind;p.clearDepth=float((zFar-zNear*zFar/(high+deep))/(zFar-zNear));d.beginPass(p);d.endPass();}
+        {gfx::PassDesc p;p.colorTarget=sheet;for(int i=0;i<3;++i)p.clearColor[i]=bed[size_t(i)];p.clearColor[3]=-float(deep);p.depthTarget=behind;p.clearDepth=float((zFar-zNear*zFar/(high+deep))/(zFar-zNear));d.beginPass(p);d.endPass();}
         {gfx::PassDesc p;p.colorTarget=marks;p.clearColor[0]=p.clearColor[2]=0;p.clearColor[1]=silt;p.clearColor[3]=1;p.depthTarget=depth;d.beginPass(p);d.endPass();}
         Camera cam;cam.zNear=zNear;cam.zFar=zFar;cam.fovY=fov;cam.setPose({0,0,0},quat::axisAngle({1,0,0},-1.4f));const mat4 v=cam.view();
         sea::SeaFrame f;f.eye={0,R+high,0};f.seconds=20;f.x={v.at(0,0),v.at(0,1),v.at(0,2)};f.y={v.at(1,0),v.at(1,1),v.at(1,2)};f.z={v.at(2,0),v.at(2,1),v.at(2,2)};
         f.wide[0]=f.wide[1]=std::tan(fov/2);f.clip=cam.proj(1,false)*v;f.zNear=zNear;f.zFar=zFar;f.width=f.height=n;f.depth=behind;f.sheet=sheet;f.marks=marks;
-        s.prepare(d,f);{gfx::PassDesc p;p.colorTarget=out;p.depthTarget=depth;for(int i=0;i<4;++i)p.clearColor[i]=0;d.beginPass(p);s.draw(d,f);d.endPass();}
+        s.prepare(d,f);{gfx::PassDesc p;p.colorTarget=out;p.depthTarget=depth;for(int i=0;i<4;++i)p.clearColor[i]=diver?1.f:0.f;d.beginPass(p);s.draw(d,f);d.endPass();}
         std::vector<uint8_t> got;d.captureTexture(out,[&](int,int,std::vector<uint8_t> p){got=std::move(p);});d.endFrame();
         for(int i=0;i<4&&got.empty();++i){d.waitIdle();d.beginFrame(n,n);d.endFrame();}
         d.waitIdle();s.shutdown(d);for(const auto t:{out,depth,sheet,marks,behind})d.destroyTexture(t);
         require(got.size()==size_t(n*n*4),"picture of the silt");
         std::array<double,3> c{};for(size_t i=0;i<got.size();++i)if(i%4<3)c[i%4]+=got[i]/double(n*n);
-        std::printf("silt %.0f%s over a bed of %.1f: %.0f %.0f %.0f\n",double(silt),asks?"":", not asked for",double(bed),c[0],c[1],c[2]);return c;
+        std::printf("%s %.0f%s, bed %.2f %.2f %.2f at %.0f m: %.0f %.0f %.0f\n",diver?"a diver, metres of sight":"thick",diver?sight:double(silt),asks?"":" not asked for",double(bed[0]),double(bed[1]),double(bed[2]),deep,c[0],c[1],c[2]);return c;
     };
-    const auto clear=look(true,0,.5f),dark=look(true,0,0),thick=look(true,1,.5f),hidden=look(true,1,0),old=look(false,1,.5f);
-    require(clear[2]>clear[0]+20&&clear[2]>dark[2]+30,"clear water is blue and shows its bed");
+    const std::array<float,3> sand{.5f,.5f,.5f},mud{.108f,.107f,.072f},algae{.02f,.06f,.03f};
+    const auto clear=look(true,0,sand,4),dark=look(true,0,sand,12),thick=look(true,1,mud,4),hidden=look(true,1,mud,12),green=look(true,1,algae,4),old=look(false,1,sand,4);
+    require(clear[2]>clear[0]+20&&clear[1]>dark[1]+15,"clear water is blue and shows its bed");
     require(thick[0]>thick[2]+10&&std::fabs(thick[1]-hidden[1])<8,"thick water has the colour of mud and hides its bed");
+    require(green[1]>green[0]+25&&green[1]>green[2]+10,"thick water has the colour the host gives it");
+    const auto far=look(true,0,mud,9,0),near=look(true,0,mud,9,1),bloom=look(true,0,algae,9,1);
+    require(near[0]>near[2]&&bloom[1]>bloom[0]+10&&bloom[1]>bloom[2]+5&&far[2]>far[0],"a diver sees water of the colour it was measured to have");
     for(size_t i=0;i<3;++i)require(std::fabs(old[i]-clear[i])<1,"without SeaHost::murk nothing changes");
 }
 // The last way of a wave: up the sand over the still sea and back, foam at its edge, wet sand after it. Seen from right above, so that each pixel is a known place.

@@ -220,7 +220,7 @@ struct MaterialProfile {
 // Authoring defaults, not automatic classification or measured material
 // constants. Preserve the existing geometry and PBR owners; presets only
 // choose a MACRO route and metric detail parameters. All are editable.
-enum class MicrostructurePreset : uint8_t { Sand,Stone,Wood,BrushedMetal,PolishedMetal,Glass,Concrete,Fabric,Rust,PorousStone,PorousConcrete,Leather,Snow,PackedSnow,Frost,Ice,IceCrystals,Snowflakes,FrostedGlass,ClearGlassSlab,ClearIceSlab };
+enum class MicrostructurePreset : uint8_t { Sand,Stone,Wood,BrushedMetal,PolishedMetal,Glass,Concrete,Fabric,Rust,PorousStone,PorousConcrete,Leather,Snow,PackedSnow,Frost,Ice,IceCrystals,Snowflakes,FrostedGlass,ClearGlassSlab,ClearIceSlab,FineSand,Soil };
 constexpr std::string_view microstructurePresetName(MicrostructurePreset p) noexcept {
     switch(p){
         case MicrostructurePreset::Sand:return "sand";
@@ -244,11 +244,13 @@ constexpr std::string_view microstructurePresetName(MicrostructurePreset p) noex
         case MicrostructurePreset::FrostedGlass:return "frostedGlass";
         case MicrostructurePreset::ClearGlassSlab:return "clearGlassSlab";
         case MicrostructurePreset::ClearIceSlab:return "clearIceSlab";
+        case MicrostructurePreset::FineSand:return "fineSand";
+        case MicrostructurePreset::Soil:return "soil";
     }
     return "invalid";
 }
 constexpr bool parseMicrostructurePreset(std::string_view name,MicrostructurePreset& out) noexcept {
-    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::ClearIceSlab);++i){
+    for(unsigned i=0;i<=uint8_t(MicrostructurePreset::Soil);++i){
         const auto p=static_cast<MicrostructurePreset>(i);
         if(microstructurePresetName(p)==name){out=p;return true;}
     }
@@ -263,6 +265,21 @@ inline MaterialProfile microstructurePreset(MicrostructurePreset preset) noexcep
             g.cellMetres=.00045f;g.minDiameter=.00014f;g.maxDiameter=.00042f;g.maxHeight=.00018f;
             g.minAspect=.5f;g.layoutVersion=4;g.microShadowStrength=.45f;p.density=.96f;
             a.strength=.65f;a.chroma=.22f;a.firstScaleMetres=.0015f;a.grainMix=.8f;break;
+        case MicrostructurePreset::FineSand:
+            // Dense overlapping grains of .15 to .3 mm (dune sand): one body with grains at uneven heights, where
+            // `sand` lays separate rounded caps of a coarse river sand on a plane.
+            p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.0025f;p.density=1.f;
+            g.cellMetres=.00018f;g.minDiameter=.00015f;g.maxDiameter=.0003f;g.maxHeight=.00017f;
+            g.minAspect=.78f;g.layoutVersion=10;g.microShadowStrength=.86f;
+            a.pattern=AppearancePattern::SedimentLight;a.strength=.42f;a.chroma=.06f;a.firstScaleMetres=.037f;
+            a.persistence=.72f;a.grainMix=.93f;a.grainTint=.84f;a.roughnessVariation=.18f;break;
+        case MicrostructurePreset::Soil:
+            // Loam between stones: crumbs near the limit of the eye, .08 to .2 mm, darker and less even than sand.
+            p.mode=MaterialMode::Granular;p.maxDisplacementMetres=.0025f;p.density=1.f;
+            g.cellMetres=.00012f;g.minDiameter=.00008f;g.maxDiameter=.0002f;g.maxHeight=.00012f;
+            g.minAspect=.55f;g.layoutVersion=10;g.microShadowStrength=.86f;
+            a.pattern=AppearancePattern::SedimentDark;a.strength=.5f;a.chroma=.1f;a.firstScaleMetres=.037f;
+            a.persistence=.72f;a.grainMix=.93f;a.grainTint=.84f;a.roughnessVariation=.18f;break;
         case MicrostructurePreset::Stone:
             p.mode=MaterialMode::Normal;p.maxDetail=2;p.maxDisplacementMetres=.0015f;
             a.strength=.48f;a.chroma=.18f;a.firstScaleMetres=.004f;break;

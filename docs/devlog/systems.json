@@ -469,6 +469,26 @@
           "textEn": "Compare seasonal transitions across target platforms and publish a web example."
         },
         {
+          "id": "terrain-picture-stones",
+          "status": "done",
+          "target": "5.2.0",
+          "title": "Камни и песок по рисунку текстуры земли",
+          "titleEn": "Stones and sand that follow the ground texture",
+          "text": "Камни, которые показывает текстура слоя рельефа, вблизи камеры стоят объёмными: на том же месте, того же размера, направления и цвета. Движок находит их сам по карте высот или нормалей (terrain_picture_stones). Новые материалы MACRO fineSand и soil дают мелкий песок и почву.",
+          "textEn": "Stones shown by the texture of a terrain layer stand as bodies near the camera, in the same place, size, direction and colour. The engine finds them in the height or normal map (terrain_picture_stones). New MACRO presets fineSand and soil give fine sand and loam.",
+          "date": "2026-12-25"
+        },
+        {
+          "id": "accept-terrain-picture-stones",
+          "acceptanceOf": "terrain-picture-stones",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Камни и песок по рисунку текстуры земли",
+          "titleEn": "Verification — Stones and sand that follow the ground texture",
+          "text": "Проверить камни на Metal, Windows и телефонах, измерить время кадра на настоящей видеокарте.",
+          "textEn": "Check the stones on Metal, Windows and phones, measure frame time on a real GPU."
+        },
+        {
           "id": "terrain-ground-cover",
           "status": "done",
           "date": "2026-12-19",
@@ -775,6 +795,26 @@
           "textEn": "Verify drawing on Metal and phones, frame time on a real GPU, and control from Studio and MCP."
         },
         {
+          "id": "physis-dust-front",
+          "status": "done",
+          "target": "5.2.0",
+          "title": "Пыльная буря стеной, в которую можно войти",
+          "titleEn": "A wall of dust you can walk into",
+          "text": "Стена пыли с клубами видна издалека, движется по карте и накрывает игрока: внутри мгла, песок на ветру и видимость в сотни метров. Задаётся одной зоной погоды.",
+          "textEn": "A wall of billowing dust is seen from afar, moves across the map and swallows the player: gloom, flying sand and a few hundred metres of sight inside. One weather bank sets it up.",
+          "date": "2026-12-25"
+        },
+        {
+          "id": "accept-physis-dust-front",
+          "acceptanceOf": "physis-dust-front",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Пыльная буря стеной, в которую можно войти",
+          "titleEn": "Verification — A wall of dust you can walk into",
+          "text": "Проверить стену пыли на Metal и телефонах, время кадра на настоящей видеокарте, настройку из Studio и MCP.",
+          "textEn": "Verify the wall of dust on Metal and phones, frame time on a real GPU, and setup from Studio and MCP."
+        },
+        {
           "id": "heat-phase-change",
           "status": "done",
           "target": "5.2.0",
@@ -881,6 +921,26 @@
         "Править уклон и течение реки в редакторе и размывать берега вместе с TerraWeave."
       ],
       "roadmap": [
+        {
+          "id": "nereid-water-colour",
+          "status": "done",
+          "target": "5.2.0",
+          "title": "Мутная и цветная вода в открытом море",
+          "titleEn": "Muddy and coloured water in the open sea",
+          "text": "В устьях рек вода жёлтая от ила, в других местах зелёная от водорослей или бурая от торфа и скрывает дно. От мутности зависит, как далеко видит ныряльщик.",
+          "textEn": "Water is yellow with silt at river mouths, green with algae or brown with peat elsewhere, and hides its bed. How far a diver sees depends on how clear it is.",
+          "date": "2026-12-25"
+        },
+        {
+          "id": "accept-nereid-water-colour",
+          "acceptanceOf": "nereid-water-colour",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Мутная и цветная вода в открытом море",
+          "titleEn": "Verification — Muddy and coloured water in the open sea",
+          "text": "Проверить цвет воды на Metal и измерить время кадра на настоящей видеокарте.",
+          "textEn": "Check the water colour on Metal and measure frame time on a real GPU."
+        },
         {
           "status": "done",
           "date": "2026-11-25",

@@ -2323,6 +2323,37 @@ below 1, so a frame draws hundreds of instances rather than thousands. Code: `en
 `tests/view/ground_cover.cpp`. Sample: the Bear demo (`taiga/game.json`, patches baked from its original three.js
 `forest.js`).
 
+#### Stones of the ground texture
+
+Gravel, soil and regolith textures show stones that turn flat when the camera comes down to them. A kind with `stones`
+instead of `perCell` stands a rock on every stone of a layer's texture: same place, size, direction and colour, partly
+underground. The texture stays as it is and carries on where the bodies end.
+
+```jsonc
+{"id": "gravel-stones",
+ "stones": "textures/gravel.stones.json",      // the list of stones, written by terrain_picture_stones
+ "layer": "gravel",                            // the terrain.layers id that shows the texture
+ "radius": 8,                                  // world units around the camera (x0.6 Medium, x0.3 Low), 1..64
+ "minSize": 0,                                 // world units, long axis: smaller stones stay picture
+ "bury": 0.35,                                 // share of a body below the ground, 0..0.9
+ "maxSlope": 0.7, "castShadow": false,
+ "model": ["models/rock.glb"]}                 // optional: own models, scaled to the stone; default built-in rocks
+```
+
+Get the list with the MCP tool `terrain_picture_stones {layer}` (Studio: Terrain). It reads the heights from a height
+map (`height`, `depth` = world units between black and white) or, without one, from the normal map of the layer, green
+up or down; it writes `<texture>.stones.json` and adds the kind. Swells, cracks and long thin shapes are not stones.
+Look at the result: a texture without stones gives a few wrong ones or none, use the tool on stony layers only.
+
+How it works: `engine/render/PictureStones.h` (`findPictureStones`, `placePictureStones`) repeats the lookup of the
+terrain shader, for plainly repeating layers and for `stochastic` ones on the High tier, so no shader changes. A stone
+is drawn up to 250 of its own sizes away, about 4 pixels of a 1080p picture, and goes down into the ground over the last
+quarter of that way. At most 6000 are drawn a frame: when more are near, stones of every size end nearer to the camera.
+`engine/view/game/GamePictureStones.h` streams them around the camera and follows edits of the ground. Limits: on the
+High tier a layer without `stochastic` mixes a second, turned copy of the texture at 35 %, whose stones get no body;
+planets and block worlds have no ground cover. Tests `picture_stones`, `view_ground_cover`,
+`terrain_picture_stones_mcp`; sample `examples/world/picture-stones`.
+
 ### Season cover
 
 On an elevated lake, omit `cover.ice.top` to follow the lowest water surface plus

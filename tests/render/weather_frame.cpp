@@ -277,6 +277,28 @@ int aiverseMain(int argc, char** argv) {
       check(changed(land, storm, 8) > all / 4, "arms of cloud far from the eye");
       Shot inside; inside.eye = {0, 20, -30000}; inside.target = {0, 1500, -33000}; host.shot("hurricane-eye", v, inside); }
 
+    // ---- a wall of dust that comes nearer
+    { WeatherView v; v.enabled = true; auto& w = v.front; w.enabled = true; w.halfWidth = 9000; w.height = 900; w.way = {0, 0, 1}; w.rolled = 4000;
+      const auto edge = [&](float ahead) { w.center = {}; w.center.z = -ahead - dustFrontInside(w, {}); for (int i = 0; i < 8; ++i) w.center.z -= ahead + dustFrontInside(w, {}); };
+      Shot s; s.eye = {0, 12, 0}; s.target = {0, 260, -900};
+      const Frame bare = host.shot("front-none", {}, s);
+      edge(2600); const Frame far = host.shot("front", v, s);
+      const Rgb sky = mean(bare, .4, .62, .6, .74), wall = mean(far, .4, .62, .6, .74);
+      std::printf("[weather] wall of dust: %.3f %.3f %.3f, sky %.3f %.3f %.3f\n", wall.r, wall.g, wall.b, sky.r, sky.g, sky.b);
+      check(wall.r > wall.b * 1.3 && changed(bare, far, 4) > all / 5, "a wall of dust stands brown against the sky");
+      check(changed(bare, far, 2) < all * 8 / 10, "the sky over it is as it was");
+      w.rolled += 200; check(changed(far, host.shot("front-rolled", v, s), 4) > all / 100, "its billows roll");
+      edge(900); const Frame near_ = host.shot("front-near", v, s);
+      check(changed(bare, near_, 4) > changed(bare, far, 4), "nearer it covers more of the sky");
+      Shot high = s; high.eye = {0, 2600, 0}; high.target = {0, 300, -6000}; edge(5000); host.shot("front-from-above", v, high);
+      Shot side = s; side.eye = {-14000, 700, 3000}; side.target = {0, 300, -4000}; edge(1500); host.shot("front-side", v, side);
+      Shot low = s; low.sun = {.2f, .25f, -1}; edge(2600); const Frame shade = host.shot("front-backlit", v, low);
+      check(mean(shade, .4, .62, .6, .74).luma() < wall.luma(), "it is darker with the star behind it");
+      Shot medium = s; medium.quality = PrismaQuality::Medium; check(changed(host.shot("front-none-medium", {}, medium), host.shot("front-medium", v, medium), 4) > all / 5, "a wall of dust at medium quality");
+      Shot hidden = s; hidden.wall = true; hidden.target = {0, 30, -900};
+      const Rgb a = mean(host.shot("wall-again", {}, hidden), .45, .45, .55, .60), b = mean(host.shot("wall-front", v, hidden), .45, .45, .55, .60);
+      check(std::fabs(a.luma() - b.luma()) < .01, "nothing of the dust in front of a wall that is nearer"); }
+
     // ---- from a PHYSIS world to the picture
     {
         using namespace aiverse;
@@ -291,6 +313,23 @@ int aiverseMain(int argc, char** argv) {
         const auto view = presentation.update(w, eye, 0, .05, 0, 1);
         check(view.enabled && view.fall.amount > .5f && view.fall.extinction > .0005f && view.fall.snow == 0, "rain of the PHYSIS cell at the eye");
         check(changed(clear, host.shot("physis-rain", view), 2) > all / 8, "rain of a PHYSIS world is seen");
+
+        // A front rolls over the eye: before it, at its edge, in it.
+        World m; g.originX = g.originZ = -20; g.width = g.height = 40; physis::initialize(m, g);
+        m.setResource<physis::WeatherAir>(physis::weatherAirPreset(physis::WeatherAirKind::Dust));
+        physis::WeatherBank b; b.kind = physis::WeatherBankKind::DustFront; b.radiusMeters = Real::fromInt(8000); b.heightMeters = Real::fromInt(800);
+        b.driftPerTick = {Real{}, Real{}, Real::fromInt(1)}; b.rampTicks = 0;
+        const auto place = [&](int ahead) { b.center = {}; for (int i = 0; i < 10; ++i) b.center.z = b.center.z - Real::fromInt(ahead) - physis::dustFrontInside(b, {}); };
+        place(1500); const Entity e = physis::addWeatherBank(m, b);
+        Shot s; s.target = {0, 200, -900};
+        world::PhysisWeatherPresentation p; const Frame bare = host.shot("front-physis-none", {}, s);
+        const auto before = p.update(m, eye, 0, .05, 0, 1); const Frame seen = host.shot("front-physis", before, s);
+        check(before.front.enabled && before.fall.extinction < .0005f && changed(bare, seen, 4) > all / 5, "a front of a PHYSIS world is seen before it comes");
+        place(-40); m.tryGet<physis::WeatherBank>(e)->center = b.center; world::PhysisWeatherPresentation q; host.shot("front-edge", q.update(m, eye, 0, .05, 0, 1), s);
+        place(-900); m.tryGet<physis::WeatherBank>(e)->center = b.center; world::PhysisWeatherPresentation r; const auto in = r.update(m, eye, 0, .05, 0, 1);
+        const Frame inside = host.shot("front-inside", in, s); const Rgb c = mean(inside, .2, 0, .8, .4);
+        std::printf("[weather] in the dust: %.3f %.3f %.3f\n", c.r, c.g, c.b);
+        check(in.fall.extinction > .008f && in.fall.grains > .9f && c.r > c.b * 1.2 && c.luma() < mean(bare, .2, 0, .8, .4).luma(), "within it all is brown and darker");
     }
     host.shutdown();
     std::printf("[weather] %d checks, %d failures\n", g_checks, g_failures);

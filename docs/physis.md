@@ -160,6 +160,7 @@ vehicles, sound and rendering can all ask it.
 | Visibility | rain `.365 R^.63` per km (Marshall and Palmer 1948), snow about ten times more, full fog 150 m, full dust 400 m |
 | Fog | by itself in moist calm cells short of rain (`naturalFog`), or a `Fog` bank; torn by wind over 5 m/s |
 | Dust | dry bare ground from `dustWind` on, or a `Dust` bank; washed out by rain |
+| Wall of dust | a `DustFront` bank: goes along its `drift`, the head first, with a lobed edge that leans back; clear before it, full `strength` within a fifth of a kilometre or so behind it |
 | Thunderstorm | a bank that rains into the climate below it (wets the ground, puts out fires) and makes lightning |
 | Lightning | 1/4 to the ground (the highest of three places near the foot), 1/2 inside the cloud, 1/4 along its underside; `igniteChance` lights dry cells when disasters are on. Records in `LightningField`, kept 1800 ticks, at most 256 |
 | Thunder | `thunderAt(strike, listener, soundSpeed, ticksPerSecond)`: arrival tick, length, loudness, silent beyond 20 km |
@@ -180,7 +181,14 @@ Order in a tick: climate with storms and banks, disasters, tornadoes, lightning,
 }
 ```
 
-`kind` is `Fog`, `Dust` or `Thunderstorm`. `weather` may override the preset: `gravity`, `airDensity`, `viscosity`,
+`kind` is `Fog`, `Dust`, `Thunderstorm` or `DustFront`. A `DustFront` is a storm of dust one sees coming and is then
+swallowed by: `{ "id": "haboob", "kind": "DustFront", "center": [0, -30000], "drift": [0, 0, 12], "radiusMeters": 20000,
+"heightMeters": 1500 }`. `radiusMeters` is half its width across the way, its depth from edge to edge is about the same;
+it needs a `drift` along the ground and a radius of at least four heights. `dustFrontInside(bank, position)` gives the
+metres behind its edge at the foot (below zero: still outside), `dustFrontAt(bank, position, tick)` the share of dust,
+and `weatherAt()` counts it in like any other dust. It adds no wind of its own: the climate or a storm does that.
+
+`weather` may override the preset: `gravity`, `airDensity`, `viscosity`,
 `soundSpeed`, `dropMillimetres`, `dropDensity`, `dropSkin`, `downpourMmPerHour`, `rainFloorMeters`, `dustWind`,
 `naturalFog`. Unknown fields are refused. At most 64 banks.
 
@@ -200,6 +208,7 @@ frame of PRISMA. `engine/world/PhysisWeatherPresentation.h` reads the committed 
 | Drops and flakes | the same: rain, snow share, fall speed, wind | lines in a box of 26 m round the eye, fixed in the world; at most 3000 at Medium, 6000 at High |
 | Lightning | `LightningField`, `lightningBolt` | the four nearest strokes that light up now; strokes inside a cloud only lighten the air |
 | Tornado, waterspout, fire whirl | `StormEvent`, `TornadoTrack`, `TornadoNature` | ray march through the four nearest; the SpectraFX funnel, its fire and spray are not started then, debris, embers and scars stay |
+| Wall of dust | the nearest `DustFront` bank | ray march with the outline PHYSIS computes, billows that rise as it goes; brown on Mars air, sand elsewhere. Behind its edge the veil round the eye takes its place, with sand in the wind and dusk; its shadow runs ahead of it when the star stands behind |
 | Hurricane | the nearest `StormEvent` of the kinds `Hurricane` and `MeasuredHurricane` | ray march: eye, wall, two arms; the whole cloud from 33 m/s of wind on |
 
 Everything turns, falls and drifts by speeds summed up over frame time, so a pause stops it and a change of wind makes
@@ -208,8 +217,10 @@ this is drawn and the SpectraFX funnel stays. A map without the flag draws nothi
 
 Limits: the weather of the camera's cell stands for the whole view, so rain in the distance is not seen as a curtain.
 Volumes cast no shadows and light nothing; lightning does not light the ground. The clouds of the physical sky do not
-join the funnel. `GameModule::environmentDamage` is not called for strokes, thunder and rain have no sound cue yet: read
-new records of `LightningField` by `id`. Tests: `physis_weather_presentation`, `weather_volumes` (no device), `weather_frame_gles3`,
+join the funnel. One wall of dust is drawn at a time, on flat ground at the height of its centre, and it is laid over
+funnels and the hurricane without regard to which is nearer; the ground inside it keeps its daylight. On a software
+rasterizer it takes up to twice the time of a hurricane; no real GPU has timed it. `GameModule::environmentDamage` is
+not called for strokes, thunder and rain have no sound cue yet: read new records of `LightningField` by `id`. Tests: `physis_weather_presentation`, `weather_volumes` (no device), `weather_frame_gles3`,
 `weather_frame_vulkan`. Metal has the same body of the shader, not run yet.
 
 ## Tornadoes (2026-11-22) — `engine/physis/PhysisTornado.h`
