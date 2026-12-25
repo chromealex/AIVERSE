@@ -36,6 +36,20 @@ macOS arm64, Metal, Release, unmodified base in its own worktree.
 - Client frames depend on how many frames loading took. One earlier run of `client-command-controls` differed by one
   animation step; 30 later runs of each build were identical. `model-triplanar` has several variants in both builds.
 
+## On branch 5.2.0
+
+Branch claude/renderer3d-modules-520: 5.2.0 (6731acc7ec) and its Mac fixes (66fa5fb312) merged with these modules. Two changes
+of 5.2.0 moved by hand: the `vsmBackend` checks (`Renderer3D.cpp`, `Renderer3DVirtualShadows.cpp`) and the `SG_TEXTURE_GRAD`
+macro (`Renderer3DPipelines.cpp`). Compared with a build of 66fa5fb312 on macOS arm64, Metal, Release:
+
+- The same single target fails to build, `aiverse_demo_anatomy_fps_spas`.
+- `tools/renderbench/renderer_parity.py`: 59 of 61 frames identical. `client-command-controls` and `model-triplanar` differed;
+  in 8 more runs of each build both gave the same images as the base, `model-triplanar` with two variants in each build.
+- 22 fixture frames and 11 frames of `verify_nereid_flow.py` identical.
+- CTest, 1219 tests, 7 skipped. `online_backend`, `difficulty_curve_mcp`, `world_persistence_mcp_stdio` and
+  `authority_server_handoff` failed in the parallel run on a loaded machine and passed when repeated, on both builds.
+- Not run on this branch: other GPU APIs, the Debug quick run, performance.
+
 ## Not checked
 
 - Vulkan, GLES, WebGL and WebGPU frames. The browser branches (`__EMSCRIPTEN__`) and Debug branches passed a compiler

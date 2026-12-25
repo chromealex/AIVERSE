@@ -86,7 +86,8 @@
     "engine/render/Renderer3DWater.h",
     "engine/render/StrataRendererPreview.cpp",
     "engine/view/game/GameTerrainRender.cpp",
-    "tests/render/renderer3d_split_parity.sh"
+    "tests/render/renderer3d_split_parity.sh",
+    "tools/renderbench/renderer_parity.py"
   ],
   "traits": {
     "editable": false,

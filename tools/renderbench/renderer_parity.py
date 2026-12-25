@@ -4,15 +4,17 @@
 A renderer refactoring must not change the picture. Metal repeats these frames byte for byte. Another
 GPU or driver may not, so capture the base build twice first: the difference between those two runs is the noise.
 
-  python3 tools/renderbench/museum_showcase.py SCENE_DIR              (needs numpy and Pillow)
-  python3 tools/renderbench/renderer_parity.py capture --bin BASE_BIN_DIR --scene SCENE_DIR --out frames/base1
-  python3 tools/renderbench/renderer_parity.py capture --bin BASE_BIN_DIR --scene SCENE_DIR --out frames/base2
-  python3 tools/renderbench/renderer_parity.py capture --bin NEW_BIN_DIR  --scene SCENE_DIR --out frames/new
+  python3 tools/renderbench/renderer_parity.py capture --bin BASE_BIN_DIR --out frames/base1
+  python3 tools/renderbench/renderer_parity.py capture --bin BASE_BIN_DIR --out frames/base2
+  python3 tools/renderbench/renderer_parity.py capture --bin NEW_BIN_DIR  --out frames/new
   python3 tools/renderbench/renderer_parity.py compare frames/base1 frames/base2
   python3 tools/renderbench/renderer_parity.py compare frames/base1 frames/new
 
 BIN_DIR holds aiverse_renderbench and aiverse_client (or AiverseGame). Build both with -DAIVERSE_BUILD_RENDERBENCH=ON
-and the same options. SCENE_DIR and the demo projects (--content, this checkout) must be the same for all captures.
+and the same options. The scene (museum/) and the demo projects come from --content, this checkout by default: keep it the
+same for all captures. The scene is copied next to the --out folder, without the two generated plants the checkout lacks.
+The client demos run in real time and can shift between runs (model-triplanar always has several variants): repeat a
+differing demo a few times for both builds and compare the sets of images.
 --gfx gl|vulkan picks the backend on Windows and Linux; run each one on its own. --filter takes a part of a frame name.
 """
 import argparse
@@ -20,6 +22,7 @@ import concurrent.futures
 import copy
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -60,8 +63,13 @@ SWITCHES = {
 }
 
 
-def write_variants(scene_dir):
-    base = json.loads((scene_dir / "scene.json").read_text(encoding="utf-8"))
+def prepare_scene(source, scene_dir):
+    if not scene_dir.is_dir():
+        shutil.copytree(source, scene_dir, ignore=shutil.ignore_patterns(".cache"))
+    base = json.loads((source / "scene.json").read_text(encoding="utf-8"))
+    base["models"] = [m for m in base["models"] if "PLACEHOLDER" not in m["path"]]
+    base["pointShadowResolution"] = 64   # faster to load
+    (scene_dir / "parity-base.json").write_text(json.dumps(base), encoding="utf-8")
     for name, (changes, _) in VARIANTS.items():
         scene = copy.deepcopy(base)
         for key, value in changes.items():
@@ -75,13 +83,13 @@ def write_variants(scene_dir):
 def shots():
     """(name, scene file or demo project, camera or None, profile, extra arguments, environment)"""
     out = [(f"demo-{d}", f"demos/{d}", None, "", [], {}) for d in DEMOS]
-    out += [(f"museum-{c:02}", "scene.json", c, "full", [], {}) for c in range(17)]
+    out += [(f"museum-{c:02}", "parity-base.json", c, "full", [], {}) for c in range(17)]
     for name, (_, cameras) in VARIANTS.items():
         out += [(f"v-{name}-{c:02}", f"parity-{name}.json", c, "full", [], {}) for c in cameras]
     out += [(f"rtrefl-{m}", "parity-rt.json", 3, "full", ["--rt-reflections", m], {}) for m in ("ssr", "hybrid", "full")]
     out += [("low-06", "parity-water.json", 5, "low", [], {}), ("basic-06", "parity-water.json", 5, "baseline", [], {})]
     for name, env in SWITCHES.items():
-        out += [(f"e-{name}-{c:02}", "scene.json", c, "full", [], env) for c in (0, 5)]
+        out += [(f"e-{name}-{c:02}", "parity-base.json", c, "full", [], env) for c in (0, 5)]
     return out
 
 
@@ -96,8 +104,9 @@ def program(folder, names):
 def capture(a):
     bench = program(a.bin, ("aiverse_renderbench",))
     client = program(a.bin, ("aiverse_client", "AiverseGame"))
-    write_variants(a.scene)
     a.out.mkdir(parents=True, exist_ok=True)
+    scene = a.out.parent / "parity-scene"
+    prepare_scene(a.content / "museum", scene)
 
     def run(shot):
         name, source, camera, profile, extra, env = shot
@@ -111,7 +120,7 @@ def capture(a):
             e.update(AIVERSE_SCREENSHOT=str(image), AIVERSE_EXIT_AFTER_FRAMES="90")
             cmd = [client, "--project", str(a.content / source), "--map", "0"]
         else:
-            cmd = [bench, "--scene", str(a.scene / source), "--profile", profile, "--camera", str(camera), "--warmup", "24",
+            cmd = [bench, "--scene", str(scene / source), "--profile", profile, "--camera", str(camera), "--warmup", "24",
                    "--samples", "30", "--freeze-time", "0.5", "--output", str(a.out / f"{name}.json"),
                    "--capture", str(image), *extra]
         with open(a.out / f"{name}.log", "w") as log:
@@ -131,9 +140,13 @@ def capture(a):
 
 
 def pixels(path):
-    import numpy as np
-    from PIL import Image
-    return np.asarray(Image.open(path).convert("RGB")).astype(int)
+    """Size and RGB bytes of a binary PPM."""
+    data = path.read_bytes()
+    magic, width, height, depth, body = data.split(None, 4) if data[:2] == b"P6" else (None,) * 5
+    if magic is None or depth != b"255":
+        sys.exit(f"{path.name}: not an 8-bit P6 image")
+    count = int(width) * int(height) * 3
+    return (int(width), int(height)), data[-count:]
 
 
 def compare(a):
@@ -146,12 +159,14 @@ def compare(a):
         if x.read_bytes() == y.read_bytes():
             continue
         different += 1
-        x, y = pixels(x), pixels(y)
-        if x.shape != y.shape:
-            print(f"{name}: size {x.shape} against {y.shape}")
+        (size, x), (other, y) = pixels(x), pixels(y)
+        if size != other:
+            print(f"{name}: size {size} against {other}")
             continue
-        d = abs(x - y)
-        print(f"{name}: {100 * (d.max(axis=2) > 0).mean():.3f}% of pixels differ, largest step {d.max()}/255, mean {d.mean():.4f}")
+        steps = [abs(p - q) for p, q in zip(x, y)]
+        touched = sum(any(steps[i:i + 3]) for i in range(0, len(steps), 3))
+        print(f"{name}: {300 * touched / len(steps):.3f}% of pixels differ, largest step {max(steps)}/255, "
+              f"mean {sum(steps) / len(steps):.4f}")
     print(f"{len(left & right)} compared, {different} different, {len(left ^ right)} without a pair")
     return 1 if different or left ^ right or not left else 0
 
@@ -161,7 +176,6 @@ def main():
     sub = p.add_subparsers(dest="action", required=True)
     c = sub.add_parser("capture")
     c.add_argument("--bin", type=Path, required=True)
-    c.add_argument("--scene", type=Path, required=True)
     c.add_argument("--out", type=Path, required=True)
     c.add_argument("--content", type=Path, default=Path(__file__).resolve().parents[2])
     c.add_argument("--gfx", choices=("gl", "vulkan"))
@@ -174,7 +188,7 @@ def main():
     a = p.parse_args()
     if a.action == "compare":
         return compare(a)
-    a.bin, a.scene, a.out, a.content = (x.resolve() for x in (a.bin, a.scene, a.out, a.content))
+    a.bin, a.out, a.content = (x.resolve() for x in (a.bin, a.out, a.content))
     return capture(a)
 
 
