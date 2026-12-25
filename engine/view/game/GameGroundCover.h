@@ -4,6 +4,10 @@
 // clump would be millions of entities on an 800 x 800 map). Placement is a pure function of (seed, cell, kind), so the
 // same cell always shows the same plants; chunks of cells stream in and out around the camera.
 //
+// Plants give way to bodies on the ground (GroundTread.h): the host fills bodies() with everything that stands or
+// walks there and calls tread() before draw(); the bending itself happens in the vertex shader. A material that brings its own shader graph
+// (a wind rig, an authored graph) keeps it, and its plant leans as a whole instead.
+//
 // GPU-TWIN: exempt — streaming control path: a chunk's placements are computed once when it enters the radius
 // (at most `chunk`^2 cells x kinds hashed candidates, bounded per frame by kMaxChunksPerFrame), then only drawn.
 #pragma once
@@ -15,6 +19,7 @@
 #include <vector>
 #include "GameGroundCoverConfig.h"
 #include "GamePictureStones.h"
+#include "../../render/GroundTreadModel.h"
 #include "../../render/Model.h"
 #include "../../render/NativePresentationRetirement.h"
 #include "../../render/Renderer3D.h"
@@ -41,6 +46,12 @@ public:
     void setMap(int w, int h);
     void groundChanged() { stones_.groundChanged(); }
     void invalidate() { chunks_.clear(); stones_.invalidate(); }
+    bool treads() const { return active() && cfg_.tread; }
+    // Once a frame before draw(): fill bodies() with what stands on the ground, then tread(), `now` in presentation
+    // seconds. Not called: nothing is trodden.
+    std::vector<render::TreadBody>& bodies() { bodies_.clear(); return bodies_; }
+    void tread(float focusX, float focusZ, double now) { if (treads()) tread_.step(bodies_, focusX, focusZ, now); }
+    const render::TreadField& treadField() const { return tread_; }
     // Streams the chunks around (focusX, focusZ) and draws them, then the stones of the ground's pictures around the
     // camera. `stochastic`: the terrain was drawn at the tier that samples stochastic layers through their lattice.
     void draw(render::Renderer3D& r, float focusX, float focusZ, const CellQuery& cell, const HeightQuery& height, bool stochastic = false);
@@ -52,9 +63,9 @@ public:
     static constexpr int kMaxChunksPerFrame = 6;
 
 private:
-    struct Instance { int model = -1; render::mat4 xf; };
+    struct Instance { int model = -1; render::mat4 xf; float root = 0, bend = 0; };
     struct Chunk { std::vector<Instance> items; uint32_t lastUsed = 0; };
-    struct LoadedModel { std::string path; std::unique_ptr<render::Model> model; bool shadow = false; };
+    struct LoadedModel { std::string path; std::unique_ptr<render::Model> model; bool shadow = false; render::TreadModel tread; };
     int modelIndex(const std::string& path, bool shadow);
     void build(Chunk& c, int ix, int iz, const CellQuery& cell, const HeightQuery& height);
 
@@ -69,6 +80,8 @@ private:
     int w_ = 0, h_ = 0;
     uint32_t frame_ = 0;
     size_t drawn_ = 0;
+    render::TreadField tread_;
+    std::vector<render::TreadBody> bodies_;
     std::vector<std::string> warnings_;
     render::NativePresentationRetirement retirement_;
 };

@@ -17,6 +17,7 @@ void GameGroundCover::init(gfx::Device& dev, const GroundCoverConfig& cfg, rende
     read_ = std::move(reader);
     chunks_.clear();
     kindModels_.assign(cfg_.kinds.size(), {});
+    if (treads()) { tread_.configure({cfg_.recover, 1.f}, cfg_.radius); tread_.upload(dev); }
     for (size_t k = 0; k < cfg_.kinds.size(); ++k)
         for (const auto& path : cfg_.kinds[k].models) {
             if (cfg_.kinds[k].pictured()) break;            // GamePictureStones owns those
@@ -37,6 +38,7 @@ int GameGroundCover::modelIndex(const std::string& path, bool shadow) {
     try {
         lm.model = render::loadModel(path, read_);
         if (!lm.model) throw std::runtime_error("model import returned no data");
+        if (cfg_.tread) lm.tread = render::bindTread(*lm.model, tread_.texture());
         uploadStarted = true;
         if (!render::uploadModel(*dev_, *lm.model)) throw std::runtime_error("GPU model upload returned false");
     } catch (const std::exception& e) {
@@ -70,6 +72,8 @@ void GameGroundCover::shutdown(gfx::Device& dev) {
     for (auto& m : models_) if (m.model) retirement_.retireModel(dev, m.model);
     models_.clear();
     kindModels_.clear();
+    if (auto map = tread_.releaseTexture(); map.valid()) retirement_.retireTexture(dev, map);
+    tread_.clear();
     dev_ = nullptr;
 }
 
@@ -92,6 +96,7 @@ void GameGroundCover::build(Chunk& c, int ix, int iz, const CellQuery& cell, con
                     Instance in;
                     in.model = kindModels_[k][size_t(p.model) % kindModels_[k].size()];
                     in.xf = mat4::translate({x, y, z}) * mat4::rotateY(p.yaw) * mat4::scale({p.scale, p.scale, p.scale});
+                    in.root = y; in.bend = cfg_.kinds[k].bend;
                     c.items.push_back(in);
                 }
             }
@@ -110,6 +115,7 @@ void GameGroundCover::draw(render::Renderer3D& r, float fx, float fz, const Cell
     const float R = cfg_.radius * tierScale, span = float(cfg_.chunk);
     const int ix0 = std::max(0, int(std::floor((fx - R) / span))), ix1 = std::min((w_ - 1) / cfg_.chunk, int(std::floor((fx + R) / span)));
     const int iz0 = std::max(0, int(std::floor((fz - R) / span))), iz1 = std::min((h_ - 1) / cfg_.chunk, int(std::floor((fz + R) / span)));
+    const bool trodden = treads() && tread_.upload(*dev_);
     int built = 0;
     for (int iz = iz0; iz <= iz1; ++iz)
         for (int ix = ix0; ix <= ix1; ++ix) {
@@ -131,6 +137,21 @@ void GameGroundCover::draw(render::Renderer3D& r, float fx, float fz, const Cell
                 render::ModelDraw d;
                 d.model = models_[size_t(in.model)].model.get();
                 d.world = in.xf;
+                const auto& lm = models_[size_t(in.model)];
+                if (lm.tread.rooted) {
+                    d.useVertexParameters = true;
+                    d.vertexParameters = lm.tread.parameters(in.root, trodden ? in.bend : 0.f);
+                    d.maxVertexOffsetMetres = 1.5f * lm.tread.height * in.xf.at(1, 1) + .01f;
+                } else if (trodden && in.bend > 0) {
+                    // Leans as a whole about its root: the axes go where the map would carry their ends.
+                    const float3 root{in.xf.at(0, 3), in.root, in.xf.at(2, 3)};
+                    const float tall = std::max(lm.tread.height * in.xf.at(1, 1), 1e-3f);
+                    const float3 m = tread_.bend(root, tall, in.bend) * (1.f / tall);
+                    for (int col = 0; col < 3; ++col) {
+                        const float up = in.xf.at(1, col);
+                        d.world.at(0, col) += m.x * up; d.world.at(1, col) += m.y * up; d.world.at(2, col) += m.z * up;
+                    }
+                }
                 d.flags = render::kDrawStatic | (models_[size_t(in.model)].shadow ? 0u : uint32_t(render::kDrawNoCastShadow));
                 r.drawModel(d);
                 ++drawn_;

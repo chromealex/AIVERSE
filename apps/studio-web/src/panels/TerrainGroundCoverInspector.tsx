@@ -6,10 +6,11 @@ import { StudioAlert, StudioButton, StudioCheckbox, StudioField, StudioInput, St
 
 type Kind = {
   id?: string; model?: string | string[]; perCell?: Record<string, number>;
-  scale?: number | [number, number]; maxSlope?: number; sink?: number; castShadow?: boolean;
+  scale?: number | [number, number]; maxSlope?: number; sink?: number; castShadow?: boolean; bend?: number;
   stones?: string; layer?: string; radius?: number; minSize?: number; bury?: number;
 };
-type Cover = { radius?: number; chunk?: number; seed?: number; kinds?: Kind[] };
+type Tread = { enabled?: boolean; recover?: number };
+type Cover = { radius?: number; chunk?: number; seed?: number; tread?: boolean | Tread; kinds?: Kind[] };
 type Reply = { ok: boolean; cover: Cover | null; source: string; warnings: string[]; originalJson: string; error?: string };
 
 async function request(project: string, params: Record<string, unknown> = {}) {
@@ -34,6 +35,7 @@ function Draft({ value, busy, save, reset, ru }: {
 }) {
   const uid = useId();
   const cover = value.cover;
+  const tread: Tread = typeof cover?.tread === 'object' && cover.tread ? cover.tread : { enabled: cover?.tread !== false };
   const [kinds, setKinds] = useState(() => Array.isArray(cover?.kinds) ? cover.kinds.map((k, i) => entry(k ?? {}, i)) : []);
   const next = useRef(kinds.length);
   const [confirm, setConfirm] = useState(false);
@@ -75,11 +77,12 @@ function Draft({ value, busy, save, reset, ru }: {
         ...kind, id: text(key+'id') || undefined,
         model: models.length === 1 && !Array.isArray(kind.model) ? models[0] : models,
         perCell: Object.fromEntries(pairs), scale: lo === hi && !Array.isArray(kind.scale) ? lo : [lo, hi],
-        maxSlope: number(key+'slope'), sink: number(key+'sink'), castShadow: form.has(key+'shadow'),
+        maxSlope: number(key+'slope'), sink: number(key+'sink'), castShadow: form.has(key+'shadow'), bend: number(key+'bend'),
       });
     }
     setError('');
-    save({ ...cover, radius: number('radius'), chunk: number('chunk'), seed: number('seed'), kinds: updated });
+    save({ ...cover, radius: number('radius'), chunk: number('chunk'), seed: number('seed'),
+      tread: { ...tread, enabled: form.has('tread'), recover: number('recover') }, kinds: updated });
   }
   function numeric(name: string, label: string, value: number, min: number, max: number, step: number | 'any' = 'any') {
     return <StudioField label={label} htmlFor={uid+name}>
@@ -95,7 +98,9 @@ function Draft({ value, busy, save, reset, ru }: {
       {numeric('radius', ru ? 'Радиус' : 'Radius', cover?.radius ?? 32, 4, 256)}
       {numeric('chunk', ru ? 'Сторона чанка в клетках' : 'Chunk side in cells', cover?.chunk ?? 8, 2, 64, 1)}
       {numeric('seed', ru ? 'Зерно генерации' : 'Seed', cover?.seed ?? 1, 0, 4294967295, 1)}
+      {numeric('recover', ru ? 'Растения поднимаются за, с' : 'Plants rise again after, s', tread.recover ?? 45, 0.5, 3600)}
     </div>
+    <StudioCheckbox label={ru ? 'Приминать под идущими телами' : 'Bend under walking bodies'} name="tread" disabled={busy} defaultChecked={tread.enabled !== false}/>
     {!kinds.length && <p className="au-card__hint">{ru ? 'Добавьте вид и укажите слой рельефа.' : 'Add a kind and specify a terrain layer.'}</p>}
     {kinds.map(({ key, kind, layers }, index) => {
       const update = (fn: (row: typeof kinds[number]) => typeof kinds[number]) => {
@@ -147,6 +152,7 @@ function Draft({ value, busy, save, reset, ru }: {
           {numeric(key+'max', ru ? 'Макс. масштаб' : 'Max scale', scale[1] ?? 1, 0.01, 100)}
           {numeric(key+'slope', ru ? 'Макс. уклон' : 'Max slope', kind.maxSlope ?? 0.7, 0, 100)}
           {numeric(key+'sink', ru ? 'Заглубление' : 'Sink', kind.sink ?? 0, -10, 10)}
+          {numeric(key+'bend', ru ? 'Гибкость (0 — камни)' : 'Bend (0 for stones)', kind.bend ?? 1, 0, 1)}
         </div>}
         <StudioCheckbox label={ru ? 'Отбрасывать тень' : 'Cast shadow'} name={key+'shadow'} disabled={busy} defaultChecked={kind.castShadow}/>
         <StudioButton size="sm" disabled={busy} onClick={() => { reset(); setConfirm(false); setKinds(kinds.filter(k => k.key !== key)); }}>

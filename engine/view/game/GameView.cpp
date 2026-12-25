@@ -23,6 +23,7 @@
 #include "../../roads/RoadView.h"
 #include "GameShoreView.h"
 #include "GameGroundCover.h"
+#include "GameTread.h"
 #include "engine/render/OwnerPrepareCommit.h"
 #include "engine/view/CameraModelSnapshot.h"
 #include "../../data/JsonCompose.h"
@@ -1856,6 +1857,17 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             const auto& look=terrain_->look();
             const auto& material=terrain_->materialLayer();
             const render::float3 eye=r.cameraPos();
+            if(groundCover_->treads()) {
+                auto& bodies=groundCover_->bodies();   // scratch, empty
+                for(size_t i=0;i<s.objects.size();++i) {
+                    const SceneObject& o=s.objects[i];
+                    render::TreadBody body;
+                    if(o.type>=rules_->types.size()||!treadBody(o,rules_->types[o.type],heightAt(grid,o.pos.x,o.pos.z),i,body))continue;
+                    if(EntityFxValues fx;fxFor(o,fx)&&fx.v[EntityFxValues::kLift]>.25f*body.radius)continue;   // in a jump
+                    bodies.push_back(body);
+                }
+                groundCover_->tread(eye.x,eye.z,s.seconds);
+            }
             groundCover_->draw(r,eye.x,eye.z,
                 [&](int cx,int cz){
                     GameGroundCover::Cell c;
