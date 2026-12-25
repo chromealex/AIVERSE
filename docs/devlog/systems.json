@@ -5755,8 +5755,8 @@
       "roadmap": [
         {
           "id": "mobile-web-project-hosts",
-          "status": "in-progress",
-          "date": "2026-12-24",
+          "status": "done",
+          "date": "2026-12-25",
           "target": "5.2.0",
           "title": "Гонки, шутеры и воксельные игры на телефоне и в браузере",
           "titleEn": "Racing, first person and voxel games on phones and in the browser",
@@ -5770,8 +5770,8 @@
           "target": null,
           "title": "Приёмка — Гонки, шутеры и воксельные игры на телефоне и в браузере",
           "titleEn": "Verification — Racing, first person and voxel games on phones and in the browser",
-          "text": "Собрать гонку, шутер и воксельную игру для Android и iOS и пройти каждую на настоящем телефоне.",
-          "textEn": "Build a racing, a first person and a voxel game for Android and iOS and play each on a real phone."
+          "text": "Запустить собранные APK на настоящем телефоне, собрать гонку и воксельную игру для iOS и пройти каждую.",
+          "textEn": "Start the built APKs on a real phone, build a racing and a voxel game for iOS and play each."
         },
         {
           "id": "inputflow-voice",

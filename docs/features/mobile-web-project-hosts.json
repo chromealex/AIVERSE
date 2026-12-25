@@ -120,7 +120,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Run: web in headless Chromium (desktop and phone emulation). Not run: Android and iOS builds and real phones.",
+      "note": "Run: web in headless Chromium (desktop and phone emulation), Linux, Android arm64 APK builds. Not run: starting the APK, iOS build, real phones.",
       "evidence": []
     },
     "dependencies": {

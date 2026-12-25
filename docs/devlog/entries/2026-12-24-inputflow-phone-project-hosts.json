@@ -18,10 +18,10 @@
     "A button presses the same action as a key or a gamepad, so the game logic stays as it is. Button size and look speed are set in game.json, and the labels are translated into nine languages.",
     "If the browser takes the graphics card away from the tab and gives it back, the match goes on from the same place."
   ],
-  "verified": "",
-  "verifiedEn": "",
-  "limits": "",
-  "limitsEn": "",
+  "verified": "Гонку, шутер и мир из кубиков запустили в Chromium: на обычной странице и с касаниями на экране размером с телефон. После потери и возврата видеокарты все три продолжили игру. APK гонки и мира из кубиков собраны.",
+  "verifiedEn": "The race, the shooter and the block world ran in Chromium, on a normal page and with touches on a phone-sized screen. All three went on after the graphics card was lost and returned. APKs of the race and the block world are built.",
+  "limits": "На настоящих телефонах ещё не запускали, сборку для iOS не проверяли. После финиша нет кнопки начать заново.",
+  "limitsEn": "Not started on real phones yet, and the iOS build is not checked. There is no restart button after the finish.",
   "branch": "5.2.0",
   "commit": null,
   "media": [
