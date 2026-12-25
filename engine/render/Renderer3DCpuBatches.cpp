@@ -1,6 +1,21 @@
+// CPU multi-draw batching of the forward renderer (Renderer3DCpuBatches.h).
 #include "Renderer3D.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
 
 namespace aiverse::render {
+
+namespace {
+std::array<double, 8> cpuMdiStageValues(
+    const ModelRenderStats::CpuMdiStageProfile& p) {
+    return {p.totalMs, p.selectionMs, p.groupingSortMs, p.candidateScanMs,
+            p.commandPackingMs, p.pipelineSetupMs, p.bufferUploadMs,
+            p.backendSubmitMs};
+}
+
+} // namespace
 
 Renderer3D::CpuMdiPageStats CpuModelBatches::pageStats() const {
     auto stats = cpuMdiPageStats_;
@@ -15,6 +30,191 @@ Renderer3D::CpuMdiPageStats CpuModelBatches::pageStats() const {
                 if (phase == 0) ++stats.slowShadow;
                 else ++stats.slowOpaque;
             }
+        }
+    }
+    return stats;
+}
+
+void CpuModelBatches::recordStageSample(Renderer3D& r,
+    size_t phase, const ModelRenderStats::CpuMdiStageProfile& before) {
+    if (phase >= cpuMdiRolling_.size() || !r.profiling_) return;
+    auto& history = cpuMdiRolling_[phase];
+    const auto start = cpuMdiStageValues(before);
+    const auto finish = cpuMdiStageValues(r.modelStats_.mdiCpuStages[phase]);
+    auto& target = history.samples[history.next];
+    for (size_t i = 0; i < target.size(); ++i)
+        target[i] = std::max(0.0, finish[i] - start[i]);
+    history.next = (history.next + 1) % history.samples.size();
+    history.count = std::min(history.count + 1, history.samples.size());
+}
+
+Renderer3D::CpuMdiRollingSummary CpuModelBatches::rollingSummary(
+    size_t phase) const {
+    CpuMdiRollingSummary result{};
+    if (phase >= cpuMdiRolling_.size()) return result;
+    const auto& history = cpuMdiRolling_[phase];
+    result.samples = history.count;
+    if (!result.samples) return result;
+    // Only the read-only UI/query path sorts a fixed stack scratch array.
+    // Nothing allocates, sorts or scans the ring while rendering a pass.
+    std::array<double, kCpuMdiRollingWindow> sorted{};
+    const size_t rank = ((95 * result.samples + 99) / 100) - 1; // nearest-rank P95
+    const size_t medianRank = ((50 * result.samples + 99) / 100) - 1; // nearest-rank P50
+    for (size_t metric = 0; metric < result.meanMs.size(); ++metric) {
+        double sum = 0.0;
+        for (size_t i = 0; i < result.samples; ++i) {
+            const double value = history.samples[i][metric];
+            sum += value;
+            sorted[i] = value;
+        }
+        std::sort(sorted.begin(), sorted.begin() + result.samples);
+        result.meanMs[metric] = sum / double(result.samples);
+        result.p50Ms[metric] = sorted[medianRank];
+        result.p95Ms[metric] = sorted[rank];
+    }
+    // Variance diagnosis runs on the same explicit summary/UI read as
+    // Stage 31's bounded sorting, never in the renderer hot loop. A high
+    // P95 only indicates intermittent CPU latency, not a regression.
+    result.hasBaseline = result.samples >= kCpuMdiSpikeMinSamples;
+    if (result.hasBaseline) {
+        for (size_t metric = 0; metric < result.spike.size(); ++metric) {
+            const double excess = result.p95Ms[metric] - result.meanMs[metric];
+            result.spike[metric] =
+                result.p95Ms[metric] >= kCpuMdiSpikeMinP95Ms &&
+                excess >= kCpuMdiSpikeMinExcessMs &&
+                result.p95Ms[metric] >=
+                    result.meanMs[metric] * kCpuMdiSpikeP95ToMeanRatio;
+            if (metric > 0 && result.spike[metric]) {
+                ++result.highlightedStages;
+                if (excess > result.dominantExcessMs) {
+                    result.dominantStage = int(metric);
+                    result.dominantExcessMs = excess;
+                }
+            }
+            // Independently identify stages that are consistently costly:
+            // P50 protects against isolated outliers lifting the mean.
+            // Index 0 is a whole-pass total and never attributed as a
+            // specific CPU MDI stage. Stage time share is only diagnostic;
+            // individual stages can overlap and must not be summed.
+            if (metric > 0 && result.meanMs[0] > 0.0) {
+                const double share = result.meanMs[metric] / result.meanMs[0];
+                result.sustained[metric] =
+                    result.p50Ms[metric] >= kCpuMdiSustainedMinMedianMs &&
+                    share >= kCpuMdiSustainedMinMeanShare;
+                if (result.sustained[metric]) {
+                    ++result.sustainedStages;
+                    if (result.p50Ms[metric] > result.dominantSustainedP50Ms) {
+                        result.dominantSustainedStage = int(metric);
+                        result.dominantSustainedP50Ms = result.p50Ms[metric];
+                        result.dominantSustainedShare = share;
+                    }
+                }
+            }
+        }
+    }
+    return result;
+}
+
+Renderer3D::CpuMdiPageEntry* CpuModelBatches::pageEntry(const Model& model) {
+    const auto page = model.geometryPoolPage;
+    if (!page || !model.vb.valid() || !model.ib.valid()) return nullptr;
+    const CpuMdiPageKey key{
+        page.get(), model.vb.id, model.ib.id, cpuMdiAdaptiveScope_};
+    auto it = cpuMdiPages_.find(key);
+    if (it != cpuMdiPages_.end()) {
+        // An allocator can recycle the raw pointer and even GPU handle IDs.
+        // A weak reference to the actual shared arena detects that case.
+        const auto retained = it->second.lifetime.lock();
+        if (retained == page) {
+            ++cpuMdiPageStats_.reused;
+            it->second.seen = cpuMdiPageEpoch_;
+            return &it->second;
+        }
+        cpuMdiPages_.erase(it);
+        ++cpuMdiPageStats_.evicted;
+    }
+    constexpr size_t kMaxTrackedPages = 256;
+    if (cpuMdiPages_.size() >= kMaxTrackedPages) {
+        // No tracked feedback means "allow original CPU MDI", not an unsafe
+        // inferred decision or a new unbounded allocation.
+        ++cpuMdiPageStats_.untracked;
+        return nullptr;
+    }
+    CpuMdiPageEntry entry{};
+    entry.lifetime = page;
+    entry.seen = cpuMdiPageEpoch_;
+    ++cpuMdiPageStats_.created;
+    return &cpuMdiPages_.emplace(key, std::move(entry)).first->second;
+}
+
+void CpuModelBatches::clearLayouts() {
+    // Call between render passes, never while drawModelIndirectBatch borrows
+    // entry.commands for its synchronous GPU upload/submission.
+    for (size_t phase = 0; phase < 5; ++phase) {
+        indirectLayoutsRetired_ += indirectLayoutCache_[phase].size();
+        std::vector<IndirectLayoutEntry>().swap(indirectLayoutCache_[phase]);
+        indirectLayoutCursor_[phase] = 0;
+    }
+}
+
+void CpuModelBatches::retireLayoutsFor(const Model* model) {
+    if (!model) return;
+    // Compare borrowed pointer identity only: never inspect an unloaded Model.
+    // A mixed-model indirect layout must be retired if ANY source unloads.
+    for (size_t phase = 0; phase < 5; ++phase) {
+        auto& entries = indirectLayoutCache_[phase];
+        const size_t before = entries.size();
+        entries.erase(std::remove_if(entries.begin(), entries.end(),
+            [model](const IndirectLayoutEntry& entry) {
+                return std::any_of(entry.signature.begin(), entry.signature.end(),
+                    [model](const IndirectLayoutItem& item) {
+                        return item.model == model;
+                    });
+            }), entries.end());
+        indirectLayoutsRetired_ += before - entries.size();
+        if (entries.size() != before) {
+            indirectLayoutCursor_[phase] = 0;
+            if (entries.size() * 2 < entries.capacity())
+                entries.shrink_to_fit();
+        }
+    }
+}
+
+void CpuModelBatches::maintainLayouts() {
+    // No renderModels call is needed to age out a scene's old layouts:
+    // empty scenes and changed viewports also release inactive entries.
+    if (++indirectLayoutSceneEpoch_ == 0) {
+        clearLayouts();
+        indirectLayoutSceneEpoch_ = 1;
+    }
+    if (indirectLayoutSceneEpoch_ <= kMdiLayoutIdleScenes) return;
+    const uint64_t cutoff = indirectLayoutSceneEpoch_ - kMdiLayoutIdleScenes;
+    for (size_t phase = 0; phase < 5; ++phase) {
+        auto& entries = indirectLayoutCache_[phase];
+        const size_t before = entries.size();
+        entries.erase(std::remove_if(entries.begin(), entries.end(),
+            [cutoff](const IndirectLayoutEntry& entry) {
+                return entry.lastUsedScene < cutoff;
+            }), entries.end());
+        indirectLayoutsRetired_ += before - entries.size();
+        if (entries.size() != before) {
+            indirectLayoutCursor_[phase] = 0;
+            if (entries.size() * 2 < entries.capacity())
+                entries.shrink_to_fit();
+        }
+    }
+}
+
+Renderer3D::IndirectLayoutCacheStats CpuModelBatches::layoutCacheStats() const {
+    IndirectLayoutCacheStats stats{};
+    stats.retired = indirectLayoutsRetired_;
+    for (const auto& entries : indirectLayoutCache_) {
+        stats.entries += entries.size();
+        stats.retainedBytes += entries.capacity() * sizeof(IndirectLayoutEntry);
+        for (const auto& entry : entries) {
+            stats.retainedBytes += entry.signature.capacity() * sizeof(IndirectLayoutItem);
+            stats.retainedBytes += entry.commands.capacity() *
+                sizeof(gfx::DrawIndexedIndirectCommand);
         }
     }
     return stats;

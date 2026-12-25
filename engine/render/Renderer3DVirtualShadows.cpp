@@ -1050,7 +1050,7 @@ bool VirtualShadowPass::submitCheckedSunVsmResidentPacket(Renderer3D& r, const s
 #endif
 }
 
-bool VirtualShadowPass::submitDiagnosticSunVsmCoarseResidentPacket(Renderer3D& r, 
+bool VirtualShadowPass::submitDiagnosticSunVsmCoarseResidentPacket(Renderer3D& r,
         const strata::ResidentViewPacket& packet,const Model& original,
         const mat4& world,uint32_t layers,SunVsmCoarseReceiverMode mode){
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
@@ -1105,6 +1105,23 @@ bool VirtualShadowPass::submitDiagnosticSunVsmCoarseResidentPacket(Renderer3D& r
 #else
     (void)packet;(void)original;(void)world;(void)layers;(void)mode;return false;
 #endif
+}
+
+bool VirtualShadowPass::localVsmSurfaceModelCurrent(const Renderer3D& r)const{
+    const auto* p=localVsmSurfaceModelPacket_;
+    return p&&p->valid()&&r.dev_&&r.dev_->gpuHealthy()&&
+        p->fence==r.dev_->gpuSubmissionFence()&&r.geometryMainView_&&!r.auxiliaryModelPass_&&
+        !r.lumaMaterialCapture_&&!r.lumaSurfaceCapture_&&
+        !r.surfaces_.surfaceGBufferPass()&&!r.surfaces_.specularGBufferPass()&&!r.surfaces_.aoReplayExecuting();
+}
+bool VirtualShadowPass::bindLocalVsmSurfaceModel(Renderer3D& r, bool combined){
+    if(!localVsmSurfaceModelCurrent(r)||!localVsmSurfaceSlotsFit(r.dev_->maxFragmentTextureSlots(),combined))return false;
+    const auto& p=*localVsmSurfaceModelPacket_;
+    r.dev_->setUniforms(kLocalVsmModelUniformSlot,&p.uniforms,sizeof(p.uniforms));
+    r.dev_->setTexture(localVsmSurfaceAtlasSlot(combined),p.atlas);
+    r.dev_->setTexture(localVsmSurfaceTableSlot(combined),p.table);
+    r.dev_->setTexture(localVsmSurfaceSpotSlot(combined),p.spot);
+    return r.dev_->gpuHealthy();
 }
 
 } // namespace aiverse::render
