@@ -133,7 +133,7 @@ bool ActorHost::lineClear(Vec3 from,Vec3 to) const {
 }
 void ActorHost::declareCharacters(SystemAccess& access) {
     access.write<CharacterId,CharacterBody,CharacterHealth,CharacterWeapons,CharacterInventory,CharacterControl,CharacterAction,CharacterMelee>()
-        .write<Projectile,Vehicle,Loot,lib::systems::GearLoadout>()
+        .write<Projectile,Vehicle,Loot,lib::systems::GearLoadout>().read<GridBody>()
         .readResource<CharacterIndex>()
         .writeResource<State,world::RegionDirtyQueue>().changesStructure().hasOrderedEffects();
 }

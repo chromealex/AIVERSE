@@ -460,7 +460,7 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
     SystemAccess actorAccess;
     declareCharacters(actorAccess);
     if(sim.world().resourceConst<GridHits>()) {
-        actorAccess.read<GridBody>().writeResource<GridHits>();
+        actorAccess.writeResource<GridHits>();
         sim.addSystem(SystemAccess::named("actor.gridColliders").include(actorAccess),[](Simulation& s){host(s).syncGridColliders(s);});
     }
     sim.addSystem(SystemAccess::named("actor.projectilePrograms").include(actorAccess),[](Simulation& s) {
