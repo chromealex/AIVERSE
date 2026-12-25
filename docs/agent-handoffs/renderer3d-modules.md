@@ -22,7 +22,19 @@ together in `Renderer3D::shutdown()` after the idle barrier.
 
 macOS arm64, Metal, Release, unmodified base in its own worktree.
 
-@@RESULTS@@
+- Full build: one target fails, `aiverse_demo_anatomy_fps_spas`. It fails on the base as well.
+- CTest, 1180 tests: `nereid_sea_renderer`, `strata_metal_two_pass_hiz` and `lighting_animated_host` fail, on the base
+  too, with the same messages. The same seven tests are skipped. `online_backend` failed once in the parallel run and passed
+  twice alone; it passed on the base. `compute_twin_catalog` failed until the catalog named the moved file. The full run
+  was made before that last fix; afterwards the failed tests and the parity fixtures were repeated.
+- `docs/evidence/renderer3d-modules-parity-mac.json`: 22 fixture frames identical to the base.
+- 52 frames at up to 1920x1080 identical to the base: the museum scene from 17 cameras, the same scene with planar mirrors,
+  reflection probes, a river, a far shadow cascade, ray tracing and its reflections, the low and baseline profiles,
+  the persistent, static cache, multi-draw, ICB and MACRO switches, and five demos in the game client. The scene is a
+  local copy without two generated plants and with smaller static light shadows.
+- 11 frames of `tests/render/verify_nereid_flow.py` identical to the base.
+- Client frames depend on how many frames loading took. One earlier run of `client-command-controls` differed by one
+  animation step; 30 later runs of each build were identical. `model-triplanar` has several variants in both builds.
 
 ## Not checked
 
