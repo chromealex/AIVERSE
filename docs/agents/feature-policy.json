@@ -59,6 +59,7 @@
     "rollback-view-clock": {"requires": ["lockstep-module"], "roadmap": {"system": "network", "id": "accept-rollback-view-clock"}, "api_paths": ["engine/net/Rollback.h"]},
     "markup-entity-trace": {"requires": ["aiverse-markup"], "roadmap": {"system": "markup", "id": "markup-causal-chains"}, "api_paths": ["engine/markup/MarkupRepro.h", "engine/markup/MarkupCauses.h", "engine/sim/ExecutionTrace.h", "engine/sim/Simulation.h"]},
     "ecs-appearance-history": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-ecs-appearance-history"}, "api_paths": []},
+    "renderer3d-modules": {"requires": ["renderer3d-selection-pass"], "roadmap": {"system": "render", "id": "renderer3d-modules"}, "api_paths": ["engine/render/MeshBuilder.h", "engine/render/ModelDraw.h", "engine/render/ModelRenderStats.h", "engine/render/PostProcess.h", "engine/render/RenderSettings.h"]},
     "renderer3d-selection-pass": {"requires": [], "roadmap": {"system": "render", "id": "renderer3d-split"}, "api_paths": []},
     "windows-ctest-fixtures": {"requires": [], "roadmap": {"system": "build", "id": "windows-ctest-fixtures"}, "api_paths": []},
     "skill-weather-search": {"requires": [], "roadmap": {"system": "agents", "id": "skill-weather-search"}, "api_paths": []},

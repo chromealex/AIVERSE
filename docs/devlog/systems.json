@@ -11012,6 +11012,16 @@
           "date": "2026-12-18"
         },
         {
+          "id": "renderer3d-modules",
+          "status": "done",
+          "target": "5.2.0",
+          "title": "Рендерер 3D собран из модулей",
+          "titleEn": "The 3D renderer is made of modules",
+          "text": "Тени, вода, трассировка лучей, зеркала, отражения, история движения и пакетная отрисовка стали отдельными модулями. Каждый хранит свои данные и ресурсы GPU сам, а общий класс только планирует кадр. Кадры на Metal совпадают с прежними до байта.",
+          "textEn": "Shadows, water, ray tracing, mirrors, reflections, motion history and batched drawing are now separate modules. Each keeps its own data and GPU resources, and the main class only schedules the frame. Metal frames match the previous ones byte for byte.",
+          "date": "2026-12-25"
+        },
+        {
           "id": "gpu-twins-webgpu",
           "status": "done",
           "target": "5.0.0",
