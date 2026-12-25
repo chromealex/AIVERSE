@@ -223,7 +223,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     const bool unboundedDisplacement=displaced && offset==0.0f;
     const float3 margin{offset,offset,offset};
     const bool inView = customVertexStream || certifiedVsmAnimation || unboundedDisplacement || (cache?modelBoxVisible(viewProj_,cache->min,cache->max):modelBoxVisible(viewProj_ * d.world, c - e - margin, c + e + margin));
-    const bool inShadow = quality_ != ShadowQuality::Off && !(d.flags & kDrawNoCastShadow) && (d.tint.w >= 0.99f || (d.flags & kDrawKeepShadow)) && d.dissolve <= 0 &&
+    const bool inShadow = sunShadow_.quality_ != ShadowQuality::Off && !(d.flags & kDrawNoCastShadow) && (d.tint.w >= 0.99f || (d.flags & kDrawKeepShadow)) && d.dissolve <= 0 &&
                           (customVertexStream || certifiedVsmAnimation || unboundedDisplacement || (cache?sunCasterVisible(mat4::identity(),cache->min,cache->max):sunCasterVisible(d.world, c - e - margin, c + e + margin)));
     if (!inView && !inShadow) {
         // A reflection probe bake this frame (Renderer3DProbes.cpp) re-culls rigid parts per cube face.
@@ -333,8 +333,8 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                         float pixels = cameraPixels;
                         if (st.inShadow)
                             pixels = std::max(pixels, geometryErrorPixels(
-                                lightViewProj_ * xf, mesh.boundsMin, mesh.boundsMax,
-                                error, shadowSize_, shadowSize_, z01));
+                                sunShadow_.lightViewProj_ * xf, mesh.boundsMin, mesh.boundsMax,
+                                error, sunShadow_.shadowSize_, sunShadow_.shadowSize_, z01));
                         if (!st.inView && !st.inShadow)
                             pixels = std::numeric_limits<float>::infinity();
                         lod = d.lodLevel >= 0 ? forcedModelLod(node.mesh, mesh.lods, d.lodLevel)
@@ -527,7 +527,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                 ? geometryErrorPixels(viewProj_ * lodWorld, lodMin, lodMax, error,
                                        sceneW_, sceneH_, zeroToOne) * modelLodScale_ : 0.0f;
             float pixels = cameraPixels;
-            const float shadowPixels=nodeShadow?geometryErrorPixels(lightViewProj_*lodWorld,lodMin,lodMax,error,shadowSize_,shadowSize_,zeroToOne)*modelLodScale_*shadowLodScale_:0.f;
+            const float shadowPixels=nodeShadow?geometryErrorPixels(sunShadow_.lightViewProj_*lodWorld,lodMin,lodMax,error,sunShadow_.shadowSize_,sunShadow_.shadowSize_,zeroToOne)*modelLodScale_*shadowLodScale_:0.f;
             // Opt-in size cull (".batching.json" cullPixels), measured in
             // real projected pixels, independent of the LOD scale.
             // Nodes outside both frusta keep the old path (later mirror passes).

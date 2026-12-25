@@ -115,7 +115,7 @@ bool Renderer3D::init(gfx::Device& dev) {
             gateNereidCombinedLod(water_.waveLodDecision_,water_.opticsLodDecision_,
                                   nereidCombinedLodAccepted(dev.info().name));
             const char* captureMode=std::getenv("AIVERSE_NEREID_CAPTURE_OPT");
-            captureDecision_=chooseNereidCaptureForDevice(
+            sceneCapture_.captureDecision_=chooseNereidCaptureForDevice(
                 parseNereidWaveLodMode(captureMode?captureMode:""),
                 mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
             if (mobileGlslBackend(dev) && !diagnosticMode) {
@@ -239,17 +239,17 @@ bool Renderer3D::init(gfx::Device& dev) {
             gfx::BufferDesc vb; vb.usage = gfx::Usage::Dynamic; vb.size = 64 * 1024;
             lineVB_ = dev.createBuffer(vb);
             triVB_ = dev.createBuffer(vb);
-            setShadowQuality(quality_);
+            setShadowQuality(sunShadow_.quality_);
             initModels();
             if (!lights.init(dev)) return false;
-            if (!initTrace()) return false;
+            if (!sceneCapture_.init(*this)) return false;
             selectionOutline_.init(*this);  // optional editor effect: failure must not break the game renderer
             skyDome_.init(*this);           // optional lighting.skyDome: without it the flat clear colour stays
             return litPipe_.valid() && litBlendPipe_.valid() &&
                    shadowPipe_.valid() && linePipe_.valid() && triPipe_.valid() &&
                    lineVB_.valid() && triVB_.valid() && white_.valid() &&
                    black_.valid() && flatNormal_.valid() &&
-                   (quality_ == ShadowQuality::Off || shadowMap_.valid());
+                   (sunShadow_.quality_ == ShadowQuality::Off || sunShadow_.shadowMap_.valid());
         }();
     } catch (...) {
         // If idle/cleanup is impossible, shutdown throws and preserves the
@@ -290,15 +290,15 @@ void Renderer3D::retireRenderTargets(gfx::TextureHandle color,
 }
 
 void Renderer3D::setShadowQuality(ShadowQuality q) {
-    if(!dev_) {quality_=q;return;}
+    if(!dev_) {sunShadow_.quality_=q;return;}
     checkGpuDevice(*dev_);
-    int size=q==ShadowQuality::High?highShadowSize_:
+    int size=q==ShadowQuality::High?sunShadow_.highShadowSize_:
              q==ShadowQuality::Medium?1536:1024;
     if(q==ShadowQuality::Off)size=0;
     static const int sizeOverride=[]{const char* e=std::getenv("AIVERSE_SHADOW_SIZE");return e?std::atoi(e):0;}();
     if(size>0 && sizeOverride>=256)size=std::min(sizeOverride,4096);   // testing
-    if(size==shadowSize_ && shadowMap_.valid()) {
-        quality_=q;return;
+    if(size==sunShadow_.shadowSize_ && sunShadow_.shadowMap_.valid()) {
+        sunShadow_.quality_=q;return;
     }
     gfx::TextureDesc td;
     td.width=td.height=std::max(size,16);
@@ -308,26 +308,26 @@ void Renderer3D::setShadowQuality(ShadowQuality q) {
     td.filter=gfx::Filter::Nearest;
     auto replacement=dev_->createTexture(td);
     if(!replacement.valid())return; // preserve previous valid shadow target
-    retireRenderTargets(shadowMap_);
-    shadowMap_=replacement;
-    shadowSize_=size;
-    quality_=q;
+    retireRenderTargets(sunShadow_.shadowMap_);
+    sunShadow_.shadowMap_=replacement;
+    sunShadow_.shadowSize_=size;
+    sunShadow_.quality_=q;
 }
 
 bool Renderer3D::requestSunShadowDepthReadback(
     gfx::Device::DepthReadFn callback) const {
-    return dev_ && quality_ != ShadowQuality::Off &&
-           shadowMap_.valid() && shadowSize_ > 0 &&
-           dev_->readDepthTextureAsync(shadowMap_, std::move(callback));
+    return dev_ && sunShadow_.quality_ != ShadowQuality::Off &&
+           sunShadow_.shadowMap_.valid() && sunShadow_.shadowSize_ > 0 &&
+           dev_->readDepthTextureAsync(sunShadow_.shadowMap_, std::move(callback));
 }
 
 bool Renderer3D::requestFarSunShadowDepthReadback(
     gfx::Device::DepthReadFn callback) const {
     return dev_&&dev_->gpuHealthy()&&modelSubmissionMainEncoded_&&
-        farShadowActive_&&farRenderThisFrame_&&farSampleValid_&&
-        quality_!=ShadowQuality::Off&&quality_!=ShadowQuality::Low&&
-        farShadowMap_.valid()&&farShadowSize_>0&&
-        dev_->readDepthTextureAsync(farShadowMap_,std::move(callback));
+        sunShadow_.farShadowActive_&&sunShadow_.farRenderThisFrame_&&sunShadow_.farSampleValid_&&
+        sunShadow_.quality_!=ShadowQuality::Off&&sunShadow_.quality_!=ShadowQuality::Low&&
+        sunShadow_.farShadowMap_.valid()&&sunShadow_.farShadowSize_>0&&
+        dev_->readDepthTextureAsync(sunShadow_.farShadowMap_,std::move(callback));
 }
 
 bool Renderer3D::requestPlanarReflectionColorReadback(
@@ -391,9 +391,9 @@ void Renderer3D::shutdown() {
     gpuHiZEarly_={};gpuHiZReplay_.clear();gpuHiZRetests_=0;
     gpuModelCommands_.release(*dev_);
     persistentCull_.release(*dev_);
-    if (shadowCompareView_.valid()) dev_->destroyTextureView(shadowCompareView_);
-    if (shadowCompareSampler_.valid()) dev_->destroySampler(shadowCompareSampler_);
-    shadowCompareView_ = {}; shadowCompareSampler_ = {}; shadowCompareViewFor_ = 0;
+    if (sunShadow_.shadowCompareView_.valid()) dev_->destroyTextureView(sunShadow_.shadowCompareView_);
+    if (sunShadow_.shadowCompareSampler_.valid()) dev_->destroySampler(sunShadow_.shadowCompareSampler_);
+    sunShadow_.shadowCompareView_ = {}; sunShadow_.shadowCompareSampler_ = {}; sunShadow_.shadowCompareViewFor_ = 0;
     if (persistentUpload_) {
         persistentUpload_->release();
         persistentUpload_.reset();
@@ -468,13 +468,13 @@ void Renderer3D::shutdown() {
     shutdownModels();
     lights.shutdown();
     lights.setTargetRetirement(nullptr);
-    shutdownTrace();
+    sceneCapture_.shutdown(*this);
     mirrors_.shutdown(*this);
     probes_.shutdown(*this);
-    retireRenderTargets(shadowMap_);
-    shadowMap_={};
-    retireRenderTargets(farShadowMap_);
-    farShadowMap_={}; farShadowSize_=0; farShadowActive_=farRenderThisFrame_=farSampleValid_=false;
+    retireRenderTargets(sunShadow_.shadowMap_);
+    sunShadow_.shadowMap_={};
+    retireRenderTargets(sunShadow_.farShadowMap_);
+    sunShadow_.farShadowMap_={}; sunShadow_.farShadowSize_=0; sunShadow_.farShadowActive_=sunShadow_.farRenderThisFrame_=sunShadow_.farSampleValid_=false;
     if(lineVB_.valid())dev_->destroyBuffer(lineVB_);
     if(triVB_.valid())dev_->destroyBuffer(triVB_);
     lineVB_=triVB_={};
@@ -519,8 +519,8 @@ void Renderer3D::shutdown() {
     water_.nereidTaggedReflectionSeen_=water_.nereidDualReflectionWarm_=false;
     water_.mobileWaveLod_=water_.mobileOpticsLod_=false;
     water_.nereidMobilePending_=water_.nereidLitePending_=false;
-    water_.waveLodDecision_={};water_.opticsLodDecision_={};captureDecision_={};captureTransferStats_={};
-    shadowSize_=0;
+    water_.waveLodDecision_={};water_.opticsLodDecision_={};sceneCapture_.captureDecision_={};sceneCapture_.captureTransferStats_={};
+    sunShadow_.shadowSize_=0;
     if(targetRetirement_ && !targetRetirement_->drain())
         throw std::runtime_error(
             "Renderer3D shutdown: pending GPU render target completion");
@@ -571,19 +571,19 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
         if (info.versions>1) ++out.multiVersionBuffers;
     };
     // Renderer-owned scene/render targets (NOT shared by Prisma).
-    addTexture(shadowMap_,nullptr);
+    addTexture(sunShadow_.shadowMap_,nullptr);
     addTexture(selectionOutline_.sceneSelectionMask_,nullptr);
     addTexture(surfaces_.surfaceGBuffer_,nullptr);   // only while a surface G-buffer is requested
     for (const auto& t : surfaces_.specularGBuffer_) addTexture(t,nullptr);   // RT reflections only
     addTexture(surfaces_.indirectDiffuseGBuffer_,nullptr);
     addTexture(surfaces_.indirectDiffuseOutput_,nullptr);addTexture(surfaces_.aoReplaySurface_,nullptr);
     addTexture(surfaces_.aoMotionIdentity_,nullptr);
-    addTexture(dummyDepth_,nullptr);
-    addTexture(dummyHeight_,nullptr);
+    addTexture(sceneCapture_.dummyDepth_,nullptr);
+    addTexture(sceneCapture_.dummyHeight_,nullptr);
     addTexture(white_,nullptr);
     addTexture(black_,nullptr);
     addTexture(flatNormal_,nullptr);
-    for (const auto& size : sceneTargets_) {
+    for (const auto& size : sceneCapture_.sceneTargets_) {
         addTexture(size.color,&out.sceneCaptureKnownBytes);
         addTexture(size.depth,&out.sceneCaptureKnownBytes);
     }
@@ -600,7 +600,7 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     addBuffer(triVB_);
     addBuffer(selectionOutline_.sceneSelectionTriangle_);
     addBuffer(skyDome_.skyDomeTriangle_);
-    addBuffer(blitVB_);
+    addBuffer(sceneCapture_.blitVB_);
     addBuffer(indirectCommands_);
     macroTileScratch_.enumerate([&](gfx::TextureHandle h){addTexture(h,nullptr);},
                                 [&](gfx::BufferHandle h){addBuffer(h);});

@@ -84,9 +84,9 @@ bool Renderer3D::bindMacroTileMesh(const macro::TileReplayContext& ctx,
     u.screen[2]=1.f/float(rate);
     u.owner[0]=float(cmd.owner&65535u);u.owner[1]=float(cmd.owner>>16u);
     dev_->setUniforms(7,&u,sizeof u);
-    const auto seed=ssrFrameSeed_;
-    uploadFrameUniforms(false);ssrFrameSeed_=seed;
-    bindShadowMap(0);lights.bind(2,1,2);bindTraceTextures();
+    const auto seed=sceneCapture_.ssrFrameSeed_;
+    uploadFrameUniforms(false);sceneCapture_.ssrFrameSeed_=seed;
+    bindShadowMap(0);lights.bind(2,1,2);sceneCapture_.bindTraceTextures(*this);
     const bool ok=bindMeshDrawState(items_[cmd.sourceSlot]);
     currentPipe_={};lastItem_=nullptr;
     return ok&&dev_->gpuHealthy();
@@ -265,8 +265,8 @@ void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) 
                     u.crop[0]=u.crop[1]=1.f;u.screen[2]=1.f;
                     u.owner[0]=u.owner[1]=65535.f; // no certified ECS owner
                     dev_->setUniforms(7,&u,sizeof u);
-                    const auto seed=ssrFrameSeed_;uploadFrameUniforms(false);ssrFrameSeed_=seed;
-                    bindShadowMap(0);lights.bind(2,1,2);bindTraceTextures();
+                    const auto seed=sceneCapture_.ssrFrameSeed_;uploadFrameUniforms(false);sceneCapture_.ssrFrameSeed_=seed;
+                    bindShadowMap(0);lights.bind(2,1,2);sceneCapture_.bindTraceTextures(*this);
                     const bool ok=bindMeshDrawState(items_[command.sourceSlot]);
                     currentPipe_={};lastItem_=nullptr;return ok&&dev_->gpuHealthy();
                 }

@@ -742,8 +742,8 @@ void Renderer3D::resolvePrisma() {
     PostFrame f{viewProj_, camPos_, lighting,
                 sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(),
                 sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight(),
-                quality_ != ShadowQuality::Off ? shadowMap_ : gfx::TextureHandle{},
-                lightViewProj_,
+                sunShadow_.quality_ != ShadowQuality::Off ? sunShadow_.shadowMap_ : gfx::TextureHandle{},
+                sunShadow_.lightViewProj_,
                 cam_.ortho ? -200.0f : cam_.zNear,
                 cam_.ortho ? 1000.0f : cam_.zFar, cam_.ortho};
     auto skyView=cam_.view();
@@ -751,7 +751,7 @@ void Renderer3D::resolvePrisma() {
     f.relativeViewProj=cam_.proj(f.height>0?float(f.width)/float(f.height):1.f,
                                 dev_->info().clipDepthZeroToOne)*skyView;
     f.hasRelativeViewProj=true;
-    f.forwardModelReflections = ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
+    f.forwardModelReflections = sceneCapture_.ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
     f.macroTemporal=macroTemporalStamp_;
     f.macroRigidMotion=macroRigidMotion_;
     f.macroReceivers=macroReceiverFrame_;

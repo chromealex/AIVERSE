@@ -53,8 +53,8 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     // never alter SSR, MACRO or a partially loaded main pass.
     gfx::TextureInfo captureDstColor{},captureDstDepth{};
     // Capture transfer is independent of the selected shadow sampler.
-    const bool captureOptimization=captureDecision_.requestProgram&&
-        dev_->info().backend==gfx::Backend::GLES3&&quality_==ShadowQuality::Low&&
+    const bool captureOptimization=sceneCapture_.captureDecision_.requestProgram&&
+        dev_->info().backend==gfx::Backend::GLES3&&sunShadow_.quality_==ShadowQuality::Low&&
         !capture&&!traceActive()&&!macroOpaqueTilePass_&&!drawCallDebug_&&studioDebugMode_==0&&
         !selectionOutline_.sceneSelectionOutline_&&mainPass.clearColorEnabled&&mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
         mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
@@ -65,22 +65,22 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         captureDstColor.sampleCount==1&&captureDstDepth.sampleCount==1&&captureDstDepth.depthReplay&&
         captureDstColor.format==(hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8)&&
         captureDstDepth.format==gfx::PixelFormat::Depth;
-    captureTransferStats_.eligible=captureOptimization;
+    sceneCapture_.captureTransferStats_.eligible=captureOptimization;
     for (const auto& it : items_) {
         const bool nereidOptics=(it.flags & kDrawWaterSurface) &&
             (it.emissive>0.001f || it.color.x>0.001f || it.color.y>0.001f || it.color.z>0.001f);
         const bool legacySsr=traceActive() && it.specular>=0.85f && !(it.flags & kDrawUnlit);
         if(!(it.color.w<0.99f && (nereidOptics || legacySsr)))continue;
-        if(captureOptimization&&!captureDemandDisabled_&&nereidOptics&&!legacySsr&&
+        if(captureOptimization&&!sceneCapture_.captureDemandDisabled_&&nereidOptics&&!legacySsr&&
            !nereidCaptureRangeDemand(water_.nereidRangeCullingEnabled_,water_.nereidCaptureOnlyDiagnostic_,
                it.waterBounds.valid,nereidRangeVisible(it.waterBounds,it.model,viewProj_,clipDepthZeroToOne()))){
-            ++captureTransferStats_.rejectedDemandRanges;continue;
+            ++sceneCapture_.captureTransferStats_.rejectedDemandRanges;continue;
         }
         capture=true;break;
     }
     // Custom draws that refract the opaque scene (requestOpaqueCapture): main view only.
-    if(customCaptureDemand_&&geometryMainView_&&!auxiliaryModelPass_&&!probes_.probeBakePass_)capture=true;
-    customCaptureTaken_=false;
+    if(sceneCapture_.customCaptureDemand_&&geometryMainView_&&!auxiliaryModelPass_&&!probes_.probeBakePass_)capture=true;
+    sceneCapture_.customCaptureTaken_=false;
     section("main.opaque");
     // Record only the actual main opaque encoder, not preparation or
     // auxiliary cameras. Opaque extension draws need their own exact replay
@@ -192,8 +192,8 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     if(orderedLod && lodSource.valid())prepareOrderedLod(*orderedLod,lodSource,lodSource,false);
     if(capture) {
         cpuSection("main.captureBegin");
-        capture=beginSceneCapture(sw,sh);
-        customCaptureTaken_=capture&&customCaptureDemand_&&sceneColor_.valid();
+        capture=sceneCapture_.begin(*this, sw,sh);
+        sceneCapture_.customCaptureTaken_=capture&&sceneCapture_.customCaptureDemand_&&sceneCapture_.sceneColor_.valid();
     }
     cpuSection("main.opaqueMeshes");
     if(capture)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SceneCapture);
@@ -208,7 +208,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     LocalVsmSurfacePacket& surfaceLights=frame.surfaceLights;
     gfx::PipelineHandle& surfaceLit=frame.surfaceLit;
     if(!capture&&legacyVirtualDirectAllowed&&localVsmSurfaceRequested_&&!localVsmLumaSources_&&localVsmCasterPages_&&post_&&post_->active()&&
-       geometryMainView_&&!auxiliaryModelPass_&&!probes_.probeBakePass_&&!hwShadowCompare_&&
+       geometryMainView_&&!auxiliaryModelPass_&&!probes_.probeBakePass_&&!sunShadow_.hwShadowCompare_&&
        !drawCallDebug_&&!studioDebugMode_&&!selectionOutline_.sceneSelectionOutline_&&!water_.rippleAtlasBinding_&&
        !surfaces_.surfaceGBufferRequested_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsSpecularGBuffer()&&
        !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&
@@ -255,7 +255,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     uploadFrameUniforms(false);
     bindShadowMap(0);
     lights.bind(2, 1, 2);
-    bindTraceTextures();
+    sceneCapture_.bindTraceTextures(*this);
     gfx::PipelineHandle& opaqueMeshPipe=frame.opaqueMeshPipe;
     opaqueMeshPipe=litPipe_;
     auto drawItem = [&](const DrawItem& it,uint32_t mergedIndexCount=0) { drawMainMeshItem(frame,it,mergedIndexCount); };
@@ -271,8 +271,8 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     const uint32_t opaqueStart = profile_.triangles[1];
     // Shared surface G-buffer (SurfaceGBuffer.h): only on request, the opaque models move into an
     // MRT pass over the same colour/depth (loaded), then the open pass resumes without clears.
-    const gfx::TextureHandle opaqueColor = capture ? sceneColor_ : mainPass.colorTarget;
-    const gfx::TextureHandle opaqueDepth = capture ? sceneDepth_ : mainPass.depthTarget;
+    const gfx::TextureHandle opaqueColor = capture ? sceneCapture_.sceneColor_ : mainPass.colorTarget;
+    const gfx::TextureHandle opaqueDepth = capture ? sceneCapture_.sceneDepth_ : mainPass.depthTarget;
     // With the forward model SSR the opaque models are drawn twice (capture, then shaded with SSR into the
     // main target): the G-buffer belongs to the second, final pass - the one PRISMA reads. Written into the
     // capture target instead, Metal showed an upside-down copy of the room over the frame (museum hall 6).
@@ -448,19 +448,19 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     }
     if (capture) {
         section("main.captureReplay");
-        endSceneCapture(mainPass, sw, sh,captureOptimization&&!captureTransferDisabled_); dev_->setViewport({0, 0, sw, sh});
+        sceneCapture_.end(*this, mainPass, sw, sh,captureOptimization&&!sceneCapture_.captureTransferDisabled_); dev_->setViewport({0, 0, sw, sh});
         // CPU attribution only: the GPU encoder opened by the replay can
         // also contain later draws, so its timeline is not a copy-only timer.
         cpuSection("main.captureRestore");
-        macroSlabCaptureReady_=slabDemand&&ssrThisFrame_&&dev_->gpuHealthy()&&
-            sceneColor_.valid()&&sceneDepth_.valid()&&sceneColor_!=mainPass.colorTarget&&sceneDepth_!=mainPass.depthTarget;
+        macroSlabCaptureReady_=slabDemand&&sceneCapture_.ssrThisFrame_&&dev_->gpuHealthy()&&
+            sceneCapture_.sceneColor_.valid()&&sceneCapture_.sceneDepth_.valid()&&sceneCapture_.sceneColor_!=mainPass.colorTarget&&sceneCapture_.sceneDepth_!=mainPass.depthTarget;
         // endSceneCapture opens a new encoder. Restore camera and lighting
         // for the transparent draws that follow the fullscreen copy.
         if (!forwardSsrShade) {
-            const auto nextSeed=ssrFrameSeed_;
-            ssrFrameSeed_=nextSeed-1;
+            const auto nextSeed=sceneCapture_.ssrFrameSeed_;
+            sceneCapture_.ssrFrameSeed_=nextSeed-1;
             uploadFrameUniforms(false);
-            ssrFrameSeed_=nextSeed;
+            sceneCapture_.ssrFrameSeed_=nextSeed;
         }
         // The blit binds scene color at slot 0; model shaders expect the sun depth map there.
         bindShadowMap(0);

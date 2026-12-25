@@ -121,14 +121,14 @@ void PlanarMirrorPass::render(Renderer3D& r) {
 
     const mat4 savedVP = r.viewProj_, savedInv = r.invViewProj_;
     const float3 savedCam = r.camPos_;
-    const bool savedSsr = r.ssrThisFrame_;
+    const bool savedSsr = r.sceneCapture_.ssrThisFrame();
     const mat4 reflect = planar_mirror::reflection(plane);
     // Clip-space x flip restores the winding the reflection reversed (back-face culling stays
     // valid); the surface shader flips u back. Near plane = mirror plane (oblique projection).
     r.viewProj_ = planar_mirror::obliqueNearPlane(mat4::scale({-1, 1, 1}) * savedVP * reflect, plane, zeroToOne);
     r.invViewProj_ = r.viewProj_.inverse();
     r.camPos_ = reflect.transformPoint(savedCam);
-    r.ssrThisFrame_ = false;   // the scene capture of the main view means nothing from here
+    r.sceneCapture_.setSsrThisFrame(false);   // the scene capture of the main view means nothing from here
     r.prepareStrataAuxiliaryGpuPackets(GpuIndexedPass::PlanarReflection, r.viewProj_, sw, sh);
 
     gfx::PassDesc pass;
@@ -165,7 +165,7 @@ void PlanarMirrorPass::render(Renderer3D& r) {
     r.uploadFrameUniforms(false);
     r.bindShadowMap(0);
     r.lights.bind(2, 1, 2);
-    r.bindTraceTextures();
+    r.sceneCapture_.bindTraceTextures(r);
     r.dev_->setTexture(6, r.white_);
     auto drawItem = [&](const Renderer3D::DrawItem& it) {
         // Entirely behind the mirror: never visible in it.
@@ -198,7 +198,7 @@ void PlanarMirrorPass::render(Renderer3D& r) {
         if (it.color.w >= 0.99f || (it.flags & kDrawWaterSurface)) continue;
         if (!blendedItems) {
             r.dev_->setPipeline(r.litBlendPipe_); r.uploadFrameUniforms(false); r.bindShadowMap(0);
-            r.lights.bind(2, 1, 2); r.bindTraceTextures(); r.dev_->setTexture(6, r.white_); blendedItems = true;
+            r.lights.bind(2, 1, 2); r.sceneCapture_.bindTraceTextures(r); r.dev_->setTexture(6, r.white_); blendedItems = true;
         }
         drawItem(it);
     }
@@ -231,7 +231,7 @@ void PlanarMirrorPass::render(Renderer3D& r) {
         }
     }
 
-    r.viewProj_ = savedVP; r.invViewProj_ = savedInv; r.camPos_ = savedCam; r.ssrThisFrame_ = savedSsr;
+    r.viewProj_ = savedVP; r.invViewProj_ = savedInv; r.camPos_ = savedCam; r.sceneCapture_.setSsrThisFrame(savedSsr);
     if(!customComplete)return; // do not publish an incomplete mirror image
     mirrorReady_ = true;
     mirrorStats_.active = best;

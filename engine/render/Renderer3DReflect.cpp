@@ -71,7 +71,7 @@ void Renderer3D::renderReflection() {
         uploadFrameUniforms(false);
         bindShadowMap(0);
         lights.bind(2, 1, 2);   // not ready yet: binds black for the reflection slot
-        bindTraceTextures();    // height field (terrain shadows in the mirror image), scene placeholders
+        sceneCapture_.bindTraceTextures(*this);    // height field (terrain shadows in the mirror image), scene placeholders
         dev_->setTexture(6,white_);
         for (const auto& it : items_) {
             if (it.color.w < 0.99f) continue;
@@ -117,13 +117,13 @@ void Renderer3D::renderSpotShadow() {
     if (!lights.prepareSpotShadow()) return;
     // the sun shadow pipeline and casters, seen from the spot (perspective; the sun pass culling
     // decides what may cast — good enough for the area around the camera)
-    const mat4 savedLVP = lightViewProj_;
-    lightViewProj_ = lights.spotShadowMatrix();
+    const mat4 savedLVP = sunShadow_.lightViewProj_;
+    sunShadow_.lightViewProj_ = lights.spotShadowMatrix();
     geometryShadowSize_=lights.spotShadowSize();
     // Spot shadow uses a DIFFERENT light matrix from the sun. Build a
     // fresh GPU cluster selection before opening this depth render pass.
     prepareStrataAuxiliaryGpuPackets(
-        GpuIndexedPass::SpotShadow,lightViewProj_,
+        GpuIndexedPass::SpotShadow,sunShadow_.lightViewProj_,
         geometryShadowSize_,geometryShadowSize_);
     dev_->beginPass(lights.spotShadowPass());
     dev_->setViewport({0, 0, lights.spotShadowSize(), lights.spotShadowSize()});
@@ -151,8 +151,8 @@ void Renderer3D::renderSpotShadow() {
     // Never let the light map sample an incomplete spot shadow. Keep
     // the selected light as an ordinary unshadowed light for this frame.
     if(!complete)lights.invalidateSpotShadowForFrame();
-    lightViewProj_ = savedLVP;
-    geometryShadowSize_=shadowSize_;
+    sunShadow_.lightViewProj_ = savedLVP;
+    geometryShadowSize_=sunShadow_.shadowSize_;
 }
 
 } // namespace aiverse::render

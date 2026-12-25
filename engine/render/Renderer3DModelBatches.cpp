@@ -436,7 +436,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         currentPipe_ = ph;
         // RT reflections replace the reflections of opaque models: the light map's glossy "lit ground along the
         // reflected ray" estimate (dynLight ds) is off for them while a traced scene is published (no double count).
-        if (phase != 0) { lights.bind(5, 9, -1, !(rayTracing_.rtReflectionsFrame_ && phase == 1)); bindTrace(10); bindSceneTextures(11, 12); }
+        if (phase != 0) { lights.bind(5, 9, -1, !(rayTracing_.rtReflectionsFrame_ && phase == 1)); bindTrace(10); sceneCapture_.bindTextures(*this, 11, 12); }
     }
     // Even if the model pipeline is already bound, another pass may have
     // changed the texture/uniform state. Always refresh this opt-in borrow.
@@ -457,7 +457,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if(slabApplied){
         // Phase 2 borrows the current view's immutable opaque snapshot.
         // Refresh both resources and the independent packet for every draw.
-        bindSceneTextures(11,12);
+        sceneCapture_.bindTextures(*this, 11,12);
         dev_->setUniforms(6,&slabParams,sizeof(slabParams));
     }else if(macroApplied>=2){
         if(macroApplied>=3)dev_->setTexture(macro::heightReliefTextureSlot,macroHeightTexture);

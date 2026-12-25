@@ -43,7 +43,7 @@ bool Renderer3D::canSubmitStrataGpuPacket(const ModelItem& strataItem,
     if(packet.spatialBatch){
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
         if(phase!=1||packet.pass!=GpuIndexedPass::MainOpaque||auxiliaryModelPass_||
-           quality_!=ShadowQuality::Off||!packet.selector||!strataItem.model||
+           sunShadow_.quality_!=ShadowQuality::Off||!packet.selector||!strataItem.model||
            packet.allowSpotShadow||packet.allowReflection)return false;
         const uint64_t first=uint64_t(strataItem.model->gpuFirstIndex)+packet.sourceFirstIndex;
         if(first>UINT32_MAX||!packet.selector->ownsSpatialBatchIndirect(*dev_,
@@ -58,18 +58,18 @@ bool Renderer3D::canSubmitStrataGpuPacket(const ModelItem& strataItem,
         !auxiliaryModelPass_ &&
         packet.matchesView(GpuIndexedPass::MainOpaque,
                            viewProj_,sceneW_,sceneH_) &&
-        (quality_==ShadowQuality::Off ||
+        (sunShadow_.quality_==ShadowQuality::Off ||
          strataItem.gpuShadowIndexed.valid());
     const bool correctSun=phase==0 &&
-        !auxiliaryModelPass_ && quality_!=ShadowQuality::Off &&
+        !auxiliaryModelPass_ && sunShadow_.quality_!=ShadowQuality::Off &&
         packet.matchesView(GpuIndexedPass::SunShadow,
-                           lightViewProj_,shadowSize_,shadowSize_) &&
+                           sunShadow_.lightViewProj_,sunShadow_.shadowSize_,sunShadow_.shadowSize_) &&
         strataItem.castShadow &&
         !(strataItem.flags&(kDrawNoCastShadow|kDrawUnlit));
     const bool correctSpot=phase==0 &&
         auxiliaryModelPass_ &&
         packet.matchesView(GpuIndexedPass::SpotShadow,
-            lightViewProj_,geometryShadowSize_,geometryShadowSize_) &&
+            sunShadow_.lightViewProj_,geometryShadowSize_,geometryShadowSize_) &&
         strataItem.castShadow &&
         !(strataItem.flags&(kDrawNoCastShadow|kDrawUnlit));
     const bool correctReflection=phase==1 &&
@@ -415,7 +415,7 @@ bool Renderer3D::strataMetalIcbItemEligible(uint32_t item,const strata::StrataMe
        !dev_->supportsGpuEncodedIcb()||dev_->info().backend!=gfx::Backend::Metal||
        item!=q.item||item>=modelItems_.size()||modelItems_.size()!=q.rosterSize||
        !geometryMainView_||auxiliaryModelPass_||macroReceiverMrtPass_||
-       quality_!=ShadowQuality::Off||lights.reflectionsWanted()||reflectionProbesBound()||
+       sunShadow_.quality_!=ShadowQuality::Off||lights.reflectionsWanted()||reflectionProbesBound()||
        modelEnvironment_.valid()||dynamicGiAtlas_.valid()||modelVirtualTextureResolver_||
        drawCallDebug_||studioDebugMode_||lumaMaterialCapture_||lumaSurfaceCapture_||
        surfaces_.surfaceGBufferRequested_||surfaces_.surfaceGBufferPass_||selectionOutline_.sceneSelectionOutline_||selectionOutline_.selectionMaskPass_||

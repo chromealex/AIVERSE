@@ -111,9 +111,9 @@ void Renderer3D::renderModels(int phase) {
         const bool blended = alphaBlended(it.mat->alpha) || it.tint.w < 0.99f || transparentItem(it.flags);
         bool visible = it.inView, shadow = it.inShadow;
         // The far sun cascade widens submit-time caster culling: each sun pass re-culls to its own map.
-        if ((auxiliaryModelPass_ || (phase == 0 && farRenderThisFrame_)) && it.rigid && modelCullingEnabled_) {
+        if ((auxiliaryModelPass_ || (phase == 0 && sunShadow_.farRenderThisFrame_)) && it.rigid && modelCullingEnabled_) {
             visible = modelBoxVisible(viewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax);
-            shadow = it.castShadow && modelBoxVisible(lightViewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax);
+            shadow = it.castShadow && modelBoxVisible(sunShadow_.lightViewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax);
         }
         // Receiver passes (Luma material / surface): models outside the producer's bounded light
         // volume can receive no light from it; the kernel finds no receiver there and writes none.
@@ -136,14 +136,14 @@ void Renderer3D::renderModels(int phase) {
         if (shadow && farShadowPass_) {   // far cascade: casters under ~3 far texels add cost, not shadow
             const float3 e = it.prim->boundsMax - it.prim->boundsMin;
             const float scale = length(float3{it.world.m[0], it.world.m[1], it.world.m[2]});
-            if (length(e) * scale < farShadowTexelWorld_ * 3.0f) shadow = false;
+            if (length(e) * scale < sunShadow_.farShadowTexelWorld_ * 3.0f) shadow = false;
         }
         bool take = phase == 0 ? shadow : phase == 3 ? visible && it.outline.w > 0 : phase == 4 ? visible && transparentItem(it.flags) :
                     visible && (phase == 2) == blended;
         if (phase != 0 && it.tint.w <= 0.f) take = false;
         if (it.shadowRole == (phase == 0 ? 1 : 2)) take = false;   // batched parts cast through their shadow batch
         if(take&&phase==0&&!it.mat->shaderGraph&&it.joints<0&&!it.baked&&it.morph<0&&!it.vertexOverride.valid())
-            take=geometryBoxVisible(lightViewProj_*it.world,it.prim->boundsMin,it.prim->boundsMax);
+            take=geometryBoxVisible(sunShadow_.lightViewProj_*it.world,it.prim->boundsMin,it.prim->boundsMax);
         // Reflection has its own view, never consume main-view occlusion there.
         if (phase == 1 && !geometryMainView_) take = it.shadowRole != 2 && !blended && (it.vertexOverride.valid() || it.mat->shaderGraph || geometryBoxVisible(viewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax));
         // Reflection size cull (game.json "lod.reflectionCullPixels"): the
@@ -1578,7 +1578,7 @@ void Renderer3D::drawGeometryBatch(const uint32_t* items, uint32_t count, int ph
     if (!eligible) { drawModelBatch(items,count,phase); return; }
     const auto& clusters = it.model->geometry->primitives[it.geometryPrimitive];
     if (clusters.empty() || clusters.size() > 8192 || geometryStats_.clustersTested + clusters.size() > 16384) { drawModelBatch(items,count,phase); return; }
-    const mat4 clip = (shadow?lightViewProj_:viewProj_) * it.world;
+    const mat4 clip = (shadow?sunShadow_.lightViewProj_:viewProj_) * it.world;
     const auto first = it.firstIndex, indices = it.indexCount;
     auto& runs=geometryRuns_;runs.clear();
     uint32_t culled = 0, reduced = 0;

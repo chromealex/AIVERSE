@@ -38,7 +38,7 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
             (water_.mobileBlendPipe_.valid() && mobileSingleCompare() ? water_.mobileBlendPipe_ : litBlendPipe_));
         boundBlendPipe=blendPipe;
         dev_->setPipeline(blendPipe);
-        uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures();
+        uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); sceneCapture_.bindTraceTextures(*this);
         if(dual)lights.bindNereidSecondaryReflection(7);
         any = true;
     };
@@ -72,8 +72,8 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
             // U1 is extended only for this draw. Preserve the existing
             // optics textures, current range and all per-water parameters.
             sunVsmColourPass_=true;
-            const auto seed=ssrFrameSeed_;
-            uploadFrameUniforms(false);ssrFrameSeed_=seed;
+            const auto seed=sceneCapture_.ssrFrameSeed_;
+            uploadFrameUniforms(false);sceneCapture_.ssrFrameSeed_=seed;
             const uint32_t drawCount=count?count:(item.waterIndexCount?item.waterIndexCount:item.mesh->indexCount);
             if(sunVsmColourResourcesCurrent()&&dev_->setPipelineChecked(waterVsmPipe)&&
                bindSunVsmReceiverTextures()&&bindMeshDrawState(item)){
@@ -83,7 +83,7 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
             closeSunVsmColour();
             if(!dev_->gpuHealthy())return;
             dev_->setPipeline(blendPipe);boundBlendPipe=blendPipe;
-            uploadFrameUniforms(false);ssrFrameSeed_=seed;
+            uploadFrameUniforms(false);sceneCapture_.ssrFrameSeed_=seed;
             if(encodedVirtual){
                 ++sunVsmLightingStats_.waterDraws;++drawCalls_;
                 profile_.cameraMeshTriangles+=uint64_t(drawCount)/3;

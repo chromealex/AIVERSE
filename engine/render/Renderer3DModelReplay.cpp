@@ -58,8 +58,8 @@ bool Renderer3D::bindMarkupOpaqueModel(const macro::SelectedOpaqueCommand& comma
         uint8_t(macro::TileModelPass::NativeCentre),command.macroMode)||applied!=command.macroMode){
         currentPipe_={};lastItem_=nullptr;return false;
     }
-    const auto seed=ssrFrameSeed_;
-    uploadFrameUniforms(false);ssrFrameSeed_=seed;bindShadowMap(0);
+    const auto seed=sceneCapture_.ssrFrameSeed_;
+    uploadFrameUniforms(false);sceneCapture_.ssrFrameSeed_=seed;bindShadowMap(0);
     currentPipe_={};lastItem_=nullptr;
     return dev_->gpuHealthy();
 }
@@ -166,8 +166,8 @@ bool Renderer3D::bindMacroTileModel(const macro::TileReplayContext& ctx,
     if(!drawModelBatch(&slot,1,1,false,false,false,&applied,&u,uint8_t(pass),mode,nullptr,source)||
        applied!=mode){currentPipe_={};lastItem_=nullptr;return false;}
     if(source)++macroSurfaceRayBudget_.stats.replayBinds;
-    const auto seed=ssrFrameSeed_;
-    uploadFrameUniforms(false);ssrFrameSeed_=seed;
+    const auto seed=sceneCapture_.ssrFrameSeed_;
+    uploadFrameUniforms(false);sceneCapture_.ssrFrameSeed_=seed;
     bindShadowMap(0);
     currentPipe_={};lastItem_=nullptr;
     return dev_->gpuHealthy();
@@ -644,11 +644,11 @@ bool Renderer3D::renderMacroReceiverMrt(const gfx::PassDesc& mainPass,int w,int 
     // No earlier native opaque fragments exist: the caller certified an
     // empty ordinary mesh/custom/overlay inventory and a fresh clear.
     // Reuse the already cleared native attachments; only metadata clears.
-    const auto seed=ssrFrameSeed_;
+    const auto seed=sceneCapture_.ssrFrameSeed_;
     auto restoreFrame=[&]{
         // Main pass already consumed one temporal seed. Encoder rebind
         // must not advance or change the original shading sequence.
-        ssrFrameSeed_=seed-1;uploadFrameUniforms(false);ssrFrameSeed_=seed;
+        sceneCapture_.ssrFrameSeed_=seed-1;uploadFrameUniforms(false);sceneCapture_.ssrFrameSeed_=seed;
         bindShadowMap(0);
     };
     dev_->endPass();
@@ -830,8 +830,8 @@ void Renderer3D::replayMacroTemporalReceivers(PostProcess& post,const gfx::PassD
                         uint8_t(macro::TileModelPass::NativeCentre),cmd.macroMode,nullptr,cmd.surfaceRaySource)||
                         applied!=cmd.macroMode)return false;
                 if(cmd.surfaceRay)++macroSurfaceRayBudget_.stats.temporalReceiverBinds;
-                const auto seed=ssrFrameSeed_;
-                uploadFrameUniforms(false);ssrFrameSeed_=seed;
+                const auto seed=sceneCapture_.ssrFrameSeed_;
+                uploadFrameUniforms(false);sceneCapture_.ssrFrameSeed_=seed;
                 bindShadowMap(0);
                 return dev_->gpuHealthy();
             });

@@ -161,15 +161,15 @@ void ReflectionProbePass::bakePending(Renderer3D& r, PostProcess* post) {
     }
 
     // Everything the main view set up for this frame is restored after the bake.
-    const mat4 savedVP = r.viewProj_, savedInv = r.invViewProj_, savedLight = r.lightViewProj_;
+    const mat4 savedVP = r.viewProj_, savedInv = r.invViewProj_, savedLight = r.sunShadow_.lightViewProj();
     const float3 savedCam = r.camPos_, savedFwd = r.camFwd_;
-    const float savedTexel = r.shadowTexelWorld_, savedExtent = r.shadowExtent_;
+    const float savedTexel = r.sunShadow_.shadowTexelWorld(), savedExtent = r.sunShadow_.shadowExtent();
     const auto savedBounds = r.shadowBoundsState();
-    const bool savedSsr = r.ssrThisFrame_, savedAux = r.auxiliaryModelPass_, savedMain = r.geometryMainView_;
+    const bool savedSsr = r.sceneCapture_.ssrThisFrame(), savedAux = r.auxiliaryModelPass_, savedMain = r.geometryMainView_;
     const bool savedMirror = r.planarMirrorPass_, savedDebug = r.drawCallDebug_, savedProfiling = r.profiling_;
     const int savedW = r.sceneW_, savedH = r.sceneH_;
     probeBakePass_ = true;
-    r.ssrThisFrame_ = false; r.auxiliaryModelPass_ = true; r.geometryMainView_ = false;
+    r.sceneCapture_.setSsrThisFrame(false); r.auxiliaryModelPass_ = true; r.geometryMainView_ = false;
     r.planarMirrorPass_ = true;   // no small-part / submerged culls of the water reflection
     r.drawCallDebug_ = false; r.profiling_ = false;
     int budget = probeBakeBudget_ > 0 ? probeBakeBudget_ : n;
@@ -181,11 +181,11 @@ void ReflectionProbePass::bakePending(Renderer3D& r, PostProcess* post) {
         ++probeStats_.bakedThisFrame; ++probeStats_.bakes; --budget;
     }
     probeBakePass_ = false;
-    r.viewProj_ = savedVP; r.invViewProj_ = savedInv; r.lightViewProj_ = savedLight;
+    r.viewProj_ = savedVP; r.invViewProj_ = savedInv; r.sunShadow_.setLightViewProj(savedLight);
     r.camPos_ = savedCam; r.camFwd_ = savedFwd;
-    r.shadowTexelWorld_ = savedTexel; r.shadowExtent_ = savedExtent;
+    r.sunShadow_.setShadowTexelWorld(savedTexel); r.sunShadow_.setShadowExtent(savedExtent);
     r.restoreShadowBounds(savedBounds);
-    r.ssrThisFrame_ = savedSsr; r.auxiliaryModelPass_ = savedAux; r.geometryMainView_ = savedMain;
+    r.sceneCapture_.setSsrThisFrame(savedSsr); r.auxiliaryModelPass_ = savedAux; r.geometryMainView_ = savedMain;
     r.planarMirrorPass_ = savedMirror; r.drawCallDebug_ = savedDebug; r.profiling_ = savedProfiling;
     r.sceneW_ = savedW; r.sceneH_ = savedH;
     r.currentPipe_ = {};
@@ -215,16 +215,16 @@ void ReflectionProbePass::bakeOne(Renderer3D& r, size_t index) {
     };
 
     // Sun shadow fitted to the probe box (the main view's map may not cover this room).
-    if (r.quality_ != ShadowQuality::Off && r.shadowMap_.valid()) {
+    if (r.sunShadow_.quality() != ShadowQuality::Off && r.sunShadow_.shadowMap().valid()) {
         r.setShadowBounds(probe.boxMin - float3{1, 1, 1}, probe.boxMax + float3{1, 1, 1});
-        r.computeShadowMatrix(r.cam_, 1.f);
+        r.sunShadow_.fit(r, r.cam_, 1.f);
         gfx::PassDesc sp;
-        sp.depthTarget = r.shadowMap_;
+        sp.depthTarget = r.sunShadow_.shadowMap();
         sp.clearColorEnabled = false;
         sp.clearDepthEnabled = true;
         sp.requireLinkedPrograms = true; // baked once: a draw skipped for a building program would stay missing
         r.dev_->beginPass(sp);
-        r.dev_->setViewport({0, 0, r.shadowSize_, r.shadowSize_});
+        r.dev_->setViewport({0, 0, r.sunShadow_.shadowSize(), r.sunShadow_.shadowSize()});
         r.dev_->setPipeline(r.shadowPipe_);
         r.uploadFrameUniforms(true);
         for (const auto& it : r.items_) {
@@ -273,7 +273,7 @@ void ReflectionProbePass::bakeOne(Renderer3D& r, size_t index) {
         r.uploadFrameUniforms(false);
         r.bindShadowMap(0);
         r.lights.bind(2, 1, 2);
-        r.bindTraceTextures();
+        r.sceneCapture_.bindTraceTextures(r);
         r.dev_->setTexture(6, r.white_);
         for (const auto& it : r.items_) if (it.color.w >= 0.99f && !(it.flags & kDrawWaterSurface)) drawItem(it);
         r.currentPipe_ = {};
@@ -283,7 +283,7 @@ void ReflectionProbePass::bakeOne(Renderer3D& r, size_t index) {
             if (it.color.w >= 0.99f || (it.flags & kDrawWaterSurface)) continue;
             if (!blendedItems) {
                 r.dev_->setPipeline(r.litBlendPipe_); r.uploadFrameUniforms(false); r.bindShadowMap(0);
-                r.lights.bind(2, 1, 2); r.bindTraceTextures(); r.dev_->setTexture(6, r.white_); blendedItems = true;
+                r.lights.bind(2, 1, 2); r.sceneCapture_.bindTraceTextures(r); r.dev_->setTexture(6, r.white_); blendedItems = true;
             }
             drawItem(it);
         }

@@ -45,8 +45,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Model shader bindings and GPU culling remain on the legacy path.
     section("scene.prepare");
     if(sunVsmFeedbackEpoch_ && !sunVsmBorrowRequested_&&!sunVsmAudienceChanged_&&sunVsmAudience_.unrestricted()&&
-       sunVsmAudience_.layers==visibilityMask_&&geometryMainView_ && (hasShadowBounds_||sunVsmSourceBounds_.set) &&
-       quality_==ShadowQuality::High && post && post->active() &&
+       sunVsmAudience_.layers==visibilityMask_&&geometryMainView_ && (sunShadow_.hasShadowBounds_||sunVsmSourceBounds_.set) &&
+       sunShadow_.quality_==ShadowQuality::High && post && post->active() &&
        dev_->supportsPersistentDepthAtlas()) {
         if(!sunVsmReceiverFeedback_) {
             sunVsmReceiverFeedback_=std::make_shared<SunShadowReceiverFeedback>();
@@ -111,9 +111,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // the frame has a traced scene (water SSR keeps running).
     // ---- shadow pass
     section("shadow.sun");
-    renderSunShadowMap();   // Renderer3DShadows.cpp
+    sunShadow_.render(*this);   // Renderer3DShadows.cpp
     section("shadow.sunFar");
-    renderFarSunShadow();
+    sunShadow_.renderFar(*this);
     if(sunVsmCasterPages_){
         section("shadow.vsmPages");
         renderSunVsmCasterPages();
@@ -160,13 +160,13 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     post_ = post && post->active() ? post : nullptr;
     // One recipe for both reflection paths: an authored PRISMA screenSpaceReflections effect also sets
     // the ray of the forward (water/model) SSR; otherwise setScreenReflections() applies.
-    ssrFrameDistance_ = ssrDistance_; ssrFrameThickness_ = ssrThickness_; ssrFrameSteps_ = ssrSteps_;
+    sceneCapture_.ssrFrameDistance_ = sceneCapture_.ssrDistance_; sceneCapture_.ssrFrameThickness_ = sceneCapture_.ssrThickness_; sceneCapture_.ssrFrameSteps_ = sceneCapture_.ssrSteps_;
     if (float distance = 0.f, thickness = 0.f; post_) {
         int steps = 0;
         if (post_->screenReflectionRay(distance, thickness, steps)) {
-            if (std::isfinite(distance) && distance > 0.f) ssrFrameDistance_ = std::min(distance, 1000.f);
-            if (std::isfinite(thickness) && thickness > 0.f) ssrFrameThickness_ = std::min(thickness, 20.f);
-            if (steps > 0) ssrFrameSteps_ = std::clamp(steps, 4, 64);
+            if (std::isfinite(distance) && distance > 0.f) sceneCapture_.ssrFrameDistance_ = std::min(distance, 1000.f);
+            if (std::isfinite(thickness) && thickness > 0.f) sceneCapture_.ssrFrameThickness_ = std::min(thickness, 20.f);
+            if (steps > 0) sceneCapture_.ssrFrameSteps_ = std::clamp(steps, 4, 64);
         }
     }
     postOut_ = screenPass;

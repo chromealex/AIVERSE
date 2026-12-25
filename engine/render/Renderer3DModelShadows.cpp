@@ -24,8 +24,8 @@ using namespace model_detail;
 
 
 bool Renderer3D::sunCasterVisible(const mat4& world, float3 mn, float3 mx) const {
-    return modelBoxVisible(lightViewProj_ * world, mn, mx) ||
-           (farRenderThisFrame_ && modelBoxVisible(farLightViewProj_ * world, mn, mx));
+    return modelBoxVisible(sunShadow_.lightViewProj_ * world, mn, mx) ||
+           (sunShadow_.farRenderThisFrame_ && modelBoxVisible(sunShadow_.farLightViewProj_ * world, mn, mx));
 }
 
 void Renderer3D::captureSunVsmModel(const ModelDraw& d,const strata::PortableSource* portable) {

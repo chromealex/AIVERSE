@@ -77,6 +77,8 @@
 #include "RenderDeviceLifetime.h"
 #include "GpuProgramRetirement.h"
 #include "WindRigShader.h"
+#include "Renderer3DTrace.h"
+#include "Renderer3DSunShadow.h"
 #include "Renderer3DWater.h"
 #include "Renderer3DMotion.h"
 #include "Renderer3DRayTracing.h"
@@ -163,40 +165,23 @@ public:
         return programRetirement_?programRetirement_->orphanBatches():0;
     }
     // Optional fixed scene bounds for interior/model viewers; clear to use unit ground fitting.
-    void setShadowBounds(float3 lo, float3 hi) { shadowBoundsMin_=lo; shadowBoundsMax_=hi; hasShadowBounds_=true; }
-    void clearShadowBounds() { hasShadowBounds_=false; }
+    void setShadowBounds(float3 lo, float3 hi) { sunShadow_.shadowBoundsMin_=lo; sunShadow_.shadowBoundsMax_=hi; sunShadow_.hasShadowBounds_=true; }
+    void clearShadowBounds() { sunShadow_.hasShadowBounds_=false; }
     // Optional small-world directional-shadow projection. Defaults retain
     // the historic large-world margin and receiver bias. No shader ABI change.
     // maxFilterTexels > 0 caps the sun PCF/PCSS radius (search and filter) at that many map texels.
     // A centimetre-scale local map has sub-millimetre texels: the world-unit shadowSoftness then
     // spans hundreds of texels, and its fixed tap disk prints offset copies of each blade shadow
     // (blocky chevrons and dark wedges). 0 keeps the world-unit radius.
-    bool setShadowPrecision(float lateralMetres,float nearMetres,float farMetres,float biasTexels,float maxFilterTexels=0.f) {
-        if(!std::isfinite(lateralMetres)||!std::isfinite(nearMetres)||!std::isfinite(farMetres)||
-           !std::isfinite(biasTexels)||!std::isfinite(maxFilterTexels)||lateralMetres<.01f||lateralMetres>100.f||
-           nearMetres<.01f||nearMetres>100.f||farMetres<.01f||farMetres>100.f||
-           biasTexels<.1f||biasTexels>4.f||(maxFilterTexels!=0.f&&(maxFilterTexels<1.5f||maxFilterTexels>64.f)))return false;
-        shadowLateralPadding_=lateralMetres;shadowNearPadding_=nearMetres;
-        shadowFarPadding_=farMetres;shadowNormalBiasTexels_=biasTexels;shadowMaxFilterTexels_=maxFilterTexels;return true;
-    }
+    bool setShadowPrecision(float lateralMetres,float nearMetres,float farMetres,float biasTexels,float maxFilterTexels=0.f) { return sunShadow_.setPrecision(lateralMetres, nearMetres, farMetres, biasTexels, maxFilterTexels); }
     // Conventional directional map only. Keep the legacy precision setter's
     // 100-unit guard. A distant caster may need a much longer depth interval
     // without increasing lateral texel size or rescaling the entire scene.
-    bool setSunShadowFit(const SunShadowFit& fit) {
-        if (!SunShadowFit::validBox(fit.lo,fit.hi) ||
-            !fit.validDepth() ||
-            !setShadowPrecision(fit.padding,std::min(fit.sunward,100.f),fit.behind,
-                                fit.normalBias,fit.filterTexels)) return false;
-        shadowNearPadding_=fit.sunward;
-        setShadowBounds(fit.lo,fit.hi);
-        return true;
-    }
-    float shadowWorldTexelMetres()const noexcept{return shadowTexelWorld_;}
-    // Scoped capture override: one shared light frustum for every face of a
-    // cubemap (or any view set) so shadows meet at the face seams.
-    struct ShadowBoundsState { bool set=false; float3 lo{}, hi{}; };
-    ShadowBoundsState shadowBoundsState() const { return {hasShadowBounds_, shadowBoundsMin_, shadowBoundsMax_}; }
-    void restoreShadowBounds(const ShadowBoundsState& s) { shadowBoundsMin_=s.lo; shadowBoundsMax_=s.hi; hasShadowBounds_=s.set; }
+    bool setSunShadowFit(const SunShadowFit& fit) { return sunShadow_.setFit(*this, fit); }
+    float shadowWorldTexelMetres()const noexcept{return sunShadow_.shadowTexelWorld_;}
+    using ShadowBoundsState = SunShadowMapPass::ShadowBoundsState;
+    ShadowBoundsState shadowBoundsState() const { return {sunShadow_.hasShadowBounds_, sunShadow_.shadowBoundsMin_, sunShadow_.shadowBoundsMax_}; }
+    void restoreShadowBounds(const ShadowBoundsState& s) { sunShadow_.shadowBoundsMin_=s.lo; sunShadow_.shadowBoundsMax_=s.hi; sunShadow_.hasShadowBounds_=s.set; }
     // Opt-in diagnostic reference only. Request after beginScene, for a
     // primary view with explicit scene shadow bounds and resolved PRISMA depth.
     // The host's nonzero epoch distinguishes scene replacement. Does not
@@ -339,7 +324,7 @@ public:
     const SunVsmLightingStats& sunVsmLightingStats()const{return sunVsmLightingStats_;}
     void setShadowQuality(ShadowQuality q);
     // Desktop/benchmark override of the High-tier map size (2048 default). Low/Medium keep their sizes.
-    int shadowMapSize() const { return shadowSize_; }
+    int shadowMapSize() const { return sunShadow_.shadowSize_; }
     // Diagnostic-only asynchronous sun shadow DEPTH readback on backends
     // supporting gfx::Device::readDepthTextureAsync. Call after render()
     // and after the main colour pass is ended; never waits on the GPU.
@@ -354,43 +339,43 @@ public:
     // Call after render() and closing its main pass; the callback is async.
     bool requestPlanarReflectionColorReadback(gfx::Device::ColorReadFn callback) const;
     bool setShadowMapSize(int size) {
-        highShadowSize_=size;
-        setShadowQuality(quality_);
+        sunShadow_.highShadowSize_=size;
+        setShadowQuality(sunShadow_.quality_);
         // A failed allocation keeps the previous shadow texture alive;
         // report that the requested High resolution was not published.
-        return quality_!=ShadowQuality::High ||
-               (shadowMap_.valid() && shadowSize_==size);
+        return sunShadow_.quality_!=ShadowQuality::High ||
+               (sunShadow_.shadowMap_.valid() && sunShadow_.shadowSize_==size);
     }
     // Far sun shadow cascade: a second orthographic depth map of radius farRadius (metres) centred
     // ahead of the eye. Model and lit-mesh shaders read it where the main map does not reach, so
     // forests, buildings and slopes keep cast shadows out to farRadius. 0 = off (default). Needs
     // kSunFarShadowSlot + 1 fragment texture slots (Metal, Vulkan); elsewhere it stays off.
     // Returns false when the device cannot hold it or the depth target could not be created.
-    bool setSunShadowCascade(float farRadius, int size = 4096);
-    float sunShadowCascadeRadius() const { return farShadowRadius_; }
+    bool setSunShadowCascade(float farRadius, int size = 4096) { return sunShadow_.setCascade(*this, farRadius, size); }
+    float sunShadowCascadeRadius() const { return sunShadow_.farShadowRadius_; }
     // True between beginScene and the end of the frame when the far map is fitted this frame.
-    bool sunShadowCascadeActive() const { return farShadowActive_; }
-    const mat4& farLightViewProj() const { return farLightViewProj_; }
-    int farShadowMapSize() const { return farShadowSize_; }
+    bool sunShadowCascadeActive() const { return sunShadow_.farShadowActive_; }
+    const mat4& farLightViewProj() const { return sunShadow_.farLightViewProj_; }
+    int farShadowMapSize() const { return sunShadow_.farShadowSize_; }
     // Re-render the far map every N frames (1 = every frame). Between renders the shaders keep
     // reading the last map with the matrix it was drawn with; a sun direction change re-renders
     // at once. Far casters move little on screen, so 2..4 hides most of the pass cost.
-    void setSunShadowCascadeRefresh(int frames) { farRefreshFrames_ = std::clamp(frames, 1, 16); }
-    int sunShadowCascadeRefresh() const { return farRefreshFrames_; }
+    void setSunShadowCascadeRefresh(int frames) { sunShadow_.farRefreshFrames_ = std::clamp(frames, 1, 16); }
+    int sunShadowCascadeRefresh() const { return sunShadow_.farRefreshFrames_; }
     static constexpr int kSunFarShadowSlot = 24;
-    ShadowQuality shadowQuality() const { return quality_; }
+    ShadowQuality shadowQuality() const { return sunShadow_.quality_; }
     // Mobile GPUs: Medium / High filter the sun shadow with a fixed 8 / 12-tap disk instead of the
     // 64 / 128-tap stable disk (4 fetches each); the blocker search stays. Set by touch-device hosts.
-    void setMobileShadowFilter(bool on) { mobileShadowFilter_ = on; }
+    void setMobileShadowFilter(bool on) { sunShadow_.mobileShadowFilter_ = on; }
     // GL hosts that set gfx::Device::setGlslPrelude("#define AIVERSE_HW_SHADOW ...") before init:
     // the lit shaders read the shadow map through a compare sampler (Shaders.h). Call before init.
-    void setHardwareShadowCompare(bool on) { hwShadowCompare_ = on; }
-    bool hardwareShadowCompare() const { return hwShadowCompare_; }
+    void setHardwareShadowCompare(bool on) { sunShadow_.hwShadowCompare_ = on; }
+    bool hardwareShadowCompare() const { return sunShadow_.hwShadowCompare_; }
     // The sun shadow map for the lit shaders' slot (a compare view with hardwareShadowCompare).
-    void bindShadowMap(int slot);
-    bool mobileShadowFilter() const { return mobileShadowFilter_; }
+    void bindShadowMap(int slot) { sunShadow_.bind(*this, slot); }
+    bool mobileShadowFilter() const { return sunShadow_.mobileShadowFilter_; }
     // Recheck at encoding time. A prepared view can outlive its lighting settings.
-    bool mobileSingleCompare() const;
+    bool mobileSingleCompare() const { return sunShadow_.mobileSingleCompare(*this); }
     // GLSL backends whose mobile shader path (single shadow compare, NEREID mobile water program) applies:
     // GLES3, and Vulkan on a mobile GPU family (GpuTier.h isMobileGpu). Vulkan on the Galaxy A05s ran the
     // desktop path (4-tap manual shadow filter, terrain shadow march) at a quarter of the GLES frame rate.
@@ -418,7 +403,7 @@ public:
     // AIVERSE_UNIT_SHADOWS=1 keeps them casting.
     bool blobUnitShadows() const {
         static const bool keep = [] { const char* e = std::getenv("AIVERSE_UNIT_SHADOWS"); return e && *e == '1'; }();
-        return mobileShadowFilter_ && quality_ == ShadowQuality::Low && !keep;
+        return sunShadow_.mobileShadowFilter_ && sunShadow_.quality_ == ShadowQuality::Low && !keep;
     }
     static ShadowQuality defaultQualityFor(const gfx::Device& dev, bool mobile);
 
@@ -1012,10 +997,10 @@ public:
     // beginScene and render, asks this frame's main view to capture its opaque pass (the same capture NEREID water
     // uses). Inside drawCustom callbacks of that frame, opaqueCaptureColor() is that colour target (same size as
     // the main pass); an invalid handle when the capture could not be taken (draw without refraction then).
-    void requestOpaqueCapture() { customCaptureDemand_ = true; }
-    gfx::TextureHandle opaqueCaptureColor() const { return customCaptureTaken_ ? sceneColor_ : gfx::TextureHandle{}; }
+    void requestOpaqueCapture() { sceneCapture_.customCaptureDemand_ = true; }
+    gfx::TextureHandle opaqueCaptureColor() const { return sceneCapture_.customCaptureTaken_ ? sceneCapture_.sceneColor_ : gfx::TextureHandle{}; }
     // Depth of the same capture, 0..1 as the main pass keeps it; valid together with the colour.
-    gfx::TextureHandle opaqueCaptureDepth() const { return customCaptureTaken_ ? sceneDepth_ : gfx::TextureHandle{}; }
+    gfx::TextureHandle opaqueCaptureDepth() const { return sceneCapture_.customCaptureTaken_ ? sceneCapture_.sceneDepth_ : gfx::TextureHandle{}; }
     // Inside a custom draw: bind what the lit shaders share (U1 frame, U2 + tex1 point lights, tex0
     // shadow map), so custom lit shaders built on AIVERSE_*_SHADOW / AIVERSE_*_LIGHTS get the same lighting.
     void bindLitFrame();
@@ -1393,27 +1378,23 @@ public:
         uint32_t receiverAttempted=0,receiverFailed=0;
     };
     const CustomAuxiliaryStats& customAuxiliaryStats()const noexcept{return customAuxiliaryStats_;}
-    const mat4& lightViewProj() const { return lightViewProj_; }
+    const mat4& lightViewProj() const { return sunShadow_.lightViewProj_; }
     const Camera3D& camera() const { return cam_; }
     float4 actorReveal{}; // world-space actor centre + aperture radius, zero disables
 
     // Traced lighting ("trace" tier, Renderer3DTrace.cpp): sun rays marched over the terrain height
     // field (long soft shadows of cliffs and mountains, every lit shader) and screen-space
     // reflections on water. On by default with High shadows; AIVERSE_TRACE=off|on overrides.
-    void setTraceEnabled(bool on) { traceWanted_ = on; }
+    void setTraceEnabled(bool on) { sceneCapture_.traceWanted_ = on; }
     void setModelReflectionsEnabled(bool on) { modelReflections_ = on; }
     // Ray of those screen-space reflections (water and glossy models, Shaders.h AIVERSE_*_SSR): length
     // and thickness behind a surface in world units, screen steps 4..64. While the frame's PRISMA
     // settings hold a "screenSpaceReflections" effect, its maxDistance/thickness/steps win (one
     // recipe for both paths). Invalid values are ignored.
-    void setScreenReflections(float maxDistance, float thickness, int steps) {
-        if (std::isfinite(maxDistance) && maxDistance > 0.f) ssrDistance_ = std::min(maxDistance, 1000.f);
-        if (std::isfinite(thickness) && thickness > 0.f) ssrThickness_ = std::min(thickness, 20.f);
-        if (steps > 0) ssrSteps_ = std::clamp(steps, 4, 64);
-    }
-    float screenReflectionDistance() const { return ssrDistance_; }
-    float screenReflectionThickness() const { return ssrThickness_; }
-    int screenReflectionSteps() const { return ssrSteps_; }
+    void setScreenReflections(float maxDistance, float thickness, int steps) { sceneCapture_.setScreenReflections(maxDistance, thickness, steps); }
+    float screenReflectionDistance() const { return sceneCapture_.ssrDistance_; }
+    float screenReflectionThickness() const { return sceneCapture_.ssrThickness_; }
+    int screenReflectionSteps() const { return sceneCapture_.ssrSteps_; }
     // Forward model SSR this frame: enabled and not replaced by the RT reflections of the post chain.
     bool modelReflections() const { return modelReflections_ && !rayTracing_.rtReflectionsFrame_; }
     // ---- Shared surface G-buffer (SurfaceGBuffer.h, rt/materials stage 3). Requested by this flag
@@ -1435,16 +1416,16 @@ public:
     // RT reflections (RtReflections.h): what the last render() published to the post chain.
     const RtFrameResources* rayTracingFrame() const { return rayTracing_.rtFrame_.get(); }
     const rt::RtSceneTables* rayTracingTables() const { return rayTracing_.rtTables_.get(); }
-    bool traceEnabled() const { return traceWanted_; }
+    bool traceEnabled() const { return sceneCapture_.traceWanted_; }
     bool traceActive() const;                              // this frame: wanted, High shadows, height field bound
     static bool defaultTraceFor(const gfx::Device& dev, bool mobile);
-    void setHeightField(const HeightField& hf) { heightField_ = hf; }   // the terrain renderer owns the texture
-    const HeightField& heightField() const { return heightField_; }
+    void setHeightField(const HeightField& hf) { sceneCapture_.heightField_ = hf; }   // the terrain renderer owns the texture
+    const HeightField& heightField() const { return sceneCapture_.heightField_; }
     // Inside a custom lit draw (terrain): bind the height field for AIVERSE_*_TRACE_AT(slot).
     void bindTrace(int textureSlot);
-    bool ssrActive() const { return ssrThisFrame_; }       // the scene targets are bound this frame (water SSR)
-    const NereidWaveLodDecision& nereidCaptureDecision() const { return captureDecision_; }
-    const NereidCaptureTransferStats& nereidCaptureTransferStats() const { return captureTransferStats_; }
+    bool ssrActive() const { return sceneCapture_.ssrThisFrame_; }       // the scene targets are bound this frame (water SSR)
+    const NereidWaveLodDecision& nereidCaptureDecision() const { return sceneCapture_.captureDecision_; }
+    const NereidCaptureTransferStats& nereidCaptureTransferStats() const { return sceneCapture_.captureTransferStats_; }
     const NereidRippleAtlasStats& nereidRippleAtlasStats()const{return water_.rippleAtlasStats_;}
     bool nereidRippleSelectionRequested()const{return water_.rippleSelectionShader_&&water_.rippleAtlasPipe_.valid();}
     // Optional measured host load for the current view. Set after beginScene;
@@ -1460,10 +1441,10 @@ public:
     bool nereidDualReflectionWarm()const{return water_.nereidDualReflectionWarm_;}
     // Soft resident-cache budget, applied on the next successful capture.
     // Zero retains only the current full-size pair; retired GPU memory is separate.
-    void setSceneCaptureCacheBudget(uint64_t bytes) { sceneCaptureCacheBudget_=bytes; }
+    void setSceneCaptureCacheBudget(uint64_t bytes) { sceneCapture_.sceneCaptureCacheBudget_=bytes; }
     // Independent diagnostic switches permit transfer-only or demand-only A/B.
-    void setNereidCaptureTransferDisabled(bool off) { captureTransferDisabled_=off; }
-    void setNereidCaptureDemandDisabled(bool off) { captureDemandDisabled_=off; }
+    void setNereidCaptureTransferDisabled(bool off) { sceneCapture_.captureTransferDisabled_=off; }
+    void setNereidCaptureDemandDisabled(bool off) { sceneCapture_.captureDemandDisabled_=off; }
     // Diagnostic only: retain water capture demand, skip only translucent NEREID
     // mesh draws in the main view. Never enable for a gameplay or visual capture.
     void setNereidCaptureOnlyDiagnostic(bool on) { water_.nereidCaptureOnlyDiagnostic_=on; }
@@ -2216,13 +2197,11 @@ private:
     void renderReflection();        // water planar reflection (Renderer3DReflect.cpp, lighting agent)
     void renderSpotShadow();        // depth of the casters seen from the main spot light (same file)
     bool reflectionProbesBound() const { return (probes_.reflectionProbesEnabled_ && probes_.probeAtlas_.valid() && probes_.probeStats_.baked > 0) || warmProbeVariant_; }
-    void computeShadowMatrix(const Camera3D& cam, float aspect);
-    void computeFarShadowMatrix(const Camera3D& cam);
-    void renderSunShadowMap();   // Renderer3DShadows.cpp: the sun shadow map pass of render()
-    void renderFarSunShadow();
     // GeometryScene alone can separate one complete original caster
     // source from its camera-selected portable raster submissions.
     friend class GeometryScene;
+    friend class SunShadowMapPass;
+    friend class SceneCapturePass;
     friend class SurfaceOutputPass;
     friend class OpaqueAoGeometry;
     friend class RayTracingPass;
@@ -2267,13 +2246,6 @@ private:
     // Sun caster culling: the main map or, when active, the far cascade sees the box.
     bool sunCasterVisible(const mat4& world, float3 mn, float3 mx) const;
     void uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot=nullptr);
-    // trace tier (Renderer3DTrace.cpp)
-    bool initTrace();
-    void shutdownTrace();
-    bool beginSceneCapture(int w, int h);   // SSR: opens the opaque pass into the scene targets
-    void endSceneCapture(const gfx::PassDesc& mainPass, int w, int h,bool nativeTransfer=false);
-    void bindSceneTextures(int colorSlot, int depthSlot);   // after the capture: the scene targets, else placeholders
-    void bindTraceTextures();                                // lit pipeline: tex3 height, tex4/tex5 scene
 
     void checkGpuDevice(const gfx::Device& dev) const {
         if(gpuDeviceLease_.device() && !gpuDeviceLease_.validFor(dev))
@@ -2296,7 +2268,7 @@ private:
     bool macroTileMeshAttempted_=false;
     gfx::PipelineHandle litPipe_, litBlendPipe_, shadowPipe_, linePipe_, triPipe_;
     gfx::BufferHandle lineVB_, triVB_;
-    gfx::TextureHandle shadowMap_;
+    SunShadowMapPass sunShadow_;   // Renderer3DSunShadow.h
     SelectionOutlinePass selectionOutline_;   // Renderer3DSelection.h
     SkyDomePass skyDome_;   // Renderer3DSkyDome.h
     // Depth-only replay of heavy opaque foliage (two-sided / subsurface) before the colour
@@ -2350,32 +2322,6 @@ private:
     std::array<gfx::ShaderHandle,6> sunVsmLitShader_{};
     std::array<gfx::PipelineHandle,6> sunVsmLitPipe_{};
     SunVsmLightingStats sunVsmLightingStats_{};
-    int shadowSize_ = 0;
-    int highShadowSize_ = 2048;
-    float shadowTexelWorld_ = 0.05f;   // world size of one shadow-map texel
-    float shadowExtent_ = 50.0f;       // world size covered by the shadow map
-    gfx::TextureHandle farShadowMap_;   // far sun cascade (setSunShadowCascade), slot kSunFarShadowSlot
-    int farShadowSize_ = 0;
-    float farShadowRadius_ = 0.0f, farShadowTexelWorld_ = 1.0f, farShadowDepthRange_ = 1.0f;
-    bool farShadowActive_ = false, farRenderThisFrame_ = false, farSampleValid_ = false;
-    int farRefreshFrames_ = 1, farFramesSince_ = 0;
-    mat4 farLightViewProj_;   // fitted this frame (caster culling, the next far render)
-    mat4 farSampleViewProj_;  // the matrix the far map was last rendered with (what the shaders read)
-    float farSampleTexel_ = 1.0f, farSampleDepthRange_ = 1.0f;
-    float3 farSampleSunDir_{};
-    float shadowLateralPadding_=2.f,shadowNearPadding_=40.f,shadowFarPadding_=10.f;
-    float shadowNormalBiasTexels_=1.5f;
-    float shadowMaxFilterTexels_=0.f;   // setShadowPrecision: 0 = world-unit radius only
-    bool hasShadowBounds_ = false;
-    float3 shadowBoundsMin_{}, shadowBoundsMax_{};
-    ShadowQuality quality_ = ShadowQuality::Medium;
-    // WebGL and WebGPU pay the same stable-disk cost on desktop browsers.
-    // Keep an explicit host override via setMobileShadowFilter(false).
-    bool mobileShadowFilter_ = kMobileShadowFilterDefault;
-    bool hwShadowCompare_ = false;
-    gfx::TextureViewHandle shadowCompareView_{};
-    uint32_t shadowCompareViewFor_ = 0;
-    gfx::SamplerHandle shadowCompareSampler_{};
     std::vector<DrawItem> items_;
     std::deque<Mesh> meshSnapshots_;
     std::vector<ColorVertex> lines_, tris_;
@@ -2432,7 +2378,7 @@ private:
     FeedbackDeformedModelDraw feedbackDeformedModelDraw_;
     ModelVirtualTextureResolver modelVirtualTextureResolver_;
     Camera3D cam_;
-    mat4 viewProj_, lightViewProj_;
+    mat4 viewProj_;
     float3 camPos_;
     uint32_t drawCalls_ = 0;
     bool drawCallDebug_ = false;
@@ -2445,39 +2391,18 @@ private:
     gfx::PassDesc postOut_;
     gfx::TextureHandle resolvedDepthSource_;
     SceneDepthConsumer sceneDepthConsumer_;
-
-    // trace tier
-    bool traceWanted_ = true;
-    bool ssrThisFrame_ = false;
+    SceneCapturePass sceneCapture_;   // Renderer3DTrace.h
     ReflectionProbePass probes_;   // Renderer3DProbes.h
     PlanarMirrorPass mirrors_;   // Renderer3DMirror.h
     bool planarMirrorPass_ = false;
     gfx::TextureHandle modelEnvironment_{};
     float modelEnvironmentRotation_=0.f,modelEnvironmentIntensity_=1.f;
     bool modelReflections_ = false; // opt-in opaque PBR SSR; High trace + HDR only
-    float ssrDistance_ = 48.f, ssrThickness_ = 0.6f;   // screen-space reflection ray (setScreenReflections)
-    int ssrSteps_ = 32;
-    float ssrFrameDistance_ = 48.f, ssrFrameThickness_ = 0.6f;   // this frame (PRISMA effect or the above)
-    int ssrFrameSteps_ = 32;
-    uint32_t ssrFrameSeed_ = 0;   // per-frame SSR ray-offset seed (temporal colour resolve only)
     bool hdrFrame_ = false;
-    HeightField heightField_;
-    struct SceneTarget { int w = 0, h = 0; bool hdr = false; gfx::TextureHandle color, depth; uint64_t lastUse = 0; };
-    std::vector<SceneTarget> sceneTargets_;   // keyed by size and HDR, shared by sequential views
-    uint64_t sceneCaptureCacheBudget_=kSceneCaptureCacheBudget;
-    NereidWaveLodDecision captureDecision_{};
-    NereidCaptureTransferStats captureTransferStats_{};
-    bool captureTransferDisabled_=false,captureDemandDisabled_=false;
-    gfx::TextureHandle sceneColor_, sceneDepth_;   // this frame's capture
-    bool customCaptureDemand_ = false, customCaptureTaken_ = false;   // requestOpaqueCapture / opaqueCaptureColor
-    gfx::TextureHandle dummyDepth_, dummyHeight_;
+    using SceneTarget = SceneCapturePass::SceneTarget;
     double graphEpoch_ = -1;
     float graphTime_ = 0;
     float presentationTime_ = -1;
-    uint64_t traceFrame_ = 0;
-    gfx::ShaderHandle blitShader_;
-    gfx::PipelineHandle blitPipe_;
-    gfx::BufferHandle blitVB_;
     mat4 invViewProj_;
     float3 camFwd_;
 

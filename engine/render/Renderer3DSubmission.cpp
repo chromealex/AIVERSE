@@ -732,15 +732,15 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     camPos_ = cam.eye();
     camFwd_ = normalize(cam.target - camPos_);
     cam_ = cam;
-    ssrThisFrame_ = false;
-    captureTransferStats_={};
+    sceneCapture_.ssrThisFrame_ = false;
+    sceneCapture_.captureTransferStats_={};
     macroSlabCaptureReady_=false;macroSlabDraws_=0;
     water_.reflectionPlaneValid_ = false;
     water_.reflectionPlaneY_ = 0.f;
     aoGeometry_.opaqueAoGeometryProvider_={};aoGeometry_.opaqueAoGpuGeometryProvider_={};
     aoGeometry_.reset();aoGeometry_.automaticAoCaptureAllowed_=true;
     items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); custom_.clear(); sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0; customOpaque_.clear(); customShadow_.clear(); customFeedback_.clear();
-    customCaptureDemand_=customCaptureTaken_=false;
+    sceneCapture_.customCaptureDemand_=sceneCapture_.customCaptureTaken_=false;
     customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
     motion_.motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene
@@ -792,9 +792,9 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     materialItemIds_.clear();
     geometryStats_ = {}; profile_ = {}; geometryMainView_ = true;
     Camera shadowCamera = cam; shadowCamera.jitter = {};
-    computeShadowMatrix(shadowCamera, aspect);
-    computeFarShadowMatrix(shadowCamera);
-    geometryShadowSize_=shadowSize_;
+    sunShadow_.fit(*this, shadowCamera, aspect);
+    sunShadow_.fitFar(*this, shadowCamera);
+    geometryShadowSize_=sunShadow_.shadowSize_;
     lights.begin(cam, aspect);
     // A probe bake this frame needs the models around the probes, not only those the camera sees.
     probes_.probeCaptureKeep_ = false;
@@ -836,7 +836,7 @@ void Renderer3D::discardSceneCpuSubmission() noexcept {
     aoGeometry_.opaqueAoGeometryProvider_={};aoGeometry_.opaqueAoGpuGeometryProvider_={};
     aoGeometry_.reset();
     dynamicGiAtlas_={};
-    heightField_={};
+    sceneCapture_.heightField_={};
     items_.clear(); meshSnapshots_.clear();lines_.clear();tris_.clear();
     custom_.clear();sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0;customOpaque_.clear();customShadow_.clear();customFeedback_.clear();
     customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
