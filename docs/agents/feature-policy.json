@@ -2488,6 +2488,7 @@
         "engine/xr/XrHaptics.h"
       ]
     },
+    "mac-fixes-520": {"requires": [], "roadmap": {"system": "build", "id": "mac-fixes-520"}, "api_paths": []},
     "web-stack-size": {"requires": [], "roadmap": {"system": "build", "id": "accept-web-stack-size"}, "api_paths": []},
     "gl-program-build-order": {"requires": [], "roadmap": {"system": "render", "id": "accept-gl-program-build-order"}, "api_paths": []},
     "xr-inspectors": {
