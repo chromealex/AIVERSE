@@ -121,6 +121,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("game.map_decode", "game", "engine/game/GameCore.cpp", "", Exempt) \
     X("game.fog_memory", "game", "engine/game/FogMemory.cpp", "", Exempt) \
     X("game.deformation_collision", "game", "engine/game/DeformationCollision.h", "", Exempt) \
+    X("game.shared_match", "game", "engine/game/SharedMatch.cpp", "", Exempt) \
+    X("actor.grid_bodies", "actor", "engine/actor/ActorGridBodies.cpp", "", Exempt) \
+    X("net.authority_commander", "net", "engine/net/authority/Commander.cpp", "", Exempt) \
     X("game.deformation_mesh", "game", "engine/view/game/DeformationMesh.cpp", "", Exempt) \
     X("game.view_follow_target", "game", "engine/view/game/GameView.h", "", Exempt) \
     X("game.collider_gap", "game", "engine/game/ColliderShape.h", "", Exempt) \

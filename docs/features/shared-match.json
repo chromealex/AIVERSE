@@ -29,8 +29,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/shared-match-combat-linux.json",
     "docs/evidence/shared-match-combat-linux.log.txt",
-    "docs/evidence/shared-match-commanders-linux.json",
-    "docs/evidence/shared-match-commanders-linux.log.txt",
+    "docs/evidence/shared-match-clang-linux.json",
+    "docs/evidence/shared-match-clang-linux.log.txt",
     "docs/evidence/shared-match-commanders/character.png",
     "docs/evidence/shared-match-commanders/commander.png",
     "docs/evidence/shared-match-drawing-final-linux.json",
@@ -207,7 +207,7 @@
       "status": "pass",
       "note": "shared_match (combat, collision, saves, rollback, replay, what a player sees, snapshots and prediction, orders over a server) and related host tests on Linux. Other runs are listed in the handoff.",
       "evidence": [
-        "docs/evidence/shared-match-commanders-linux.json",
+        "docs/evidence/shared-match-clang-linux.json",
         "docs/agent-handoffs/shared-match.md"
       ]
     },
@@ -240,6 +240,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/shared-match-commanders-linux.json"
+    "docs/evidence/shared-match-clang-linux.json"
   ]
 }

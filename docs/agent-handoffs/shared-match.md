@@ -160,6 +160,21 @@ would change every project with fog and HDR.
 NOT RUN: Mac quick gate, the full CTest suite, Studio build, Vulkan, float mode, WebAssembly, packet loss with a
 commander, two different machines or systems in one match, traffic and frame time with many units, a web demo.
 
+## After the pull request opened (PR 700)
+
+The first CI run on 7d1b97b8 was red. Caused by this branch and fixed:
+
+- clang, MSVC, Emscripten and the NDK refused `std::vector<HostCharacter>` of an incomplete type in
+  `SystemRegistration.h`; gcc had accepted it. The struct is now defined there. A full clang 18 build with warnings as
+  errors passes, and so do the 27 related CTests in it (`docs/evidence/shared-match-clang-linux.json`).
+- `compute_twin_catalog` was the one failure of 1086 CTests on Linux arm64 gcc: three new files with a GPU exemption were
+  missing from `ComputeTwinCatalog.h`. It passes now.
+- The site feed was stale after the roadmap change.
+
+Not caused by this branch: the module check compiled a stub without `-Wno-misleading-indentation` (fails on main too; the
+line of 34b23fe6 on 5.2.0 is ported), and the package catalog answered 503 to two jobs. Android, web and MSVC builds with the
+fix: NOT RUN locally, left to CI.
+
 ## Limits and next step
 
 1. Voxel players and units do not meet, and the voxel client does not draw the grid: no `gridCharacters` hook there.
