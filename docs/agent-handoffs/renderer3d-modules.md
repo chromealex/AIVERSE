@@ -27,7 +27,7 @@ macOS arm64, Metal, Release, unmodified base in its own worktree.
   too, with the same messages. The same seven tests are skipped. `online_backend` failed once in the parallel run and passed
   twice alone; it passed on the base. `compute_twin_catalog` failed until the catalog named the moved file. The full run
   was made before that last fix; afterwards the failed tests and the parity fixtures were repeated.
-- `docs/evidence/renderer3d-modules-parity-mac.json`: 22 fixture frames identical to the base.
+- 22 fixture frames of `tests/render/renderer3d_split_parity.sh` identical to the base.
 - 52 frames at up to 1920x1080 identical to the base: the museum scene from 17 cameras, the same scene with planar mirrors,
   reflection probes, a river, a far shadow cascade, ray tracing and its reflections, the low and baseline profiles,
   the persistent, static cache, multi-draw, ICB and MACRO switches, and five demos in the game client. The scene is a
@@ -45,7 +45,7 @@ macro (`Renderer3DPipelines.cpp`). Compared with a build of 66fa5fb312 on macOS 
 - The same single target fails to build, `aiverse_demo_anatomy_fps_spas`.
 - `tools/renderbench/renderer_parity.py`: 59 of 61 frames identical. `client-command-controls` and `model-triplanar` differed;
   in 8 more runs of each build both gave the same images as the base, `model-triplanar` with two variants in each build.
-- 22 fixture frames and 11 frames of `verify_nereid_flow.py` identical.
+- 22 fixture frames (`docs/evidence/renderer3d-modules-520-parity-mac.json`) and 11 frames of `verify_nereid_flow.py` identical.
 - CTest, 1219 tests, 7 skipped. `online_backend`, `difficulty_curve_mcp`, `world_persistence_mcp_stdio` and
   `authority_server_handoff` failed in the parallel run on a loaded machine and passed when repeated, on both builds.
 - Not run on this branch: other GPU APIs, the Debug quick run, performance.

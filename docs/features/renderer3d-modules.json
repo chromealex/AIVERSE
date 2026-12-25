@@ -10,8 +10,8 @@
     "docs/agents/feature-policy.json",
     "docs/agents/renderer3d-modules.md",
     "docs/devlog/systems.json",
-    "docs/evidence/renderer3d-modules-parity-mac.json",
-    "docs/evidence/renderer3d-modules-parity-mac.log.txt",
+    "docs/evidence/renderer3d-modules-520-parity-mac.json",
+    "docs/evidence/renderer3d-modules-520-parity-mac.log.txt",
     "docs/features/renderer3d-modules.json",
     "docs/features/renderer3d-selection-pass.json",
     "engine/compute/ComputeTwinCatalog.h",
@@ -165,7 +165,7 @@
       "status": "pass",
       "note": "Metal on macOS arm64 Release was run. Browser and Debug branches passed a syntax check on macOS only. Vulkan, GLES, WebGL and WebGPU: NOT RUN.",
       "evidence": [
-        "docs/evidence/renderer3d-modules-parity-mac.json",
+        "docs/evidence/renderer3d-modules-520-parity-mac.json",
         "docs/agent-handoffs/renderer3d-modules.md"
       ]
     },
@@ -192,7 +192,7 @@
       "status": "pass",
       "note": "Registered Metal fixtures pass and 22 frames match the base byte for byte. The full CTest run and the scene frames are described in the handoff.",
       "evidence": [
-        "docs/evidence/renderer3d-modules-parity-mac.json",
+        "docs/evidence/renderer3d-modules-520-parity-mac.json",
         "tests/render/renderer3d_split_parity.sh",
         "docs/agent-handoffs/renderer3d-modules.md"
       ]
@@ -224,6 +224,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/renderer3d-modules-parity-mac.json"
+    "docs/evidence/renderer3d-modules-520-parity-mac.json"
   ]
 }
