@@ -81,11 +81,14 @@
     if (!a || !a.href || a.hasAttribute('data-standalone') || a.closest('.demo-modal')) return null;
     var u = safeUrl(a.href);
     if (!u || !DEMO.test(u.pathname)) return null;
-    if (u.origin !== location.origin && u.origin !== 'https://chromealex.github.io') return null;
-    // Official demo links are stored as absolute Pages URLs. Resolve them against
-    // this deployed site's asset root, including local previews and localized pages.
-    if (siteRoot && u.origin === 'https://chromealex.github.io' && u.pathname.indexOf('/AIVERSE/demos/') === 0) {
-      var local = new URL(u.pathname.slice('/AIVERSE/'.length), siteRoot);
+    var oldSite = u.origin === 'https://chromealex.github.io';
+    if (u.origin !== location.origin && u.origin !== 'https://nemi.software' && !oldSite) return null;
+    // Official demo links are stored as absolute site URLs, older ones with the former
+    // chromealex.github.io/AIVERSE/ address. Resolve them against this deployed site's
+    // asset root, including local previews and localized pages.
+    var base = oldSite ? '/AIVERSE/' : u.origin === 'https://nemi.software' ? '/' : null;
+    if (siteRoot && base && u.pathname.indexOf(base + 'demos/') === 0) {
+      var local = new URL(u.pathname.slice(base.length), siteRoot);
       local.search = u.search; local.hash = u.hash; u = local;
     }
     // Keep launch arguments; explicit index.html also works on local static servers.
@@ -152,8 +155,8 @@
     frame = null;
     // Do not call getContext on a canvas that may not have initialized yet.
     // Emscripten records the actual existing GL context in Module.ctx.
-    // Both published AIVERSE sites are same-origin. For another origin,
-    // removal still works; never attempt to access its resources.
+    // The package viewer is on another origin (chromealex.github.io): removal
+    // still works there, but its resources are never accessed.
     try {
       var gl = old.contentWindow.Module && old.contentWindow.Module.ctx;
       if (gl && gl.canvas && gl.canvas.ownerDocument === old.contentDocument &&
