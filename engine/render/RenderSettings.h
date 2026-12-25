@@ -52,4 +52,11 @@ enum class ShadowQuality { Off, Low, Medium, High };
 enum class MaterialQuality { Low, Medium, High };
 enum class BakedQuality { Off, Low, High };
 
+// Browser builds start with the single-compare sun shadow filter (Renderer3D::setMobileShadowFilter).
+#ifdef __EMSCRIPTEN__
+inline constexpr bool kMobileShadowFilterDefault = true;
+#else
+inline constexpr bool kMobileShadowFilterDefault = false;
+#endif
+
 } // namespace aiverse::render

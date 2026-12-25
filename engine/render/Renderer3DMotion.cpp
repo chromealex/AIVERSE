@@ -37,7 +37,7 @@ Renderer3D::MotionRetirementStats ObjectMotionPass::retirementStats(const Render
     return stats; // lower bound when RHI cannot describe an allocation
 }
 
-void ObjectMotionPass::queueTexture(Renderer3D& r, 
+void ObjectMotionPass::queueTexture(Renderer3D& r,
     gfx::TextureHandle& texture, uint64_t lastSubmittedFence) {
     if (!texture.valid()) return;
     // Prefer a token from the live backend's own CURRENT GPU submission.
@@ -52,7 +52,7 @@ void ObjectMotionPass::queueTexture(Renderer3D& r,
     texture = {};
 }
 
-void ObjectMotionPass::retireView(Renderer3D& r, 
+void ObjectMotionPass::retireView(Renderer3D& r,
     uint64_t viewId, uint64_t lastSubmittedFence) {
     auto it = objectMotionViews_.find(viewId);
     if (it == objectMotionViews_.end()) return;
@@ -65,7 +65,7 @@ void ObjectMotionPass::retireView(Renderer3D& r,
     if (objectMotionStats_.viewId == viewId) objectMotionStats_ = {};
 }
 
-size_t ObjectMotionPass::retireUnregisteredViews(Renderer3D& r, 
+size_t ObjectMotionPass::retireUnregisteredViews(Renderer3D& r,
     const std::vector<uint64_t>& liveViewIds) {
     // Explicit per-host roster; do not infer view liveness from dimensions
     // or a CPU frame timestamp. Copy IDs before erasing map entries.
@@ -82,7 +82,7 @@ size_t ObjectMotionPass::retireUnregisteredViews(Renderer3D& r,
     return orphanIds.size();
 }
 
-size_t ObjectMotionPass::collectCompleted(Renderer3D& r, 
+size_t ObjectMotionPass::collectCompleted(Renderer3D& r,
     uint64_t completedGpuFence) {
     if (!r.dev_ || !completedGpuFence) return 0;
     // completedGpuFence MUST come from an actual signaled backend fence.

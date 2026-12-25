@@ -2371,11 +2371,7 @@ private:
     ShadowQuality quality_ = ShadowQuality::Medium;
     // WebGL and WebGPU pay the same stable-disk cost on desktop browsers.
     // Keep an explicit host override via setMobileShadowFilter(false).
-#ifdef __EMSCRIPTEN__
-    bool mobileShadowFilter_ = true;
-#else
-    bool mobileShadowFilter_ = false;
-#endif
+    bool mobileShadowFilter_ = kMobileShadowFilterDefault;
     bool hwShadowCompare_ = false;
     gfx::TextureViewHandle shadowCompareView_{};
     uint32_t shadowCompareViewFor_ = 0;

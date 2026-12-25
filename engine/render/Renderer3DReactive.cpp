@@ -14,7 +14,7 @@ namespace aiverse::render {
 // Current-pose coverage is independent of previous transforms and RGBA16F
 // velocity support. In particular, it must still run after a camera cut,
 // initial frame, or viewport resize, provided the scene depth is readable.
-void ObjectMotionPass::renderReactiveMask(Renderer3D& r, 
+void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
     PostProcess& post, ObjectMotionHistory& history,
     gfx::TextureHandle sceneDepth, int w, int h) {
     if (!r.dev_ || !sceneDepth.valid()) return;
