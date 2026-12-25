@@ -19,10 +19,13 @@ void GameGroundCover::init(gfx::Device& dev, const GroundCoverConfig& cfg, rende
     kindModels_.assign(cfg_.kinds.size(), {});
     for (size_t k = 0; k < cfg_.kinds.size(); ++k)
         for (const auto& path : cfg_.kinds[k].models) {
+            if (cfg_.kinds[k].pictured()) break;            // GamePictureStones owns those
             const int m = modelIndex(path, cfg_.kinds[k].castShadow);
             if (m >= 0) kindModels_[k].push_back(m);
         }
     perLayer_.assign(cfg_.kinds.size(), {});
+    stones_.init(dev, cfg_, read_);
+    for (const auto& w : stones_.warnings()) warnings_.push_back(w);
 }
 
 int GameGroundCover::modelIndex(const std::string& path, bool shadow) {
@@ -45,21 +48,25 @@ int GameGroundCover::modelIndex(const std::string& path, bool shadow) {
     return models_.back().model ? int(models_.size() - 1) : -1;
 }
 
-void GameGroundCover::setLayers(const std::vector<std::string>& layerIds) {
-    perLayer_.assign(cfg_.kinds.size(), std::vector<float>(layerIds.size(), 0.f));
+void GameGroundCover::setLayers(const std::vector<GamePictureStones::Layer>& layers) {
+    perLayer_.assign(cfg_.kinds.size(), std::vector<float>(layers.size(), 0.f));
     for (size_t k = 0; k < cfg_.kinds.size(); ++k)
         for (size_t i = 0; i < cfg_.kinds[k].layerIds.size(); ++i) {
-            const auto it = std::find(layerIds.begin(), layerIds.end(), cfg_.kinds[k].layerIds[i]);
-            if (it == layerIds.end()) { warnings_.push_back("terrain.groundCover: kind '" + cfg_.kinds[k].id + "': no terrain layer '" + cfg_.kinds[k].layerIds[i] + "'"); continue; }
-            perLayer_[k][size_t(it - layerIds.begin())] = cfg_.kinds[k].perCell[i];
+            const auto it = std::find_if(layers.begin(), layers.end(), [&](const auto& l) { return l.id == cfg_.kinds[k].layerIds[i]; });
+            if (it == layers.end()) { warnings_.push_back("terrain.groundCover: kind '" + cfg_.kinds[k].id + "': no terrain layer '" + cfg_.kinds[k].layerIds[i] + "'"); continue; }
+            perLayer_[k][size_t(it - layers.begin())] = cfg_.kinds[k].perCell[i];
         }
+    const size_t known = stones_.warnings().size();
+    stones_.setLayers(layers);
+    warnings_.insert(warnings_.end(), stones_.warnings().begin() + std::ptrdiff_t(known), stones_.warnings().end());
     chunks_.clear();
 }
 
-void GameGroundCover::setMap(int w, int h) { w_ = w; h_ = h; chunks_.clear(); }
+void GameGroundCover::setMap(int w, int h) { w_ = w; h_ = h; chunks_.clear(); stones_.setMap(w, h); }
 
 void GameGroundCover::shutdown(gfx::Device& dev) {
     chunks_.clear();
+    stones_.shutdown(dev);
     for (auto& m : models_) if (m.model) retirement_.retireModel(dev, m.model);
     models_.clear();
     kindModels_.clear();
@@ -91,10 +98,11 @@ void GameGroundCover::build(Chunk& c, int ix, int iz, const CellQuery& cell, con
         }
 }
 
-void GameGroundCover::draw(render::Renderer3D& r, float fx, float fz, const CellQuery& cell, const HeightQuery& height) {
+void GameGroundCover::draw(render::Renderer3D& r, float fx, float fz, const CellQuery& cell, const HeightQuery& height, bool stochastic) {
     drawn_ = 0;
     if (!active() || w_ <= 0 || h_ <= 0 || perLayer_.empty()) return;
     ++frame_;
+    stones_.draw(r, [&](int cx, int cz) { const Cell c = cell(cx, cz); return GamePictureStones::Ground{c.layer, c.slope, c.water}; }, height, stochastic);
     // The draw radius follows the material tier that the QualityGovernor steps down on slow devices,
     // so ground cover shrinks before the frame rate drops (High = authored radius).
     const render::MaterialQuality mq = r.materialQuality();
@@ -134,6 +142,6 @@ void GameGroundCover::draw(render::Renderer3D& r, float fx, float fz, const Cell
             it = frame_ - it->second.lastUsed > 120 ? chunks_.erase(it) : std::next(it);
 }
 
-size_t GameGroundCover::instances() const { return drawn_; }
+size_t GameGroundCover::instances() const { return drawn_ + stones_.instances(); }
 
 } // namespace aiverse::game

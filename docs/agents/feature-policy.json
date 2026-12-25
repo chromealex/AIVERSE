@@ -1548,6 +1548,19 @@
         "engine/render/PhysicalSky.h"
       ]
     },
+    "terrain-picture-stones": {
+      "requires": [
+        "sediment-stochastic-tiling"
+      ],
+      "roadmap": {
+        "system": "terraweave",
+        "id": "terrain-picture-stones"
+      },
+      "api_paths": [
+        "engine/render/PictureStones.h",
+        "engine/view/game/GamePictureStones.h"
+      ]
+    },
     "sediment-stochastic-tiling": {
       "requires": [],
       "roadmap": {

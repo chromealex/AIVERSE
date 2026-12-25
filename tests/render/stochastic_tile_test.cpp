@@ -157,6 +157,16 @@ int main(){
     check(gameGl.find("terrainSplatAlbedo(tex5,0,")!=std::string::npos&&gameGl.find("terrainSplatNormal(tex12,3,")!=std::string::npos&&
           gameMsl.find("terrainSplatAlbedo(tex5,s5,0,u.pbr.z,")!=std::string::npos&&gameMsl.find("terrainSplatNormal(tex12,s12,3,u.pbr.z,")!=std::string::npos,
           "game terrain splat layers use the shared kernel (GLSL and MSL)");
+    // A slope drawn in a turned patch leans the same way in the world. The game terrain reads green against v
+    // (n = T x - B y, B along v), so its normal takes the turn of the lookup and not the turn back.
+    for(uint32_t turn=0;turn<4;++turn) {
+        const double a=.3,b=.7;                                        // height a u + b v in the picture
+        const auto slope=render::stochasticTileTurn(a,b,(4u-turn)&3u);  // in the world
+        const auto xy=render::stochasticTileTurn(-a,b,turn);           // the map stores (-a,+b), green up
+        check(std::abs(xy[0]+slope[0])<1e-12&&std::abs(-xy[1]+slope[1])<1e-12,"turned normal of the game terrain");
+    }
+    check(gameGl.find("tn.xy=avStochasticTurn(tn.xy,c.turn[i])")!=std::string::npos&&gameMsl.find("tn.xy=avStochasticTurn(tn.xy,c.turn[i])")!=std::string::npos&&
+          gameGl.find("return normalize(T * tn.x - B * tn.y + n * tn.z)")!=std::string::npos,"game terrain turns its normals for green against v");
     std::printf("%s (%d failed)\n",failures?"FAIL":"PASS",failures);
     return failures?1:0;
 }
