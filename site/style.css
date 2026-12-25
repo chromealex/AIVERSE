@@ -1,4 +1,4 @@
-/* AIVERSE site — visual language: paper, ink, diamond (see the design canvas). */
+/* Nemi Engine site — visual language: paper, ink, diamond (see the design canvas). */
 :root {
   --paper: #F3EFE8; --paper-2: #EAE4DA; --card: #FBF9F5; --line: #D6CEC2;
   --ink: #141210; --ink-2: #1E1A17; --ink-line: #2E2925; --ink-line-2: #3A342E;
@@ -20,7 +20,6 @@
   --glass: linear-gradient(110deg, rgba(35,31,28,.94), rgba(25,23,21,.85));
   --glass-line: rgba(233,195,164,.16); --glint: rgba(255,255,255,.04);
 }
-[data-theme="dark"] .top .wordmark { content: url("brand/wordmark-light.svg"); }
 [data-theme="dark"] .st-done { background: #243D2D; color: var(--ok); }
 [data-theme="dark"] .nn-done .nn-title::before { color: var(--ok); }
 [data-theme="dark"] .ln:hover { background: var(--card); }
@@ -65,7 +64,14 @@ h1, h2, h3 { margin: 0; }
 }
 .top nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 14px 32px; }
 .brand { display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; }
-.brand .wordmark { height: auto; flex: none; }
+@font-face {
+  font-family: "AIVERSE Display";
+  src: url("brand/fonts/aiverse_core-black.woff2") format("woff2");
+  font-weight: 900;
+  font-display: swap;
+}
+.wordmark, .atrium h1 { font: 900 16px/1.1 "AIVERSE Display", var(--display); white-space: nowrap; letter-spacing: -.025em; }
+.brand .wordmark { flex: none; }
 .menu { display: flex; flex-wrap: wrap; gap: 0 18px; flex: 1 1 0; min-width: 0; justify-content: center; font-weight: 500; font-size: 15px; }
 .menu a { color: var(--text); text-decoration: none; padding: 10px 0; }
 .menu a[aria-current="page"] { border-bottom: 2px solid var(--text); }
@@ -906,8 +912,7 @@ html.demo-open, html.demo-open body { overflow: hidden; }
 .atrium-copy { margin: auto 0; padding: 80px 0; }
 .atrium-label, .atrium-footer small { display: block; font: 500 13px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--accent); }
 .atrium-label span { margin: 0 9px; }
-.atrium h1 { width: min(53vw, 760px); margin: 28px 0; }
-.atrium h1 img { width: 100%; height: auto; }
+.atrium h1 { margin: 28px 0; font-size: min(6.7vw, 96px); }
 .atrium p { max-width: 490px; font-size: clamp(19px, 1.6vw, 25px); line-height: 1.4; margin: 0 0 32px; text-wrap: pretty; }
 .atrium .btn-line-light { background: #12110f70; }
 .atrium-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 0 34px; border-top: 1px solid #ffffff50; }
@@ -918,7 +923,7 @@ html.demo-open, html.demo-open body { overflow: hidden; }
 @media(max-width: 700px) {
   .atrium-inner { min-height: calc(100svh - 116px); }
   .atrium-copy { padding: 64px 0 42px; }
-  .atrium h1 { width: 100%; }
+  .atrium h1 { font-size: 10.5vw; }
   .atrium-label, .atrium-footer small { font-size: 11px; }
   .atrium .actions { gap: 10px; }
   .atrium .btn { font-size: 15px; padding: 13px 16px; }
@@ -930,7 +935,7 @@ html.demo-open, html.demo-open body { overflow: hidden; }
   .top nav { gap: 4px 8px; padding: 9px 16px; }
   .top-tools { gap: 6px; }
   .top .brand { gap: 6px; }
-  .top .brand .wordmark { width: 105px; }
+  .top .brand .wordmark { font-size: 13px; }
   .top .btn-sm { padding: 10px 12px; }
   .top .lang-menu > summary { padding: 8px 10px; }
   .atrium-inner { min-height: calc(100svh - 110px); }
@@ -949,6 +954,7 @@ html.demo-open, html.demo-open body { overflow: hidden; }
 .identity small { font: 13px var(--mono); white-space: nowrap; }
 .identity-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin: 40px 0; }
 .identity-grid > div { display: grid; grid-template-rows: auto 1fr auto; padding: clamp(20px, 3vw, 40px); border-radius: 18px; }
+.identity-grid .wordmark { place-self: center; margin: 44px 0; font-size: clamp(24px, 6vw, 80px); }
 .identity-grid img { height: auto; align-self: center; justify-self: center; margin: 44px 0; }
 .identity-grid > div > div { display: flex; flex-wrap: wrap; gap: 12px 24px; }
 .identity-grid a { color: inherit; font: 14px var(--mono); text-underline-offset: 5px; }
@@ -964,7 +970,7 @@ html.demo-open, html.demo-open body { overflow: hidden; }
 .font-controls button { font: 500 13px var(--mono); color: var(--on-ink); background: none; border: 1px solid var(--ink-line-2); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
 .font-controls button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--ink); }
 .font-specimen p { margin: 0 0 18px; font-size: clamp(18px, 2.2vw, 28px); line-height: 1.25; overflow-wrap: anywhere; }
-.font-specimen .font-logo { font-size: clamp(48px, 8vw, 104px); line-height: 1; font-feature-settings: 'ss01'; letter-spacing: -.01em; }
+.font-specimen .font-logo { font-size: clamp(24px, 5vw, 66px); line-height: 1; font-feature-settings: 'ss01'; letter-spacing: -.01em; }
 .font-about p { margin: 0 0 16px; }
 .font-files { list-style: none; margin: 0 0 16px; padding: 0; border-top: 1px solid var(--line); }
 .font-files li { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -985,5 +991,5 @@ html.demo-open, html.demo-open body { overflow: hidden; }
 }
 @media (max-width: 400px) {
   .top .lang-menu > summary svg { display: none; }
-  .top .brand .wordmark { width: clamp(72px, 24vw, 96px); }
+  .top .brand .wordmark { font-size: clamp(10px, 3vw, 12px); }
 }

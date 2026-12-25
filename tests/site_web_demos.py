@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/site'))
-from web_demos import check_portable, portable_loader, copy_web_demos, unversioned_index, versioned_index
+from web_demos import demo_labels, check_portable, portable_loader, copy_web_demos, unversioned_index, versioned_index
 from render import catalog_nav, catalog_systems, core_html, system_entries, Ctx, SITE_LANGS, esc, roadmap_lines, sorted_roadmap
 
 
@@ -33,6 +33,15 @@ class MobileSky(unittest.TestCase):
 
 
 class WebDemoPublication(unittest.TestCase):
+    def test_prebuilt_demo_labels_leave_runtime_and_repo_alone(self):
+        page = (b'<title>AIVERSE ENGINE</title><b>AIVERSE</b>'
+                b'<a href="https://github.com/chromealex/AIVERSE">GitHub</a>'
+                b'<script>AIVERSE.play({});</script>')
+        expected = page.replace(b'AIVERSE ENGINE</title>', b'Nemi Engine</title>').replace(
+            b'<b>AIVERSE</b>', b'<b>Nemi Engine</b>')
+        self.assertEqual(demo_labels(page), expected)
+        self.assertEqual(demo_labels(expected), expected)
+
     def test_theme_before_styles_and_localized_header(self):
         from build import with_theme
         from render import fill_tokens

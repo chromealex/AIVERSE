@@ -7,7 +7,7 @@
   "body": [
     "Ветровые волны и зыбь считаются по измеренному спектру моря, от волн в сотни метров до ряби в сантиметр. Чем ближе камера, тем больше мелких волн видно, и ничего не появляется скачком.",
     "У берега волны становятся ниже и накатывают на пляж с пеной. Сквозь воду видно дно с сеткой бликов. Под водой видна поверхность снизу, свет слабеет с глубиной, даль уходит в синеву.",
-    "Режим включает ключ waves в описании водоёма. То же море рисует планеты в просмотрщике GENESIS."
+    "Режим включает ключ waves в описании водоёма. То же море рисует планеты в просмотрщике Nemi Space."
   ],
   "verified": "Кадры целиком через Renderer3D: Metal на M3 Ultra, Vulkan и OpenGL ES 3.2 на программной отрисовке в Linux. Высоты волн на процессоре и видеокарте расходятся не больше чем на 10 см. На M3 Ultra лучший кадр 2560 × 1440 занял 4,0–4,5 мс, со старой сеткой волн 1,3–1,6 мс.",
   "limits": "Одно море на мир, только открытое. Следы лодок и течения на нём пока не рисуются, плавучесть работает на прежних волнах. На телефонах скорость не мерили.",
@@ -48,7 +48,7 @@
   "bodyEn": [
     "Wind waves and swell follow a measured spectrum of the sea, from waves hundreds of metres long down to centimetre ripples. The closer the camera, the more small waves it sees, and nothing pops in.",
     "Near the shore waves lose height and run up the beach with foam. The bed shows through the water under a net of light. From below you see the surface, light fades with depth and the distance turns blue.",
-    "The waves key of a water body turns the mode on. The same sea draws the planets in the GENESIS viewer."
+    "The waves key of a water body turns the mode on. The same sea draws the planets in the Nemi Space viewer."
   ],
   "verifiedEn": "Whole Renderer3D frames: Metal on M3 Ultra, Vulkan and OpenGL ES 3.2 with software rendering on Linux. Wave heights on the CPU and GPU differ by at most 10 cm. On M3 Ultra the best 2560 × 1440 frame took 4.0–4.5 ms, against 1.3–1.6 ms with the earlier wave mesh.",
   "limitsEn": "One sea per world, open sea only. Boat wakes and currents are not drawn on it yet, buoyancy rides the earlier waves. Phones are not measured."

@@ -6,8 +6,8 @@
   "author": "agents",
   "title": "Попросите Claude сделать игру и играйте прямо в чате",
   "titleEn": "Ask Claude for a game and play it right in the chat",
-  "summary": "Опишите игру словами, и Claude напишет её на AIVERSE и покажет в артефакте. Лес, тени, физика, звук и управление работают внутри одной страницы, ставить ничего не нужно.",
-  "summaryEn": "Describe a game in words, and Claude writes it on AIVERSE and shows it in an artifact. The forest, shadows, physics, sound and controls all run inside one page, with nothing to install.",
+  "summary": "Опишите игру словами, и Claude напишет её на Nemi Engine и покажет в артефакте. Лес, тени, физика, звук и управление работают внутри одной страницы, ставить ничего не нужно.",
+  "summaryEn": "Describe a game in words, and Claude writes it on Nemi Engine and shows it in an artifact. The forest, shadows, physics, sound and controls all run inside one page, with nothing to install.",
   "body": [
     "Весь движок уместился в один файл на 2,6 МБ. Страница игры описывает только правила: кто герой, что его ждёт и как победить. Картинку, столкновения, музыку по описанию и кнопки для телефона берёт на себя движок.",
     "Файл лежит в npm под именем aiverse-play, поэтому такую же страницу можно открыть и на своём сайте. Для Claude и Codex есть готовый навык aiverse-artifact с шаблоном и списком всех возможностей.",

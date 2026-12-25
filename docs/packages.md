@@ -38,7 +38,7 @@ python3 tools/pkg/aiverse_pkg.py create <template-id> ~/Games/New    # new proje
 - **`source`** packages (bake inputs) and other tool data are never copied into projects: tools call
   `aiverse_pkg.package_dir('<id>')` (Python) and get the cached folder, downloading it once.
 - **`template`** packages are whole project folders: `create` copies one and installs the packages
-  its `game.json` lists. `templates` lists them: the official ones (made by the AIVERSE authors, marked
+  its `game.json` lists. `templates` lists them: the official ones (made by the Nemi Engine authors, marked
   `official` in the catalog) by default, every template package with `--all`, filtered by words;
   `--cached` answers from the cache without the network.
 - **Dependencies**: `add` installs the content packages a package depends on first (a model pack
@@ -60,7 +60,7 @@ python3 tools/pkg/aiverse_pkg.py create <template-id> ~/Games/New    # new proje
 
 The engine's sample games are official template packages (`templates/<id>` of AIVERSE-PACKAGES,
 `"official": true`, authors `["AIVERSE"]`), so a template can grow with its own textures, models and
-code without growing the engine. The start screen of AIVERSE Studio lists the official templates first
+code without growing the engine. The start screen of Nemi Engine Studio lists the official templates first
 (it opens from the package cache instantly and refreshes the list from the catalog in the background);
 **More templates from the catalog…** searches every template package, community ones included. A
 project made from a template package is downloaded, checked against its hash and unpacked into the
@@ -94,7 +94,7 @@ a **3D preview** button that opens `viewer/?src=../view/<id>/<version>&lang=ru|e
   (clusters built from the model on first request; *Clusters* colours them). *Wireframe* shows the
   edges of the shown level. The panel lists triangles per level, whether the engine generated the
   LODs, STRATA cluster count and build time, and the model's textures.
-- Every loading state shows the animated AIVERSE mark (the same one as the site, Studio and web
+- Every loading state shows the animated Nemi Engine mark (the same one as the site, Studio and web
   builds; `tools/branding/logo/loader.py` keeps the copies in sync, CTest `branding_loader`).
 
 URL parameters: `src`, `item`, `shape=sphere|cube|cylinder|plane`, `lod=auto|strata|N`, `wire`,

@@ -5,16 +5,16 @@
   "status": "done",
   "branch": "feature/aiv20261203_engine_splash",
   "commit": "f17ea0f21",
-  "title": "Заставка AIVERSE ENGINE",
-  "titleEn": "The AIVERSE ENGINE splash screen",
+  "title": "Заставка Nemi Engine",
+  "titleEn": "The Nemi Engine splash screen",
   "summary": "При запуске игры три части знака сходятся вокруг ромба. Знак смещается влево, освобождая место для названия движка.",
   "summaryEn": "Three blades settle around a diamond, then move left to reveal the engine name.",
   "body": [
-    "Под словом AIVERSE появляется подпись ENGINE. Она помогает отличить заставку движка от титульного экрана игры.",
+    "Название Nemi Engine помогает отличить заставку движка от титульного экрана игры.",
     "В демо можно остановить анимацию в любой момент и посмотреть, как собираются буквы."
   ],
   "bodyEn": [
-    "ENGINE appears below AIVERSE to distinguish the engine credit from the game title.",
+    "The Nemi Engine credit distinguishes the splash screen from the game title.",
     "Drag the slider in the demo to inspect how each letter appears."
   ],
   "verified": "Кадры сняты на Mac с Metal. Демо проверено в Chrome.",
