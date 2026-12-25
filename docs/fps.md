@@ -76,6 +76,32 @@ Client and server require identical content and protocol. The current FPS save v
 (gear and battle royale; versions 3, 6 and 7 still load); earlier experimental FPS saves and older peers
 are rejected. RTS save/protocol versions are unchanged.
 
+## Commanders (a seat played from above on a server)
+
+In a shared match ([game-format.md](game-format.md), "Characters or voxels on a grid map") a player on an authority
+server may give orders to units and buildings instead of walking a character. Allow it with rules
+`"actor": {"commanders": true}` (default false), then:
+
+```sh
+<build>/AiverseGame --project demos/shared-match --listen
+<build>/AiverseGame --project demos/shared-match --module game --connect udp://127.0.0.1:27100
+```
+
+`--map N` picks the map, `--session-token-file FILE` passes an admission token. `aiverse_actor_server` accepts such
+clients too. Each connection takes one seat; the character of a commander's seat stands still.
+
+- `net::authority::Commander` (`engine/net/authority/Commander.h`): the client receives the match state once (reliable,
+  at most 64 MB), then the commands of every tick, and steps the same simulation, so its whole interface works. Orders
+  are not predicted; they show after the round trip and about one snapshot interval.
+- The server sets the player and the tick of an order, refuses character input and system commands, takes at most 16
+  orders per tick and seat and 2000 units per order. The game rules refuse units of another player.
+- Once a second the client confirms its checksum. If it differs, the server sends the state again, at most five times.
+  A client that stays silent for 30 seconds loses its seat.
+- **The commander's client holds the whole match, also what the fog hides**, like every lockstep client. Leave
+  `commanders` off where a changed client must not learn it. Clients that walk a character still get only what they see.
+- Needs the deterministic numeric mode and a desktop build. Not for persistent or streamed worlds. A lost connection is
+  not resumed.
+
 ## Scope
 
 Offline loopback, listen host and dedicated reference server share the authoritative

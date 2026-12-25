@@ -14,7 +14,7 @@ add_library(aiverse_actor STATIC ActorModule.cpp ActorMotor.cpp ActorSystems.cpp
 target_link_libraries(aiverse_actor PUBLIC aiverse_world aiverse_engine AIVERSE::vehicles)   # ECS mechanics live in engine/mechanics
 add_library(AIVERSE::actor ALIAS aiverse_actor)
 
-add_library(aiverse_authority STATIC ../../engine/net/authority/Session.cpp)
+add_library(aiverse_authority STATIC ../../engine/net/authority/Session.cpp ../../engine/net/authority/Commander.cpp)
 target_link_libraries(aiverse_authority PUBLIC aiverse_game aiverse_actor aiverse_net aiverse_content_reader)
 add_library(AIVERSE::authority ALIAS aiverse_authority)
 if(AIVERSE_BUILD_TESTS)
@@ -51,7 +51,7 @@ endif()
 if(TARGET aiverse_client AND AIVERSE_DESKTOP AND NOT AIVERSE_SCENE_CLIENT AND AIVERSE_GAME_WITH_ACTOR_SYSTEMS)
     target_sources(aiverse_client PRIVATE ../../apps/actor/client.cpp)
     target_link_libraries(aiverse_client PRIVATE AIVERSE::libraries)   # apps/actor/client.cpp uses library headers
-    target_compile_definitions(aiverse_client PRIVATE AIVERSE_CLIENT_ACTOR=1)
+    target_compile_definitions(aiverse_client PRIVATE AIVERSE_CLIENT_ACTOR=1 AIVERSE_CLIENT_COMMANDER=1)
     target_link_libraries(aiverse_client PRIVATE aiverse_authority aiverse_render2d aiverse_audio aiverse_fx AIVERSE::MotionWeave AIVERSE::View aiverse_roads_view)
 endif()
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)

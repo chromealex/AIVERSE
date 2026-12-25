@@ -16,7 +16,8 @@
     "weapon": {
       "intervalTicks": 6,
       "reloadTicks": 90
-    }
+    },
+    "commanders": true
   },
   "types": {
     "grunt": {

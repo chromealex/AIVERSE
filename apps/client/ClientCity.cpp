@@ -12,23 +12,37 @@
 
 namespace aiverse::client {
 
-struct GameClient::CityLink {
+namespace {
+class CityMatch final : public RemoteMatch {
+public:
     std::unique_ptr<net::city::Client> client;
     std::unique_ptr<net::city::Mirror> mirror;   // after the client: it goes first
-    bool lost = false;
+    WorldRole role() const override { return WorldRole::Mirror; }
+    uint8_t seat() const override { return client->slot(); }
+    void attach(Simulation& sim) override {   // from now on it shows the server's city
+        mirror = std::make_unique<net::city::Mirror>(sim, *client);
+        if (const char* p = std::getenv("AIVERSE_CITY_PREDICT"); p && *p == '0') mirror->setPrediction(false);
+    }
+    void update(double dt) override {
+        client->poll(net::nowMs());
+        mirror->update(dt);
+    }
+    float alpha() const override { return mirror->alpha(); }
+    bool connected() const override { return client->connected(); }
+    const char* lostNotice() const override { return "Connection to the city is lost"; }
 };
+}
 
 // Before the simulation is set up: the city's seats in the map, the connection, the seat the server gave.
-void GameClient::cityPrepare(Json& rules, Json& map) {
-    city_.reset();
+std::shared_ptr<RemoteMatch> GameClient::joinCity(Json& rules, Json& map) {
     const char* address = std::getenv("AIVERSE_CITY");
-    if (!address || !*address) return;
+    if (!address || !*address) return {};
     const std::string target = address;
     const char* seats = std::getenv("AIVERSE_CITY_SEATS");
     net::city::prepare(rules, map, seats ? std::max(1, std::atoi(seats)) : 1);
     auto conn = net::connectTo(target);
     if (!conn) throw std::runtime_error("AIVERSE_CITY: host:port");
-    auto link = std::make_shared<CityLink>();
+    auto link = std::make_shared<CityMatch>();
     const char* player = std::getenv("AIVERSE_CITY_PLAYER");
     const char* ticket = std::getenv("AIVERSE_CITY_TICKET");
     link->client = std::make_unique<net::city::Client>(std::move(conn), net::city::contentId(rules, map), player ? player : "", ticket ? net::city::fromHex(ticket) : std::vector<uint8_t>{});
@@ -39,25 +53,6 @@ void GameClient::cityPrepare(Json& rules, Json& map) {
         if (std::chrono::steady_clock::now() > until) throw std::runtime_error("city: no answer from " + target);
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    human_ = link->client->slot();
-    city_ = std::move(link);
-}
-
-// After the simulation is set up: from now on it shows the server's city.
-void GameClient::cityAttach() {
-    if (!city_ || !sim_) return;
-    city_->mirror = std::make_unique<net::city::Mirror>(*sim_, *city_->client);
-    if (const char* p = std::getenv("AIVERSE_CITY_PREDICT"); p && *p == '0') city_->mirror->setPrediction(false);
-    bots_.clear();
-}
-
-// One frame instead of Simulation::advance. Returns the interpolation factor for the scene.
-float GameClient::cityFrame(double dt) {
-    if (!city_ || !city_->mirror) return 0;
-    city_->client->poll(net::nowMs());
-    city_->mirror->update(dt);
-    processEvents();   // drain every mirror event batch, even if the latest batch is empty
-    if (!city_->client->connected() && !city_->lost) { city_->lost = true; notice("Connection to the city is lost"); }
-    return city_->mirror->alpha();
+    return link;
 }
 }

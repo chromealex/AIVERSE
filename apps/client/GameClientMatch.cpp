@@ -60,7 +60,7 @@ bool GameClient::seekPlayback(uint32_t tick) {
 }
 
 bool GameClient::writeMatchFile(const std::string& slot, bool replay) {
-    if (!sim_ || netMatch_ || city_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) {
+    if (!sim_ || netMatch_ || remote_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) {
         error_ = "A local match is required";
         return false;
     }
@@ -95,12 +95,12 @@ bool GameClient::writeMatchFile(const std::string& slot, bool replay) {
 
 std::optional<markup::ReproPoint> GameClient::markupReproPoint() {
     // Local authority only, like replay slots: never a network/city/playback session.
-    if (!sim_ || netMatch_ || city_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) return std::nullopt;
+    if (!sim_ || netMatch_ || remote_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) return std::nullopt;
     return markup::reproPoint(*sim_);
 }
 
 std::optional<Replay> GameClient::writeMarkupRepro(const std::filesystem::path& dir, const markup::ReproPoint& at, std::string& error) {
-    if (!sim_ || netMatch_ || city_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) { error = "A local match is required"; return std::nullopt; }
+    if (!sim_ || netMatch_ || remote_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) { error = "A local match is required"; return std::nullopt; }
     const markup::ReproSource source{sim_->module().name(), manifest_.getStr("rules","rules.json"), maps_[mapIndex_].file, matchContentHash_};
     auto replay = markup::reproReplay(*sim_, source, at);
     if (!replay) { error = "Repro unavailable (history no longer reaches the marked frame, size limit or non-logical paths)"; return std::nullopt; }
@@ -116,7 +116,7 @@ std::optional<Replay> GameClient::writeMarkupRepro(const std::filesystem::path& 
 #endif
 
 bool GameClient::openMatchFile(const std::string& slot, bool replay) {
-    if (netMatch_ || city_) { error_ = "Leave the network match first"; return false; }
+    if (netMatch_ || remote_) { error_ = "Leave the network match first"; return false; }
     MatchFile file;
     if (!MatchFiles::read(std::filesystem::path(saveDir())/"matches",slot,replay,file,error_)) return false;
     return startMatchFile(file, replay);
@@ -124,7 +124,7 @@ bool GameClient::openMatchFile(const std::string& slot, bool replay) {
 
 // GPU-TWIN: exempt — local diagnostic launch and MatchFiles I/O.
 bool GameClient::autostartPulseReplay(const std::filesystem::path& path, size_t map) {
-    if (netMatch_ || city_ || sim_ || map >= maps_.size()) return false;
+    if (netMatch_ || remote_ || sim_ || map >= maps_.size()) return false;
     MatchFile file;
     if (!MatchFiles::readLocalReplay(path, std::getenv("AIVERSE_PULSE_REPLAY_SHA256"), file, error_) ||
         !file.replay.playableHere(&error_)) return false;
@@ -193,7 +193,7 @@ void GameClient::startMatchView(const Json& rules, const Json& map, uint8_t slot
 }
 
 bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile* file, bool playback, std::optional<uint8_t> localSeat) {
-    if (idx >= maps_.size() || netMatch_ || (file && city_)) return false;
+    if (idx >= maps_.size() || netMatch_ || (file && remote_)) return false;
     // A new map/game is a camera cut. Retire the old view's private
     // exposure + motion history without releasing shared render sizes.
     prisma_->retireView(3ULL);
@@ -252,11 +252,12 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         }
         Json rules = rulesJson_;
         if (!embedScripts(rules, map, [](const std::string& p, std::string& o) { return platform::readContentFile(p, o); }, &terr)) throw std::runtime_error(terr);
-        if (!file) cityPrepare(rules, map);
+        if (!file) remotePrepare(rules, map, idx);
         // Decide before setup. A city mirror attaches its transport only after setup.
-        cfg.role = playback ? WorldRole::Replay : city_ ? WorldRole::Mirror : WorldRole::Offline;
+        cfg.role = playback ? WorldRole::Replay : remote_ ? remote_->role() : WorldRole::Offline;
         cfg.singleAuthorityPhysics = cfg.role == WorldRole::Offline;
         if (!playback) cfg.tickRate = GameCore::matchTickRate(rules, map);
+        if (remote_ && remote_->seed()) cfg.seed = *remote_->seed();
         auto candidate = std::make_unique<Simulation>(cfg, std::make_unique<GameCore>());
         Hasher content;
         content.str(rules.dump()); content.str(map.dump());
@@ -308,7 +309,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
             candidate->setCommandSink([](Command&&) -> uint32_t { return 0; });
         }
         sim_ = std::move(candidate);
-        if (!city_) { human_ = uint8_t(human); spectator_ = setup.getBool("spectator"); }
+        if (!remote_) { human_ = uint8_t(human); spectator_ = setup.getBool("spectator"); }
         difficulty_ = int(setup.getInt("difficulty",1));
         playback_ = playback ? std::optional<Replay>(file->replay) : std::nullopt;
         playbackKeys_.clear();
@@ -319,14 +320,14 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         mapCamera_ = map["camera"];
         startPlayers_ = startDeck_ = Json(); startRuleSets_.clear();
         hostPaused_ = false; pendingHostSteps_ = 0;
-        if (!file && !city_) for (const auto& seat : sim_->players()) {
+        if (!file && !remote_) for (const auto& seat : sim_->players()) {
             const auto& authored = map["players"][size_t(seat.slot - 1)];
             const auto controller = authored.has("controller") ? seat.controller :
                 (seat.slot == human_ && !spectator_ ? SeatController::Human : SeatController::Computer);
             if (seat.controller != controller) sim_->inject(seatControllerCommand(seat.slot, controller, true));
         }
         attachNoticeEvents(false);
-        cityAttach();
+        remoteAttach();
         horizonFrameTiming_->detach(*dev_);
         if (cavernsVisual_) {
             if(!cavernsVisual_->closeAfterGpuIdle(*dev_))

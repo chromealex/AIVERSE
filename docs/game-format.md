@@ -526,6 +526,7 @@ the voxel world run in the same match: one simulation, one checksum, one save, r
 - Both clients draw both sides of a match with characters (not voxel worlds). `module` in game.json names the default
   one: `actor` is the view from the character, `game` the view from above. `AiverseGame --module actor|game` picks the
   other one for a run. Each client controls its own side: the first one a character, the second one units and buildings.
+  Over a server the second one needs rules `actor.commanders` ([fps.md](fps.md), "Commanders").
 - The view from the character draws terrain, tiles, units, buildings and shots by the same `types.*.view` data as the
   view from above. On a server the player receives units and buildings within the character interest radius that its team
   sees, the nearest 512 at most, and the prediction of its steps knows them. Not drawn there: fog, decorations and particles of the grid.

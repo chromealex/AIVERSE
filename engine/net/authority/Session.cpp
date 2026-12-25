@@ -1,4 +1,6 @@
 #include "Session.h"
+#include "Wire.h"
+#include "engine/net/LockstepMode.h"
 #include "engine/world/ActorPersistentSession.h"
 #include "engine/game/GameCore.h"
 #include "engine/mechanics/VehiclePersistence.h"
@@ -21,11 +23,7 @@ bool parseWorldId(const std::string& text,std::array<uint8_t,16>& out){
     out=staged;return true;
 }
 namespace {
-constexpr uint32_t magic=0x46505331;
-enum class Message:uint8_t { Hello=1,Input=2,Snapshot=3,SnapshotDelta=4,WorldHello=5 };
-Bytes bytes(const std::string& s){return Bytes(s.begin(),s.end());}
-std::string string(const Bytes& b){return std::string(b.begin(),b.end());}
-void header(Archive& a,Message& type) {uint32_t m=magic,v=kProtocol;a(m,v,type);if(m!=magic||v!=kProtocol)a.fail();}
+using namespace wire;
 Bytes inputPacket(actor::Input input){std::string s;Archive a(&s);Message type=Message::Input;header(a,type);a(input);return bytes(s);}
 bool validCharacter(const actor::CharacterSnapshot& a) {
     if(a.weaponIndex>=4||a.bag.size()>24||a.armor<0||a.armor>100||a.money<0||a.money>16000||a.owned>15)return false;
@@ -161,6 +159,8 @@ Server::Server(const Json& rules,const Json& map,uint64_t seed,world::AssetReade
         }
     }
     simulation_.setup(rules,map);
+    // Every command a commander's client must repeat goes through step(). A streamed or persistent world has more state.
+    if(module().config().commanders&&lockstepSupported()&&!persistenceSupported_&&!map["world"].getBool("async"))feed_=std::make_unique<CommandFeed>();
     if(map["world"].getBool("async"))module().setContentReader(std::move(reader));
 }
 Server::~Server()=default;
@@ -288,8 +288,14 @@ void Server::poll(uint64_t now) {
         if(!p.ready&&now+1-p.born>10000)p.conn->close();
         Bytes packet;int count=0;
         while(count++<64&&p.conn->recv(packet)) {
-            if(packet.size()>256){++rejected_;p.conn->close();break;}
+            if(packet.size()>(p.commander?kMaxOrderBytes:256)){++rejected_;p.conn->close();break;}
             auto data=string(packet);Archive a(data);Message type{};header(a,type);
+            if(p.commander){if(!a.ok()||!commanderMessage(p,uint8_t(type),data)){++rejected_;}continue;}
+            if(type==Message::CommanderHello&&!p.ready) {
+                uint64_t id=0;a(id);
+                if(!feed_||!a.ok()||a.remaining()||id!=content_||!startCommander(p)){++rejected_;p.conn->close();break;}
+                continue;
+            }
             if((type==Message::Hello||type==Message::WorldHello)&&!p.ready) {
                 uint64_t id=0;a(id);
                 if(type==Message::WorldHello){
@@ -311,11 +317,13 @@ void Server::poll(uint64_t now) {
         }
     }
     for(auto it=peers_.begin();it!=peers_.end();)if(it->conn->state()==ConnState::Closed) {
-        if(!it->ready){it=peers_.erase(it);continue;}
+        if(!it->ready||it->commander){it=peers_.erase(it);continue;}
         auto actor=module().character(std::as_const(simulation_),it->slot);
         // Release through the same authoritative input path, never leave a disconnected trigger held.
         actor::Input release;release.sequence=actor.lastSequence+1;release.yaw=actor.yaw;release.pitch=actor.pitch;
-        auto c=actor::command(it->slot,release);c.tick=simulation_.tick();simulation_.inject(c);
+        auto c=actor::command(it->slot,release);c.tick=simulation_.tick();
+        if(feed_)released_.push_back(std::move(c));   // executed by step(), so the commanders get it too
+        else simulation_.inject(c);
         it=peers_.erase(it);
     }else ++it;
 }
@@ -344,8 +352,12 @@ bool Server::step() {
     // If Simulation's second readiness check refuses, keep the already
     // staged input batch; never inject a second batch for that same tick.
     if(!awaiting&&!inputsStaged_){
-        for(auto& p:peers_)if(p.ready&&!p.inputs.empty()) {
-            auto c=actor::command(p.slot,p.inputs.front());p.inputs.pop_front();c.tick=simulation_.tick();simulation_.inject(c);
+        const auto give=[&](Command c){c.tick=simulation_.tick();if(feed_)feed_->staged(c);simulation_.inject(std::move(c));};
+        for(auto& c:released_)give(std::move(c));
+        released_.clear();
+        for(auto& p:peers_)if(p.ready&&!p.inputs.empty()){give(actor::command(p.slot,p.inputs.front()));p.inputs.pop_front();}
+        for(auto& p:peers_)if(p.commander)for(size_t n=0;n<kMaxOrdersPerTick&&!p.commander->orders.empty();++n) {
+            give(std::move(p.commander->orders.front()));p.commander->orders.pop_front();
         }
         inputsStaged_=true;
     }
@@ -362,11 +374,49 @@ bool Server::step() {
     }else simulation_.step();
     if(simulation_.tick()==before)return false;
     inputsStaged_=false;
+    if(feed_) {
+        const auto commands=[](const Peer& p){return p.commander!=nullptr;};
+        feed_->executed(simulation_,before,std::any_of(peers_.begin(),peers_.end(),commands));
+        for(auto& p:peers_)if(p.commander&&simulation_.tick()-p.commander->confirmed>kCommanderSilenceSeconds*simulation_.tickRate())p.conn->close();
+    }
     auto& cfg=module().config();
     if(uint64_t(simulation_.tick())*cfg.snapshotRate/cfg.tickRate!=uint64_t(simulation_.tick()-1)*cfg.snapshotRate/cfg.tickRate){
         struct Publication {bool& flag;Publication(bool& f):flag(f){flag=true;}~Publication(){flag=false;}} guard(publishingFinalized_);
         broadcast();
     }
+    return true;
+}
+bool Server::startCommander(Peer& p) {
+    if(!sendMatch(p))return false;
+    p.commander=std::make_unique<CommandFeed::Seat>();
+    p.commander->confirmed=simulation_.tick();
+    p.ready=true;
+    return true;
+}
+bool Server::sendMatch(Peer& p) {
+    const auto messages=CommandFeed::match(simulation_,p.slot,module().config().snapshotRate);
+    for(const auto& m:messages)p.conn->send(m);
+    return !messages.empty();
+}
+// Orders wait here for step(); a confirmation that differs gets the state again.
+bool Server::commanderMessage(Peer& p,uint8_t type,const std::string& data) {
+    CommandFeed::Seat& seat=*p.commander;
+    if(Message(type)==Message::Order) {
+        Command order;
+        if(seat.orders.size()>=kMaxQueuedOrders||!decodeOrder(data,order))return false;
+        order.player=p.slot;
+        order.seq=0x80000000u|++seat.sequence;   // after the character input of the same seat and tick
+        seat.orders.push_back(std::move(order));
+        return true;
+    }
+    if(Message(type)!=Message::Confirm)return false;
+    const std::string body=data.substr(kHeaderBytes);
+    Archive a(body);uint32_t tick=0;uint64_t checksum=0;a(tick,checksum);
+    if(!a.ok()||a.remaining()||tick>simulation_.tick()||tick<=seat.confirmed)return false;
+    seat.confirmed=tick;
+    if(feed_->confirm(tick,checksum)!=CommandFeed::Verdict::Differs)return true;
+    if(++seat.restarts>5||!sendMatch(p))p.conn->close();
+    else seat.confirmed=simulation_.tick();
     return true;
 }
 void Server::broadcast() {
@@ -376,7 +426,8 @@ void Server::broadcast() {
     const auto projectiles=module().projectiles(simulation_);const auto loot=module().loot(simulation_);const auto vehicles=module().vehicles(simulation_);
     for(const auto& a:actors)index.add({a.slot,actor::actorBounds(a,module().config().motor)});
     auto radius=module().config().interestRadius;Vec3 extent{radius,radius,radius};
-    for(auto& p:peers_)if(p.ready) {
+    if(feed_)for(const auto& message:feed_->takeFrames())for(auto& p:peers_)if(p.commander)p.conn->send(message);
+    for(auto& p:peers_)if(p.ready&&!p.commander) {
         const auto& own=actors[p.slot-1];Snapshot s;s.tick=simulation_.tick();s.ack=own.lastSequence;s.localSlot=p.slot;s.winner=simulation_.result();
         auto ids=index.query({own.pos-extent,own.pos+extent});
         for(auto id:ids) {

@@ -5,13 +5,10 @@
 
 namespace aiverse::client {
 
-void GameClient::cityPrepare(Json&, Json&) {
-    city_.reset();
+std::shared_ptr<RemoteMatch> GameClient::joinCity(Json&, Json&) {
     if (const char* address = std::getenv("AIVERSE_CITY"); address && *address)
         throw std::runtime_error("AIVERSE_CITY requires the city-client engine module");
+    return {};
 }
-
-void GameClient::cityAttach() {}
-float GameClient::cityFrame(double) { return 0.0f; }
 
 } // namespace aiverse::client

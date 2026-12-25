@@ -91,6 +91,7 @@
 #include "ClientVoice.h"
 #include "engine/view/game/GameViewScript.h"
 #include "engine/compute/ComputeRuntime.h"
+#include "RemoteMatch.h"
 
 // Heavy members are held through Indirect<T> (engine/core/Indirect.h) and only forward-declared here, so
 // the client's units that do not use them do not compile their headers (build memory: this header used
@@ -179,6 +180,8 @@ public:
     bool canShutdown() const noexcept;
     void shutdown();
     bool autostartPulseReplay(const std::filesystem::path& path, size_t map);
+    // The next match is a seat on this server (udp://host:port); token: the admission token of the login service.
+    void playOn(std::string address, std::string token) { remoteAddress_ = std::move(address); remoteToken_ = std::move(token); }
     void autostart(size_t i, std::optional<uint8_t> localSeat={}) { startMatch(i,Json(),nullptr,false,localSeat); }
     void forceLanguage(std::string tag) { forcedLanguage_ = std::move(tag); }
     void spectate() { spectator_ = true; }
@@ -820,11 +823,15 @@ private:
     ClientCutscene cutscene_;                 // full-screen intro / cutscene videos, Video.Skip (ClientCutscene.h)
     ClientClip clip_;                         // one-button clip recording (ClientClip.h); stops before audio_ goes
     ClientVoice voice_;                       // after net_: destroyed first (its session talks through net_); ClientVoice.h
-    struct CityLink;                          // a persistent city on a server (ClientCity.cpp, docs/city-server.md)
-    std::shared_ptr<CityLink> city_;          // after sim_ too; reset before the simulation it shows the city in
-    void cityPrepare(Json& rules, Json& map);
-    void cityAttach();
-    float cityFrame(double dt);
+    // A match a server runs, shown in sim_: a persistent city (ClientCity.cpp, docs/city-server.md) or a seat of a shared
+    // match played from above (ClientCommander.cpp, docs/fps.md). After sim_ too; reset before that simulation.
+    std::shared_ptr<RemoteMatch> remote_;
+    std::string remoteAddress_, remoteToken_; // --connect and its session token
+    static std::shared_ptr<RemoteMatch> joinCity(Json& rules, Json& map);        // null: AIVERSE_CITY is not set
+    std::shared_ptr<RemoteMatch> joinCommander(Json& rules, Json& map, size_t mapIndex);
+    void remotePrepare(Json& rules, Json& map, size_t mapIndex);
+    void remoteAttach();
+    float remoteFrame(double dt);
     std::vector<ComputerPlayer> bots_;
     Indirect<GameScene> scene_;
     std::shared_ptr<actor::view::CharacterSceneView> characters_;   // shared match (CharacterScene.h); null otherwise

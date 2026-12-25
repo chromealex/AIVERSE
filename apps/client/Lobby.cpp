@@ -243,7 +243,7 @@ void GameClient::updateNet(double dt, bool& advanced) {
 // ---------------------------------------------------------- MARKUP pause in a network match
 
 bool GameClient::markupNetMatch() const {
-    return netMatch_ && net_ && net_->inMatch() && net_->session() && sim_ && !mapLoading_ && !city_ &&
+    return netMatch_ && net_ && net_->inMatch() && net_->session() && sim_ && !mapLoading_ && !remote_ &&
         net_->match().localSlot && (screen_ == Screen::Playing || screen_ == Screen::Paused);
 }
 bool GameClient::netLiveEditHold() const {
@@ -417,7 +417,7 @@ void GameClient::startNetMatch() {
         selection_.clear();
         for (auto& g : groups_) g.clear();
         if (viewScripts_.active()) viewScripts_.clear();
-        city_.reset(); sim_.reset(); // MatchStart already dropped the previous session
+        remote_.reset(); sim_.reset(); // MatchStart already dropped the previous session
         Json rules;
         std::string terr;
         if (!netMatchData(rules, map, mapText, terr)) throw std::runtime_error(terr);   // the same data the desync replay uses
@@ -436,7 +436,7 @@ void GameClient::startNetMatch() {
             net_->leaveMatch();
             clearMatchView();
             noticeEvents_.reset();
-            city_.reset(); sim_.reset();
+            remote_.reset(); sim_.reset();
         }
         return;
     }
@@ -479,7 +479,7 @@ void GameClient::leaveNetMatch() {
     natureStop();
     fxStopMatch();
     noticeEvents_.reset();
-    city_.reset(); sim_.reset();
+    remote_.reset(); sim_.reset();
     bots_.clear();
     selection_.clear();
     netMatch_ = false;

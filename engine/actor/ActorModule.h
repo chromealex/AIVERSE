@@ -53,6 +53,7 @@ struct MeleeConfig {
 struct Config {
     uint32_t tickRate=60,snapshotRate=20,maxPlayers=100,rewindTicks=12,inputTimeout=15;
     Real interestRadius=250_fx,worldLimit=100000_fx;
+    bool commanders=false;   // shared match: a server lets seats be played from above (engine/net/authority/Commander.h)
     MotorConfig motor; WeaponConfig weapon;SystemsConfig systems;MeleeConfig melee;
     std::vector<WeaponConfig> weapons;
     std::string mode="deathmatch"; // deathmatch / elimination / lastStanding (legacy "battleRoyale") / bomb (a map "race" decides the round itself)

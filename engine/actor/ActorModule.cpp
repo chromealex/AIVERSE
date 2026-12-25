@@ -83,6 +83,7 @@ Config readConfig(const Json& root) {
     c.mode=project_keys::actorMode(j);
     if(c.mode!="deathmatch"&&c.mode!="elimination"&&c.mode!="lastStanding"&&c.mode!="bomb")throw JsonError("actor.mode: unknown mode");
     c.friendlyFire=j.getBool("friendlyFire",false);
+    c.commanders=j.getBool("commanders",false);
     c.roundTicks=uint32_t(integer(j,"roundTicks",7200,1,10000000));
     c.respawnTicks=uint32_t(integer(j,"respawnTicks",180,1,100000));
     if(j.has("locomotion")){

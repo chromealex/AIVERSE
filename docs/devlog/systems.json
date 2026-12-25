@@ -12168,8 +12168,8 @@
           "target": null,
           "title": "Персонажи и стратегия в одном матче",
           "titleEn": "Characters and strategy in one match",
-          "text": "Юниты, экономика и приказы работают в одном матче с персонажами или воксельным миром: общие сохранение, откат и повтор. Персонажи, юниты и здания ранят друг друга и не проходят друг сквозь друга. Обе части видны на экране: и от лица персонажа, и сверху. Дальше: редактирование таких карт в студии.",
-          "textEn": "Units, economy and orders run in one match with characters or a voxel world, with shared saves, rollback and replays. Characters, units and buildings hurt and block each other. Both parts are on screen, from the character and from above. Next: editing such maps in Studio."
+          "text": "Юниты, экономика и приказы работают в одном матче с персонажами или воксельным миром: общие сохранение, откат и повтор. Персонажи, юниты и здания ранят друг друга и не проходят друг сквозь друга. Обе части видны на экране: и от лица персонажа, и сверху. По сети один игрок ведёт персонажа, другой отдаёт приказы юнитам. Дальше: редактирование таких карт в студии.",
+          "textEn": "Units, economy and orders run in one match with characters or a voxel world, with shared saves, rollback and replays. Characters, units and buildings hurt and block each other. Both parts are on screen, from the character and from above. Over a network one player walks a character while another commands units. Next: editing such maps in Studio."
         }
       ],
       "group": "simulation"

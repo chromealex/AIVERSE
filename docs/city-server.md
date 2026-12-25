@@ -68,7 +68,7 @@ round trip, a snapshot interval and a tick), with the hero's own acceleration; w
 (`Simulation::present`): sound, effects, view scripts, notices. Projectiles in flight are local entities too.
 
 `apps/client` uses it when `AIVERSE_CITY=host:port` is set (`AIVERSE_CITY_SEATS=N` as the server's `--seats`):
-starting a map connects, takes the seat the server gives and shows the server's city (`ClientCity.cpp`).
+starting a map connects, takes the seat the server gives and shows the server's city (`ClientCity.cpp`, a `RemoteMatch`).
 `AIVERSE_CITY_PLAYER` / `AIVERSE_CITY_TICKET` (hex) name the player; `AIVERSE_CITY_PREDICT=0` turns the prediction off.
 Not there yet: anything the project's simulation scripts and native modules would do locally (they do not run),
 vehicle prediction (a driven car is drawn where the server says), the stash's ammunition.

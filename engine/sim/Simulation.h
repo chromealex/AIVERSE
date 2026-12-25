@@ -34,6 +34,7 @@
 namespace aiverse {
 
 namespace net { class RollbackSession; }
+namespace net::authority { class Commander; }
 class Simulation;
 class ExecutionTrace;
 
@@ -556,6 +557,7 @@ private:
     bool restorePlayerSeatsAfterLoad(const std::vector<PlayerInfo>& seats);
     std::map<uint8_t, uint32_t> seqByPlayer_;
     friend class net::RollbackSession;
+    friend class net::authority::Commander;
     bool injectSessionFrame(Command cmd);
     CommandSink sink_;
     bool networkLiveEdits_ = false, liveEditHold_ = false;

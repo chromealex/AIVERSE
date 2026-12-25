@@ -617,6 +617,100 @@ void overTheNetwork() {
     CHECK(refused([](game::GridObject& o) { o.pos.x = Real::fromInt(2000000); }));
 }
 
+// One seat plays its character, the other gives orders to its units from above, both on one server.
+void commandersOnAServer() {
+    const auto connect = [](net::authority::Server& server, uint8_t slot) {
+        auto pair = net::makeLoopbackPair();
+        CHECK(server.attach(slot, std::move(pair.first)));
+        return std::move(pair.second);
+    };
+    {   // a project that does not allow it, and other content
+        const Content closed = arena(), other = arena(R"({"commanders":true,"respawnTicks":41})"), open = arena(R"({"commanders":true})");
+        net::authority::Server no(closed.rules, closed.map), yes(open.rules, open.map);
+        CHECK(!no.commanders() && yes.commanders());
+        net::authority::Commander a(closed.rules, closed.map, connect(no, 2)), b(other.rules, other.map, connect(yes, 2));
+        for (uint64_t now = 1; now < 500; now += 50) { a.poll(now); b.poll(now); no.poll(now); yes.poll(now); no.step(); yes.step(); }
+        CHECK(!a.ready() && !a.connected() && !b.ready() && !b.connected() && !no.occupied(2) && !yes.occupied(2));
+    }
+    const Content c = arena(R"({"commanders":true,"snapshotRate":10})");
+    net::authority::Server server(c.rules, c.map, 7);
+    Simulation& sim = server.simulation();
+    const Entity mine = place(sim, "guard", 2, {20_fx, {}, 20_fx}), theirs = place(sim, "porter", 1, {4_fx, {}, 28_fx});
+    place(sim, "keep", 2, {8_fx, {}, 11_fx});
+    net::authority::Client walker(c.rules, c.map, connect(server, 1));
+    std::unique_ptr<Simulation> view;
+    std::unique_ptr<net::authority::Commander> commander;
+    uint64_t now = 0;
+    const auto turn = [&](int32_t forward = 0) {
+        now += 50;
+        walker.poll(now);
+        actor::Input in;
+        in.forward = forward; in.yaw = Real::fromRatio(int(now / 50 % 20), 100);
+        if (now % 300 == 0) in.buttons = actor::Fire;
+        if (walker.ready()) walker.submit(in);
+        if (commander) {
+            commander->poll(now);
+            if (view) commander->update(0.05);
+        }
+        server.poll(now);
+        server.step();
+    };
+    // Steps until the commander shows the server's newest tick; the server waits.
+    const auto same = [&] {
+        for (int i = 0; i < 400 && view->tick() < sim.tick(); ++i) {
+            if (!commander->waiting()) server.broadcast();
+            commander->poll(++now);
+            commander->update(0.05);
+        }
+        return view->tick() == sim.tick() && view->checksum() == sim.checksum();
+    };
+    for (int i = 0; i < 60; ++i) turn(700);   // the match is under way
+    commander = std::make_unique<net::authority::Commander>(c.rules, c.map, connect(server, 2));
+    for (int i = 0; i < 10 && !commander->ready(); ++i) turn();
+    CHECK(commander->ready() && commander->header().slot == 2 && commander->header().tickRate == 20);
+    view = std::make_unique<Simulation>(SimConfig{commander->header().seed, commander->header().tickRate, 0}, std::make_unique<game::GameCore>());
+    view->setup(c.rules, c.map);
+    std::string err;
+    if (!commander->attach(*view, &err)) throw std::runtime_error("attach: " + err);
+    for (int i = 0; i < 30; ++i) turn(500);
+    CHECK(same());
+
+    const Vec3 from = sim.world().get<Transform>(mine).pos, other = sim.world().get<Transform>(theirs).pos;
+    CHECK(view->submit(move(*view, 1, mine, {26_fx, {}, 20_fx})) != 0);        // the seat is the connection's, not the command's
+    CHECK(view->submit(move(*view, 1, theirs, {10_fx, {}, 28_fx})) != 0);     // sent, and refused by the rules: not its unit
+    CHECK(view->submit(input(*view, 1, 1000, Real{})) == 0);                  // no characters by order
+    CHECK(view->submit(seatControllerCommand(1, SeatController::Computer)) == 0);
+    for (int i = 0; i < 100; ++i) turn(300);
+    CHECK((sim.world().get<Transform>(mine).pos - from).length() > 4_fx);
+    CHECK(sim.world().get<Transform>(theirs).pos == other);
+    CHECK(same() && commander->restarts() == 0);
+    CHECK(view->world().get<Transform>(mine).pos == sim.world().get<Transform>(mine).pos);
+
+    // orders lead to a fight with the character
+    const Vec3 walkerAt = actor::host(sim).character(sim, 1).pos;
+    Command attack = move(*view, 2, mine, walkerAt);
+    attack.type = game::kCmdAttack;
+    CHECK(view->submit(attack) != 0);
+    bool hurt = false;
+    for (int i = 0; i < 400 && !hurt; ++i) { turn(); hurt = actor::host(sim).character(sim, 1).health < 100; }
+    CHECK(hurt && same());
+
+    // a picture that went wrong is replaced within a second or two
+    view->world().get<Transform>(mine).pos.x += 1_fx;
+    for (int i = 0; i < 80; ++i) turn(400);
+    CHECK(commander->restarts() == 1 && commander->connected() && same());
+
+    // the walker leaves: its release is a command of the tick like any other
+    walker = net::authority::Client(c.rules, c.map, net::makeLoopbackPair().second);
+    for (int i = 0; i < 60; ++i) turn();
+    CHECK(!server.occupied(1) && same() && commander->restarts() == 1);
+
+    // silence frees the seat
+    for (uint32_t i = 0; i < net::authority::kCommanderSilenceSeconds * 20 + 40; ++i) { server.poll(++now); server.step(); }
+    server.poll(++now);
+    CHECK(!server.occupied(2));
+}
+
 void eachAlone() {
     Content c = content();
     c.map.set("size", Json());
@@ -648,6 +742,7 @@ int main() {
         result();
         screenObjects();
         overTheNetwork();
+        commandersOnAServer();
         eachAlone();
         std::cout << "PASS grid and actor systems in one match\n";
     } catch (const std::exception& e) {

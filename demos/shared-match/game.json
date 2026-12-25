@@ -9,5 +9,8 @@
       "file": "maps/outpost.json",
       "title": "Outpost"
     }
-  ]
+  ],
+  "simulation": {
+    "numericMode": "deterministic"
+  }
 }

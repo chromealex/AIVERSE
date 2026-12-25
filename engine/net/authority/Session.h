@@ -1,4 +1,5 @@
 #pragma once
+#include "Commander.h"
 #include "engine/net/Conn.h"
 #include "engine/actor/ActorModule.h"
 #include "engine/core/SnapshotDelta.h"
@@ -70,10 +71,11 @@ public:
     Simulation& simulation(){return simulation_;}
     actor::ActorHost& module(){return actor::host(simulation_);}
     bool occupied(uint8_t slot) const;
+    bool commanders()const{return feed_!=nullptr;}   // seats may be played from above
     uint64_t rejected()const{return rejected_;}
     const SnapshotStats& snapshotStats()const{return stats_;}
 private:
-    struct Peer { uint8_t slot=0;std::unique_ptr<Conn> conn;std::deque<actor::Input> inputs;uint32_t lastReceived=0;bool ready=false;uint64_t born=0;lib::delta::DeltaSender delta; };
+    struct Peer { uint8_t slot=0;std::unique_ptr<Conn> conn;std::deque<actor::Input> inputs;uint32_t lastReceived=0;bool ready=false;uint64_t born=0;lib::delta::DeltaSender delta;std::unique_ptr<CommandFeed::Seat> commander; };
     Simulation simulation_;
     uint64_t content_=0,rejected_=0;
     std::array<uint8_t,16> worldId_{};
@@ -86,6 +88,11 @@ private:
     bool contentPending_=false;
     bool verifyPersistenceContent();
     void failPersistenceContent(std::string);
+    std::unique_ptr<CommandFeed> feed_;     // rules actor.commanders
+    std::vector<Command> released_;         // inputs of players who left, with feed_
+    bool startCommander(Peer&);
+    bool sendMatch(Peer&);
+    bool commanderMessage(Peer&,uint8_t type,const std::string& data);
     bool persistenceFailed_=false,inputsStaged_=false,persistenceSupported_=false,publishingFinalized_=false,recoveringPersistence_=false;
 };
 class Client {
