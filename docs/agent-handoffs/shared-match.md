@@ -81,14 +81,56 @@ Tests of stage 2 (Linux x64, gcc 13, Release, deterministic mode):
 NOT RUN: Mac quick gate, the full CTest suite, Studio build, GPU and window runs, float mode, WebAssembly, performance
 (cost of a shared match with many units was not measured).
 
+## Stage 3: both clients draw both sides
+
+Code commit: d44e05db. For authors: `docs/game-format.md`, "Characters or voxels on a grid map". Example:
+`demos/shared-match`; `AiverseGame --module actor|game` picks the client.
+
+How it works:
+
+- `game::gridObjects()` (`engine/game/SharedMatch.h`) copies the units, buildings and shots one player may see.
+- The authority session sends them as records of a new kind in delta snapshots (`Snapshot::grid`), the nearest 512 at
+  most, and fewer when a whole snapshot would pass 128 KiB: `LatestChannel` drops longer messages without an error. The
+  content id of a shared match has a new salt, so a build without this record is refused. The bytes of other projects
+  did not change.
+- `net::authority::Client` turns received buildings into colliders with the server's ids and moves the predicted
+  character out of units with the server's function (`actor::separateFromBody`).
+- `GridSceneView` puts a `GameView` into the character client. A local match draws from the simulation, a remote one from
+  two snapshots. `CharacterScene` holds what both clients draw of the character side.
+- A local match in the top-down client runs at `actor.tickRate` (`GameCore::matchTickRate`).
+- `kKeepFlags` in `Components.h` clears high unit flags, so `kUnitHidden` does not survive the next cleared low flag. It
+  was not changed (saves and checksums of other games); the drawing asks for the type's `view` instead.
+
+Tests of stage 3 (Linux x64, gcc 13, Release, deterministic mode):
+
+- `shared_match`, new cases: what a player's screen is given (own, allied, in sight, out of sight, nearest first), and a
+  client on a server: 60 predicted steps round a unit and into a wall equal the server exactly, the way is free after the
+  building is gone, 900 units around fit the transport, damaged records are refused.
+- 27 related CTests: 0 failed. Recorded run: `docs/evidence/shared-match-drawing-linux.json`.
+- `aiverse_tests`: 280958 checks, 0 failed.
+- A/B against the unmodified base build: 76 of 76 matches (38 projects, seeds 1 and 2) have equal results, checksums and
+  saves.
+- Frames of the real clients under software OpenGL, looked at by the agent: `docs/evidence/shared-match-drawing/` (view
+  from the character, view from above, second player over UDP on one machine). Projects without a shared match opened and
+  drew as expected (`fps_arena`, `racing`, `skirmish`); there was no pixel comparison with the base build.
+
+NOT RUN: Mac quick gate, the full CTest suite, Studio build, a real GPU and Metal, Vulkan, float mode, WebAssembly, web
+demo, performance (frame time and traffic of a match with many units were not measured), a loss test of these snapshots.
+
 ## Limits and next step
 
-1. No client draws both sides: the grid client does not show characters without a model for their type, the character
-   client does not show units. The authority session of the character client accepts character input only.
-2. Voxel players and units do not meet yet: the voxel host has no `gridCharacters` hook.
-3. Bots of the character side do not target units. Cars of characters stop at buildings but pass through units.
-   Hits on units are not lag-compensated. Grid terrain does not block characters.
-4. Studio opens such a map as a world-space document, so its grid part has no visual editor.
-5. Actor and voxel systems together, and planets with either, are refused or not selected.
+1. Voxel players and units do not meet, and the voxel client does not draw the grid: no `gridCharacters` hook there.
+2. Each client controls one side. The authority server takes character input only, so orders to units work in a local
+   match in the top-down client, not over the network. Lobby matches run at 20 ticks per second.
+3. The view from the character has no fog, decorations or particles of the grid. In the view from above a character
+   without a model is a box without a health bar and a minimap mark.
+4. A building that the player's team has not seen yet stops the character on the server but not in the prediction, so
+   the step is corrected.
+5. Bots of the character side do not target units. Cars of characters stop at buildings but pass through units. Hits on
+   units are not lag-compensated. Grid terrain does not block characters.
+6. Studio opens such a map as a world-space document, so its grid part has no visual editor.
+7. Actor and voxel systems together, and planets with either, are refused or not selected.
 
-Next: item 1.
+Overlap: PR 695 splits `Renderer3D`; this stage does not touch it.
+
+Next: orders to units from a player on an authority server (item 2), or item 6.

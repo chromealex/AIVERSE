@@ -530,7 +530,8 @@ the voxel world run in the same match: one simulation, one checksum, one save, r
   view from above. On a server the player receives units and buildings within the character interest radius that its team
   sees, the nearest 512 at most, and the prediction of its steps knows them. Not drawn there: fog, decorations and particles of the grid.
 - The view from above draws map `colliders`, `geometryScene`, characters, cars, loot and shots; what stands in the fog is
-  hidden. A character is a box until its unit type (`types.character`) has a model or a shape in `view`.
+  hidden. A character is a box until its unit type (`types.character`) has a model or a shape in `view`,
+  and until then it has no health bar and no mark on the minimap.
 - Floor boxes of `colliders` under the terrain are not drawn. Example: `demos/shared-match`.
 
 Characters, units and buildings hurt and block each other (not voxel players):

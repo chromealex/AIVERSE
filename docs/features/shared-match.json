@@ -4,14 +4,28 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/actor/client.cpp",
+    "apps/client/GameClient.cpp",
+    "apps/client/GameClient.h",
     "apps/client/GameClientMatch.cpp",
+    "apps/client/GameClientMembers.h",
+    "apps/client/main.cpp",
     "apps/editor/core/BalanceOps.cpp",
     "apps/headless/main.cpp",
+    "demos/shared-match/README.md",
+    "demos/shared-match/game.json",
+    "demos/shared-match/maps/outpost.json",
+    "demos/shared-match/rules.json",
     "docs/agent-handoffs/shared-match.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/evidence/shared-match-combat-linux.json",
     "docs/evidence/shared-match-combat-linux.log.txt",
+    "docs/evidence/shared-match-drawing-linux.json",
+    "docs/evidence/shared-match-drawing-linux.log.txt",
+    "docs/evidence/shared-match-drawing/character-view.png",
+    "docs/evidence/shared-match-drawing/remote-player.png",
+    "docs/evidence/shared-match-drawing/top-view.png",
     "docs/evidence/shared-match-linux.json",
     "docs/evidence/shared-match-linux.log.txt",
     "docs/features/shared-match.json",
@@ -28,6 +42,7 @@
     "engine/actor/ActorSystems.cpp",
     "engine/actor/ActorVehicles.cpp",
     "engine/actor/CMakeLists.txt",
+    "engine/actor/Project.h",
     "engine/game/Avoidance.cpp",
     "engine/game/Combat.cpp",
     "engine/game/Components.h",
@@ -44,9 +59,17 @@
     "engine/game/Planets.cpp",
     "engine/game/Save.cpp",
     "engine/game/SharedMatch.cpp",
+    "engine/game/SharedMatch.h",
     "engine/game/Units.cpp",
+    "engine/net/authority/Session.cpp",
+    "engine/net/authority/Session.h",
     "engine/sim/HostSystems.h",
     "engine/sim/SystemRegistration.h",
+    "engine/view/game/CharacterScene.cpp",
+    "engine/view/game/CharacterScene.h",
+    "engine/view/game/GameView.cpp",
+    "engine/view/game/GridSceneView.cpp",
+    "engine/view/game/GridSceneView.h",
     "games/voxel-sandbox/native/VoxelGame.h",
     "games/voxel-sandbox/tests/game_tests.cpp",
     "libraries/include/aiverselib/BehaviorGameAlliance.h",
@@ -56,18 +79,21 @@
   "traits": {
     "editable": false,
     "simulation": true,
-    "visible": false,
+    "visible": true,
     "runtime": true
   },
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Grid systems run beside ActorHost or the voxel host when the data has both. Characters, units and buildings of a shared match hurt and block each other; voxel players do not yet.",
+      "note": "Grid systems run beside ActorHost or the voxel host when the data has both. Characters, units and buildings of a shared match hurt and block each other; voxel players do not yet. Both clients draw both sides of a match with characters.",
       "evidence": [
         "engine/actor/ActorGridBodies.cpp",
         "engine/game/GameCore.cpp",
         "engine/game/SharedMatch.cpp",
-        "engine/sim/SystemRegistration.h"
+        "engine/sim/SystemRegistration.h",
+        "engine/view/game/GridSceneView.cpp",
+        "engine/view/game/CharacterScene.cpp",
+        "engine/net/authority/Session.cpp"
       ]
     },
     "architecture": {
@@ -81,10 +107,11 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "GameCore::hasGrid() / gridContent(); a host opts in with ownsCommand, touchSavePools and declareResult. Optional host hooks gridCharacters, hurtCharacter, lineClear and declareCharacters; components GridBody and CharacterUnit; resource GridHits.",
+      "note": "GameCore::hasGrid() / gridContent(); a host opts in with ownsCommand, touchSavePools and declareResult. Optional host hooks gridCharacters, hurtCharacter, lineClear and declareCharacters; components GridBody and CharacterUnit; resource GridHits. game::gridObjects(), GridSceneView, CharacterSceneView, Snapshot::grid, GameCore::matchTickRate().",
       "evidence": [
         "engine/game/GameCore.h",
-        "engine/sim/SystemRegistration.h"
+        "engine/sim/SystemRegistration.h",
+        "engine/game/SharedMatch.h"
       ]
     },
     "skill": {
@@ -148,15 +175,19 @@
       ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "No example project with a shared match yet; the test fixtures build one from existing content.",
-      "evidence": []
+      "status": "pass",
+      "note": "demos/shared-match opens in both clients (Linux, software OpenGL).",
+      "evidence": [
+        "demos/shared-match/README.md",
+        "docs/evidence/shared-match-drawing/character-view.png",
+        "docs/evidence/shared-match-drawing/top-view.png"
+      ]
     },
     "tests": {
       "status": "pass",
-      "note": "shared_match (combat, collision, saves, rollback, replay) and related host tests on Linux. Other runs are listed in the handoff.",
+      "note": "shared_match (combat, collision, saves, rollback, replay, what a player sees, snapshots and prediction) and related host tests on Linux. Other runs are listed in the handoff.",
       "evidence": [
-        "docs/evidence/shared-match-combat-linux.json",
+        "docs/evidence/shared-match-drawing-linux.json",
         "docs/agent-handoffs/shared-match.md"
       ]
     },
@@ -189,6 +220,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/shared-match-combat-linux.json"
+    "docs/evidence/shared-match-drawing-linux.json"
   ]
 }

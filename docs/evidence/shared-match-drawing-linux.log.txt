@@ -1,0 +1,67 @@
+Internal ctest changing into directory: $BUILD_ROOT
+Test project $BUILD_ROOT
+      Start    1: engine_layers
+ 1/27 Test    #1: engine_layers .......................   Passed    2.77 sec
+      Start    4: numeric_mode
+ 2/27 Test    #4: numeric_mode ........................   Passed    0.00 sec
+      Start   33: ecs_cross_host_mechanics_test
+ 3/27 Test   #33: ecs_cross_host_mechanics_test .......   Passed    0.13 sec
+      Start   59: ecs_cow_rollback_session_test
+ 4/27 Test   #59: ecs_cow_rollback_session_test .......   Passed    0.26 sec
+      Start  189: view_genre_independent
+ 5/27 Test  #189: view_genre_independent ..............   Passed    0.22 sec
+      Start  191: view_genre_boundary
+ 6/27 Test  #191: view_genre_boundary .................   Passed    0.04 sec
+      Start  374: ecs_real_host_replay_test
+ 7/27 Test  #374: ecs_real_host_replay_test ...........   Passed    0.08 sec
+      Start  375: shared_match
+ 8/27 Test  #375: shared_match ........................   Passed    1.18 sec
+      Start  428: ecs_native_persistence_test
+ 9/27 Test  #428: ecs_native_persistence_test .........   Passed    0.00 sec
+      Start  518: voxel_headless
+10/27 Test  #518: voxel_headless ......................   Passed    0.56 sec
+      Start  604: genre_free_engine
+11/27 Test  #604: genre_free_engine ...................   Passed   15.50 sec
+      Start  605: ecs_only_engine
+12/27 Test  #605: ecs_only_engine .....................   Passed    3.53 sec
+      Start  965: region_gamecore_integration_test
+13/27 Test  #965: region_gamecore_integration_test ....   Passed    0.05 sec
+      Start  966: actor_navigation_stream_gate_test
+14/27 Test  #966: actor_navigation_stream_gate_test ...   Passed    0.11 sec
+      Start  968: actor_vehicle_region_group_test
+15/27 Test  #968: actor_vehicle_region_group_test .....   Passed    0.01 sec
+      Start  969: actor_region_position_test
+16/27 Test  #969: actor_region_position_test ..........   Passed    0.00 sec
+      Start  970: actor_region_lifecycle_test
+17/27 Test  #970: actor_region_lifecycle_test .........   Passed    0.02 sec
+      Start  971: actor_region_residency_test
+18/27 Test  #971: actor_region_residency_test .........   Passed    4.64 sec
+      Start  972: actor_region_admission_test
+19/27 Test  #972: actor_region_admission_test .........   Passed    0.07 sec
+      Start  973: race_region_respawn_gate_test
+20/27 Test  #973: race_region_respawn_gate_test .......   Passed    0.00 sec
+      Start 1096: actor_animation_actions
+21/27 Test #1096: actor_animation_actions .............   Passed    0.00 sec
+      Start 1097: actor
+22/27 Test #1097: actor ...............................   Passed    1.47 sec
+      Start 1098: authority_world_persistence
+23/27 Test #1098: authority_world_persistence .........   Passed    0.04 sec
+      Start 1100: actor_transport
+24/27 Test #1100: actor_transport .....................   Passed    0.05 sec
+      Start 1104: voxel_game
+25/27 Test #1104: voxel_game ..........................   Passed    9.94 sec
+      Start 1105: voxel_bot_match
+26/27 Test #1105: voxel_bot_match .....................   Passed    0.65 sec
+      Start 1108: voxel_server
+27/27 Test #1108: voxel_server ........................   Passed    5.75 sec
+
+100% tests passed, 0 tests failed out of 27
+
+Label Time Summary:
+ECS            =   4.90 sec*proc (7 tests)
+NETWORK        =   0.22 sec*proc (3 tests)
+PERSISTENCE    =   0.04 sec*proc (1 test)
+Vehicles       =   4.67 sec*proc (5 tests)
+World          =   4.94 sec*proc (9 tests)
+
+Total Test time (real) =  47.12 sec
