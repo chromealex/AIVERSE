@@ -3,7 +3,53 @@
   "id": "mobile-web-project-hosts",
   "owner": "inputflow",
   "changed_paths": [
-    "apps/actor/client.cpp"
+    ".github/workflows/ci.yml",
+    "apps/actor/client.cpp",
+    "apps/client/HostBoot.h",
+    "apps/client/main.cpp",
+    "docs/capability-status.json",
+    "docs/devlog/entries/2026-12-24-inputflow-phone-project-hosts.json",
+    "docs/enhanced-input.md",
+    "docs/fps.md",
+    "docs/mechanics-packages.md",
+    "docs/voxel.md",
+    "engine/actor/CMakeLists.txt",
+    "engine/assets/lang/de.json",
+    "engine/assets/lang/en.json",
+    "engine/assets/lang/es.json",
+    "engine/assets/lang/fr.json",
+    "engine/assets/lang/ja.json",
+    "engine/assets/lang/ko.json",
+    "engine/assets/lang/pt-BR.json",
+    "engine/assets/lang/ru.json",
+    "engine/assets/lang/zh-CN.json",
+    "engine/gameplay/TouchAccessibility.h",
+    "engine/platform/EnhancedInputAdapter.h",
+    "engine/platform/Platform.h",
+    "engine/platform/PlatformCommon.cpp",
+    "engine/platform/PlatformCommon.h",
+    "engine/platform/android/PlatformAndroid.cpp",
+    "engine/platform/ios/PlatformIOS.mm",
+    "engine/platform/web/PlatformWeb.cpp",
+    "engine/ui/RaceHud.h",
+    "engine/ui/TouchControls.h",
+    "games/voxel-sandbox/apps/client.cpp",
+    "games/voxel-sandbox/native/CMakeLists.txt",
+    "games/voxel-sandbox/native/view/VoxelInput.h",
+    "games/voxel-sandbox/native/view/VoxelView.cpp",
+    "libraries/catalog.json",
+    "platform/web/smoke.mjs",
+    "skills/catalog.json",
+    "skills/ui/aiverse-input/SKILL.md",
+    "skills/ui/aiverse-touch-accessibility/SKILL.md",
+    "tests/hosted_view.cpp",
+    "tests/libraries/enhanced_input_adapter_tests.cpp",
+    "tests/libraries/policy_mechanics_batch4.inc",
+    "tools/aiversebuild/main.cpp",
+    "tools/compute/gpu_support_headers.json",
+    "tools/skills/audit.py",
+    "tools/skills/policy_packages.py",
+    "libraries/include/aiverselib/gameplay/TouchAccessibility.h"
   ],
   "traits": {
     "editable": false,
@@ -13,98 +59,118 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The actor and voxel clients are part of aiverse_client on every platform; on-screen controls for touch devices; the match survives a lost GPU device.",
+      "evidence": [
+        "docs/agent-handoffs/mobile-web-project-hosts-initial.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Controls end in InputFlow bindings, no parallel input path. Buttons follow rules capabilities, not a genre. TouchAccessibility.h moved to engine/gameplay because the engine uses it.",
+      "evidence": [
+        "docs/agent-handoffs/mobile-web-project-hosts-initial.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "ui::TouchControls, InputFlowAdapter::pressAction and setVirtualAxis, platform::resolveContentRoot on all platforms.",
+      "evidence": [
+        "engine/ui/TouchControls.h",
+        "docs/enhanced-input.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse-input and aiverse-touch-accessibility describe the on-screen controls.",
+      "evidence": [
+        "skills/ui/aiverse-input/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new editor workflow: optional game.json touchControls with defaults, edited as project data.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new editor workflow: optional game.json touchControls with defaults, edited as project data.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new editor workflow: optional game.json touchControls with defaults, edited as project data.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No saved state. game.json touchControls is optional.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Frame time on a real phone was not measured.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Run: web in headless Chromium (desktop and phone emulation). Not run: Android and iOS builds and real phones.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/mobile-web-project-hosts-initial.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Presentation and input only; simulation is unchanged.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The racing, fps_arena and voxel_sandbox templates run without changes; frames are in the devlog entry.",
+      "evidence": [
+        "docs/agent-handoffs/mobile-web-project-hosts-initial.md"
+      ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Filled after the recorded run.",
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Changed paths, results and open checks are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/mobile-web-project-hosts-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "On-screen controls section.",
+      "evidence": [
+        "docs/enhanced-input.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "The devlog entry has real frames; the site is published with 5.2.0.",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-input",
+      "aiverse-touch-accessibility"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []

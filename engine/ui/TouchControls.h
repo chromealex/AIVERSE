@@ -61,7 +61,9 @@ public:
         const bool mouse = !platform::isTouchDevice();
         switch (e.type) {
         case E::TouchBegin: begin(e.touchId, e.x, e.y); return true;
-        case E::TouchMove: move(e.touchId, e.x, e.y); return true;
+        case E::TouchMove:   // a finger put down before the controls appeared, or kept down when the buttons changed
+            if (fingers_.contains(e.touchId)) move(e.touchId, e.x, e.y); else begin(e.touchId, e.x, e.y);
+            return true;
         case E::TouchEnd: case E::TouchCancel: end(e.touchId, e.x, e.y); return true;
         case E::MouseDown: if (mouse && e.button == 0) begin(-1, e.x, e.y); return mouse;
         case E::MouseMove: if (mouse) move(-1, e.x, e.y); return mouse;

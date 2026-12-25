@@ -23,6 +23,7 @@ inline void drawRaceHud(const i18n::Localization& lang,const lib::mechanics::Rac
         auto place=lang.tr("race.place",i18n::Args().num("place",v.place).num("racers",v.racers));
         auto lap=lang.tr("race.lap",i18n::Args().num("lap",std::max<int>(1,v.lap)).num("laps",v.laps));
         auto* font=ImGui::GetFont();float px=ImGui::GetFontSize()*2.2f;auto e1=font->CalcTextSizeA(px,FLT_MAX,0,place.c_str());
+        e1.x=std::max(e1.x,font->CalcTextSizeA(px*0.55f,FLT_MAX,0,lap.c_str()).x);
         draw->AddRectFilled({right-e1.x-40,top+14},{right-14,top+14+px*2+18},IM_COL32(10,14,18,170),6);
         draw->AddText(font,px,{right-e1.x-27,top+20},IM_COL32(255,214,90,255),place.c_str());
         draw->AddText(font,px*0.55f,{right-e1.x-27,top+24+px},IM_COL32(220,228,236,255),lap.c_str());

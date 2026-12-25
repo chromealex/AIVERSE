@@ -1,0 +1,50 @@
+{
+  "id": "2026-12-24-inputflow-phone-project-hosts",
+  "date": "2026-12-24",
+  "system": "inputflow",
+  "status": "done",
+  "author": "agents",
+  "title": "Гонки, шутеры и воксельные игры играются в браузере и на сенсорном экране",
+  "titleEn": "Racing, first person and voxel games play in the browser and on touch screens",
+  "summary": "Раньше собранная для браузера или телефона гонка открывала меню стратегии. Теперь запускается сама игра, а на сенсорном экране появляются стик и кнопки.",
+  "summaryEn": "A racing game built for the browser or a phone used to open a strategy menu. Now the game itself starts, and a touch screen gets a stick and buttons.",
+  "body": [
+    "Кнопки подбираются по правилам проекта. В машине это газ, тормоз и ручник, пешком огонь, прицел, прыжок и смена оружия, в мире из кубиков копать и ставить. Осматриваться можно пальцем по свободной части экрана.",
+    "Кнопка нажимает то же действие, что клавиша или геймпад, поэтому логику игры менять не нужно. Размер кнопок и скорость обзора задаются в game.json, подписи переведены на девять языков.",
+    "Если браузер забрал видеокарту у вкладки и вернул, матч продолжается с того же места."
+  ],
+  "bodyEn": [
+    "The buttons follow the rules of the project. In a car they are gas, brake and handbrake; on foot fire, aim, jump and weapon choice; in a block world dig and place. Dragging a finger over the free part of the screen looks around.",
+    "A button presses the same action as a key or a gamepad, so the game logic stays as it is. Button size and look speed are set in game.json, and the labels are translated into nine languages.",
+    "If the browser takes the graphics card away from the tab and gives it back, the match goes on from the same place."
+  ],
+  "verified": "",
+  "verifiedEn": "",
+  "limits": "",
+  "limitsEn": "",
+  "branch": "5.2.0",
+  "commit": null,
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-24-inputflow-phone-project-hosts/racing-phone.png",
+      "caption": "Гонка в браузере на экране телефона: палец держит газ.",
+      "captionEn": "The race in a browser on a phone screen, a finger holds the gas."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-24-inputflow-phone-project-hosts/fps-phone.png",
+      "caption": "Тот же браузер, командный шутер.",
+      "captionEn": "The same browser, the team shooter."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-24-inputflow-phone-project-hosts/voxel-phone.png",
+      "caption": "Мир из кубиков: предметы сверху выбираются касанием.",
+      "captionEn": "The block world: items at the top are picked with a tap."
+    }
+  ],
+  "links": [
+    {
+      "title": "InputFlow: on-screen controls",
+      "href": "docs/enhanced-input.md"
+    }
+  ]
+}

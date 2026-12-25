@@ -1394,8 +1394,10 @@ struct App {
         gfx::PassDesc pass;pass.clearColor[0]=0.2f;pass.clearColor[1]=0.28f;pass.clearColor[2]=0.36f;renderer.render(pass);
         if(fxOriginReady) fxScene.render(renderer.lighting,renderer.viewProj(),cam,&renderer);
         const auto safe=platform::safeAreaInsets();
+        const bool emptyStatus=touch.active()&&client->ready()&&client->connected()&&client->snapshot().race.enabled&&!client->snapshot().winner;   // buttons instead of the key list
         ImGui::SetNextWindowPos({16+safe.left,16+safe.top});ImGui::SetNextWindowBgAlpha(0.65f);
-        ImGui::Begin("##fps",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoInputs);
+        ImGui::Begin("##fps",nullptr,(emptyStatus?ImGuiWindowFlags_NoBackground:0)|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoInputs);
+        if(touch.active())ImGui::SetWindowFontScale(0.7f);   // room for the weapon buttons
         auto text=lang.tr("actor.status",i18n::Args().num("health",actor.health).num("ammo",actor.ammo).num("reserve",actor.reserve).num("tick",client->snapshot().tick));
         if(!client->snapshot().race.enabled)ImGui::TextUnformatted(text.c_str());   // a race shows its own HUD (engine/ui/RaceHud.h), no weapons
         if((streamedScene&&!streamedScene->status().complete())||(server&&server->module().streamingStatus()&&!server->module().streamingStatus()->complete()))ImGui::TextUnformatted(lang.tr("actor.worldLoading").c_str());

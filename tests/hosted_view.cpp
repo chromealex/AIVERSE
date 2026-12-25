@@ -114,6 +114,12 @@ static void touchControls() {
     CHECK(flow.state("MoveY")->value.x < -0.95f);
     touch.setButtons({}, false, input); step();
     CHECK(!flow.state("Aim")->active && std::abs(flow.state("MoveY")->value.x) < 0.01f);
+    // A finger that was down before (loading screen, other buttons) counts from its next move.
+    finger(E::TouchMove, 6, 80, h - 200); step();
+    finger(E::TouchMove, 6, 80 + 62 * k, h - 200); step();
+    CHECK(flow.state("MoveX")->value.x > 0.95f);
+    touch.cancel(input); step();
+    CHECK(std::abs(flow.state("MoveX")->value.x) < 0.01f);
 }
 
 int aiverseMain(int, char**) {

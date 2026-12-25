@@ -151,7 +151,8 @@ struct App{
         if(me.hasBreaking&&me.breakProgress){auto need=std::max<uint32_t>(1,content.blocks[client->world().blockOr(me.breaking,kAir)].breakTicks);float f=std::min(1.0f,float(me.breakProgress)/float(need));
             draw->AddRectFilled({cx-30,cy+18},{cx+30,cy+24},IM_COL32(0,0,0,150),2);draw->AddRectFilled({cx-30,cy+18},{cx-30+60*f,cy+24},IM_COL32(255,255,255,220),2);}
         ImGui::SetNextWindowPos({12+platform::safeAreaInsets().left,12+platform::safeAreaInsets().top+(touch.active()?86.f:0.f)});ImGui::SetNextWindowBgAlpha(0.5f);
-        ImGui::Begin("##voxel",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoInputs);
+        const bool emptyStatus=client->ready()&&playing()&&client->connected()&&!debug;
+        ImGui::Begin("##voxel",nullptr,(emptyStatus?ImGuiWindowFlags_NoBackground:0)|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoInputs);
         if(!client->ready())ImGui::TextUnformatted(lang.tr("voxel.connecting").c_str());
         else if(!playing()){ImGui::PushTextWrapPos(560);ImGui::TextUnformatted(lang.tr("voxel.controls").c_str());ImGui::PopTextWrapPos();}
         if(!client->connected())ImGui::TextUnformatted(lang.tr("voxel.disconnected").c_str());
