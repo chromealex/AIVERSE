@@ -691,15 +691,15 @@ void Renderer3D::resolvePrisma() {
         motion_.objectMotionStats_.reactiveCallbacksDropped =
             static_cast<uint32_t>(motion_.motionReactiveDraws_.size());
         motion_.motionReactiveDraws_.clear();
-        displayDraws_.clear();
+        customDraws_.displayDraws_.clear();
         closeSections();
-        staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
-        checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
+        customDraws_.staticSurfaceFrame_.clear();customDraws_.staticSurfacePost_=nullptr;
+        customDraws_.checkedReceiverFrame_.clear();customDraws_.checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
         return;
     }
     PostProcess* post = post_;
     section("post.motion");
-    auto displayDraws=std::move(displayDraws_);displayDraws_.clear();
+    auto displayDraws=std::move(customDraws_.displayDraws_);customDraws_.displayDraws_.clear();
     const auto displayDepth=resolvedDepthSource_;
     post_ = nullptr;
     dev_->endPass();
@@ -728,13 +728,13 @@ void Renderer3D::resolvePrisma() {
     resolvedDepthSource_={};
     // The actual main callbacks have encoded by now. Always report an
     // empty set as well, so switching back to fallback invalidates history.
-    post->acceptStaticSurfaceHistory(staticSurfaceFrame_.keys(),
-        staticSurfaceFrame_.complete()&&(!staticSurfacePost_||staticSurfacePost_==post));
-    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
-    const auto checkedPlan=checkedReceiverFrame_.plan();
+    post->acceptStaticSurfaceHistory(customDraws_.staticSurfaceFrame_.keys(),
+        customDraws_.staticSurfaceFrame_.complete()&&(!customDraws_.staticSurfacePost_||customDraws_.staticSurfacePost_==post));
+    customDraws_.staticSurfaceFrame_.clear();customDraws_.staticSurfacePost_=nullptr;
+    const auto checkedPlan=customDraws_.checkedReceiverFrame_.plan();
     post->acceptCheckedSurfaceReceiverFrame(checkedPlan,
-        !checkedPlan.valid()||(checkedReceiverFrame_.complete()&&checkedReceiverPost_==post&&checkedModelMacroReceiversComplete()));
-    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
+        !checkedPlan.valid()||(customDraws_.checkedReceiverFrame_.complete()&&customDraws_.checkedReceiverPost_==post&&macro_.checkedReceiversComplete(*this)));
+    customDraws_.checkedReceiverFrame_.clear();customDraws_.checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     motion_.renderVectors(*this, *post);
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     markupReactiveRequest_={};
@@ -752,13 +752,13 @@ void Renderer3D::resolvePrisma() {
                                 dev_->info().clipDepthZeroToOne)*skyView;
     f.hasRelativeViewProj=true;
     f.forwardModelReflections = sceneCapture_.ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
-    f.macroTemporal=macroTemporalStamp_;
-    f.macroRigidMotion=macroRigidMotion_;
-    f.macroReceivers=macroReceiverFrame_;
+    f.macroTemporal=macro_.macroTemporalStamp_;
+    f.macroRigidMotion=macro_.macroRigidMotion_;
+    f.macroReceivers=macro_.macroReceiverFrame_;
     // Use the actually submitted logical tier, not authored cap or a
     // requested quality. This does not claim per-pixel GPU visibility.
     uint8_t focusTier=0;
-    for(uint8_t tier=1;tier<=3;++tier)if(macroDetailDraws_[tier])focusTier=tier;
+    for(uint8_t tier=1;tier<=3;++tier)if(macro_.macroDetailDraws_[tier])focusTier=tier;
     if(focusTier&&!cam_.obliqueClip&&f.width>0&&f.height>0){
         const auto projection=cam_.proj(float(f.width)/float(f.height),dev_->info().clipDepthZeroToOne);
         const auto targetView=cam_.view()*float4{cam_.target.x,cam_.target.y,cam_.target.z,1.f};
@@ -766,7 +766,7 @@ void Renderer3D::resolvePrisma() {
     }
     section("post");
     post->resolve(*dev_, postOut_, f);
-    macroReceiverFrame_={};macroReceiverSources_.clear();
+    macro_.macroReceiverFrame_={};macro_.macroReceiverSources_.clear();
     section("display");
     gfx::TextureInfo outputInfo{};
     int outputW=f.width,outputH=f.height;
@@ -777,7 +777,7 @@ void Renderer3D::resolvePrisma() {
     }
     for(auto& draw:displayDraws)draw(*dev_,displayDepth,outputW,outputH);
     motion_.motionReactiveDraws_.clear();
-    displayDraws_.clear();
+    customDraws_.displayDraws_.clear();
     hdrFrame_ = false;
     closeSections();
 }

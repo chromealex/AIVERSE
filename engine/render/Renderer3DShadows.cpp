@@ -181,35 +181,35 @@ const SunShadowReceiverFeedback* Renderer3D::sunVsmStreamingFeedback()const {
 
 bool Renderer3D::queueSunVsmRoadOverlay(CustomDraw fn){
     if(!fn||!virtualShadows_.sunVsmCasterCollecting_||!virtualShadows_.sunVsmCasterPages_||
-       sunVsmRoadOverlayCount_||submissions_.modelSubmissionMainEncoded_||
+       customDraws_.sunVsmRoadOverlayCount_||submissions_.modelSubmissionMainEncoded_||
        virtualShadows_.sunVsmCasterPages_->roster().stats().refusal!=SunVsmCasterRefusal::None)return false;
-    custom_.push_back(std::move(fn));++sunVsmRoadOverlayCount_;return true;
+    customDraws_.custom_.push_back(std::move(fn));++customDraws_.sunVsmRoadOverlayCount_;return true;
 }
 bool Renderer3D::queueSunVsmGroundOverlay(CustomDraw fn){
     if(!fn||!virtualShadows_.sunVsmCasterCollecting_||!virtualShadows_.sunVsmCasterPages_||
-       sunVsmGroundOverlayCount_||submissions_.modelSubmissionMainEncoded_||
+       customDraws_.sunVsmGroundOverlayCount_||submissions_.modelSubmissionMainEncoded_||
        virtualShadows_.sunVsmCasterPages_->roster().stats().refusal!=SunVsmCasterRefusal::None)return false;
-    custom_.push_back(std::move(fn));++sunVsmGroundOverlayCount_;return true;
+    customDraws_.custom_.push_back(std::move(fn));++customDraws_.sunVsmGroundOverlayCount_;return true;
 }
 void Renderer3D::queueSunVsmGameplayOverlay(CustomDraw fn){
     if(!fn)return;
-    if(virtualShadows_.sunVsmCasterCollecting_&&!submissions_.modelSubmissionMainEncoded_)++sunVsmGameplayOverlayCount_;
-    custom_.push_back(std::move(fn));
+    if(virtualShadows_.sunVsmCasterCollecting_&&!submissions_.modelSubmissionMainEncoded_)++customDraws_.sunVsmGameplayOverlayCount_;
+    customDraws_.custom_.push_back(std::move(fn));
 }
 bool Renderer3D::hasUnqualifiedSunVsmOpaque()const{
-    return !customOpaque_.empty()&&(customOpaque_.size()!=1||
-        !customOpaque_.front().sunVsmTerrain||!customOpaque_.front().ordinary||
-        customOpaque_.front().selected||customOpaque_.front().bind);
+    return !customDraws_.customOpaque_.empty()&&(customDraws_.customOpaque_.size()!=1||
+        !customDraws_.customOpaque_.front().sunVsmTerrain||!customDraws_.customOpaque_.front().ordinary||
+        customDraws_.customOpaque_.front().selected||customDraws_.customOpaque_.front().bind);
 }
 bool Renderer3D::queueSunVsmTerrainOpaque(CustomDraw fn){
     if(!fn||!virtualShadows_.sunVsmCasterCollecting_||!virtualShadows_.sunVsmCasterPages_||
-       !customOpaque_.empty()||submissions_.modelSubmissionMainEncoded_)return false;
+       !customDraws_.customOpaque_.empty()||submissions_.modelSubmissionMainEncoded_)return false;
     const auto& roster=virtualShadows_.sunVsmCasterPages_->roster();
     if(roster.stats().refusal!=SunVsmCasterRefusal::None||
        std::none_of(roster.draws().begin(),roster.draws().end(),[](const auto& d){
            return d.layout==SunVsmCasterLayout::Terrain;
        }))return false;
-    customOpaque_.push_back({std::move(fn),{},{},true});return true;
+    customDraws_.customOpaque_.push_back({std::move(fn),{},{},true});return true;
 }
 
 void SunShadowMapPass::renderFar(Renderer3D& r) {
@@ -390,7 +390,7 @@ void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
 }
 
 bool Renderer3D::rebindCustomSunFrame(const CustomSunFrame& snapshot) {
-    if(!dev_||!macroTileActiveViewEpoch_||!snapshot.fence||
+    if(!dev_||!macro_.macroTileActiveViewEpoch_||!snapshot.fence||
        snapshot.fence!=dev_->gpuSubmissionFence()||snapshot.size!=sizeof(FrameUniforms)||
        snapshot.shadow!=sunShadow_.shadowMap_||snapshot.hardwareCompare!=sunShadow_.hwShadowCompare_||
        !dev_->gpuHealthy())return false;
@@ -460,7 +460,7 @@ void SunShadowMapPass::render(Renderer3D& r) {
             ++r.drawCalls_;
         }
         r.renderModels(0);
-        for (auto& fn : r.customShadow_) fn(*r.dev_);
+        for (auto& fn : r.customDraws_.customShadow()) fn(*r.dev_);
         r.dev_->endPass();
     }
 }

@@ -32,6 +32,7 @@ public:
     void invalidateModels();
     void release(Renderer3D& r);
     const std::shared_ptr<hybrid::HybridAoRendererCapture>& capture() const { return automaticAoCapture_; }
+    const std::shared_ptr<hybrid::HybridAoRendererCapture>& automaticAoCapture() const { return automaticAoCapture_; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

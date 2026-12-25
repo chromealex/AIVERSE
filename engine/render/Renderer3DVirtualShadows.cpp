@@ -107,8 +107,8 @@ std::shared_ptr<const SunVsmPagePublication> VirtualShadowPass::currentBorrowedS
 bool VirtualShadowPass::setSunVsmSecondaryDemand(Renderer3D& r, const SunVsmSecondaryDemand& demand){
     if(!sunVsmCasterRequested_||!sunVsmCasterCollecting_||sunVsmBorrowRequested_||localVsmOnly_||
        sunVsmAudienceChanged_||!sunVsmAudience_.unrestricted()||!sunVsmAudience_.audience||
-       r.submissions_.modelDrawInvocation()||!r.modelItems_.empty()||!r.items_.empty()||!r.customShadow_.empty()||
-       !r.customOpaque_.empty()||r.submissions_.modelSubmissionMainEncoded()||!demand.bounded())return false;
+       r.submissions_.modelDrawInvocation()||!r.modelItems_.empty()||!r.items_.empty()||!r.customDraws_.customShadow().empty()||
+       !r.customDraws_.customOpaque().empty()||r.submissions_.modelSubmissionMainEncoded()||!demand.bounded())return false;
     for(const auto& view:demand.views)if(view.sourceDevice!=r.dev_)return false;
     if(demand.views.empty()){sunVsmSecondaryDemand_.reset();return true;}
     try{sunVsmSecondaryDemand_=std::make_shared<const SunVsmSecondaryDemand>(demand);}
@@ -123,7 +123,7 @@ bool VirtualShadowPass::requestSecondarySunVsmFeedback(Renderer3D& r, std::share
        !audience.unrestricted()||audience.layers!=r.visibilityMask_||!r.geometryMainView_||
        r.auxiliaryModelPass_||sunVsmCasterRequested_||sunVsmFeedbackEpoch_||
        sunVsmSecondaryFeedback_||r.submissions_.modelDrawInvocation()||!r.items_.empty()||!r.modelItems_.empty()||
-       !r.customShadow_.empty()||!r.customOpaque_.empty()||r.submissions_.modelSubmissionMainEncoded())return false;
+       !r.customDraws_.customShadow().empty()||!r.customDraws_.customOpaque().empty()||r.submissions_.modelSubmissionMainEncoded())return false;
     sunVsmSecondaryFeedback_=std::move(producer);sunVsmSecondaryFeedbackBounds_={true,bounds.lo,bounds.hi};
     sunVsmSecondaryFeedbackAudience_=audience;sunVsmSecondaryFeedbackEpoch_=epoch;return true;
 }
@@ -133,7 +133,7 @@ bool VirtualShadowPass::setSunVsmSourceBounds(Renderer3D& r, float3 lo,float3 hi
     if(sunVsmCasterRequested_||sunVsmFeedbackEpoch_)
         return sunVsmCasterRequested_&&sunVsmCasterCollecting_&&sunVsmSourceBounds_.set&&
             !r.submissions_.modelDrawInvocation()&&r.modelItems_.empty()&&r.items_.empty()&&
-            r.customShadow_.empty()&&r.customOpaque_.empty()&&!r.submissions_.modelSubmissionMainEncoded()&&
+            r.customDraws_.customShadow().empty()&&r.customDraws_.customOpaque().empty()&&!r.submissions_.modelSubmissionMainEncoded()&&
             sunVsmSamePoint(lo,sunVsmSourceBounds_.lo)&&sunVsmSamePoint(hi,sunVsmSourceBounds_.hi);
     sunVsmSourceBounds_={true,lo,hi};return true;
 }
@@ -143,7 +143,7 @@ bool VirtualShadowPass::requestSunVsmCasterPages(Renderer3D& r, uint64_t epoch,u
        sunVsmBorrowRequested_||!sunVsmAudience_.unrestricted()||sunVsmAudienceChanged_||sunVsmAudience_.layers!=r.visibilityMask_||
        !r.geometryMainView_||r.auxiliaryModelPass_||(!r.sunShadow_.hasShadowBounds()&&!sunVsmSourceBounds_.set)||
        r.sunShadow_.quality()!=ShadowQuality::High||r.submissions_.modelDrawInvocation()||!r.modelItems_.empty()||
-       !r.items_.empty()||!r.customShadow_.empty()||!r.customOpaque_.empty()||r.submissions_.modelSubmissionMainEncoded()||
+       !r.items_.empty()||!r.customDraws_.customShadow().empty()||!r.customDraws_.customOpaque().empty()||r.submissions_.modelSubmissionMainEncoded()||
        sunVsmCasterRequested_)return false;
     const auto source=sunVsmSourceBounds_.set?sunVsmSourceBounds_:r.shadowBoundsState();
     const SunVsmWorldBounds envelope{source.lo,source.hi};
@@ -226,7 +226,7 @@ void VirtualShadowPass::rejectSunVsmCasterSource() noexcept {
 
 bool VirtualShadowPass::setSunVsmFixedTerrainBase(Renderer3D& r, bool enabled){
     if(sunVsmCasterRequested_||sunVsmCasterCollecting_||sunVsmBorrowRequested_||
-       !r.items_.empty()||!r.modelItems_.empty()||!r.customOpaque_.empty()||!r.customShadow_.empty()||
+       !r.items_.empty()||!r.modelItems_.empty()||!r.customDraws_.customOpaque().empty()||!r.customDraws_.customShadow().empty()||
        r.submissions_.modelDrawInvocation()||r.submissions_.modelSubmissionMainEncoded())return false;
     if(enabled&&(!r.dev_||!r.geometryMainView_||r.auxiliaryModelPass_||!sunVsmFixedTerrainEye(r.cam_.eye())))return false;
     sunVsmFixedTerrainBase_=enabled;return true;
@@ -281,12 +281,12 @@ bool VirtualShadowPass::prepareSunVsmColour(Renderer3D& r, const gfx::PassDesc& 
        !r.dev_||!r.post_||r.sunShadow_.quality()!=ShadowQuality::High||!r.geometryMainView_||r.auxiliaryModelPass_||
        r.probes_.probeBakePass()||r.sunShadow_.hwShadowCompare()||r.gpuDraws_.gpuModelCommandsReady()||!r.gpuDraws_.gpuEncodedBatches().empty()||
        r.gpuDraws_.gpuAuthoredDrawEnabled()||r.cpuBatches_.modelMultiDrawEnabled()||r.drawCallDebug_||r.studioDebugMode_||
-       r.selectionOutline_.sceneSelectionOutline()||r.custom_.size()!=r.sunVsmRoadOverlayCount_+r.sunVsmGroundOverlayCount_+r.sunVsmGameplayOverlayCount_||r.hasUnqualifiedSunVsmOpaque()||!r.customShadow_.empty()||
+       r.selectionOutline_.sceneSelectionOutline()||r.customDraws_.custom().size()!=r.customDraws_.sunVsmRoadOverlayCount()+r.customDraws_.sunVsmGroundOverlayCount()+r.customDraws_.sunVsmGameplayOverlayCount()||r.hasUnqualifiedSunVsmOpaque()||!r.customDraws_.customShadow().empty()||
        r.surfaces_.surfaceGBufferRequested()||r.post_->wantsSurfaceGBuffer()||r.post_->wantsSpecularGBuffer()||
        r.post_->opaqueIndirectDiffuseTargetBudget()||
        ((r.post_->wantsMaterialReceiverPass()||r.post_->wantsSurfaceReceiverPass())&&!r.post_->allowsSunVsmMaterialReceivers())||
        r.post_->temporalShadowResolve()||r.post_->temporalColorResolve()||
-       r.macroSurfaceRayEnabled_||r.macroSelectedCommands_.active()||r.macroOpaqueTilePass_||r.rayTracing_.rtReflectionsFrame()||
+       r.macro_.macroSurfaceRayEnabled()||r.macro_.macroSelectedCommands().active()||r.macro_.macroOpaqueTilePass()||r.rayTracing_.rtReflectionsFrame()||
        r.water_.rippleAtlasBinding()||!pass.clearColorEnabled||!pass.clearDepthEnabled||pass.clearDepth!=1.f||
        !pass.colorTarget.valid()||!pass.depthTarget.valid()||w<1||h<1)return false;
     // The existing colour ABI remains unchanged on any failed preflight.
@@ -380,7 +380,7 @@ gfx::PipelineHandle VirtualShadowPass::localVsmSurfaceLitPipeline(Renderer3D& r)
 void VirtualShadowPass::collectSunVsmImmediateCasters(Renderer3D& r, SunVsmCasterRoster& roster){
     // The unversioned custom shadow callbacks can submit arbitrary depth;
     // never publish a partial shadow map if they are present.
-    if(!r.customShadow_.empty()||r.hasUnqualifiedSunVsmOpaque())
+    if(!r.customDraws_.customShadow().empty()||r.hasUnqualifiedSunVsmOpaque())
         roster.refuse(SunVsmCasterRefusal::UnsupportedGeometry);
     for(const auto& it:r.items_){
         if(roster.stats().refusal!=SunVsmCasterRefusal::None)break;
@@ -1064,7 +1064,7 @@ bool VirtualShadowPass::submitDiagnosticSunVsmCoarseResidentPacket(Renderer3D& r
        !(layers&r.visibilityMask_)||r.modelLod_.modelLodEnabled()||r.cpuBatches_.modelMultiDrawEnabled()||
        r.gpuDraws_.gpuAuthoredDrawEnabled()||r.modelInstancingEnabled_||r.capture_||r.modelPacketTap_||
        r.rayTracingSceneEnabled()||r.aoGeometry_.captureActive()||
-       r.macroSurfaceRayEnabled_||r.macroAutoDetail_||r.macroOpaqueTilePass_||
+       r.macro_.macroSurfaceRayEnabled()||r.macro_.macroAutoDetail()||r.macro_.macroOpaqueTilePass()||
        original.geometry||original.bspVisibility||!original.materialTechniques.bySource.empty()||
        !packet.matchesCoarseReceiver(*r.dev_,original,sunVsmAudience_.view,world,
            r.viewProj_,r.sceneW_,r.sceneH_,r.clipDepthZeroToOne()))return false;

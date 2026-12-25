@@ -153,10 +153,10 @@ void PlanarMirrorPass::render(Renderer3D& r) {
     }
     bool customComplete=true;
     const auto mirrorFormat=r.hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8;
-    for(auto& fn:r.customPlanarMirror_){
-        ++r.customAuxiliaryStats_.mirrorAttempted;
+    for(auto& fn:r.customDraws_.customPlanarMirror()){
+        r.customDraws_.countMirrorAttempt();
         if(!fn(*r.dev_,mirrorFormat)||!r.dev_->gpuHealthy()){
-            ++r.customAuxiliaryStats_.mirrorFailed;customComplete=false;
+            r.customDraws_.countMirrorFailure();customComplete=false;
         }
     }
     // Custom draws precede regular opaque items. Restore the original

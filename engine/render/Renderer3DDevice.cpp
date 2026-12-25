@@ -337,8 +337,8 @@ bool Renderer3D::requestPlanarReflectionColorReadback(
 }
 
 void Renderer3D::shutdown() {
-    strataMetalIcbRequests_.clear();
-    macroInspectedTiers_.clear();macroInspectedModel_=nullptr;
+    strataProbe_.strataMetalIcbRequests_.clear();
+    macro_.macroInspectedTiers_.clear();macro_.macroInspectedModel_=nullptr;
     if (!dev_) return;
     checkGpuDevice(*dev_);
     rayTracing_.releaseReflections(*this);   // RT material tables (deferred buffer destruction)
@@ -379,9 +379,9 @@ void Renderer3D::shutdown() {
     virtualShadows_.sunVsmLitPipe_={};virtualShadows_.sunVsmLitShader_={};virtualShadows_.sunVsmLitAttempted_={};
     virtualShadows_.sunVsmColourRequested_=virtualShadows_.sunVsmColourPass_=false;virtualShadows_.sunVsmLightingStats_={};
     virtualShadows_.sunVsmFixedTerrainBase_=false;
-    if(!macroTileScratch_.shutdown(*dev_))
+    if(!macro_.macroTileScratch_.shutdown(*dev_))
         throw std::runtime_error("Renderer3D shutdown: MACRO tile scratch completion failed");
-    macroReplayViewScheduler_.clear();
+    macro_.macroReplayViewScheduler_.clear();
     // Successful full-device idle is required when shader cache generations
     // are still pending. Failed completion cannot silently discard them.
     if(programRetirement_ && !programRetirement_->drain())
@@ -457,14 +457,14 @@ void Renderer3D::shutdown() {
     motion_.objectMotionReactiveBakedPipeline_ = {}; motion_.objectMotionReactiveBakedShader_ = {};
     // Release per-view custom leases after the confirmed idle barrier.
     // Leave unrelated model submission teardown to its existing owner.
-    custom_.clear();sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0;customOpaque_.clear();customShadow_.clear();feedback_.customFeedback_.clear();
-    customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
-    customSpotShadow_.clear();customPlanarMirror_.clear();customAuxiliaryStats_={};
-    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
-    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
+    customDraws_.custom_.clear();customDraws_.sunVsmRoadOverlayCount_=customDraws_.sunVsmGroundOverlayCount_=customDraws_.sunVsmGameplayOverlayCount_=0;customDraws_.customOpaque_.clear();customDraws_.customShadow_.clear();feedback_.customFeedback_.clear();
+    customDraws_.customMaterialReceiver_.clear();customDraws_.customSurfaceReceiver_.clear();
+    customDraws_.customSpotShadow_.clear();customDraws_.customPlanarMirror_.clear();customDraws_.customAuxiliaryStats_={};
+    customDraws_.staticSurfaceFrame_.clear();customDraws_.staticSurfacePost_=nullptr;
+    customDraws_.checkedReceiverFrame_.clear();customDraws_.checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     motion_.motionReactiveDraws_.clear();
-    displayDraws_.clear();
-    macroOpaqueTilePass_={};
+    customDraws_.displayDraws_.clear();
+    macro_.macroOpaqueTilePass_={};
     shutdownModels();
     lights.shutdown();
     lights.setTargetRetirement(nullptr);
@@ -503,9 +503,9 @@ void Renderer3D::shutdown() {
     if (selectionOutline_.sceneSelectionEdgeShader_.valid())
         dev_->destroyShader(selectionOutline_.sceneSelectionEdgeShader_);
     selectionOutline_.sceneSelectionEdgeShader_={};
-    for(auto p:macroTileMeshPipes_)if(p.valid())dev_->destroyPipeline(p);
-    for(auto s:macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
-    macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
+    for(auto p:macro_.macroTileMeshPipes_)if(p.valid())dev_->destroyPipeline(p);
+    for(auto s:macro_.macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
+    macro_.macroTileMeshPipes_={};macro_.macroTileMeshShaders_={};macro_.macroTileMeshAttempted_=false;
     water_.destroyAtlasPoolAfterIdle(*this);
     for (auto p : {litPipe_, litBlendPipe_, water_.mobileBlendPipe_, water_.mobileLitePipe_, water_.rippleAtlasPipe_, water_.nereidDualReflectionPipe_, shadowPipe_, linePipe_, triPipe_})
         if(p.valid())dev_->destroyPipeline(p);
@@ -602,7 +602,7 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     addBuffer(skyDome_.skyDomeTriangle_);
     addBuffer(sceneCapture_.blitVB_);
     addBuffer(cpuBatches_.indirectCommands_);
-    macroTileScratch_.enumerate([&](gfx::TextureHandle h){addTexture(h,nullptr);},
+    macro_.macroTileScratch_.enumerate([&](gfx::TextureHandle h){addTexture(h,nullptr);},
                                 [&](gfx::BufferHandle h){addBuffer(h);});
     out.pendingMotionKnownBytes=motionRetirementStats().knownPendingBytes;
     // Add each mutually exclusive owner exactly once. These owners allocate

@@ -53,7 +53,7 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
     // The refraction capture has finished. Requalify the same primary
     // directional binding for water only; never expose it during replay.
     gfx::PipelineHandle waterVsmPipe{};
-    if(!forwardSsrShade&&!gbufferPass&&!macroSlabCaptureReady_&&
+    if(!forwardSsrShade&&!gbufferPass&&!macro_.macroSlabCaptureReady_&&
        !water_.nereidDualReflectionPipelineReady_&&!water_.rippleAtlasTexture_.valid()&&
        !mobileSingleCompare()&&virtualShadows_.sunVsmColourRequested_&&
        std::any_of(items_.begin(),items_.end(),[](const DrawItem& it){

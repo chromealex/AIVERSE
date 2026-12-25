@@ -25,6 +25,8 @@ public:
     void bindTraceTextures(Renderer3D& r);                                // lit pipeline: tex3 height, tex4/tex5 scene
     bool ssrThisFrame() const { return ssrThisFrame_; }
     void setSsrThisFrame(bool value) { ssrThisFrame_ = value; }
+    uint32_t ssrFrameSeed() const { return ssrFrameSeed_; }
+    void setSsrFrameSeed(uint32_t value) { ssrFrameSeed_ = value; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

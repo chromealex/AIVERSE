@@ -141,10 +141,10 @@ void Renderer3D::renderSpotShadow() {
     }
     auxiliaryModelPass_ = true; renderModels(0); auxiliaryModelPass_ = false;
     bool complete=true;
-    for(auto& fn:customSpotShadow_){
-        ++customAuxiliaryStats_.spotAttempted;
+    for(auto& fn:customDraws_.customSpotShadow_){
+        ++customDraws_.customAuxiliaryStats_.spotAttempted;
         if(!fn(*dev_)||!dev_->gpuHealthy()){
-            ++customAuxiliaryStats_.spotFailed;complete=false;
+            ++customDraws_.customAuxiliaryStats_.spotFailed;complete=false;
         }
     }
     dev_->endPass();

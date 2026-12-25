@@ -98,7 +98,7 @@ bool OpaqueAoGeometry::captureActive()const {
 }
 bool OpaqueAoGeometry::begin(Renderer3D& r, const hybrid::HybridAoAutomaticCaptureSettings& settings){
     if(!r.dev_||!automaticAoCaptureAllowed_||r.submissions_.modelDrawInvocation()||!r.items_.empty()||
-       !r.custom_.empty()||!r.customOpaque_.empty()||opaqueAoGeometryProvider_||opaqueAoGpuGeometryProvider_)return false;
+       !r.customDraws_.custom().empty()||!r.customDraws_.customOpaque().empty()||opaqueAoGeometryProvider_||opaqueAoGpuGeometryProvider_)return false;
     try{
         if(!automaticAoCapture_)automaticAoCapture_=std::make_shared<hybrid::HybridAoRendererCapture>();
         if(!automaticAoCapture_->begin(*r.dev_,settings))return false;
@@ -146,12 +146,12 @@ bool OpaqueAoGeometry::publish(Renderer3D& r, uint64_t token,hybrid::HybridAoGpu
         // Generic custom geometry is not discoverable from opaque callbacks.
         // Require an explicit host assertion that corresponding sources exist.
         const auto& cfg=capture.config();
-        const bool late=!r.custom_.empty()||!r.tris_.empty()||!r.lines_.empty();
+        const bool late=!r.customDraws_.custom().empty()||!r.tris_.empty()||!r.lines_.empty();
         // Individually certified custom draws do not authorize any other
         // callback. The first custom receiver route has one exact replay;
         // raw immediate opaque meshes could otherwise share its depth.
-        if(!r.customAoReplays_.empty()){
-            if(r.customAoReplays_.size()!=1||r.customOpaque_.size()!=r.customAoCertifiedOpaque_||
+        if(!r.customDraws_.customAoReplays().empty()){
+            if(r.customDraws_.customAoReplays().size()!=1||r.customDraws_.customOpaque().size()!=r.customDraws_.customAoCertifiedOpaque()||
                !r.dev_->supportsExactDepthReplay()||cfg.certificate.alphaCutoutCertified||
                cfg.customSourcesCertified){
                 capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;
@@ -160,10 +160,10 @@ bool OpaqueAoGeometry::publish(Renderer3D& r, uint64_t token,hybrid::HybridAoGpu
                 if(item.color.w>=.99f){capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;}
         }
         if(!cfg.customSourcesCertified){
-            if(r.customOpaque_.size()!=r.customAoCertifiedOpaque_){capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;}
+            if(r.customDraws_.customOpaque().size()!=r.customDraws_.customAoCertifiedOpaque()){capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return false;}
             if(!cfg.includeRegisteredSources&&!r.rayTracing_.providers().empty()){capture.reject(hybrid::HybridAoCaptureRejection::ExternalProvider);return false;}
             if((late&&!cfg.excludePostOpaqueOverlays)||
-               (cfg.certificate.transmissionCertified&&!r.custom_.empty())){
+               (cfg.certificate.transmissionCertified&&!r.customDraws_.custom().empty())){
                 capture.reject(hybrid::HybridAoCaptureRejection::LateDraw);return false;
             }
         }
@@ -207,28 +207,28 @@ void RayTracingPass::addSource(Renderer3D& r, const RtSourceItem& item,bool incl
     if (rtScene_) rtScene_->add(item);   // frame-scoped (cleared at the next beginScene)
     if(includeAutomatic)r.addAutomaticOpaqueAoSource(item);
 }
-void Renderer3D::drawCustomOpaqueAo(CustomDraw draw,std::span<const RtSourceItem> sources,
+void CustomDrawQueue::drawOpaqueAo(Renderer3D& r, CustomDraw draw,std::span<const RtSourceItem> sources,
                                     CustomAoReplay replay){
-    drawCustomOpaque(std::move(draw));
-    if(!aoGeometry_.captureActive())return;
-    auto& capture=*aoGeometry_.automaticAoCapture_;
+    r.drawCustomOpaque(std::move(draw));
+    if(!r.aoGeometry_.captureActive())return;
+    auto& capture=*r.aoGeometry_.automaticAoCapture();
     try{
-        if(!dev_||!dev_->supportsExactDepthReplay()||sources.empty()||!replay||
+        if(!r.dev_||!r.dev_->supportsExactDepthReplay()||sources.empty()||!replay||
            !customAoReplays_.empty()||capture.config().certificate.alphaCutoutCertified){
             capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return;
         }
         for(const auto& item:sources){
             if(item.mask!=gfx::kAccelMaskOpaque||!item.geometry.opaque||
                item.deformable||item.deforming||!capture.beginDraw(item.objectId)||
-               !capture.append(*dev_,item,item.objectId,false)){
+               !capture.append(*r.dev_,item,item.objectId,false)){
                 capture.reject(hybrid::HybridAoCaptureRejection::CustomOpaque);return;
             }
         }
         customAoReplays_.push_back(std::move(replay));++customAoCertifiedOpaque_;
     }catch(...){capture.reject(hybrid::HybridAoCaptureRejection::Exception);}
 }
-void Renderer3D::drawCustomAoBackground(CustomDraw draw){
-    if(!aoGeometry_.captureActive()){drawCustomOpaque(std::move(draw));return;}
+void CustomDrawQueue::drawAoBackground(Renderer3D& r, CustomDraw draw){
+    if(!r.aoGeometry_.captureActive()){r.drawCustomOpaque(std::move(draw));return;}
     // Depthless background must precede all depth-writing opaque sources.
     // A far-depth sky drawn later could replace colour without changing
     // depth and make an otherwise depth-equal terrain replay incorrect.

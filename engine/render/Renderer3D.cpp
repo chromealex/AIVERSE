@@ -36,9 +36,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     water_.nereidCaptureControlStats_={};
     if(dev_)checkGpuDevice(*dev_);
     drawCalls_ = 0;
-    macroSlabCaptureReady_=false;macroSlabDraws_=0;
+    macro_.macroSlabCaptureReady_=false;macro_.macroSlabDraws_=0;
     // Explicit experiment only; the default rendering route is unchanged.
-    if(!checkedModelMacroPlan_.valid()&&!macroOpaqueTilePass_&&post&&post->active())
+    if(!macro_.checkedModelMacroPlan_.valid()&&!macro_.macroOpaqueTilePass_&&post&&post->active())
         if(const char* enabled=std::getenv("AIVERSE_MACRO_LOCAL_TILES");enabled&&std::strcmp(enabled,"1")==0)
             enableMacroLocalTiles();
     // Synchronize persistent scene staging before any rendering passes.
@@ -171,7 +171,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     }
     postOut_ = screenPass;
     const int sw = sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(), sh = sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight();
-    if(post_)post_->requestMacroTileComposition(bool(macroOpaqueTilePass_)&&!drawCallDebug_&&studioDebugMode_==0);
+    if(post_)post_->requestMacroTileComposition(bool(macro_.macroOpaqueTilePass_)&&!drawCallDebug_&&studioDebugMode_==0);
     const gfx::PassDesc mainPass = post_ ? post_->scenePass(screenPass, sw, sh) : screenPass;
     resolvedDepthSource_=post_?mainPass.depthTarget:gfx::TextureHandle{};
     hdrFrame_ = post_ && post_->linearScene();
@@ -182,7 +182,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     water_.resolveMobilePrograms(*this, rippleTargetFormat); // deferred mobile water builds: fall back on failure
     water_.prepareAtlas(*this, rippleTargetFormat); // before any main-view encoder opens
     water_.nereidDualReflectionPipelineReady_=water_.prepareDualReflectionPipeline(*this, rippleTargetFormat);
-    macroTemporalTracking_=hdrFrame_&&post_->temporalColorResolve();
+    macro_.macroTemporalTracking_=hdrFrame_&&post_->temporalColorResolve();
     // scenePass resets view-local RT data. Republish for the early opaque
     // consumer; the final lighting snapshot is still published at frame end.
     if(rtPublished && post_ && post_->opaqueIndirectDiffuseTargetBudget())
@@ -212,10 +212,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             lumaMaterialCapture_=true;
             uploadFrameUniforms(false);
             renderModels(1);
-            for(auto& fn:customMaterialReceiver_)fn(*dev_);
+            for(auto& fn:customDraws_.customMaterialReceiver_)fn(*dev_);
             lumaMaterialCapture_=false;
             dev_->endPass();
-            if(!checkedReceiverFrame_.failed())post_->materialReceiverPublished(receiver.colorTarget,sw,sh);
+            if(!customDraws_.checkedReceiverFrame_.failed())post_->materialReceiverPublished(receiver.colorTarget,sw,sh);
         }
     }
     // Optional second receiver: physical world normal and roughness. Source
@@ -230,10 +230,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             lumaSurfaceCapture_=true;
             uploadFrameUniforms(false);
             renderModels(1);
-            for(auto& fn:customSurfaceReceiver_)fn(*dev_);
+            for(auto& fn:customDraws_.customSurfaceReceiver_)fn(*dev_);
             lumaSurfaceCapture_=false;
             dev_->endPass();
-            if(!checkedReceiverFrame_.failed())post_->surfaceReceiverPublished(surface.colorTarget,sw,sh);
+            if(!customDraws_.checkedReceiverFrame_.failed())post_->surfaceReceiverPublished(surface.colorTarget,sw,sh);
         }
     }
     receiverBoxes_.clear();
@@ -250,7 +250,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     cpuSection("main.transparentModels");
     const uint32_t blendedStart = profile_.triangles[2];
     renderModels(2);
-    macroSlabCaptureReady_=false; // borrow ends with this main colour phase
+    macro_.macroSlabCaptureReady_=false; // borrow ends with this main colour phase
     profile_.cameraModelTriangles += uint32_t(profile_.triangles[2] - blendedStart);
     renderModels(4);   // transparent objects (kDrawTransparent) write their depth now: later ground layers stay under them
     cpuSection("main.overlays");

@@ -88,7 +88,7 @@ void ModelPipelineCache::retirePrograms(Renderer3D& r) {
     failedColorWarms_.clear(); // failures belong to this retired pipeline generation
     modelPipes_.clear();
     modelShaders_.clear();
-    r.macroSurfaceRaySources_.reset();
+    r.macro_.dropSurfaceRaySources();
     r.programRetirement_->retire(std::move(resources));
 }
 
@@ -191,19 +191,19 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
        it.mat->macro.mode!=macro::MaterialMode::Off){
         const char* why=r.surfaces_.aoReplayExecuting()?"aoReplay":r.drawCallDebug_||r.studioDebugMode_?"debugView":
             !normalMap?"noNormalMap":mask?"alphaMask":blend?"blend":lodFade?"lodFade":
-            (gpuInstances&&!r.macroGpuIcbMaterialEligible(it))?"gpuInstances":it.paletteMaterials?"palette":
+            (gpuInstances&&!r.macro_.icbMaterialEligible(r, it))?"gpuInstances":it.paletteMaterials?"palette":
             (skinned||baked||morph)?"animated":it.vertexOverride.valid()?"vertexOverride":
             (candidateGraph&&!macroWindCompatible)?"graph":availableVirtual?"virtualTexture":
             !macroGiCompatible?"dynamicGi":environment?"environment":(materialCapture&&!checkedMacro)?"materialCapture":
             !macroSubsurfaceCompatible?"subsurface":it.mat->shading!=ShadingModel::Pbr?"shading":
             (it.mat->alpha!=AlphaMode::Opaque||it.mat->transparent)?"transparent":
             !resolvedMaterialTexture(*it.model,*it.mat,&Material::normalTex).valid()?"normalTexture":nullptr;
-        if(why)++r.macroRefusals_[why];
+        if(why)r.macro_.countRefusal(why);
     }
     const bool macroEligible=allowMacroAppearance && !r.surfaces_.aoReplayExecuting() && phase==1 &&
         r.geometryMainView_&&(!r.auxiliaryModelPass_||checkedMacro)&&!r.drawCallDebug_&&r.studioDebugMode_==0&&
         normalMap&&!mask&&!blend&&!lodFade&&
-        (!gpuInstances||r.macroGpuIcbMaterialEligible(it))&&!it.paletteMaterials&&
+        (!gpuInstances||r.macro_.icbMaterialEligible(r, it))&&!it.paletteMaterials&&
         !skinned&&!baked&&!morph&&!it.vertexOverride.valid()&&
         (!candidateGraph||macroWindCompatible)&&!availableVirtual&&macroGiCompatible&&!environment&&(!materialCapture||checkedMacro)&&macroSubsurfaceCompatible&&
         it.mat->shading==ShadingModel::Pbr&&it.mat->alpha==AlphaMode::Opaque&&!it.mat->transparent&&
@@ -246,7 +246,7 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
     uint8_t macroAppearance=macroHeight?(macroAnalytic?4:3):macroAnalytic?2:
         (colourAllowed&&macroEligible&&macro::appearanceEnabled(it.mat->macro)?1:0);
     if(macroEligible&&!macroAppearance&&!tileReplay&&r.geometryMainView_&&!r.auxiliaryModelPass_)
-        ++r.macroRefusals_[!colourAllowed?"screenDetail":!macro::appearanceEnabled(it.mat->macro)?"appearanceDisabled":"other"];
+        r.macro_.countRefusal(!colourAllowed?"screenDetail":!macro::appearanceEnabled(it.mat->macro)?"appearanceDisabled":"other");
     if(checkedMacro&&(!macroDepthEligible||macroAppearance!=uint8_t(forcedMacroMode)||
        graph||dynamicGi||it.particleSide||subsurfaceShaderActive(*it.mat)||it.mat->doubleSided||it.mat->coverageFringe))return {};
     if(tileReplay){
@@ -268,9 +268,9 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
        (tileReplay&&(instanced||gpuInstances||(tilePhase!=macro::TileModelPass::NativeCentre&&
                                               tilePhase!=macro::TileModelPass::Candidate)))))return {};
     const bool macroSlab=allowMacroAppearance&&phase==2&&!tileReplay&&!instanced&&!gpuInstances&&!instancePalette&&
-        r.macroSlabCaptureReady_&&r.hdrFrame_&&r.geometryMainView_&&!r.auxiliaryModelPass_&&!r.drawCallDebug_&&r.studioDebugMode_==0&&
+        r.macro_.macroSlabCaptureReady()&&r.hdrFrame_&&r.geometryMainView_&&!r.auxiliaryModelPass_&&!r.drawCallDebug_&&r.studioDebugMode_==0&&
         blend&&normalMap&&!mask&&!materialCapture&&!availableVirtual&&!candidateGraph&&!dynamicGi&&!environment&&!subsurface&&
-        r.macroSlabCandidate(it);
+        r.macro_.slabCandidate(r, it);
     if(slabApplied)*slabApplied=macroSlab;
     if(macroApplied)*macroApplied=macroAppearance;
     const uint8_t particleOwnerMode=!particleSide||!it.particleTraceEligible?0:

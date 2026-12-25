@@ -81,6 +81,14 @@ public:
     bool gpuAuthoredDrawEnabled() const { return gpuAuthoredDrawEnabled_; }
     const std::vector<GpuEncodedBatch>& gpuEncodedBatches() const { return gpuEncodedBatches_; }
     bool gpuModelCommandsReady() const { return gpuModelCommandsReady_; }
+    const GpuMaterialResourceTable& gpuMaterialResources() const { return gpuMaterialResources_; }
+    const GpuSceneDrawCommands& gpuModelCommands() const { return gpuModelCommands_; }
+    uint64_t gpuModelFrame() const { return gpuModelFrame_; }
+    const std::vector<GpuPrimitiveDrawRecord>& gpuModelRecords() const { return gpuModelRecords_; }
+    const std::vector<uint32_t>& gpuModelSlots() const { return gpuModelSlots_; }
+    size_t gpuModelSubmission() const { return gpuModelSubmission_; }
+    void markEncoded(uint32_t item) { gpuEncodedCovered_[item] = 1; }
+    void countEncodedBatch(uint32_t commands) { ++gpuEncodedDrawCalls_; gpuEncodedCommands_ += commands; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

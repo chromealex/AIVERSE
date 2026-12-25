@@ -140,6 +140,8 @@ public:
     void maintainLayouts();
     CpuMdiPageEntry* pageEntry(const Model& model);
     bool modelMultiDrawEnabled() const { return modelMultiDrawEnabled_; }
+    gfx::BufferHandle indirectCommands() const { return indirectCommands_; }
+    void setIndirectCommands(gfx::BufferHandle value) { indirectCommands_ = value; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

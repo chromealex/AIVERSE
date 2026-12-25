@@ -103,7 +103,7 @@ void Renderer3D::shutdownModels() {
     for (auto& [k, s] : pipelines_.modelShaders_) if (s.shader.valid()) dev_->destroyShader(s.shader);
     pipelines_.pendingModelPipes_.clear(); pipelines_.pendingColorWarms_.clear(); pipelines_.failedColorWarms_.clear();
     pipelines_.modelPipes_.clear(); pipelines_.modelShaders_.clear();
-    macroSurfaceRaySources_.reset();
+    macro_.macroSurfaceRaySources_.reset();
     for (auto t : {white_, black_, flatNormal_})
         if(t.valid()) dev_->destroyTexture(t);
     white_=black_=flatNormal_={};
@@ -125,13 +125,13 @@ void Renderer3D::setMaterialQuality(MaterialQuality q) {
 // Only ordinary, rigid, single-sided alpha-blended dielectric sheets
 // participate. Additive/coverage fringes/depth-after and conflicting PBR
 // permutations keep the existing path without borrowing scene textures.
-bool Renderer3D::macroSlabCandidate(const ModelItem& it)const {
-    if(!dev_||!it.inView||!it.rigid||!it.model||!it.mat||!it.prim||
+bool MacroSurfacePass::slabCandidate(const Renderer3D& r, const ModelItem& it)const {
+    if(!r.dev_||!it.inView||!it.rigid||!it.model||!it.mat||!it.prim||
        it.mat->alpha!=AlphaMode::Blend||it.mat->transparent||it.mat->doubleSided||
        it.mat->coverageFringe||it.mat->shading!=ShadingModel::Pbr||
        it.mat->metallic!=0.f||it.mat->shaderGraph||subsurfaceShaderActive(*it.mat)||
-       matQuality_==MaterialQuality::Low||dev_->maxFragmentTextureSlots()<13||
-       dynamicGiAtlas_.valid()||modelEnvironment_.valid()||reflectionProbesBound()||
+       r.matQuality_==MaterialQuality::Low||r.dev_->maxFragmentTextureSlots()<13||
+       r.dynamicGiAtlas_.valid()||r.modelEnvironment_.valid()||r.reflectionProbesBound()||
        it.gi||it.joints>=0||it.baked||it.morph>=0||it.vertexOverride.valid()||
        it.displacedVertexSource||it.paletteMaterials||it.materialRole||it.shadowRole||
        it.gpuIndexed.valid()||it.gpuLodAvailable||it.lodThreshold<1.f||it.lodInvert||
@@ -140,7 +140,7 @@ bool Renderer3D::macroSlabCandidate(const ModelItem& it)const {
        !macro::transmissionEnabled(it.mat->macro)||it.mat->normalTex<0||
        !resolvedMaterialTexture(*it.model,*it.mat,&Material::normalTex).valid())return false;
     ModelVirtualTextureBinding vt;
-    return !resolveModelVirtualTexture(*it.model,*it.mat,vt);
+    return !r.resolveModelVirtualTexture(*it.model,*it.mat,vt);
 }
 
 } // namespace aiverse::render
