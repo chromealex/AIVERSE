@@ -521,8 +521,26 @@ the voxel world run in the same match: one simulation, one checksum, one save, r
 - Trigger, script and statistics events of the grid keep their ids; the events of characters are offset by
   `kHostEventBase` (0x4000) in such a match.
 - Not supported: planets (map `world.bodies`), and actor together with voxel systems.
-- The two sides do not fight each other yet: a shot does not hit units, units do not target characters, and buildings
-  do not block characters. The clients draw one side, and Studio edits such a map as a character map.
+- The clients draw one side, and Studio edits such a map as a character map.
+
+Characters, units and buildings hurt and block each other (not voxel players):
+
+- To the grid a character is a unit of its player, of the type `character`: it gives sight, and units acquire, shoot,
+  splash and heal it. Without such a type in the rules one is added (100 health, armour type `none`, no model). Describe
+  `types.character`, or name another type in `actor.unitType`, to set its armour, sight, bounty, tags and model. The type
+  must be a ground unit without speed, weapons, abilities or structure, because the character moves and fights itself.
+- Health is the character's own, 0..100. Damage to a unit type with `health.max` 350 takes 100/350 of it. Armour,
+  knockdown and vehicles of the character rules apply. Its death is a normal `unitDied`, and it returns with the character.
+- Shots, projectiles, grenades and melee of characters use the grid's damage rules. A weapon's `damageType` picks a row
+  of `damageTable`; without it the damage is not scaled by armour type. Head and limb multipliers are for characters only.
+  Allies and neutral objects stop a bullet unharmed; `actor.friendlyFire` lets allies be hurt.
+- Buildings are solid boxes of their footprint for characters, their shots, grenades, cars and bots' paths; an open gate
+  or a laid bridge is not. A building placed over a character moves it to the nearest side. A character cannot enter a
+  unit, and with `movement.avoidance` `rvo` (the default) units walk round characters. `structure.height` (default 3) and `move.height`
+  (default 1.8 or the width) give the body's height; air units are hit at `view.flyHeight`.
+- Units do not shoot through the character map's `colliders`; they walk closer. Grid terrain (water, rock) does not block
+  characters: give the map colliders there. Hits on units are not lag-compensated.
+- Not yet: bots of the character side do not choose units as targets, and cars pass through units (not buildings).
 
 ### Per-map rules overrides (map `rules`)
 

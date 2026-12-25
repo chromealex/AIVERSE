@@ -20,7 +20,7 @@ bool ActorHost::stepProgrammedProjectile(Simulation& sim,Projectile& p,
     auto& s=p.program;
         const auto& weapon=config_.weapons[p.weapon];const auto& f=weapon.flight;
         bool alive=s.distanceLeft>Real{}&&s.lifetimeLeft>Real{};
-        struct Candidate {Entity id;Vec3 centre;world::Bounds bounds;};
+        struct Candidate {Entity id;Vec3 centre;world::Bounds bounds;Entity grid{};};
         auto candidates=[&](){
             std::vector<Candidate> out;
             const auto poses=livePoses(sim);
@@ -36,6 +36,12 @@ bool ActorHost::stepProgrammedProjectile(Simulation& sim,Projectile& p,
                 const Entity id{201u+v.id,0};
                 if(!projectile::seen(s,id))out.push_back({id,v.pos+up, {v.pos-Vec3{1_fx,Real{},2_fx},v.pos+Vec3{1_fx,2_fx,2_fx}}});
             }
+            forEachGridBody(sim,[&](Entity e,const GridBody& body){
+                if(body.structure&&f.blockTerrain)return;   // a collider: the wall query below
+                if(!body.hostileTo(ownerTeam)&&!(config_.friendlyFire&&body.team))return;
+                const Entity id{kGridTargetBit|e.index,e.gen+1};
+                if(!projectile::seen(s,id))out.push_back({id,(body.min+body.max)/2_fx,{body.min,body.max},e});
+            });
             std::sort(out.begin(),out.end(),[](const auto& a,const auto& b){return a.id.index<b.id.index;});
             return out;
         };
@@ -97,7 +103,11 @@ bool ActorHost::stepProgrammedProjectile(Simulation& sim,Projectile& p,
                 auto material=penetrable_.find(wall);
                 if(material!=penetrable_.end()&&p.penetration>=material->second&&p.piercedCount<8){
                     p.penetration-=material->second;p.damage=p.damage*3/4;p.pierced[p.piercedCount++]=wall;
-                }else alive=false;
+                }else{
+                    alive=false;
+                    if(const auto building=gridColliders_.find(wall);building!=gridColliders_.end())
+                        hitGrid(sim,p.owner,building->second,int32_t((Real::fromInt(p.damage)*s.damageScale).floorInt()),p.weapon);
+                }
             }else if(victim){
                 if(s.hit.size()>=256){alive=false;break;}
                 s.hit.push_back(victim->id);
@@ -116,7 +126,8 @@ bool ActorHost::stepProgrammedProjectile(Simulation& sim,Projectile& p,
                 });
                 if(branch)spawn(std::move(*branch));
                 int32_t amount=int32_t((Real::fromInt(p.damage)*scale).floorInt());
-                if(victim->id.gen){
+                if(victim->grid.valid())hitGrid(sim,p.owner,victim->grid,amount,p.weapon);
+                else if(victim->id.gen){
                     auto actor=character(sim,uint8_t(victim->id.index));bool head=false;
                     if(config_.systems.enabled){
                         auto relative=p.pos.y-actor.pos.y;auto height=stanceHeight(actor,config_.motor);
@@ -126,7 +137,7 @@ bool ActorHost::stepProgrammedProjectile(Simulation& sim,Projectile& p,
                     }
                     damage(sim,p.owner,actor,amount,head);
                 }else damageVehicle(sim,p.owner,victim->id.index-201u,amount);
-                sim.emit({hostEventType(sim.world(),1),p.owner,{}, {},int32_t(victim->id.index),p.pos});
+                sim.emit({hostEventType(sim.world(),1),p.owner,{}, {},victim->grid.valid()?0:int32_t(victim->id.index),p.pos});
                 alive=!branch&&projectile::pass(s,f);
             }
             alive=alive&&s.distanceLeft>Real{}&&s.lifetimeLeft>Real{}&&

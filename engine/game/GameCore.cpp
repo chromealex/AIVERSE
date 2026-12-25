@@ -196,8 +196,14 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     // A shared match: the host's entities join the world of the grid and its systems open the tick, so the grid systems
     // (and the outcome) see what characters or blocks did this tick. They follow the gameplay clock below as well.
     if (systems_) {
-        sim.world().setResource<SharedMatch>(SharedMatch{gridVehicles});
+        sim.world().setResource<SharedMatch>(SharedMatch{gridVehicles, rules_->damageTypes});
+        const bool characters = systems_->hasCharacters();   // units, buildings and characters hit and block each other
+        if (characters) {
+            setupSharedCharacters(sim, rulesJson);
+            sim.addSystem(sharedAccess(*this, "shared.bodies"), sysSharedBodies);
+        }
         systems_->setup(sim, rulesJson, mapIn);
+        if (characters) sim.addSystem(sharedAccess(*this, "shared.characters"), sysSharedCharacters);
     }
     // System order is part of the rules: changing it changes outcomes (and replays).
     sim.addSystem(coreSystemAccess("economy"), sysEconomy);
@@ -233,6 +239,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     if (raidActive(sim.world())) sim.addSystem(coreSystemAccess("raid"), [](Simulation& s) { tickRaid(s, hostOf(s)); });   // Raid.cpp: sees raiders at 0 hp
     if (progressionConfig(sim.world())) sim.addSystem(coreSystemAccess("progression"), [](Simulation& s) { tickProgression(s, hostOf(s)); });   // Progression.cpp: kills at 0 hp -> xp orbs
     if (environmentDef(sim.world())) sim.addSystem(coreSystemAccess("environment"), [](Simulation& s) { tickEnvironment(s, hostOf(s)); });   // Environment.cpp (games with an environment only)
+    if (systems_ && systems_->hasCharacters()) sim.addSystem(sharedAccess(*this, "shared.damage"), sysSharedDamage);   // SharedMatch.cpp: the last hits of the tick
     sim.addSystem(coreSystemAccess("death"), sysDeath);
     sim.addSystem(coreSystemAccess("capture"), sysCapture);
     sim.addSystem(coreSystemAccess("creep"), sysCreep);

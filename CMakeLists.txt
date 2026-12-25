@@ -629,6 +629,7 @@ add_library(aiverse_game STATIC
     engine/game/Units.cpp
     engine/game/ProjectilePrograms.cpp
     engine/game/Combat.cpp
+    engine/game/SharedMatch.cpp
     engine/game/World.cpp
     engine/game/Vision.cpp
     engine/game/FogMemory.cpp

@@ -45,19 +45,31 @@ void ActorHost::tickMelee(Simulation& sim,CharacterRef actor,const Input& input)
     auto shoulder=actor.pos+Vec3{{},stanceHeight(actor,config_.motor)*Real::fromRatio(3,4),{}};
     auto tip=shoulder+direction(actor.yaw,{})*m.range;
     auto start=actor.meleeHasTip?actor.meleeTip:shoulder;auto delta=tip-start;actor.meleeTip=tip;actor.meleeHasTip=true;
+    const auto swept=[&](world::Bounds bounds,Real& fraction) {
+        bounds.min=bounds.min-Vec3{m.radius,m.radius,m.radius};bounds.max=bounds.max+Vec3{m.radius,m.radius,m.radius};
+        Vec3 normal;
+        bool inside=start.x>=bounds.min.x&&start.x<=bounds.max.x&&start.y>=bounds.min.y&&start.y<=bounds.max.y&&start.z>=bounds.min.z&&start.z<=bounds.max.z;
+        if(inside){fraction=Real{};return true;}
+        return world::intersect(start,delta,bounds,fraction,normal);
+    };
     for(size_t k=1;k<=count;++k) {
         auto target=character(sim,uint8_t(k));
         if(target.slot==actor.slot||target.health<=0||target.downed||(target.team==actor.team&&!config_.friendlyFire))continue;
-        auto bounds=actorBounds(target,config_.motor);
-        bounds.min=bounds.min-Vec3{m.radius,m.radius,m.radius};bounds.max=bounds.max+Vec3{m.radius,m.radius,m.radius};
-        Real fraction;Vec3 normal;
-        bool inside=start.x>=bounds.min.x&&start.x<=bounds.max.x&&start.y>=bounds.min.y&&start.y<=bounds.max.y&&start.z>=bounds.min.z&&start.z<=bounds.max.z;
-        if(inside)fraction=Real{};else if(!world::intersect(start,delta,bounds,fraction,normal))continue;
+        Real fraction;
+        if(!swept(actorBounds(target,config_.motor),fraction))continue;
         if(!lib::mechanics::recordMeleeHit(meleeAttacks_,actor.melee,now,target.slot))continue;
         auto contact=lib::mechanics::resolveMeleeContact(false,now<target.parryUntil,target.blockHeld,guarded(target,actor,m.guardTurns));
         if(contact==lib::mechanics::MeleeContact::Parried)actor.staggerUntil=now+m.staggerTicks;
         else if(contact==lib::mechanics::MeleeContact::Hit){damage(sim,actor.slot,target,m.damage);target.staggerUntil=now+m.staggerTicks;}
         sim.emit({hostEventType(sim.world(),4),actor.slot,{},{},int64_t(target.slot)|(int64_t(contact)<<8),start+delta*fraction});
     }
+    // Units and buildings of a shared match neither block nor parry; the contact event names no character.
+    forEachGridBody(sim,[&](Entity e,const GridBody& body) {
+        Real fraction;
+        if((!body.hostileTo(actor.team)&&!config_.friendlyFire)||!swept({body.min,body.max},fraction))return;
+        if(!lib::mechanics::recordMeleeHit(meleeAttacks_,actor.melee,now,kGridMeleeBase+e.index))return;
+        hitGrid(sim,actor.slot,e,m.damage);
+        sim.emit({hostEventType(sim.world(),4),actor.slot,{},{},int64_t(lib::mechanics::MeleeContact::Hit)<<8,start+delta*fraction});
+    });
 }
 }

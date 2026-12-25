@@ -153,6 +153,16 @@ bool ActorHost::traceShot(Simulation& sim,uint8_t source,Vec3 eye,Vec3 delta,int
         victim=0;
         vehicleId=vehicleHit.target->id;
     }
+    // Units of a shared match, after characters and vehicles by the same rule; buildings are colliders below.
+    Entity gridTarget;
+    forEachGridBody(sim,[&](Entity e,const GridBody& body) {
+        Real fraction;Vec3 normal;
+        if(body.structure||!world::intersect(eye,delta,{body.min,body.max},fraction,normal)||fraction>=best)return;
+        best=fraction;
+        victim=0;
+        vehicleId=0;
+        gridTarget=e;
+    });
     auto penetration=projectile?projectile->penetration:weapon.penetration;bool blocked=false;
     Vec3 end=eye+delta*best;
     world::Bounds bounds{{fxMin(eye.x,end.x),fxMin(eye.y,end.y),fxMin(eye.z,end.z)},{fxMax(eye.x,end.x),fxMax(eye.y,end.y),fxMax(eye.z,end.z)}};
@@ -163,11 +173,16 @@ bool ActorHost::traceShot(Simulation& sim,uint8_t source,Vec3 eye,Vec3 delta,int
         if(passed)continue;
         auto material=penetrable_.find(id);
         if(config_.systems.enabled&&material!=penetrable_.end()&&penetration>=material->second&&(!projectile||projectile->piercedCount<8)){penetration-=material->second;amount=amount*3/4;if(projectile)projectile->pierced[projectile->piercedCount++]=id;}
-        else {best=entry;victim=0;vehicleId=0;blocked=true;}
+        else {
+            best=entry;victim=0;vehicleId=0;blocked=true;
+            const auto building=gridColliders_.find(id);
+            gridTarget=building==gridColliders_.end()?Entity{}:building->second;
+        }
     }
     if(projectile){projectile->penetration=penetration;projectile->damage=amount;}
     auto point=eye+delta*best;sim.emit({hostEventType(sim.world(),1),source,{}, {},victim,point});
     if(vehicleId){damageVehicle(sim,source,vehicleId,amount);return true;}
+    if(gridTarget.valid()){hitGrid(sim,source,gridTarget,amount,int(projectile?projectile->weapon:character(sim,source).weaponIndex));return true;}
     if(!victim)return blocked;
     bool head=false;
     if(config_.systems.enabled&&pose){auto height=stanceHeight(*pose,config_.motor);auto relative=point.y-pose->pos.y;head=relative>height*Real::fromRatio(4,5);if(head)amount=int32_t((Real::fromInt(amount)*weapon.headMultiplier).floorInt());else if(relative<height*Real::fromRatio(2,5))amount=int32_t((Real::fromInt(amount)*weapon.limbMultiplier).floorInt());}
@@ -375,6 +390,15 @@ bool ActorHost::stepOrdinaryProjectile(Simulation& sim,Projectile& p) {
                     target.blindUntil=std::max(target.blindUntil,now+duration);
                 }
             }
+            if(p.kind==1)forEachGridBody(sim,[&](Entity e,const GridBody& body) {
+                const Vec3 nearest{fxClamp(p.pos.x,body.min.x,body.max.x),fxClamp(p.pos.y,body.min.y,body.max.y),fxClamp(p.pos.z,body.min.z,body.max.z)};
+                const auto delta=nearest-p.pos;
+                const auto distance=delta.length();
+                if(distance>=c.blastRadius)return;
+                const auto wall=collision_.cast(p.pos,delta);
+                if(wall.hit&&!(body.structure&&wall.id==kGridColliderBase+e.index))return;
+                hitGrid(sim,p.owner,e,int32_t((100_fx*(1_fx-distance/c.blastRadius)).floorInt()));
+            });
             remove=true;
         }
     }

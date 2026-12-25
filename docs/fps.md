@@ -325,7 +325,8 @@ projects are not upgraded automatically. The default standalone FPS client opens
 ### Data
 
 Weapon entries additionally accept `hipSpread`, `moveSpread`, `recoil` (turns),
-`bulletSpeed` (zero = hitscan), `bulletGravity`, `penetration`, `headMultiplier`,
+`bulletSpeed` (zero = hitscan), `bulletGravity`, `penetration`, `damageType` (against units of a
+shared match, [game-format.md](game-format.md)), `headMultiplier`,
 `limbMultiplier`, and `price`. Defaults preserve legacy accuracy and hitscan behavior.
 
 `actor.mechanics` accepts `knockdown`, `startArmor`, `startMoney`, `killReward`,

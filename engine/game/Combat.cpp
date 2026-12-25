@@ -228,6 +228,8 @@ void sysWeapons(Simulation& sim) {
         const Real adv = (t.layer & kLayerAir) || (tt.layer & kLayerAir) ? Real{} : core.heightAdvantage(sim, tr.pos, tp);
         Real rangeBonus = core.stat(sim, e, Stat::Range) + (adv > Real{} ? rules.heights.rangePerLevel * adv : Real{});
         Real range = maxWeaponRange(t) + rangeBonus;
+        const bool covered = !characterInSight(sim, tr.pos, c.target);   // shared match: a character behind a wall
+        if (covered) range = Real{};   // walk closer instead of shooting the wall
         // idle units with an automatic target chase it (unless holding / guarding a structure)
         if (c.autoTarget && ord && ord->queue.empty() && m && !(u.flags & (kUnitHold | kUnitInCargo)) && dist > range) {
             if (dist > core.stat(sim, e, Stat::Sight) + Real::fromInt(2)) { c.target = kNullEntity; return; }
@@ -237,6 +239,7 @@ void sysWeapons(Simulation& sim) {
         }
         // in range: stop and shoot; top-down squad followers keep walking to their slot while they fire (DirectControl.cpp)
         if (c.autoTarget && ord && ord->queue.empty() && m && m->moving && dist <= range && !(u.flags & kUnitFollower)) core.stopMoving(sim, e);
+        if (covered) return;
         Vec3 face = flat(tp - tr.pos);
         if (face.length() > Real{}) u.facing = face / face.length();
         // damage scaling: techs/buffs, squad members alive, height advantage

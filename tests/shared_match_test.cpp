@@ -226,7 +226,7 @@ void gridCars() {
     CHECK(refused);
 }
 
-// A character's shots and death never look like grid events: trigger "lost" counts dead units only.
+// A character's own events never look like grid events. Its death is one grid event: that its unit died.
 void eventsStayApart() {
     auto sim = make(content());
     const auto dead = [&] {
@@ -236,16 +236,17 @@ void eventsStayApart() {
     };
     const Real before = dead();
     bool shot = false, died = false;
+    int units = 0;
     for (int i = 0; i < 200 && !died; ++i) {
         sim->inject(input(*sim, 1, 0, Real{}, actor::Fire));
         sim->step();
         for (const auto& e : sim->events()) {
             shot |= e.type == kHostEventBase + 1;
             died |= e.type == kHostEventBase + 2;
-            CHECK(e.type != game::kEvDied);
+            units += e.type == game::kEvDied;
         }
     }
-    CHECK(shot && died && dead() == before);
+    CHECK(shot && died && units == 1 && dead() == before + 1_fx);
 }
 
 void result() {
@@ -263,6 +264,259 @@ void result() {
     other->step();
     CHECK(other->result() == 2);   // the grid decided it
     CHECK(core(*other).outcome(*other)->result == 2);
+}
+
+// ---- characters against units and buildings, on an empty field: exact numbers
+
+Content arena(const char* actorExtra = "{}", const char* walls = "[]") {
+    Content c;
+    c.rules = Json::parse(R"({"victory":{"mode":"survive","seconds":3000},"resources":{"gold":{"kind":"stock"}},
+        "armorTypes":["flesh","stone"],"damageTable":{"bullet":{"stone":0.5},"arrow":{"flesh":1}},
+        "types":{
+          "guard":{"health":{"max":100,"armorType":"flesh"},"move":{"speed":2,"radius":0.4},"sight":8,
+                   "weapons":[{"id":"bow","range":6,"damage":10,"cooldown":1,"damageType":"arrow"}]},
+          "porter":{"health":{"max":100,"armorType":"flesh"},"move":{"speed":2,"radius":0.4},"sight":8},
+          "keep":{"health":{"max":200,"armorType":"stone"},"structure":{"footprint":[4,2]}}}})");
+    Json actor = Json::parse(R"({"tickRate":20,"mode":"deathmatch","worldLimit":128,"roundTicks":1000000,"respawnTicks":40,
+        "weapon":{"damage":25,"intervalTicks":4,"damageType":"bullet"}})");
+    const Json extra = Json::parse(actorExtra), more = Json::parse(walls);
+    for (const auto& [key, value] : extra.members()) actor.set(key, value);
+    c.rules.set("actor", actor);
+    c.map = Json::parse(R"({"size":[32,32],"players":[{"team":1},{"team":2}],"spawns":[[8.5,0.01,4.5],[28.5,0.01,28.5]]})");
+    Json colliders = Json::parse(R"([{"id":1,"min":[-64,-2,-64],"max":[96,0,96]}])");
+    for (const auto& w : more.items()) colliders.push(w);
+    c.map.set("colliders", colliders);
+    return c;
+}
+Entity place(Simulation& sim, const char* type, uint8_t owner, Vec3 at) {
+    return core(sim).spawn(sim, uint16_t(core(sim).rules().findType(type)), owner, at);
+}
+Real hp(Simulation& sim, Entity e) { return sim.world().alive(e) ? sim.world().get<game::Unit>(e).hp : Real{}; }
+Entity bodyUnit(Simulation& sim, uint8_t slot) {
+    Entity found;
+    sim.world().eachExistingConst<game::CharacterUnit>([&](Entity e, const game::CharacterUnit& c) { if (c.slot == slot) found = e; });
+    return found;
+}
+void audited(Simulation& sim) {
+    for (const auto& v : sim.accessViolations())
+        std::cerr << v.system << " wrote undeclared " << (v.resource ? "resource " : "component ") << v.typeName() << '\n';
+    CHECK(sim.accessViolations().empty());
+}
+
+void shotsHurtTheGrid() {
+    auto sim = make(arena());
+    sim->setAccessAudit(true);
+    const Entity enemy = place(*sim, "porter", 2, {Real::fromRatio(17, 2), {}, 10_fx});
+    const Entity behind = place(*sim, "porter", 2, {Real::fromRatio(17, 2), {}, 13_fx});
+    sim->inject(input(*sim, 1, 0, Real{}, actor::Fire));
+    sim->step();
+    CHECK(hp(*sim, enemy) == 75_fx && hp(*sim, behind) == 100_fx);   // "bullet" against flesh, and only the nearest body
+    CHECK(sim->world().get<game::Unit>(enemy).lastAttacker == 1);
+    CHECK(sim->world().get<game::Unit>(enemy).lastHitBy == bodyUnit(*sim, 1));
+    bool died = false;
+    for (int i = 0; i < 20; ++i) {
+        sim->inject(input(*sim, 1, 0, Real{}, actor::Fire));
+        sim->step();
+        for (const auto& e : sim->events()) died |= e.type == game::kEvDied && e.a == enemy;
+    }
+    CHECK(died && !sim->world().alive(enemy) && hp(*sim, behind) < 100_fx);
+    audited(*sim);
+
+    // a building takes its share by the damage table and shields what stands behind it
+    auto wall = make(arena());
+    const Entity keep = place(*wall, "keep", 2, {8_fx, {}, 9_fx});
+    const Entity hidden = place(*wall, "porter", 2, {Real::fromRatio(17, 2), {}, 13_fx});
+    wall->inject(input(*wall, 1, 0, Real{}, actor::Fire));
+    wall->step();
+    CHECK(hp(*wall, keep) == 200_fx - Real::fromRatio(25, 2) && hp(*wall, hidden) == 100_fx);
+
+    // own side: the bullet stops, nobody is hurt, unless friendly fire is on
+    for (const bool friendly : {false, true}) {
+        auto own = make(arena(friendly ? R"({"friendlyFire":true})" : "{}"));
+        const Entity ally = place(*own, "porter", 1, {Real::fromRatio(17, 2), {}, 10_fx});
+        const Entity foe = place(*own, "porter", 2, {Real::fromRatio(17, 2), {}, 13_fx});
+        own->inject(input(*own, 1, 0, Real{}, actor::Fire));
+        own->step();
+        CHECK(hp(*own, ally) == (friendly ? 75_fx : 100_fx) && hp(*own, foe) == 100_fx);
+    }
+}
+
+void flyingShotsBladesAndGrenades() {
+    // bullets with travel time, plain and programmed
+    for (const char* weapon : {R"({"mechanics":{"enabled":true},"weapon":{"damage":25,"bulletSpeed":60,"bulletGravity":0}})",
+                               R"({"weapon":{"damage":25,"bulletSpeed":60,"flight":{"gravity":0}}})"}) {
+        auto sim = make(arena(weapon));
+        sim->setAccessAudit(true);
+        const Entity enemy = place(*sim, "porter", 2, {Real::fromRatio(17, 2), {}, 12_fx});
+        const Entity keep = place(*sim, "keep", 2, {4_fx, {}, 12_fx});
+        const auto shoot = [&](Real yaw) { for (int i = 0; i < 10; ++i) { sim->inject(input(*sim, 1, 0, yaw, i ? 0u : uint32_t(actor::Fire))); sim->step(); } };
+        shoot(Real{});
+        CHECK(hp(*sim, enemy) == 75_fx);
+        shoot(Real::fromRatio(92, 100));   // towards the building
+        CHECK(hp(*sim, keep) == 175_fx);
+        audited(*sim);
+    }
+    auto blade = make(arena(R"({"melee":{"enabled":true,"damage":30}})"));
+    blade->setAccessAudit(true);
+    const Entity near = place(*blade, "porter", 2, {Real::fromRatio(17, 2), {}, 6_fx});
+    for (int i = 0; i < 12; ++i) {
+        blade->inject(input(*blade, 1, 0, Real{}, i == 0 ? uint32_t(actor::Melee) : 0u));
+        blade->step();
+        std::string err;   // a swing that has already hit a unit is a valid save
+        auto copy = make(arena(R"({"melee":{"enabled":true,"damage":30}})"));
+        const std::string bytes = blade->serialize();
+        CHECK(!bytes.empty() && copy->deserialize(bytes, &err) && copy->checksum() == blade->checksum());
+    }
+    CHECK(hp(*blade, near) == 70_fx);   // once per swing
+    audited(*blade);
+
+    auto boom = make(arena(R"({"mechanics":{"enabled":true}})"));
+    boom->setAccessAudit(true);
+    std::vector<Entity> crowd;
+    for (int i = 0; i < 6; ++i) crowd.push_back(place(*boom, "porter", 2, {Real::fromRatio(17, 2), {}, Real::fromInt(12 + 4 * i)}));
+    actor::Input frag;
+    frag.sequence = 1; frag.action = actor::Action::Frag;
+    Command cmd = actor::command(1, frag);
+    boom->inject(cmd);
+    for (int i = 0; i < 80; ++i) boom->step();
+    Real lost{};
+    for (const Entity e : crowd) lost += 100_fx - hp(*boom, e);
+    CHECK(lost > Real{});
+    audited(*boom);
+}
+
+void unitsHurtCharacters() {
+    const Content c = arena();
+    auto sim = make(c);
+    sim->setAccessAudit(true);
+    const Entity archer = place(*sim, "guard", 2, {Real::fromRatio(17, 2), {}, 9_fx});
+    const auto health = [&] { return actor::host(*sim).character(*sim, 1).health; };
+    for (int i = 0; i < 15; ++i) sim->step();
+    CHECK(health() == 90 && sim->world().get<game::Combat>(archer).target == bodyUnit(*sim, 1));
+    CHECK(hp(*sim, bodyUnit(*sim, 1)) == 90_fx);
+    uint32_t life = actor::host(*sim).character(*sim, 1).life;
+    bool died = false;
+    for (int i = 0; i < 300 && !died; ++i) {
+        sim->step();
+        for (const auto& e : sim->events()) died |= e.type == game::kEvDied && e.player == 1;
+    }
+    CHECK(died && health() == 0 && !bodyUnit(*sim, 1).valid());
+    for (int i = 0; i < 45; ++i) sim->step();
+    CHECK(health() > 0 && actor::host(*sim).character(*sim, 1).life == life + 1 && bodyUnit(*sim, 1).valid());   // respawned, again a target
+    audited(*sim);
+
+    // allies leave it alone, and a wall of the character map covers it
+    auto ally = make(c);
+    place(*ally, "guard", 1, {Real::fromRatio(17, 2), {}, 9_fx});
+    for (int i = 0; i < 60; ++i) ally->step();
+    CHECK(actor::host(*ally).character(*ally, 1).health == 100);
+    for (const bool wall : {false, true}) {
+        auto covered = make(arena("{}", wall ? R"([{"id":2,"min":[2,0,6],"max":[15,4,6.5]}])" : "[]"));
+        Command hold;
+        hold.type = game::kCmdHold; hold.player = 2; hold.seq = 1;
+        hold.units = {place(*covered, "guard", 2, {Real::fromRatio(17, 2), {}, 9_fx})};
+        covered->inject(hold);
+        for (int i = 0; i < 60; ++i) covered->step();
+        CHECK((actor::host(*covered).character(*covered, 1).health == 100) == wall);
+    }
+
+    // damage smaller than a health point adds up; healing comes back; the character's own damage reaches the unit
+    auto slow = make(c);
+    slow->step();
+    const auto grid = [&](Real change) { slow->world().get<game::Unit>(bodyUnit(*slow, 1)).hp += change; slow->step(); return actor::host(*slow).character(*slow, 1).health; };
+    const Real part = Real::fromRatio(-3, 10);
+    CHECK(grid(part) == 100 && grid(part) == 100 && grid(part) == 100 && grid(part) == 99);
+    CHECK(grid(-20_fx) == 79 && grid(10_fx) == 89);
+    actor::host(*slow).character(*slow, 1).health = 40;
+    // between ticks both sides may have changed; the system order decides that the unit's value is read first
+    slow->world().get<game::Unit>(bodyUnit(*slow, 1)).hp = 40_fx;
+    slow->step();
+    CHECK(hp(*slow, bodyUnit(*slow, 1)) == 40_fx && actor::host(*slow).character(*slow, 1).health == 40);
+}
+
+void bodiesBlock() {
+    auto sim = make(arena());
+    sim->setAccessAudit(true);
+    const Entity keep = place(*sim, "keep", 2, {8_fx, {}, 9_fx});   // cells z 8..10
+    const auto self = [&] { return actor::host(*sim).character(*sim, 1); };
+    for (int i = 0; i < 40; ++i) { sim->inject(input(*sim, 1, 1000, Real{})); sim->step(); }
+    CHECK(self().pos.z > 7_fx && self().pos.z < 8_fx);
+    sim->world().get<game::Unit>(keep).hp = Real{};   // gone: the way is free
+    for (int i = 0; i < 40; ++i) { sim->inject(input(*sim, 1, 1000, Real{})); sim->step(); }
+    CHECK(self().pos.z > 10_fx);
+    // built over a character: moved out to the nearest side
+    const Vec3 here = self().pos;
+    place(*sim, "keep", 2, here);
+    sim->step(); sim->step();
+    bool inside = false;
+    sim->world().eachExistingConst<GridBody>([&](Entity, const GridBody& b) {
+        inside |= b.structure && self().pos.x > b.min.x && self().pos.x < b.max.x && self().pos.z > b.min.z && self().pos.z < b.max.z;
+    });
+    CHECK(!inside && (self().pos - here).length() < 4_fx);
+    audited(*sim);
+
+    // a unit in the way stops a character, and a character stops a unit
+    auto two = make(arena());
+    const Entity porter = place(*two, "porter", 2, {Real::fromRatio(17, 2), {}, 8_fx});
+    const auto gap = [&] { return (two->world().get<Transform>(porter).pos - actor::host(*two).character(*two, 1).pos).xz().length(); };
+    for (int i = 0; i < 40; ++i) { two->inject(input(*two, 1, 1000, Real{})); two->step(); CHECK(gap() > Real::fromRatio(69, 100)); }
+    for (int i = 0; i < 80; ++i) {
+        if (i == 0) two->inject(move(*two, 2, porter, {Real::fromRatio(17, 2), {}, 2_fx}));
+        two->step();
+        CHECK(gap() > Real::fromRatio(60, 100));
+    }
+    CHECK(two->world().get<Transform>(porter).pos.z < 4_fx);   // walked round
+}
+
+// Everything above at once, both kinds of players shooting: save, rollback and replay stay exact.
+uint64_t fightReplays(bool cow) {
+    const Content c = arena(R"({"mechanics":{"enabled":true},"melee":{"enabled":true}})");
+    const auto populate = [&](Simulation& s) {
+        for (int i = 0; i < 4; ++i) {
+            place(s, "guard", 1, {Real::fromInt(6 + 2 * i), {}, 8_fx});
+            place(s, "guard", 2, {Real::fromInt(6 + 2 * i), {}, 16_fx});
+        }
+        place(s, "keep", 1, {20_fx, {}, 6_fx});
+        place(s, "keep", 2, {12_fx, {}, 24_fx});
+    };
+    const auto play = [&](Simulation& s) {
+        const uint32_t t = s.tick();
+        s.inject(input(s, 1, t % 50 < 30 ? 700 : -400, Real::fromRatio((int(t % 21) + 190) % 200, 200), t % 3 ? uint32_t(actor::Fire) : uint32_t(actor::Melee)));
+        s.inject(input(s, 2, 500, Real::fromRatio(5, 8) + Real::fromRatio(int(t % 13) - 6, 200), t % 4 ? uint32_t(actor::Fire) : 0u));
+        s.step();
+    };
+    auto a = make(c, cow);
+    populate(*a);
+    for (int i = 0; i < 100; ++i) play(*a);
+    const std::string bytes = a->serialize();
+    const uint64_t at = a->checksum();
+    SimSnapshot snapshot;
+    a->saveState(snapshot);
+    auto b = make(c, cow);
+    std::string err;
+    if (!b->deserialize(bytes, &err)) throw std::runtime_error("load: " + err);
+    CHECK(b->checksum() == at && b->serialize() == bytes);
+    for (int i = 0; i < 300; ++i) { play(*a); play(*b); CHECK(a->checksum() == b->checksum()); }
+    const uint64_t end = a->checksum();
+    a->loadState(snapshot);
+    CHECK(a->checksum() == at);
+    for (int i = 0; i < 300; ++i) play(*a);
+    CHECK(a->checksum() == end);
+    return end;
+}
+
+void characterTypes() {
+    Content c = arena(R"({"unitType":"porter"})");
+    bool refused = false;
+    try { make(c); } catch (const std::exception& e) { refused = std::string(e.what()).find("unitType") != std::string::npos; }
+    CHECK(refused);   // it would walk by itself
+    // an authored type keeps its own scale of health
+    c = arena();
+    c.rules.member("types").set("character", Json::parse(R"({"health":{"max":350,"armorType":"flesh"},"move":{"speed":0,"radius":0.3}})"));
+    auto sim = make(c);
+    place(*sim, "guard", 2, {Real::fromRatio(17, 2), {}, 9_fx});
+    for (int i = 0; i < 15; ++i) sim->step();
+    CHECK(hp(*sim, bodyUnit(*sim, 1)) == 340_fx && actor::host(*sim).character(*sim, 1).health == 98);
 }
 
 // Without grid content the same map runs on the actor systems alone, without characters on the grid systems alone.
@@ -288,6 +542,12 @@ int main() {
         typedCar();
         gridCars();
         eventsStayApart();
+        shotsHurtTheGrid();
+        flyingShotsBladesAndGrenades();
+        unitsHurtCharacters();
+        bodiesBlock();
+        CHECK(fightReplays(false) == fightReplays(true));
+        characterTypes();
         result();
         eachAlone();
         std::cout << "PASS grid and actor systems in one match\n";

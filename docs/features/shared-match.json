@@ -13,8 +13,11 @@
     "docs/evidence/shared-match-linux.json",
     "docs/evidence/shared-match-linux.log.txt",
     "docs/features/shared-match.json",
+    "docs/fps.md",
     "docs/game-format.md",
     "docs/no-genre-split-audit.md",
+    "engine/actor/ActorDurableProjectile.h",
+    "engine/actor/ActorGridBodies.cpp",
     "engine/actor/ActorLastStanding.cpp",
     "engine/actor/ActorMelee.cpp",
     "engine/actor/ActorModule.cpp",
@@ -22,15 +25,24 @@
     "engine/actor/ActorProjectiles.cpp",
     "engine/actor/ActorSystems.cpp",
     "engine/actor/ActorVehicles.cpp",
+    "engine/actor/CMakeLists.txt",
+    "engine/game/Avoidance.cpp",
     "engine/game/Combat.cpp",
+    "engine/game/Components.h",
     "engine/game/ComputerPlayerHost.cpp",
     "engine/game/GameCore.cpp",
     "engine/game/GameCore.h",
+    "engine/game/GameCoreAccess.cpp",
+    "engine/game/GameData.cpp",
+    "engine/game/GameData.h",
     "engine/game/HostSystems.cpp",
     "engine/game/HostSystems.h",
+    "engine/game/Internal.h",
     "engine/game/Modes.cpp",
     "engine/game/Planets.cpp",
     "engine/game/Save.cpp",
+    "engine/game/SharedMatch.cpp",
+    "engine/game/Units.cpp",
     "engine/sim/HostSystems.h",
     "engine/sim/SystemRegistration.h",
     "games/voxel-sandbox/native/VoxelGame.h",
@@ -48,16 +60,17 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Grid systems run beside ActorHost or the voxel host when the data has both. Combat and collision between the two sides are not part of this stage.",
+      "note": "Grid systems run beside ActorHost or the voxel host when the data has both. Characters, units and buildings of a shared match hurt and block each other; voxel players do not yet.",
       "evidence": [
+        "engine/actor/ActorGridBodies.cpp",
         "engine/game/GameCore.cpp",
-        "engine/game/Save.cpp",
+        "engine/game/SharedMatch.cpp",
         "engine/sim/SystemRegistration.h"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Capabilities come from data blocks, no mode flag. State stays in components and resources; commands, outcome and host systems declare their access.",
+      "note": "Capabilities come from data blocks, no mode flag. State stays in components and resources; commands, outcome and host systems declare their access. Character health has one owner: CharacterUnit and GridBody are components derived from it and from the grid; hits go through GameCore::dealDamage and ActorHost::damage.",
       "evidence": [
         "engine/game/GameCore.h",
         "engine/sim/HostSystems.h",
@@ -66,7 +79,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "GameCore::hasGrid() / gridContent(); a host opts in with ownsCommand, touchSavePools and declareResult.",
+      "note": "GameCore::hasGrid() / gridContent(); a host opts in with ownsCommand, touchSavePools and declareResult. Optional host hooks gridCharacters, hurtCharacter, lineClear and declareCharacters; components GridBody and CharacterUnit; resource GridHits.",
       "evidence": [
         "engine/game/GameCore.h",
         "engine/sim/SystemRegistration.h"
@@ -157,7 +170,8 @@
       "note": "Map format, limits and audit state.",
       "evidence": [
         "docs/game-format.md",
-        "docs/no-genre-split-audit.md"
+        "docs/no-genre-split-audit.md",
+        "docs/fps.md"
       ]
     },
     "publishing": {

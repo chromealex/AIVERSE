@@ -4,12 +4,13 @@
 
 namespace aiverse::actor {
 // ActorHost projectile target keys are NOT ECS handles: a character is
-// (slot, life), a vehicle is (201 + object ID, 0). Historical hit keys may
+// (slot, life), a vehicle is (201 + object ID, 0), a unit of a shared match is
+// (kGridTargetBit | entity index, generation + 1). Historical hit keys may
 // outlive their targets and must not be resolved against the live allocator.
 inline bool validProjectileTargetKey(Entity key,bool nullable){
     if(key==kNullEntity)return nullable;
     if(!key.valid())return false;
-    return key.gen ? key.index>=1&&key.index<=200 : key.index>201;
+    return key.gen ? (key.index>=1&&key.index<=200)||(key.index&0x80000000u) : key.index>201;
 }
 inline bool ioDurableProjectile(Archive& a,Projectile& p,bool provenance=true){
     io(a,p);
