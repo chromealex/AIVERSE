@@ -13,8 +13,8 @@
     "The wide view follows the meadow towards the far slope. Up close, sunlight filters through individual blades. The third frame returns to the wide view to show the same patch under a low sun."
   ],
   "status": "in-progress",
-  "verified": "Три кадра сняты в редакторе AIVERSE на Mac с рендерингом Metal.",
-  "verifiedEn": "All three frames were captured in the AIVERSE editor on Mac using Metal.",
+  "verified": "Три кадра сняты в редакторе Nemi Engine на Mac с рендерингом Metal.",
+  "verifiedEn": "All three frames were captured in the Nemi Engine editor on Mac using Metal.",
   "limits": "Предпросмотр пресета meadow из ветки разработки.",
   "limitsEn": "A preview of the meadow preset from the development branch.",
   "branch": "integration/meadow-grass-20261124",

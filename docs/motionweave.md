@@ -1,4 +1,4 @@
-# AIVERSE MotionWeave
+# Nemi Engine MotionWeave
 
 ## ECS playback in 5.0
 
@@ -128,7 +128,7 @@ copies matching pelvis, torso, neck and head tracks to partial head/groom
 roots, keeping the modular character together. This is a preview adapter;
 the generic generator itself has no dependency on VIVID or character assets.
 
-**MotionWeave** is the canonical name for AIVERSE's modular, genre-independent
+**MotionWeave** is the canonical name for Nemi Engine's modular, genre-independent
 animation subsystem: AnimationGraph, clips, blend trees, IK, Motion Matching,
 Montages, root motion, ragdoll poses, inertialization and animation LOD/GPU crowds.
 
@@ -238,7 +238,7 @@ when 16+ palette characters are present.
 `actor.visual.animationStats: true` enables optional HUD diagnostics.
 
 GPU scene draws and uploads remain on the graphics thread.
-The fast crowd path reuses AIVERSE's existing baked skinning and
+The fast crowd path reuses Nemi Engine's existing baked skinning and
 Renderer3D instancing; MotionWeave does not claim a new GPU compute
 skinning backend.
 
@@ -773,20 +773,20 @@ Choose `ViewEvaluates` when `View::update` is the ONE animation graph owner, or 
 
 The reusable `ImportedAttachmentAuthoring` is now called by the native `aiverse_modelview` asset preview. Real child Model files and the parent share the same `ModelAssetProvider` owner, while published Appearance snapshots provide materials/epochs and compiled named sockets provide bone placement. CLI `--attach child.glb@SocketName` and `--attachments-file config.json` are backed by an Attachments ImGui window with add, toggle, Detach, Rebuild and Save. Owner thread applies edits between completed frames, with short-lived source/child read leases held until synchronous `View::submitOne`.
 
-ModelView's existing Animator is the only animation writer; its already evaluated Pose is handed to generic View with `HostPrecomputed`, so the View will not schedule an extra MotionWeave Graph. No host/game genre types entered MotionWeave or engine View. This is not yet full AIVERSE Studio authoring and does not hot-reimport changed on-disk child bytes; provider GPU cache and deferred retirement remain host-owned. <!-- internal:start -->[Stage 154 handoff](agent-handoffs/animation-stage154-modelview-attachment-workflow-2026-11-19.md) / [user workflow](modelview-attachments.md).<!-- internal:end --> Native build/CTest/actual GPU Metal/Vulkan/GLES/sanitizers/benchmarks **NOT RUN**, deferred to genuine feature freeze.
+ModelView's existing Animator is the only animation writer; its already evaluated Pose is handed to generic View with `HostPrecomputed`, so the View will not schedule an extra MotionWeave Graph. No host/game genre types entered MotionWeave or engine View. This is not yet full Nemi Engine Studio authoring and does not hot-reimport changed on-disk child bytes; provider GPU cache and deferred retirement remain host-owned. <!-- internal:start -->[Stage 154 handoff](agent-handoffs/animation-stage154-modelview-attachment-workflow-2026-11-19.md) / [user workflow](modelview-attachments.md).<!-- internal:end --> Native build/CTest/actual GPU Metal/Vulkan/GLES/sanitizers/benchmarks **NOT RUN**, deferred to genuine feature freeze.
 
 
 
 ## Stage 155 — Studio attachment authoring, resource-isolated reimport
 
-AIVERSE Studio now opens a dedicated `MotionWeave — Attachments` authoring window from Modeling and Animation Graph/Rig toolbars. It uses the same genre-independent `ImportedAttachmentAuthoring` Model and named-socket compiler as native ModelView, but has its OWN provider-owned cache for real imported parent/child models. It never imports gameplay actions or borrows a different editor preview panel's directly-owned Model; the existing editor GraphInstance remains the only preview animation writer.
+Nemi Engine Studio now opens a dedicated `MotionWeave — Attachments` authoring window from Modeling and Animation Graph/Rig toolbars. It uses the same genre-independent `ImportedAttachmentAuthoring` Model and named-socket compiler as native ModelView, but has its OWN provider-owned cache for real imported parent/child models. It never imports gameplay actions or borrows a different editor preview panel's directly-owned Model; the existing editor GraphInstance remains the only preview animation writer.
 
 `Reimport & Publish` rereads on-disk Model sources into a complete separate staged GPU resource owner before committing the new snapshot. Errors keep the previous published asset session; a full Editor GPU idle barrier gates destruction of the old provider. This is intentionally blocking, not seamless/nonblocking, and is currently a **file-layout and socket-validation editor**, not a second 3D preview or a live scene/prefab operation. Further visual integration, ModelView source reimport, retarget/morph authoring and backend validation remain pending. <!-- internal:start -->[Stage 155 handoff](agent-handoffs/animation-stage155-studio-attachment-staged-reimport-2026-11-20.md) / [UI guide](studio-attachment-authoring.md).<!-- internal:end --> **NOT RUN:** native compiler/CTest/CI green/Metal-Vulkan-GLES/ASan-TSan/benchmarks.
 
 
 ## Stage 156: real Studio 3D preview, deferred attachment owner generations
 
-AIVERSE Studio's attachment authoring window now owns a true offscreen
+Nemi Engine Studio's attachment authoring window now owns a true offscreen
 parent+child model viewport using the genre-neutral `ImportedAttachmentAuthoring`
 pipeline and a render-only `View`. It samples the first imported clip in a
 temporary preview pose, composes named bone sockets from the same published
@@ -828,7 +828,7 @@ Studio now uses this ECS World/bridge directly in its native attachment 3D previ
 
 ## Stage 160 — source-neutral stable child IDs and presentation scene ownership
 
-AIVERSE attachments now support optional explicit stable prefab child IDs in the shared `AttachmentLayout` JSON document (<=128 characters, unique per parent); old ordinal-only documents remain valid. Runtime ECS `SceneAttachmentChildComponent` records the authored ID, and `EcsAttachmentScene::resolveChild` revalidates parent/child generation/revision on each lookup instead of exposing a stale saved Entity index.
+Nemi Engine attachments now support optional explicit stable prefab child IDs in the shared `AttachmentLayout` JSON document (<=128 characters, unique per parent); old ordinal-only documents remain valid. Runtime ECS `SceneAttachmentChildComponent` records the authored ID, and `EcsAttachmentScene::resolveChild` revalidates parent/child generation/revision on each lookup instead of exposing a stale saved Entity index.
 
 `SceneAttachmentHost` maps native `sceneId + prefabObjectKey` to independent cosmetic presentation ECS attachment instances. It handles activation, replacement, exact owned-child removal, unload of a complete scene and pointer-free per-scene export; `prepare` still returns a HostPrecomputed graphless pose packet and ModelReadLeases. Studio reuses the adapter for its 3D preview, and ModelView retains stable IDs through JSON Save/Load. Genre-specific simulated ECS, damage and networking remain outside MotionWeave.
 

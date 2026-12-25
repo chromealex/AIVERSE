@@ -13,7 +13,7 @@
           "lead": "Как перенести проект: что переносится точно, что приблизительно.", "leadEn": "Porting a project: what transfers exactly and what approximately." },
         { "id": "warcraft3-import", "source": "docs/warcraft3-import.md",
           "title": "Импорт карт Warcraft III", "titleEn": "Importing Warcraft III maps",
-          "lead": "Рельеф, модели и размещение объектов в проекте AIVERSE.", "leadEn": "Terrain, model resolution and object placement in an AIVERSE project." }
+          "lead": "Рельеф, модели и размещение объектов в проекте Nemi Engine.", "leadEn": "Terrain, model resolution and object placement in a Nemi Engine project." }
       ]
     },
     {

@@ -1,4 +1,5 @@
 {
+  "domain": "nemi.software",
   "repo": "https://github.com/chromealex/AIVERSE",
   "repoBlob": "https://github.com/chromealex/AIVERSE/blob/main",
   "media": [
@@ -25,36 +26,36 @@
   "webDemos": {
     "sprite-grid": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
-      "index.html": "7b2a7c718972b2f51533cfe1134fd4fea7974e17330d60d9f9830637e1ecb49f",
+      "index.html": "e4fe2d1e051339cee3aacda6248ac9fcbb7488aca9a07241e02052f1caacd6b2",
       "index.js": "6b0b279485a234963dcfb161acbbf71b50f5376040f9ea13ebeb0178fe976d40",
       "index.wasm": "8c4b43f657beae6646e65ac22fc6949009c142c265990e6a2d72856f1767ca5c"
     },
     "transmute": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
-      "index.html": "e3869222cdaa51518cf6aa150caccc0dca1c8eab91eb6a31b31d9275fcfde22f",
+      "index.html": "7a92c6080fabfa18752195e938b11b88ad9de44bd618a7913f214f35458d68bb",
       "index.js": "109a0452a63ba8c45d90ab4d13544e15aba78284d4a5d74494e24e1bc5d7d9e6",
       "index.wasm": "cf1b52b3d7103c6bc874f801e4c3f85e3932da902e651f4a8e9df750ac38b4cf"
     },
     "ui-sprites": {
       "THIRD_PARTY_NOTICES.txt": "1220475f36f6fc511a4d25a6632fce5d98ed35c0dd270bf627ca1aa736e9af0e",
-      "index.html": "1c715e068eceef274ba7299fd453d3959a1e937d0f98463b504452d0c433b90a"
+      "index.html": "da64d7d6628b484ae2100f69ed91a4b3fc5f30616507e31ec11b6d9b8f8b5db5"
     },
     "planet-swell": {
       "THIRD_PARTY_NOTICES.txt": "3e431f723db8998c2fec7ad710195e47b12dfd554ceba55897cb10aff5a4c289",
-      "index.html": "bb6fead803fdd386f1c2647f987e02106469cff72bcdee5a4c1f51314d25de48",
+      "index.html": "187dd88adf5decefa4912aabcdefc4d0a81853878fe9538a9c83478d3bf08f71",
       "index.js": "8f24f66af25656b7ea78ac43ce1a39c7981deeb77416e914fb1632efa8058bd3",
       "index.wasm": "ec80dcbbad5e7b282ca94b6c8721f78cd20438265256d2ac31d87a90747edeea",
-      "viewer.js": "b002d2c9a9eb366c88ae984a0a755c00cfcf16e2f776fe47a875d3cc6f429f21"
+      "viewer.js": "0df194f1deedc3f5964d4aa25d1cd80c1754fe03208a96eb29c758ec6c0054e9"
     },
     "lift-cabin": {
       "index.data": "cd69a12c17d54f6c5225ab61b62fc59f277b6660819bdd32755ae73b328710c3",
-      "index.html": "71dd43bd944aaa13ac4fc942966373234282186866be3b9b29ecb0ca91de7858",
+      "index.html": "821968da1d7be4e150d80d18f5842577bde575fafff2dfe44276ec3a2f79b92e",
       "index.js": "94e9e1f4b232d71c9e5a92c1d09167983ef3b80e7b816aaa4c610b4194a88cd3",
       "index.wasm": "0ee42431c794e915cde181d6d2acdf7465647585ff19835379037aa1be7121e8"
     },
     "ui-model-view": {
       "index.data": "06e86a37b37ca0eab19881d3bc50c1fa5ff110299aca67ae1588d6dd047171aa",
-      "index.html": "80fcce4120782e7b6cb7764d8e6a82957fe93cdef32b9d0ddeeb4f285f6b26e5",
+      "index.html": "fd01572893b18f556893d3f59c868d6ccfd3e0870516fbdfa657282d792c1c5c",
       "index.js": "a322d40a2dff2891671e1de5e959ae66d5274bf930d97c28c031f643991521b3",
       "index.wasm": "d6904be2393325df86e8d1af6829929c9eee5194d64f73734201ec67feb4b6e8"
     },
@@ -68,20 +69,20 @@
       "icons/maskable-192.png": "82b2a0758aea6c7cb30fbaa33893316a1ace9d37caddc9f7be28942b23a2854e",
       "icons/maskable-512.png": "2270e405e6b058194fd92cfe34b36eeb2744a37f7f049e1eeab28907033629f6",
       "index.data": "4c9f15c9bc86f188db1091268d5c1a95a124f3ba79f261e271e6e799ecd3c739",
-      "index.html": "ae2c37b332772a1ba1d92f219e85b92071d31cee3c28d72ee5217e0f8f1a4791",
+      "index.html": "e364d806acce4e783e63c5884ecbb315889c0832e0cc0f170fe82528999ac8a6",
       "index.js": "10e5154df1559b2757a7b9ea0e603a6d2a910f89990d3089607301bb36de60d2",
       "index.wasm": "b1c67cc01c9264e7f3e86c79c342767ad4413ae13d61094a2c01bff6a889a5b4",
       "manifest.webmanifest": "76c529385f295bd47cb02574734f979a2cc1703f8d71b8a5eb6c058a11002762"
     },
     "engine-splash": {
-      "index.html": "f00c93879ad8908a492dfbf99622a394dc932dab6c0cae4b63a15d2800c17c45",
+      "index.html": "f25ebdea044246e501254f25dd4ae84692e410f862e51a903b2a8d8ed64839a2",
       "index.js": "bc9c91007794d48318d708ca1dc9e89b20e77b84f9777044376798944b1f43e0",
       "index.wasm": "c80587a8e1149b0144d7b9fc4b41f7ffce37a563ad71213051aa3e2238826426",
       "splash_engine.png": "7f119a00d80385a70c8f7cc38c00288bb627f676b64d6b79cc4199a9c5fea3e5"
     },
     "museum": {
       "THIRD_PARTY_NOTICES.txt": "476ba386514e7bd922e6769f57efb2d5233b71dfd9f776e62b486d53945be05d",
-      "index.html": "540f428bfc12a313d6d4f010e9ac469507b4eaead83e1afd7d0ed5ac5fefb185",
+      "index.html": "dc5978109f88264671aaf354700d97e60fe73002210dbbd680c23876f17824b5",
       "index.js": "7216cdcf8313fcb4c716ee9e39c0db6d721e19b1363238896b9b14d99732da92",
       "index.wasm": "ff78a201312986aedb32db21179e8824355df475b91881f5ee65b5e4d72334b1",
       "isolation.js": "b96aa412fd1c10995b1af81af224b8bdd31e92af7f03e3f30d69c9d0255147c7",
@@ -190,7 +191,7 @@
       "icons/maskable-192.png": "82b2a0758aea6c7cb30fbaa33893316a1ace9d37caddc9f7be28942b23a2854e",
       "icons/maskable-512.png": "2270e405e6b058194fd92cfe34b36eeb2744a37f7f049e1eeab28907033629f6",
       "index.data": "f669a8f79cbe27d867c19747f2fee1e9b5508212aa9d3045e778520adb14d0ef",
-      "index.html": "d2102311a95ce4ed2bd1fb277561ebc2b89c1a29e4277903df67c7e40a12d934",
+      "index.html": "c8b28ce9763b94506d6fe32b7ef76257736576455e6068b2a7b39eadab9f2db0",
       "index.js": "d5c3387f71cd57068bc42c31bc89743be9b6d8d2b7e59908aef02d9d60e8a9fc",
       "index.wasm": "3fa74aa6177761e0426e661237155897d2f058adad342eeefea6ea4aedfb4d70",
       "manifest.webmanifest": "b76d2ef140958f5dad30be1129f8aaef4b1acf5241e4cdfc42fd5d706c120166",
@@ -208,7 +209,7 @@
       "icons/maskable-192.png": "82b2a0758aea6c7cb30fbaa33893316a1ace9d37caddc9f7be28942b23a2854e",
       "icons/maskable-512.png": "2270e405e6b058194fd92cfe34b36eeb2744a37f7f049e1eeab28907033629f6",
       "index.data": "06a7b4e009c1b113de131749ab58ffb63d5edf67ff75e21704fd41dda54d1cc6",
-      "index.html": "86bbd1db0c0b153bdd33bff435a068afc9b9e6d958167bb82be43a3def4f1cf3",
+      "index.html": "0325c8858d00faa7dcfc7532119afab3f48d98e20180c9885306bfce0eac1e44",
       "index.js": "6569c520447128098f75f973c728c7fca6dbeb523408842afed11ecd66c8dfa8",
       "index.wasm": "d76fb47f9bda96d48bcb32e2c3bcf41b58581ba6df24fd384cb6c43c775836c3",
       "manifest.webmanifest": "325d38637c352a96167869db93bb42a6beb16a528aa8de16d7d732a480392c94",
@@ -302,7 +303,7 @@
       "viewer.js": "52680d3514d4b70ee9bf112eee0cfb1cc28d68171ca77c6bce3b5a09eb5b59f4"
     },
     "subsurface-leaf": {
-      "index.html": "6ce75ad9c9e003cb0372248ee595da1811bb619f3ab1e1d7a98494b770aa462e",
+      "index.html": "0e3864c6a300ac343ba404affa84fa7faaa6b9eaef0f4a36703bbc8e53e36511",
       "leaf.frag": "fbacdc5274b7e7d4e4802411c8a7e7076238cc94011534c629240b2fce2cae9f",
       "normal.png": "cc66237fed174b5e9f3da68735a9842528c46e4cd8bef6336bf18f91d38390a7",
       "pigment.png": "9a0ed95377194ba98c7e81f6d647e4772a84de0c0477ac2d7260d43a6c70fa7a",
@@ -339,14 +340,14 @@
     },
     "xr-room": {
       "index.data": "6f24464276b80fba1e6a0ed96b7e1ddc8d8277826a629c6eaf32616b648a4202",
-      "index.html": "242d741fe26c87744148e3c21d96898a5023cd3ff7f7505b61b1e421954d9137",
+      "index.html": "beae2c991126403ad7c7d6b506b03caa5af6e87dddf82c57ec14e19a7bf95d60",
       "index.js": "c5c1aaa114e7c71d8ec91bfe7fbcb84ca3fda634c37d069a6d8a7b4ad30767ca",
       "index.wasm": "133c17cabdf8bceb4702afa98fd2e1840dea3fefb3397fe86f8952f0d84fe9c4"
     },
     "liqua-optics": {
       "index.wasm": "30d4363b33d1dbc5fd1759827dbd7a45e28d5aa9a3f499f978bf676f6c57c6ba",
       "index.js": "e1b647cc597bfc928cc2dacf21b24752fef15a69379d546045f2e8c331a70527",
-      "index.html": "67c6fe3a7c3e281f130c7397d39fac9e6e9b94f752134711513821c2fd8281e0"
+      "index.html": "e05d39dad4d4338ff3a090c269d9bce3af5721c8f4029170140691befba67bd2"
     },
     "liqua-pools": {
       "THIRD_PARTY_NOTICES.txt": "702de1c151eee27569c86816eeceb64eecdb86635332ec13cb0f89e990dca72f",
@@ -359,7 +360,7 @@
       "icons/maskable-192.png": "82b2a0758aea6c7cb30fbaa33893316a1ace9d37caddc9f7be28942b23a2854e",
       "icons/maskable-512.png": "2270e405e6b058194fd92cfe34b36eeb2744a37f7f049e1eeab28907033629f6",
       "index.data": "95a91dc0032912a0a014a0507f2ac7481392a5c3bd00c0e63ff2b0bf9a736363",
-      "index.html": "95a670370f14698d8e0ac0b6cccce037d2f864ed9f9ef5f80e92fa4cdc41fd65",
+      "index.html": "36efd57520e8cd2ba48cf2589cb8273429077b4da7e4335cbe67dd0406699ac6",
       "index.js": "f286fb8edc2f564c02e239c11747f94d763fa63d2b1b1674c3461d9627b1966c",
       "index.wasm": "c85f0461fea653c276807f2e45df774255ecbd6df372a050510817826f299a7b",
       "manifest.webmanifest": "9e4c1d737061e7f6390006e255a530e0c46703777d1161d805533a7750d01cbb",
@@ -377,7 +378,7 @@
       "icons/maskable-192.png": "82b2a0758aea6c7cb30fbaa33893316a1ace9d37caddc9f7be28942b23a2854e",
       "icons/maskable-512.png": "2270e405e6b058194fd92cfe34b36eeb2744a37f7f049e1eeab28907033629f6",
       "index.data": "fcbfa6f870cb7298c02a5a58228b236c547d9e841c5bdbba5fc9b8d47216df55",
-      "index.html": "f8a2930fc5e3f6a991db5491501a1e4b780e57dc8711a8bb821c841b339679fe",
+      "index.html": "ad22682c3b4d4d72806b1afd33a222b2c9fd1270a3e381345a682dbc6b966216",
       "index.js": "19594e99ed0b112c8bade8b6a8054d0153a43cf140e808814bfede59d63754ee",
       "index.wasm": "688a486d22f585157131dba57b959b0700a6fe5544c451d5b28ed83649ae5aa1",
       "manifest.webmanifest": "315db26861bc7bb44fc7ce14ee70b01a9b79f1439a34dc01c5e7eff2693104b1",
@@ -395,7 +396,7 @@
       "icons/maskable-192.png": "82b2a0758aea6c7cb30fbaa33893316a1ace9d37caddc9f7be28942b23a2854e",
       "icons/maskable-512.png": "2270e405e6b058194fd92cfe34b36eeb2744a37f7f049e1eeab28907033629f6",
       "index.data": "a0af28cb3731a264ef07e4b6bfa44e52b82b44cb7b86981f596cfe2f7d33fc26",
-      "index.html": "585b306f97a39399eb2a00a49d40acbb546d95561e22f8788b0b9ce630482019",
+      "index.html": "9484d72ee7976c711eb157cfc73ff54bf078d9a7e0caa7c663be1b4935abab4a",
       "index.js": "ad1330e885102e4d3e57305c731002a1a01a7c652f44278aff200769596cf3ee",
       "index.wasm": "b92ab95cf99df2613a31a76238c621689a2496df6ec6ca25a2412939831ff0f1",
       "manifest.webmanifest": "07de75ef304afb3d09daaa8a6ce013f990201325df5802a9c874a1fd8b7b2135",
@@ -404,78 +405,78 @@
     },
     "mechanics520": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
-      "index.html": "62e92c2957b2a22cacdc41c81a26e1dd5371245fe3672a9a176314e1739a76a4",
+      "index.html": "3e8d46901d3acfcfe1603fd68155f3a4b65ebdfef1317d9cd2a1f210805aa0b2",
       "index.js": "66d5d4a2ac6c3703e98bc9e6df17f9d139cc24d9190252937852e15f901ca805",
       "index.wasm": "a90e8b342bff28bf0d83824c7d3325e5f65b302dfcff39cff73dbe9a13572b57"
     },
     "ecology": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
-      "index.html": "d890240d8b053bac42bf386b704a6152bcef4f6a78e5ff8741ba6bb914e8d978",
+      "index.html": "5b309b0ebc8357bb509a0e5511e8b5333f1b3559a99eabe0c19c3f0f8059213c",
       "index.js": "efbc629dfbe78d05f3c513baf1ab27615fa63cfad96af59d7c5af8c42e2712b7",
       "index.wasm": "85304f74cb252866929cb7150216221f32b22dbce6c40bd68f881ef3a59a4e58"
     },
     "grown-trees": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
-      "index.html": "5828272fa06202221b3574a338ab0ed2ba4f132a7acef1a4b673253d80dd8d16",
+      "index.html": "86506c87d0d9b852dfed2f2163c02e6af1f8cf0b2c1de32e9aa064420982a2e0",
       "index.js": "cc024d90ed92fb4ecc52e2595c094786ab0591c265bccead35a4ae093382ed97",
       "index.wasm": "16f78de64b6291743faa175fa34ed92b66e1de714c0e726931e5b2d054f66838"
     },
     "softlock": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
-      "index.html": "9db9b6dec25b75feee59bc379ee76243a597a37ae2017f7a18625794533b649a",
+      "index.html": "ef8cedac33298f213d6177f02b1e1c6b6b8e6085f1a0fe87488fe43b5261a291",
       "index.js": "ce0d571e9fb3e1f4b77e49e414eb55b2d745c7b006f2c405fea843a71f494b54",
       "index.wasm": "9ab30b367a29c0ce9064dfb03ec75e61a3d10612b0c07cbe00360eb4d1514639"
     },
     "contact-sound": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
-      "index.html": "219f48afaffb89816b8fc7783d8faa8e21e88e41b7453699f9b6aba44d2748b7",
+      "index.html": "694085a25e20be229cf43b8dd3908fdc78592c2f8461d5e22c51314eec840786",
       "index.js": "5a3ca8640780f53475aac186c8251798c632a5c602057b53c56b997747c942ad",
       "index.wasm": "348e08d81fade9e341ebc8c657ab0cc48fabbf69d546065f84c8e76f68a549e9"
     },
     "sound-rooms": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
-      "index.html": "8afcb53fd02ea405bace188baed513b0002d320e11e2703f6b94fd1b5ab3eff6",
+      "index.html": "82b2e04d5abd81300686894868233c583bd7dd09ef4bcf6e801ece80bba5228c",
       "index.js": "e429a4f8369917f1ff5380b9955ed523be50d2c2985ba08eb435bced57adfd40",
       "index.wasm": "7e0d887e05282e59eefaf65c57d80b19b266dca1abee7a59ad045eacdf536fd7"
     },
     "melting": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
-      "index.html": "c7b2fd58d39ccb89b689be82ac58e71fbc3dce612e7c12e8373d078d024777ae",
+      "index.html": "e92682641f75d045d38b211ba1169c2e452485d160d0064601378bc8d4600566",
       "index.js": "801ae3042381d60f797db6e22982d5a6ab8c3c7a710129e499e5bdf23c234900",
       "index.wasm": "7f11a368c75060279ad68238b2eb11da78b60b503c243040302cc4c0a3a24d23"
     },
     "soft-ground": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
-      "index.html": "eab1578d32a2847cc7b8e8f59a89d2111da86cee4fde3c6e6a52618a9f6ad52f",
+      "index.html": "cbbd9b938e2ab41c6776382fd887d99eb1c815ede5442ef479c18b512fd04b33",
       "index.js": "ae0492d7a59ddd04d4367e7d111866d24e1fd79afb3ffba4bb69e4e6f55bd275",
       "index.wasm": "d3518d71e25a2281c973f558540f28c45b842453fb4edb3197f8b82482acef7d"
     },
     "mechanic-composer": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
-      "index.html": "51952417df8c25c039d7b8d4657f87b57db071143e99450d9ee243b11b96f632",
+      "index.html": "f5404802f30e14d88b59d8722f30366305480fe27bed3932932c286b070b16e1",
       "index.js": "8399fb5dd25425467e62032b24ce432a8e3aaf01ce97a367d4d0481bdeccd83b",
       "index.wasm": "acf8281d5926f1c8b94817d4ddebadeb2e91cec341d58d8ca4b1d1918536b5ee"
     },
     "neural-materials": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
       "index.data": "dbb3580639105d7ba077afd05b36f1409baf0ad751712833e25acf980c62fd68",
-      "index.html": "6f861e135152b8288b9156b1c0d7e87b7a38d8f8b1f70db595671381e1d4c2dd",
+      "index.html": "ec5986650dad0a87a7f1c29f26cdc40ae871ff4afb543de0a39d8f7c2db268cb",
       "index.js": "b67a376ba715d47288a6e205e9950ad0588ca4aae22bb37bd4ef659770644638",
       "index.wasm": "032f14c4799323e746cbb7a79a01210273cea13e07e65977e8545c70e653b652"
     },
     "world-servers": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
-      "index.html": "9e55039ad1d42d365cce58bdbc85c8fef3ab84c19eaee0941ab4afd1c519a9e7",
+      "index.html": "d7539f4758c28de6ebe065e8dffa65436dd9acd3922eb11beece5751564ab300",
       "index.js": "f51b2d667e6579d545066c52f4c3c8e7d1e1da6c5969aaff8310091499b71e3a",
       "index.wasm": "17398b042b881592945797604055596da0fe7919e9475928fb85c31d6cdbcd49"
     },
     "artifact-player": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
       "aiverse.js": "1be8567128d15b2120701a9bd330592fe441e3eb2134e585510162e11e25ba5c",
-      "grove.html": "f628910df92f595bff8d549b0112af0837118dc52e1de99043d3d3a54bf73e81",
-      "index.html": "2628c8e5ab6fe9aa8f5797510c4134563c44c59c23886c924013cafd874b4be9",
-      "night.html": "aef40f499f426fb729ad9c9c2af616a58339384f85741a42a0d75ff75565c510",
-      "tower.html": "1cba99872233b5ded2e791f42a958059e4ffa08bdeb81da425706f3497a32577"
+      "grove.html": "f532a5174a0ff1cbfd42bcb6d315f912e1b60f86cdd32809aae5445e8774ca64",
+      "index.html": "e362e9a5d8d318d09cf19fe5c66d5442cae206ba826c1ec2fe207e7b1b116c6e",
+      "night.html": "8bb907b0d90ce0296ac5825b83645c1e607466d04c453092a432308578a1ea0f",
+      "tower.html": "3d6f431803f66a19e1dcb93b1e07f4ba54c7e053046f2549fd18173cf4be11cf"
     }
   }
 }

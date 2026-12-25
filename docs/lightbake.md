@@ -1,6 +1,6 @@
 # Baked lighting (lightmaps, light probes, the light baker)
 
-AIVERSE bakes global illumination itself: an offline CPU path tracer (`engine/bake`) writes lightmaps for
+Nemi Engine bakes global illumination itself: an offline CPU path tracer (`engine/bake`) writes lightmaps for
 static objects and the terrain plus a light probe grid for everything that moves. The runtime samples
 them in the lit shaders (GLSL + MSL) and mixes them with the realtime sun like Unity's mixed lighting.
 
@@ -148,9 +148,9 @@ Keep lamps realtime if they must stay bright at night. This option has no effect
 
 1. Copy `tools/importers/unity_project/editor/AiverseLightmapExport.cs` into your Unity project's
    `Assets/Editor`. Bake in Full HDR. For Bakery select Unity-compatible lightmap output.
-2. Choose **Tools → AIVERSE → Export HDR Lightmaps** and select an empty directory.
-3. For each entry in `unityRenderers` in `lightmap.json`, set the AIVERSE model path `model`, node index
-   `node` and AIVERSE world transform `world` (16 numbers in column-major order).
+2. Choose **Tools → `AIVERSE` → Export HDR Lightmaps** and select an empty directory.
+3. For each entry in `unityRenderers` in `lightmap.json`, set the Nemi Engine model path `model`, node index
+   `node` and Nemi Engine world transform `world` (16 numbers in column-major order).
    Preserve UV2, `page` and `scaleOffset`. The importer flips V automatically.
 4. The default mode is `indirect`. Use `subtractive` if direct sunlight is already baked to avoid
    lighting the surface twice. Back up the previous bake, copy the JSON and PNG files into
