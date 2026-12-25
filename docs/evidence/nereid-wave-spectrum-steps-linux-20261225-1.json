@@ -1,0 +1,11 @@
+{
+  "sha": "e3dab72032ff5e2ac7fe4654044094302980f70d",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -o pipefail; ctest --test-dir \"$Q\" --no-tests=error --output-on-failure -R \"^ecs_nereid_spectral_sea\" | sed \"s#$Q#BUILD#g\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/nereid-wave-spectrum-steps-linux-20261225-1.log.txt",
+  "sha256": "4696804dd093f75ae9ec1f97b9e00a5a0d1cad893b464441a477121b35ba2294"
+}
