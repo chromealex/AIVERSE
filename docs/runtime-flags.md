@@ -65,8 +65,8 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_COMPUTE` | apps/client | `apps/client/GameClient.cpp` |  |
 | `AIVERSE_CONTENT` | engine/platform | `apps/client/main.cpp`, `apps/editor/core/UiOps.cpp`, `engine/platform/linux/PlatformLinux.cpp` (+2) |  |
 | `AIVERSE_CONTENT_SOURCES` | engine/platform | `engine/platform/PlatformCommon.cpp` |  |
-| `AIVERSE_CPU_MDI_ADAPTIVE` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
-| `AIVERSE_CPU_MDI_MAX_US_PER_COMMAND` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
+| `AIVERSE_CPU_MDI_ADAPTIVE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
+| `AIVERSE_CPU_MDI_MAX_US_PER_COMMAND` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `AIVERSE_DEBUG_SSS` | engine/character | `engine/character/vivid/HumanMaterials.cpp` |  |
 | `AIVERSE_DEPTH_PREPASS` | engine/render | `engine/render/Renderer3DMainOpaque.cpp` |  |
 | `AIVERSE_DLSS_JITTER_SIGN` | engine/render | `engine/render/PrismaDlssNgx.cpp` |  |
@@ -117,7 +117,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_GPU_ICB_MIN_COMMANDS` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
 | `AIVERSE_GPU_ICB_RIGID` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
 | `AIVERSE_GPU_PASSES` | apps/renderbench | `apps/renderbench/GpuPassStats.h` |  |
-| `AIVERSE_GPU_SCENE_CULL` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
+| `AIVERSE_GPU_SCENE_CULL` | engine/render | `engine/render/Renderer3DPersistentScene.cpp` |  |
 | `AIVERSE_GPU_TWO_PASS_HIZ` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
 | `AIVERSE_GROUNDFX` | engine/view | `engine/view/game/GameGroundFx.cpp`, `engine/view/game/GamePlanetGroundFx.cpp` |  |
 | `AIVERSE_HAPTICS_PROBE` | apps/client | `apps/client/GameClient.cpp` |  |
@@ -183,9 +183,9 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_MARKUP_HOST_FIXTURE` | apps/client | `apps/client/MarkupDebugHost.h` | Set to enable the MARKUP host integration fixture. Presence of the variable selects this mode. |
 | `AIVERSE_MARKUP_TRACE_FIXTURE` | apps/client | `apps/client/MarkupDebugHost.h` | Set to run the MARKUP end-to-end trace fixture. Presence of the variable selects this mode. |
 | `AIVERSE_MATERIALS` | engine/render | `engine/render/Renderer3DModels.cpp` | testing override: low\|medium\|high |
-| `AIVERSE_MDI_GEOMETRY_SORT` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
+| `AIVERSE_MDI_GEOMETRY_SORT` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `AIVERSE_MDI_INSTANCE_PALETTE` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
-| `AIVERSE_MDI_LAYOUT_CACHE` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
+| `AIVERSE_MDI_LAYOUT_CACHE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `AIVERSE_METAL_ARCHIVE_CAPTURE` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
 | `AIVERSE_METAL_CPU_MDI` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
 | `AIVERSE_METAL_CPU_MDI_EMPTY_TAIL` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
@@ -227,14 +227,14 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_MUSEUM_MEMORY` | apps/renderbench | `apps/renderbench/main.cpp` |  |
 | `AIVERSE_NATIVE_BUILD_JOBS` | apps/editor | `apps/editor/core/NativeBuild.cpp` |  |
 | `AIVERSE_NEREID_CAPTURE_OPT` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
-| `AIVERSE_NEREID_DIAGNOSTIC` | engine/render | `engine/render/Renderer3DDevice.cpp`, `engine/render/Renderer3DRipples.cpp`, `engine/render/Renderer3DShadows.cpp` |  |
-| `AIVERSE_NEREID_MOBILE_LITE` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
-| `AIVERSE_NEREID_OPTICS_LOD` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
-| `AIVERSE_NEREID_RIPPLE_ATLAS` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
-| `AIVERSE_NEREID_RIPPLE_FEEDBACK` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
-| `AIVERSE_NEREID_RIPPLE_GPU_CULL` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
-| `AIVERSE_NEREID_RIPPLE_GPU_SELECTION` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
-| `AIVERSE_NEREID_WAVE_LOD` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
+| `AIVERSE_NEREID_DIAGNOSTIC` | engine/render | `engine/render/Renderer3DDevice.cpp`, `engine/render/Renderer3DRipples.cpp`, `engine/render/Renderer3DVirtualShadows.cpp` |  |
+| `AIVERSE_NEREID_MOBILE_LITE` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
+| `AIVERSE_NEREID_OPTICS_LOD` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
+| `AIVERSE_NEREID_RIPPLE_ATLAS` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
+| `AIVERSE_NEREID_RIPPLE_FEEDBACK` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
+| `AIVERSE_NEREID_RIPPLE_GPU_CULL` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
+| `AIVERSE_NEREID_RIPPLE_GPU_SELECTION` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
+| `AIVERSE_NEREID_WAVE_LOD` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
 | `AIVERSE_NIGHT` | engine/view | `engine/view/game/GameLightsData.cpp` |  |
 | `AIVERSE_NO_FOCUS` | engine/platform | `engine/platform/WindowPresence.h` | agent / test runs: window shown but never takes keyboard focus (WindowPresence.h) |
 | `AIVERSE_OSK` | engine/ui | `engine/ui/UiLayer.cpp` |  |
@@ -242,9 +242,9 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_PACKAGES_HOME` | engine/pack | `engine/pack/Packages.h`, `engine/platform/TemplatesDir.h` |  |
 | `AIVERSE_PARTICLES` | engine/fx | `engine/fx/ParticleSystem.cpp` |  |
 | `AIVERSE_PERF_LOG` | engine/platform | `engine/platform/android/PlatformAndroid.cpp` |  |
-| `AIVERSE_PERSISTENT_CPU_MODEL_CACHE` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
-| `AIVERSE_PERSISTENT_CPU_PACKETS` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
-| `AIVERSE_PERSISTENT_GPU_SCENE` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
+| `AIVERSE_PERSISTENT_CPU_MODEL_CACHE` | engine/render | `engine/render/Renderer3DStaticModels.cpp` |  |
+| `AIVERSE_PERSISTENT_CPU_PACKETS` | engine/render | `engine/render/Renderer3DStaticModels.cpp` |  |
+| `AIVERSE_PERSISTENT_GPU_SCENE` | engine/render | `engine/render/Renderer3DPersistentScene.cpp` |  |
 | `AIVERSE_PHYSIS_DEBUG` | apps/client | `apps/client/GameClient.cpp` |  |
 | `AIVERSE_PLACE_AUTOPILOT` | apps/place | `apps/place/PlaceView.cpp` |  |
 | `AIVERSE_PLANET_CAM` | apps/client | `apps/client/ClientPlanet.cpp` |  |
@@ -301,7 +301,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_SHADER_CORPUS_DIR` | engine/gfx | `engine/gfx/vulkan/VkShaderCompiler.cpp` | folder to dump compiled GLSL + SPIR-V shader corpus (off when unset) |
 | `AIVERSE_SHADER_WARMUP` | apps/client | `apps/client/ClientLoading.cpp`, `apps/client/main.cpp` |  |
 | `AIVERSE_SHADOWS` | engine/render | `engine/render/Renderer3DDevice.cpp` | testing override: off\|low\|medium\|high |
-| `AIVERSE_SHADOW_SAMPLE` | engine/render | `engine/render/Renderer3DShadows.cpp` |  |
+| `AIVERSE_SHADOW_SAMPLE` | engine/render | `engine/render/Renderer3DShadows.cpp`, `engine/render/Renderer3DVirtualShadows.cpp` |  |
 | `AIVERSE_SHADOW_SIZE` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
 | `AIVERSE_SHADOW_TAPS` | engine/render | `engine/render/Renderer3DShadows.cpp` |  |
 | `AIVERSE_SIMD` | engine/core | `engine/core/simd/Simd.h` | Cap automatic SIMD selection for the process. Use scalar for the reference path, or sse2, avx2, neon or wasm128 for a supported backend. |
@@ -319,7 +319,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_SPLASH_FRAMES_EVERY` | apps/renderbench | `apps/renderbench/BenchSplash.h` |  |
 | `AIVERSE_SPRITE_STATS` | engine/view | `engine/view/game/GameSprites.cpp` |  |
 | `AIVERSE_STALL_MS` | apps/renderbench | `apps/renderbench/FrameStalls.h` |  |
-| `AIVERSE_STATIC_CROSS_MODEL_BATCHES` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
+| `AIVERSE_STATIC_CROSS_MODEL_BATCHES` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `AIVERSE_STORM` | engine/view | `engine/view/game/GameLightsData.cpp` |  |
 | `AIVERSE_STRATA` | engine/render | `engine/render/GeometryScene.cpp` |  |
 | `AIVERSE_STRATA_COOK_REFRESH` | apps/renderbench | `apps/renderbench/Bench.h`, `apps/renderbench/BenchStreaming.h` |  |
@@ -329,7 +329,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_STRATA_TRI_BUDGET` | engine/render | `engine/render/GeometryScene.cpp` |  |
 | `AIVERSE_STREAMING` | apps/renderbench | `apps/renderbench/BenchStreaming.h` |  |
 | `AIVERSE_STREAM_MODELS` | apps/client | `apps/client/ClientLoading.cpp` |  |
-| `AIVERSE_STREAM_TRACE` | engine/render | `apps/client/GameClient.cpp`, `engine/render/Renderer3DModels.cpp`, `engine/view/game/GameLook.cpp` |  |
+| `AIVERSE_STREAM_TRACE` | engine/render | `apps/client/GameClient.cpp`, `engine/render/Renderer3DPipelines.cpp`, `engine/view/game/GameLook.cpp` |  |
 | `AIVERSE_STUDIO_CONTINUOUS_REDRAW` | apps/studio-native | `apps/studio-native/StudioHost.cpp` |  |
 | `AIVERSE_STUDIO_OPENGL` | apps/studio-native | `apps/studio-native/win/Main.cpp` |  |
 | `AIVERSE_STUDIO_PLUGIN_HOME` | apps/editor | `apps/editor/core/StudioInstalledPreviewPackage.h`, `apps/editor/core/StudioPlugin.cpp` |  |
