@@ -77,6 +77,10 @@
 #include "RenderDeviceLifetime.h"
 #include "GpuProgramRetirement.h"
 #include "WindRigShader.h"
+#include "Renderer3DMirror.h"
+#include "Renderer3DProbes.h"
+#include "Renderer3DSkyDome.h"
+#include "Renderer3DSelection.h"
 #include <memory>
 #include <utility>
 #include <map>
@@ -600,8 +604,8 @@ public:
                                NereidRippleSelectionQuery rippleSelection={},float discMorph=0.f);
     // Editor Scene only: render selected geometry into a depth-tested mask
     // and composite its exterior silhouette in screen pixels.
-    void setSceneSelectionOutline(bool enabled) { sceneSelectionOutline_ = enabled; }
-    bool sceneSelectionOutlineEnabled() const { return sceneSelectionOutline_; }
+    void setSceneSelectionOutline(bool enabled) { selectionOutline_.sceneSelectionOutline_ = enabled; }
+    bool sceneSelectionOutlineEnabled() const { return selectionOutline_.sceneSelectionOutline_; }
     void drawSelectionMesh(const Mesh& m, const mat4& model,
                            float4 color, float4 selection);
     void line(float3 a, float3 b, uint32_t color);
@@ -2084,9 +2088,9 @@ public:
     float reflectionCullPixels() const { return reflectionCullPixels_; }
     // Planar mirrors (PlanarMirror.h, Renderer3DMirror.cpp): persistent scene data, any game.
     // Each frame the most visible mirror gets one extra scene pass at its resolutionScale.
-    void setPlanarMirrors(std::vector<PlanarMirror> mirrors) { planarMirrors_=std::move(mirrors); }
-    const std::vector<PlanarMirror>& planarMirrors() const { return planarMirrors_; }
-    const PlanarMirrorStats& planarMirrorStats() const { return mirrorStats_; }
+    void setPlanarMirrors(std::vector<PlanarMirror> mirrors) { mirrors_.planarMirrors_=std::move(mirrors); }
+    const std::vector<PlanarMirror>& planarMirrors() const { return mirrors_.planarMirrors_; }
+    const PlanarMirrorStats& planarMirrorStats() const { return mirrors_.mirrorStats_; }
     // Local reflection probes (ReflectionProbes.h, Renderer3DProbes.cpp): persistent scene data, any
     // game (map / recipe "reflectionProbes"). Invalid probes are dropped and reported in
     // reflectionProbeStats().error. Baking runs inside render(), before the sun shadow pass, a few
@@ -2094,18 +2098,18 @@ public:
     // six cube faces per probe from its position, prefiltered into the shared GGX atlas.
     // Glossy models inside a probe box then reflect the box-projected probe instead of the
     // global environment / sky hemisphere when SSR misses.
-    void setReflectionProbes(std::vector<ReflectionProbe> probes);
-    const std::vector<ReflectionProbe>& reflectionProbes() const { return reflectionProbes_; }
+    void setReflectionProbes(std::vector<ReflectionProbe> probes) { probes_.set(*this, std::move(probes)); }
+    const std::vector<ReflectionProbe>& reflectionProbes() const { return probes_.reflectionProbes_; }
     // Re-capture every probe (time of day changed, lights switched, scene edited). Not per frame.
-    void rebakeReflectionProbes(int delayFrames = 1);
-    void setReflectionProbesEnabled(bool on) { reflectionProbesEnabled_ = on; }
-    bool reflectionProbesEnabled() const { return reflectionProbesEnabled_; }
+    void rebakeReflectionProbes(int delayFrames = 1) { probes_.rebake(delayFrames); }
+    void setReflectionProbesEnabled(bool on) { probes_.reflectionProbesEnabled_ = on; }
+    bool reflectionProbesEnabled() const { return probes_.reflectionProbesEnabled_; }
     // Probes baked per frame (0 = all pending at once). 1 spreads a rebake over several frames.
-    void setReflectionProbeBakeBudget(int perFrame) { probeBakeBudget_ = std::clamp(perFrame, 0, reflection_probe::kMaxProbes); }
+    void setReflectionProbeBakeBudget(int perFrame) { probes_.probeBakeBudget_ = std::clamp(perFrame, 0, reflection_probe::kMaxProbes); }
     // true: only models drawn with kDrawStatic are captured (characters, props in motion skipped).
     // Skinned / morphing models are never captured.
-    void setReflectionProbeStaticOnly(bool on) { probeStaticOnly_ = on; }
-    const ReflectionProbeStats& reflectionProbeStats() const { return probeStats_; }
+    void setReflectionProbeStaticOnly(bool on) { probes_.probeStaticOnly_ = on; }
+    const ReflectionProbeStats& reflectionProbeStats() const { return probes_.probeStats_; }
     float modelLodFadeWidth() const { return modelLodFadeWidth_; }
 
     // Native renderer hosts may choose different instancing/indirect/LOD
@@ -2396,10 +2400,6 @@ private:
     void renderCurrentFrameReactiveMask(PostProcess& post,
         ObjectMotionHistory& history, gfx::TextureHandle sceneDepth,
         int width, int height);
-    bool initSelectionOutline();
-    bool initSkyDome();
-    void drawSkyDome(int width, int height);
-    void renderSelectionOutline(const gfx::PassDesc& scenePass, int width, int height);
     // Main-view passes scheduled by render(). MainViewFrame (private header Renderer3DMainView.h) carries the
     // per-frame target, size and opaque mesh encoder state between them.
     struct MainViewFrame;
@@ -2414,21 +2414,7 @@ private:
 
     void renderReflection();        // water planar reflection (Renderer3DReflect.cpp, lighting agent)
     void renderSpotShadow();        // depth of the casters seen from the main spot light (same file)
-    // planar mirrors (Renderer3DMirror.cpp): reflection pass before the main pass, surface after the opaque scene
-    bool initPlanarMirrors();
-    void renderPlanarMirrors();
-    void drawPlanarMirrorSurface();
-    void shutdownPlanarMirrors();
-    // reflection probes (Renderer3DProbes.cpp)
-    bool initReflectionProbePasses();
-    void bakeReflectionProbes(PostProcess* post); // render(): before the sun shadow pass
-    void bakeReflectionProbe(size_t index);
-    void updateActiveReflectionProbes();         // render(): after the bake, fills probeUniforms_
-    void shutdownReflectionProbes();
-    bool probeCaptureKeeps(float3 lo, float3 hi) const;
-    // Texture slot of the probe atlas for a colour model permutation, -1 = no probes for it.
-    int modelReflectionProbeSlot(int usedSlots, bool giPhase, bool shadow, bool materialCapture) const;
-    bool reflectionProbesBound() const { return (reflectionProbesEnabled_ && probeAtlas_.valid() && probeStats_.baked > 0) || warmProbeVariant_; }
+    bool reflectionProbesBound() const { return (probes_.reflectionProbesEnabled_ && probes_.probeAtlas_.valid() && probes_.probeStats_.baked > 0) || warmProbeVariant_; }
     void computeShadowMatrix(const Camera3D& cam, float aspect);
     void computeFarShadowMatrix(const Camera3D& cam);
     void renderSunShadowMap();   // Renderer3DShadows.cpp: the sun shadow map pass of render()
@@ -2436,6 +2422,10 @@ private:
     // GeometryScene alone can separate one complete original caster
     // source from its camera-selected portable raster submissions.
     friend class GeometryScene;
+    friend class SelectionOutlinePass;
+    friend class SkyDomePass;
+    friend class ReflectionProbePass;
+    friend class PlanarMirrorPass;
     friend class ::aiverse::game::TerrainRenderer;
     friend class ::aiverse::game::GameGroundFx;
     friend class ::aiverse::game::GameOverlays;
@@ -2547,22 +2537,14 @@ private:
     gfx::PipelineHandle litPipe_, litBlendPipe_, shadowPipe_, linePipe_, triPipe_;
     gfx::BufferHandle lineVB_, triVB_;
     gfx::TextureHandle shadowMap_;
-    gfx::TextureHandle sceneSelectionMask_;
-    gfx::ShaderHandle sceneSelectionEdgeShader_;
-    gfx::PipelineHandle sceneSelectionEdgePipe8_, sceneSelectionEdgePipeHdr_;
-    gfx::PipelineHandle sceneSelectionPrimitiveMaskPipe_; // scene-depth-tested, ZWrite off
-    gfx::BufferHandle sceneSelectionTriangle_;
-    gfx::ShaderHandle skyDomeShader_;
-    gfx::PipelineHandle skyDomePipe_;
-    gfx::BufferHandle skyDomeTriangle_;
-    int sceneSelectionWidth_ = 0, sceneSelectionHeight_ = 0;
+    SelectionOutlinePass selectionOutline_;   // Renderer3DSelection.h
+    SkyDomePass skyDome_;   // Renderer3DSkyDome.h
     // Depth-only replay of heavy opaque foliage (two-sided / subsurface) before the colour
     // models, so their expensive shading runs about once per pixel under heavy overdraw.
     // Off by default; a scene opts in (modelOptimization.depthPrepass); AIVERSE_DEPTH_PREPASS=0|1
     // overrides. depthPrepass_ is true only while the depth-only replay is being recorded.
     bool depthPrepassEnabled_ = false;
     bool depthPrepass_ = false;
-    bool sceneSelectionOutline_ = false, selectionMaskPass_ = false;
 
     std::shared_ptr<SunShadowReceiverFeedback> sunVsmReceiverFeedback_;
     std::shared_ptr<const SunVsmSecondaryDemand> sunVsmSecondaryDemand_;
@@ -2762,35 +2744,9 @@ private:
     // Reset every beginScene; secondary elevations use SSR/environment only.
     bool reflectionPlaneValid_ = false;
     float reflectionPlaneY_ = 0.f;
-    // reflection probes
-    std::vector<ReflectionProbe> reflectionProbes_;
-    std::vector<uint8_t> probeBaked_, probeDirty_;
-    std::vector<int> probeTiles_, probeActive_;
-    gfx::TextureHandle probeAtlas_{};
-    std::array<gfx::TextureHandle, 6> probeFaces_{};
-    gfx::TextureHandle probeFaceDepth_{};
-    int probeFaceSize_ = 0;
-    bool probeFaceLinear_ = false;
-    gfx::ShaderHandle probeFilterShader_{};
-    gfx::PipelineHandle probeFilterPipe_{};
-    gfx::BufferHandle probeFilterVB_{};
-    bool probeInitTried_ = false, reflectionProbesEnabled_ = true, probeStaticOnly_ = false;
-    bool probeCaptureKeep_ = false, probeBakePass_ = false;
-    float3 probeCaptureMin_{}, probeCaptureMax_{};
-    int probeBakeBudget_ = 0, probeBakeDelay_ = 0;
-    std::array<float, reflection_probe::kUniformVec4 * 4> probeUniforms_{};
-    ReflectionProbeStats probeStats_;
-    // planar mirrors
-    std::vector<PlanarMirror> planarMirrors_;
-    PlanarMirrorStats mirrorStats_;
-    gfx::TextureHandle mirrorColor_{}, mirrorDepth_{}, mirrorSky_{}, mirrorSkyDepth_{};   // sky: post chain sky over the reflection
-    bool mirrorSkyDrawn_ = false;
-    int mirrorSkyW_ = 0, mirrorSkyH_ = 0;
-    int mirrorW_ = 0, mirrorH_ = 0;
-    bool mirrorLinear_ = false, mirrorReady_ = false, planarMirrorPass_ = false, mirrorInitTried_ = false;
-    gfx::ShaderHandle mirrorShader_{};
-    gfx::PipelineHandle mirrorPipe_{};
-    gfx::BufferHandle mirrorVB_{};
+    ReflectionProbePass probes_;   // Renderer3DProbes.h
+    PlanarMirrorPass mirrors_;   // Renderer3DMirror.h
+    bool planarMirrorPass_ = false;
     gfx::TextureHandle modelEnvironment_{};
     float modelEnvironmentRotation_=0.f,modelEnvironmentIntensity_=1.f;
     bool modelReflections_ = false; // opt-in opaque PBR SSR; High trace + HDR only

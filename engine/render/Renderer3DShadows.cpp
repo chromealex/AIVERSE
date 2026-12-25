@@ -439,7 +439,7 @@ bool Renderer3D::queueSunVsmTerrainOpaque(CustomDraw fn){
 
 bool Renderer3D::sunVsmColourResourcesCurrent()const {
     if(!sunVsmColourPass_||sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
-       !dev_||!dev_->gpuHealthy()||!geometryMainView_||auxiliaryModelPass_||probeBakePass_||
+       !dev_||!dev_->gpuHealthy()||!geometryMainView_||auxiliaryModelPass_||probes_.probeBakePass_||
        quality_!=ShadowQuality::High||!shadowMap_.valid())return false;
     const auto borrowed=currentBorrowedSunVsm();
     if(sunVsmBorrowRequested_?!borrowed:(!sunVsmCasterPages_||!sunVsmReceiverFeedback_))return false;
@@ -454,9 +454,9 @@ bool Renderer3D::prepareSunVsmColour(const gfx::PassDesc& pass,int w,int h) {
     const auto borrowed=currentBorrowedSunVsm();
     if(!sunVsmColourRequested_||(sunVsmBorrowRequested_?!borrowed:(!sunVsmCasterPages_||!sunVsmReceiverFeedback_))||
        !dev_||!post_||quality_!=ShadowQuality::High||!geometryMainView_||auxiliaryModelPass_||
-       probeBakePass_||hwShadowCompare_||gpuModelCommandsReady_||!gpuEncodedBatches_.empty()||
+       probes_.probeBakePass_||hwShadowCompare_||gpuModelCommandsReady_||!gpuEncodedBatches_.empty()||
        gpuAuthoredDrawEnabled_||modelMultiDrawEnabled_||drawCallDebug_||studioDebugMode_||
-       sceneSelectionOutline_||custom_.size()!=sunVsmRoadOverlayCount_+sunVsmGroundOverlayCount_+sunVsmGameplayOverlayCount_||hasUnqualifiedSunVsmOpaque()||!customShadow_.empty()||
+       selectionOutline_.sceneSelectionOutline_||custom_.size()!=sunVsmRoadOverlayCount_+sunVsmGroundOverlayCount_+sunVsmGameplayOverlayCount_||hasUnqualifiedSunVsmOpaque()||!customShadow_.empty()||
        surfaceGBufferRequested_||post_->wantsSurfaceGBuffer()||post_->wantsSpecularGBuffer()||
        post_->opaqueIndirectDiffuseTargetBudget()||
        ((post_->wantsMaterialReceiverPass()||post_->wantsSurfaceReceiverPass())&&!post_->allowsSunVsmMaterialReceivers())||
@@ -1021,10 +1021,10 @@ void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
     // (36 raw depth fetches on a magnified receiver) and filter the fixed disk.
     if (filterCapped && f.quality[1] > 1.5f) f.quality[1] = 1.0f;
     // Active reflection probes (count 0 while the probes themselves are captured: one bounce, no feedback).
-    if (!forShadow && !probeBakePass_) std::memcpy(f.reflectionProbe, probeUniforms_.data(), sizeof f.reflectionProbe);
+    if (!forShadow && !probes_.probeBakePass_) std::memcpy(f.reflectionProbe, probes_.probeUniforms_.data(), sizeof f.reflectionProbe);
     {   // far sun cascade: x on, y depth bias, z filter radius (far uv), w normal offset (world)
         std::memcpy(f.sunFarViewProj, farSampleViewProj_.m, sizeof f.sunFarViewProj);
-        const bool far = farShadowActive_ && farSampleValid_ && !forShadow && !probeBakePass_ &&
+        const bool far = farShadowActive_ && farSampleValid_ && !forShadow && !probes_.probeBakePass_ &&
                          quality_ != ShadowQuality::Off && quality_ != ShadowQuality::Low && f.quality[1] > 0.0f;
         const float texel = farSampleTexel_, extent = texel * float(std::max(farShadowSize_, 1));
         f.sunFar[0] = far ? 1.0f : 0.0f;

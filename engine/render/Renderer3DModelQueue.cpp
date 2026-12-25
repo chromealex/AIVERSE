@@ -227,7 +227,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                           (customVertexStream || certifiedVsmAnimation || unboundedDisplacement || (cache?sunCasterVisible(mat4::identity(),cache->min,cache->max):sunCasterVisible(d.world, c - e - margin, c + e + margin)));
     if (!inView && !inShadow) {
         // A reflection probe bake this frame (Renderer3DProbes.cpp) re-culls rigid parts per cube face.
-        if (!probeCaptureKeep_ || customVertexStream || unboundedDisplacement) return;
+        if (!probes_.probeCaptureKeep_ || customVertexStream || unboundedDisplacement) return;
         float3 lo, hi;
         if (cache) { lo = cache->min; hi = cache->max; }
         else {
@@ -237,7 +237,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                 lo = min3(lo, q); hi = max3(hi, q);
             }
         }
-        if (!probeCaptureKeeps(lo, hi)) return;
+        if (!probes_.captureKeeps(lo, hi)) return;
     }
     const std::vector<mat4>& world = d.nodeWorld && d.nodeWorld->size() == m->nodes.size() ? *d.nodeWorld : m->bindWorld;
     const std::vector<Material>& mats = d.materials && d.materials->size() >= m->materials.size() ? *d.materials : m->materials;

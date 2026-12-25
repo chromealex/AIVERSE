@@ -44,7 +44,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     // snapshot's meaning, so the first slab route explicitly excludes them.
     const bool slabDemand=hdrFrame_&&mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
         mainPass.clearColorEnabled&&mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
-        !capture&&!rtReflectionsFrame_&&planarMirrors_.empty()&&!macroOpaqueTilePass_&&
+        !capture&&!rtReflectionsFrame_&&mirrors_.planarMirrors_.empty()&&!macroOpaqueTilePass_&&
         !drawCallDebug_&&studioDebugMode_==0&&geometryMainView_&&!auxiliaryModelPass_&&
         std::any_of(modelItems_.begin(),modelItems_.end(),[this](const ModelItem& it){return macroSlabCandidate(it);});
     capture|=slabDemand;
@@ -56,7 +56,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     const bool captureOptimization=captureDecision_.requestProgram&&
         dev_->info().backend==gfx::Backend::GLES3&&quality_==ShadowQuality::Low&&
         !capture&&!traceActive()&&!macroOpaqueTilePass_&&!drawCallDebug_&&studioDebugMode_==0&&
-        !sceneSelectionOutline_&&mainPass.clearColorEnabled&&mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
+        !selectionOutline_.sceneSelectionOutline_&&mainPass.clearColorEnabled&&mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
         mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
         dev_->textureInfo(mainPass.colorTarget,captureDstColor)&&
         dev_->textureInfo(mainPass.depthTarget,captureDstDepth)&&
@@ -79,7 +79,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         capture=true;break;
     }
     // Custom draws that refract the opaque scene (requestOpaqueCapture): main view only.
-    if(customCaptureDemand_&&geometryMainView_&&!auxiliaryModelPass_&&!probeBakePass_)capture=true;
+    if(customCaptureDemand_&&geometryMainView_&&!auxiliaryModelPass_&&!probes_.probeBakePass_)capture=true;
     customCaptureTaken_=false;
     section("main.opaque");
     // Record only the actual main opaque encoder, not preparation or
@@ -92,11 +92,11 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     // No guessed screen bounds, mixed scene depth, GPU frontier or replay.
     const bool rigidInventory=macroTemporalTracking_&&!macroOpaqueTilePass_&&!capture&&
         !gpuModelCommandsReady_&&
-        !drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
+        !drawCallDebug_&&studioDebugMode_==0&&!selectionOutline_.sceneSelectionOutline_&&
         mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
         mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
         items_.empty()&&customOpaque_.empty()&&custom_.empty()&&
-        tris_.empty()&&lines_.empty()&&planarMirrors_.empty()&&
+        tris_.empty()&&lines_.empty()&&mirrors_.planarMirrors_.empty()&&
         !modelItems_.empty()&&modelItems_.size()<=macro::maxRigidTemporalMembers&&
         std::all_of(modelItems_.begin(),modelItems_.end(),[&](const ModelItem& item){
             const auto& first=modelItems_.front();
@@ -111,11 +111,11 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
                 macro::rigidTemporalTransform(item.world);
         });
     const bool receiverInventory=macroTemporalTracking_&&post_->wantsMacroReceiverReplay()&&
-        !macroOpaqueTilePass_&&!capture&&!drawCallDebug_&&studioDebugMode_==0&&!sceneSelectionOutline_&&
+        !macroOpaqueTilePass_&&!capture&&!drawCallDebug_&&studioDebugMode_==0&&!selectionOutline_.sceneSelectionOutline_&&
         mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
         mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
         items_.empty()&&customOpaque_.empty()&&custom_.empty()&&
-        tris_.empty()&&lines_.empty()&&planarMirrors_.empty()&&
+        tris_.empty()&&lines_.empty()&&mirrors_.planarMirrors_.empty()&&
         macro::temporalReceiverBudget(sw,sh,modelItems_.size());
     bool markupInventory=false;
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
@@ -131,7 +131,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         !drawCallDebug_&&studioDebugMode_==0&&
         // Scene's separate selection mask is composited after opaque replay.
         // Authored evidence covers only main opaque depth, never that overlay.
-        (!sceneSelectionOutline_||markupOpaqueRequest_.domain==markup::PixelOwnerDomain::AuthoredScene)&&
+        (!selectionOutline_.sceneSelectionOutline_||markupOpaqueRequest_.domain==markup::PixelOwnerDomain::AuthoredScene)&&
         !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rtReflectionsFrame_&&
         (!gpuModelCommandsReady_||(!gpuHiZEnabled_||!GpuDrawPolicy::current().hiZ))&&
         (!gpuModelCommandsReady_||std::none_of(modelItems_.begin(),modelItems_.end(),
@@ -181,7 +181,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     const bool hiZPrepared=gpuHiZEnabled_&&GpuDrawPolicy::current().hiZ&&gpuModelCommandsReady_&&
         gpuEncodedBatches_.empty()&&!gpuAdaptiveInstancingFallback_&&
         geometryMainView_&&!auxiliaryModelPass_&&
-        !capture&&!drawCallDebug_&&!studioDebugMode_&&!sceneSelectionOutline_&&
+        !capture&&!drawCallDebug_&&!studioDebugMode_&&!selectionOutline_.sceneSelectionOutline_&&
         !macroSelectedCommands_.active()&&!macroOpaqueTilePass_&&!macroSurfaceRayEnabled_&&
         mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
         mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&sw>0&&sh>0&&hiZAttachments()&&
@@ -208,8 +208,8 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     LocalVsmSurfacePacket& surfaceLights=frame.surfaceLights;
     gfx::PipelineHandle& surfaceLit=frame.surfaceLit;
     if(!capture&&legacyVirtualDirectAllowed&&localVsmSurfaceRequested_&&!localVsmLumaSources_&&localVsmCasterPages_&&post_&&post_->active()&&
-       geometryMainView_&&!auxiliaryModelPass_&&!probeBakePass_&&!hwShadowCompare_&&
-       !drawCallDebug_&&!studioDebugMode_&&!sceneSelectionOutline_&&!rippleAtlasBinding_&&
+       geometryMainView_&&!auxiliaryModelPass_&&!probes_.probeBakePass_&&!hwShadowCompare_&&
+       !drawCallDebug_&&!studioDebugMode_&&!selectionOutline_.sceneSelectionOutline_&&!rippleAtlasBinding_&&
        !surfaceGBufferRequested_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsSpecularGBuffer()&&
        !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&
        !post_->temporalShadowResolve()&&!post_->temporalColorResolve()&&
@@ -234,7 +234,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     frame.surfaceLitCombined=sunVsmColourPass_;
     if (!capture) dev_->beginPass(mainPass);
     dev_->setViewport({0, 0, sw, sh});
-    if (lighting.skyDome) drawSkyDome(sw, sh);   // behind everything drawn next (no depth test or write)
+    if (lighting.skyDome) skyDome_.draw(*this, sw, sh);   // behind everything drawn next (no depth test or write)
     for(uint32_t source=0;source<customOpaque_.size();++source) {
         auto& item=customOpaque_[source];
         if(!item.selected){if(item.ordinary)item.ordinary(*dev_);continue;}
@@ -261,7 +261,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     auto drawItem = [&](const DrawItem& it,uint32_t mergedIndexCount=0) { drawMainMeshItem(frame,it,mergedIndexCount); };
     for (auto& it : items_) if (it.color.w >= 0.99f) {
         if ((it.flags & detail::kCompositeMainView) && geometryMainView_ &&
-            !auxiliaryModelPass_ && !probeBakePass_ && !custom_.empty()) continue;
+            !auxiliaryModelPass_ && !probes_.probeBakePass_ && !custom_.empty()) continue;
         drawItem(it);
     }
     if(opaqueMeshPipe!=litPipe_)dev_->setPipeline(litPipe_);
@@ -302,7 +302,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     // pixels. Other temporal, capture and G-buffer paths stay baked.
     macroSurfaceRayMainPass_=false;
     if(macroSurfaceRayEnabled_&&hdrFrame_&&!capture&&!gbufferPass&&(!macroTemporalTracking_||graphTemporalView)&&
-       !macroReceiverMrtPass_&&!surfaceGBufferStatus_.requested&&!sceneSelectionOutline_&&
+       !macroReceiverMrtPass_&&!surfaceGBufferStatus_.requested&&!selectionOutline_.sceneSelectionOutline_&&
        !post_->wantsMaterialReceiverPass()&&!post_->wantsSurfaceReceiverPass()&&sw>0&&sh>0&&
        mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
        (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan)){
@@ -440,7 +440,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     // modelViewProvenance describes staging decisions only.
     modelSubmissionMainEncoded_=true;
     profile_.cameraModelTriangles += uint32_t(opaqueEnd - opaqueStart);
-    if (!sceneSelectionOutline_) {
+    if (!selectionOutline_.sceneSelectionOutline_) {
         if(macroSelectedCommands_.active()&&std::any_of(modelItems_.begin(),modelItems_.end(),
                 [](const ModelItem& item){return item.inView&&item.outline.w>0.f;}))
             macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Outline);
@@ -473,10 +473,10 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         }
     }
     cpuSection("main.opaqueFinalize");
-    if(macroSelectedCommands_.active()&&mirrorReady_&&mirrorStats_.active>=0&&
-       size_t(mirrorStats_.active)<planarMirrors_.size()&&mirrorPipe_.valid())
+    if(macroSelectedCommands_.active()&&mirrors_.mirrorReady_&&mirrors_.mirrorStats_.active>=0&&
+       size_t(mirrors_.mirrorStats_.active)<mirrors_.planarMirrors_.size()&&mirrors_.mirrorPipe_.valid())
         macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Mirror);
-    drawPlanarMirrorSurface();   // opaque: before translucent meshes, so glass in front stays on top
+    mirrors_.drawSurface(*this);   // opaque: before translucent meshes, so glass in front stays on top
     const bool macroCommandsComplete=macroSelectedCommands_.seal();
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     if(markupInventory&&macroCommandsComplete)captureMarkupOpaque(mainPass,sw,sh);

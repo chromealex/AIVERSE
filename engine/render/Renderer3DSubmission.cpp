@@ -527,7 +527,7 @@ bool Renderer3D::detachCompletedGraphImageReplay()noexcept{
 bool Renderer3D::detachCompletedSunVsmViewReplay()noexcept{
     if(!dev_||!dev_->gpuHealthy()||!canDetachCompletedGraphImageReplay()||
        !modelSubmissionMainEncoded_||post_||sunVsmColourPass_||sunVsmCasterCollecting_||
-       !geometryMainView_||auxiliaryModelPass_||probeBakePass_||rayTracingSceneEnabled())return false;
+       !geometryMainView_||auxiliaryModelPass_||probes_.probeBakePass_||rayTracingSceneEnabled())return false;
     // The host certifies all external readers and post encoders are done.
     // Clear the same CPU submission roots as broad detachment without
     // suspending the page owner or revoking the primary publication.
@@ -797,17 +797,17 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     geometryShadowSize_=shadowSize_;
     lights.begin(cam, aspect);
     // A probe bake this frame needs the models around the probes, not only those the camera sees.
-    probeCaptureKeep_ = false;
-    if (reflectionProbesEnabled_ && probeBakeDelay_ <= 0 && dev_) {
-        for (size_t i = 0; i < reflectionProbes_.size(); ++i) {
-            if (i >= probeDirty_.size() || !probeDirty_[i] || !reflectionProbes_[i].enabled) continue;
-            const ReflectionProbe& p = reflectionProbes_[i];
+    probes_.probeCaptureKeep_ = false;
+    if (probes_.reflectionProbesEnabled_ && probes_.probeBakeDelay_ <= 0 && dev_) {
+        for (size_t i = 0; i < probes_.reflectionProbes_.size(); ++i) {
+            if (i >= probes_.probeDirty_.size() || !probes_.probeDirty_[i] || !probes_.reflectionProbes_[i].enabled) continue;
+            const ReflectionProbe& p = probes_.reflectionProbes_[i];
             const float3 e = p.boxMax - p.boxMin;
             const float m = std::max(std::max(e.x, e.y), e.z);
             const float3 lo = p.boxMin - float3{m, m, m}, hi = p.boxMax + float3{m, m, m};
-            probeCaptureMin_ = probeCaptureKeep_ ? min3(probeCaptureMin_, lo) : lo;
-            probeCaptureMax_ = probeCaptureKeep_ ? max3(probeCaptureMax_, hi) : hi;
-            probeCaptureKeep_ = true;
+            probes_.probeCaptureMin_ = probes_.probeCaptureKeep_ ? min3(probes_.probeCaptureMin_, lo) : lo;
+            probes_.probeCaptureMax_ = probes_.probeCaptureKeep_ ? max3(probes_.probeCaptureMax_, hi) : hi;
+            probes_.probeCaptureKeep_ = true;
         }
     }
 }

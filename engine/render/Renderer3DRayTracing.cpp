@@ -825,9 +825,9 @@ void Renderer3D::refreshRayTracedReflectionLights(PostProcess* post) {
     f.dynamicGiAtlas = dynamicGiAtlas_;
     std::copy(dynamicGiUniforms_.begin(), dynamicGiUniforms_.end(), f.dynamicGiBlock.begin());
     f.reflectionProbes = reflectionProbesBound();
-    f.probeAtlas = f.reflectionProbes ? probeAtlas_ : gfx::TextureHandle{};
-    static_assert(sizeof(probeUniforms_) == sizeof(f.probeBlock), "probe block = reflection_probe::packUniforms");
-    std::copy(probeUniforms_.begin(), probeUniforms_.end(), f.probeBlock.begin());
+    f.probeAtlas = f.reflectionProbes ? probes_.probeAtlas_ : gfx::TextureHandle{};
+    static_assert(sizeof(probes_.probeUniforms_) == sizeof(f.probeBlock), "probe block = reflection_probe::packUniforms");
+    std::copy(probes_.probeUniforms_.begin(), probes_.probeUniforms_.end(), f.probeBlock.begin());
     post->acceptRayTracing(f);
 }
 

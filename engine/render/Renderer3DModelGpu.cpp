@@ -418,7 +418,7 @@ bool Renderer3D::strataMetalIcbItemEligible(uint32_t item,const strata::StrataMe
        quality_!=ShadowQuality::Off||lights.reflectionsWanted()||reflectionProbesBound()||
        modelEnvironment_.valid()||dynamicGiAtlas_.valid()||modelVirtualTextureResolver_||
        drawCallDebug_||studioDebugMode_||lumaMaterialCapture_||lumaSurfaceCapture_||
-       surfaceGBufferRequested_||surfaceGBufferPass_||sceneSelectionOutline_||selectionMaskPass_||
+       surfaceGBufferRequested_||surfaceGBufferPass_||selectionOutline_.sceneSelectionOutline_||selectionOutline_.selectionMaskPass_||
        rtReflectionsFrame_||macroSurfaceRayEnabled_||macroTemporalTracking_||macroOpaqueTilePass_||
        macroSurfaceRayMainPass_||macroSelectedCommands_.active()||
        aoReplayCapture_||aoReplayExecuting_||aoMotionRasterPass_||aoMotionDeformedRasterPass_||

@@ -96,8 +96,8 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     // Reflection probes: capture pending ones (own sun shadow per probe, so before the main one),
     // then choose the probes the model shaders see this frame.
     section("probes.bake");
-    bakeReflectionProbes(post);
-    updateActiveReflectionProbes();
+    probes_.bakePending(*this, post);
+    probes_.updateActive(*this);
     section("rt.prepare");
     // Opt-in ray tracing scene: BLAS/TLAS builds (+ debug ray query) before any render pass.
     // RT reflections of the post chain switch the scene on and receive TLAS + material tables.
@@ -192,7 +192,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     lights.refreshRasterSurfaceMapIfNeeded();
     renderReflection();
     section("reflection.mirror");
-    renderPlanarMirrors();   // planar mirrors (Renderer3DMirror.cpp): own pass, before the main pass
+    mirrors_.render(*this);   // planar mirrors (Renderer3DMirror.cpp): own pass, before the main pass
     // Exclude shadow, probe and reflection passes from the visible-colour ID range.
     debugMainDrawId_ = 0;
     const bool savedAuxiliary=auxiliaryModelPass_, savedProfiling=profiling_, savedDrawDebug=drawCallDebug_;

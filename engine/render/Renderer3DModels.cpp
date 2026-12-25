@@ -352,7 +352,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
        instancePalette||forcedMacroMode<0||forcedMacroMode>4))return {};
     const uint8_t particleSide=phase==1?it.particleSide:0;
     const bool shadow = phase == 0, outline = phase == 3, depthAfter = phase == 4;
-    const bool maskPass = outline && selectionMaskPass_;
+    const bool maskPass = outline && selectionOutline_.selectionMaskPass_;
     const bool skinned = it.joints >= 0, baked = it.baked, morph = it.morph >= 0;
     const bool materialPalette = phase == 1 && (it.paletteMaterials || instancePalette);
     const bool lodFade = it.lodThreshold<1 || it.lodInvert ||
@@ -533,7 +533,7 @@ gfx::PipelineHandle Renderer3D::modelPipeline(const ModelItem& it, int phase, bo
     }
     const int usedTextureSlots=std::max(modelUsedTextureSlots(sampling,graph?graph->textures.size():0,shadow,dynamicGi,environment),
         modelMacroUsedTextureSlots(macroAppearance,macroGi,macroWind,graph?graph->textures.size():0));
-    const int probeSlot=modelReflectionProbeSlot(usedTextureSlots,giPhase,shadow,materialCapture);
+    const int probeSlot=probes_.modelSlot(*this, usedTextureSlots,giPhase,shadow,materialCapture);
     // Only a single plain colour draw can prove that no fragment is discarded.
     // Mixed batches, auxiliary outputs and authored effects keep the general shader.
     // Explicit secondary PSO request; leave the ordinary material/geometry
@@ -1078,7 +1078,7 @@ Renderer3D::warmModelPipelinesChecked(
         restore{*this,savedMaterial,savedSurface,savedMrt,savedSpecular};
     struct Context { bool material, surface, mrt, specular, probes; };
     std::vector<Context> contexts;
-    const bool probesConfigured = reflectionProbesEnabled_ && !reflectionProbes_.empty() && matQuality_ != MaterialQuality::Low;
+    const bool probesConfigured = probes_.reflectionProbesEnabled_ && !probes_.reflectionProbes_.empty() && matQuality_ != MaterialQuality::Low;
     for (bool probes : {false, true}) {
         if (probes && !probesConfigured) continue;
         contexts.push_back({savedMaterial, savedSurface, savedMrt, savedSpecular, probes});

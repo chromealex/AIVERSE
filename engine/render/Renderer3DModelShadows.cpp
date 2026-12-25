@@ -347,7 +347,7 @@ bool Renderer3D::submitCheckedSunVsmResidentPacket(const strata::ResidentViewPac
         const Model& original,const mat4& world,uint32_t layers){
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if(!dev_||!sunVsmCheckedBorrowing()||!sunVsmCasterCollecting_||!sunVsmCasterPages_||
-       !geometryMainView_||auxiliaryModelPass_||probeBakePass_||modelSubmissionMainEncoded_||
+       !geometryMainView_||auxiliaryModelPass_||probes_.probeBakePass_||modelSubmissionMainEncoded_||
        sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
        !(layers&visibilityMask_)||modelLodEnabled_||modelMultiDrawEnabled_||
        gpuAuthoredDrawEnabled_||modelInstancingEnabled_||capture_||modelPacketTap_||
@@ -380,7 +380,7 @@ bool Renderer3D::submitDiagnosticSunVsmCoarseResidentPacket(
     if((mode!=SunVsmCoarseReceiverMode::Conventional&&
         mode!=SunVsmCoarseReceiverMode::DiagnosticDirectional)||
        !dev_||!sunVsmCheckedBorrowing()||!sunVsmCasterCollecting_||!sunVsmCasterPages_||
-       !geometryMainView_||auxiliaryModelPass_||probeBakePass_||modelSubmissionMainEncoded_||
+       !geometryMainView_||auxiliaryModelPass_||probes_.probeBakePass_||modelSubmissionMainEncoded_||
        sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
        !(layers&visibilityMask_)||modelLodEnabled_||modelMultiDrawEnabled_||
        gpuAuthoredDrawEnabled_||modelInstancingEnabled_||capture_||modelPacketTap_||

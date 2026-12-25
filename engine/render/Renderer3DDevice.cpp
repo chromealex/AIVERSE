@@ -243,8 +243,8 @@ bool Renderer3D::init(gfx::Device& dev) {
             initModels();
             if (!lights.init(dev)) return false;
             if (!initTrace()) return false;
-            initSelectionOutline();  // optional editor effect: failure must not break the game renderer
-            initSkyDome();           // optional lighting.skyDome: without it the flat clear colour stays
+            selectionOutline_.init(*this);  // optional editor effect: failure must not break the game renderer
+            skyDome_.init(*this);           // optional lighting.skyDome: without it the flat clear colour stays
             return litPipe_.valid() && litBlendPipe_.valid() &&
                    shadowPipe_.valid() && linePipe_.valid() && triPipe_.valid() &&
                    lineVB_.valid() && triVB_.valid() && white_.valid() &&
@@ -469,8 +469,8 @@ void Renderer3D::shutdown() {
     lights.shutdown();
     lights.setTargetRetirement(nullptr);
     shutdownTrace();
-    shutdownPlanarMirrors();
-    shutdownReflectionProbes();
+    mirrors_.shutdown(*this);
+    probes_.shutdown(*this);
     retireRenderTargets(shadowMap_);
     shadowMap_={};
     retireRenderTargets(farShadowMap_);
@@ -478,8 +478,8 @@ void Renderer3D::shutdown() {
     if(lineVB_.valid())dev_->destroyBuffer(lineVB_);
     if(triVB_.valid())dev_->destroyBuffer(triVB_);
     lineVB_=triVB_={};
-    retireRenderTargets(sceneSelectionMask_);
-    sceneSelectionMask_={};
+    retireRenderTargets(selectionOutline_.sceneSelectionMask_);
+    selectionOutline_.sceneSelectionMask_={};
     retireRenderTargets(surfaceGBuffer_);
     surfaceGBuffer_={}; surfaceGBufferW_=surfaceGBufferH_=0; surfaceGBufferStatus_={};
     for (auto& t : specularGBuffer_) { retireRenderTargets(t); t = {}; }
@@ -488,21 +488,21 @@ void Renderer3D::shutdown() {
     retireRenderTargets(aoMotionIdentity_);aoMotionIdentity_={};aoMotionRasterPass_=aoMotionRasterBroken_=false;
     aoMotionViews_.clear();aoMotionRows_.clear();aoMotionPreviousPoses_.clear();aoMotionNextSurfaceId_=1;
     aoMotionDeformedRasterPass_=aoMotionIdentityFloat32_=false;
-    if (sceneSelectionTriangle_.valid()) dev_->destroyBuffer(sceneSelectionTriangle_);
-    sceneSelectionTriangle_={};
-    if (skyDomeTriangle_.valid()) dev_->destroyBuffer(skyDomeTriangle_);
-    if (skyDomePipe_.valid()) dev_->destroyPipeline(skyDomePipe_);
-    if (skyDomeShader_.valid()) dev_->destroyShader(skyDomeShader_);
-    skyDomeTriangle_={}; skyDomePipe_={}; skyDomeShader_={};
-    if (sceneSelectionPrimitiveMaskPipe_.valid())
-        dev_->destroyPipeline(sceneSelectionPrimitiveMaskPipe_);
-    sceneSelectionPrimitiveMaskPipe_={};
-    for (auto p : {sceneSelectionEdgePipe8_, sceneSelectionEdgePipeHdr_})
+    if (selectionOutline_.sceneSelectionTriangle_.valid()) dev_->destroyBuffer(selectionOutline_.sceneSelectionTriangle_);
+    selectionOutline_.sceneSelectionTriangle_={};
+    if (skyDome_.skyDomeTriangle_.valid()) dev_->destroyBuffer(skyDome_.skyDomeTriangle_);
+    if (skyDome_.skyDomePipe_.valid()) dev_->destroyPipeline(skyDome_.skyDomePipe_);
+    if (skyDome_.skyDomeShader_.valid()) dev_->destroyShader(skyDome_.skyDomeShader_);
+    skyDome_.skyDomeTriangle_={}; skyDome_.skyDomePipe_={}; skyDome_.skyDomeShader_={};
+    if (selectionOutline_.sceneSelectionPrimitiveMaskPipe_.valid())
+        dev_->destroyPipeline(selectionOutline_.sceneSelectionPrimitiveMaskPipe_);
+    selectionOutline_.sceneSelectionPrimitiveMaskPipe_={};
+    for (auto p : {selectionOutline_.sceneSelectionEdgePipe8_, selectionOutline_.sceneSelectionEdgePipeHdr_})
         if (p.valid()) dev_->destroyPipeline(p);
-    sceneSelectionEdgePipe8_=sceneSelectionEdgePipeHdr_={};
-    if (sceneSelectionEdgeShader_.valid())
-        dev_->destroyShader(sceneSelectionEdgeShader_);
-    sceneSelectionEdgeShader_={};
+    selectionOutline_.sceneSelectionEdgePipe8_=selectionOutline_.sceneSelectionEdgePipeHdr_={};
+    if (selectionOutline_.sceneSelectionEdgeShader_.valid())
+        dev_->destroyShader(selectionOutline_.sceneSelectionEdgeShader_);
+    selectionOutline_.sceneSelectionEdgeShader_={};
     for(auto p:macroTileMeshPipes_)if(p.valid())dev_->destroyPipeline(p);
     for(auto s:macroTileMeshShaders_)if(s.valid())dev_->destroyShader(s);
     macroTileMeshPipes_={};macroTileMeshShaders_={};macroTileMeshAttempted_=false;
@@ -572,7 +572,7 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     };
     // Renderer-owned scene/render targets (NOT shared by Prisma).
     addTexture(shadowMap_,nullptr);
-    addTexture(sceneSelectionMask_,nullptr);
+    addTexture(selectionOutline_.sceneSelectionMask_,nullptr);
     addTexture(surfaceGBuffer_,nullptr);   // only while a surface G-buffer is requested
     for (const auto& t : specularGBuffer_) addTexture(t,nullptr);   // RT reflections only
     addTexture(indirectDiffuseGBuffer_,nullptr);
@@ -598,8 +598,8 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     }
     addBuffer(lineVB_);
     addBuffer(triVB_);
-    addBuffer(sceneSelectionTriangle_);
-    addBuffer(skyDomeTriangle_);
+    addBuffer(selectionOutline_.sceneSelectionTriangle_);
+    addBuffer(skyDome_.skyDomeTriangle_);
     addBuffer(blitVB_);
     addBuffer(indirectCommands_);
     macroTileScratch_.enumerate([&](gfx::TextureHandle h){addTexture(h,nullptr);},

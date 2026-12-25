@@ -167,8 +167,8 @@ void Renderer3D::renderModels(int phase) {
         }
         if ((it.materialRole == 1 && phase == 1) || (it.materialRole == 2 && phase != 1)) take = false;
         // Probe capture: rigid geometry only (skinned / morphing / custom streams are dynamic), optionally static only.
-        if (take && probeBakePass_ && (!it.rigid || it.joints >= 0 || it.morph >= 0 || it.baked || it.vertexOverride.valid() ||
-                                       (probeStaticOnly_ && !(it.flags & kDrawStatic))))
+        if (take && probes_.probeBakePass_ && (!it.rigid || it.joints >= 0 || it.morph >= 0 || it.baked || it.vertexOverride.valid() ||
+                                       (probes_.probeStaticOnly_ && !(it.flags & kDrawStatic))))
             take = false;
         if (take && phase != 0 && geometryMainView_ && it.geometry.occlusion && !it.vertexOverride.valid() && !it.mat->shaderGraph && it.joints < 0 && !it.baked && it.morph < 0 && it.outline.w == 0 &&
             geometryOcclusion_.hidden(viewProj_ * it.world, it.prim->boundsMin, it.prim->boundsMax)) {

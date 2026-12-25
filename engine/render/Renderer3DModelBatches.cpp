@@ -66,7 +66,7 @@ void Renderer3D::packModelInstance(const ModelItem& x, int phase,
     }
     d[24] = (x.mat->receiveShadow && !(x.flags & kDrawNoReceiveShadow)) ? 1.0f : 0.0f;
     d[25] = x.dissolve;
-    d[26] = selectionMaskPass_ && phase == 3 ? 0.0f : x.outline.w;
+    d[26] = selectionOutline_.selectionMaskPass_ && phase == 3 ? 0.0f : x.outline.w;
     d[27] = phase == 3 ? 0.0f : x.teamGlow;
     d[28] = x.anim.x; d[29] = x.anim.y;
     d[30] = x.anim.z; d[31] = x.anim.w;
@@ -470,7 +470,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         dev_->setUniforms(6,&params,sizeof(params));
     }
     const auto* candidateGraph=mt.shaderGraph&&int(matQuality_)>=mt.shaderGraph->minQuality?mt.shaderGraph.get():nullptr;
-    const bool availableAlphaR8=mt.alpha==AlphaMode::Mask&&(phase!=3||selectionMaskPass_)&&
+    const bool availableAlphaR8=mt.alpha==AlphaMode::Mask&&(phase!=3||selectionOutline_.selectionMaskPass_)&&
         resolvedMaterialAlphaCoverage(*it.model,mt).valid();
     const bool materialPalette=phase==1&&(instancePalette||it.paletteMaterials);
     const bool allowVirtual=(phase==1||phase==2)&&!materialPalette;
@@ -492,8 +492,8 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                                              modelEnvironment_.valid()),
             modelMacroUsedTextureSlots(macroApplied,dynamicGi&&macroApplied!=0,
                 macroApplied!=0&&activeGraph==wind::windRigGraph().get(),activeGraph?activeGraph->textures.size():0));
-        const int slot=modelReflectionProbeSlot(used,true,false,capture);
-        if(slot>=0)dev_->setTexture(slot,probeAtlas_);
+        const int slot=probes_.modelSlot(*this, used,true,false,capture);
+        if(slot>=0)dev_->setTexture(slot,probes_.probeAtlas_);
     }
     const int atlasSlot=sampling.atlasSlot,tableSlot=sampling.tableSlot;
     if(dynamicGi) {
@@ -807,7 +807,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     }
     if(residentSplit){
         const auto pass=sunVsmResidentRasterPass(phase,geometryMainView_,auxiliaryModelPass_,farShadowPass_,
-            probeBakePass_,planarMirrorPass_,lumaMaterialCapture_,lumaSurfaceCapture_);
+            probes_.probeBakePass_,planarMirrorPass_,lumaMaterialCapture_,lumaSurfaceCapture_);
         modelStats_.sunVsmResidentRaster.record(it.sunVsmResidentRasterRole,pass,it.indexCount/3u);
         if(pass==SunVsmResidentRasterPass::Camera&&
            it.sunVsmResidentRasterRole==SunVsmResidentRasterRole::CameraReceiver){
