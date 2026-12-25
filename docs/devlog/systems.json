@@ -8434,6 +8434,16 @@
           "textEn": "The engine on Windows builds with Ninja and keeps compiled files in ccache: a repeat build of the client and the headless runner takes 44 seconds instead of 51 minutes."
         },
         {
+          "id": "mac-fixes-520",
+          "status": "done",
+          "target": "5.2.0",
+          "title": "Открытое море и освещение от движущихся предметов снова работают на macOS 27.3",
+          "titleEn": "The open sea and light from moving objects work again on macOS 27.3",
+          "text": "Новый Metal не принимал шейдер волн, и море не запускалось. Ещё исправлена остановка пересчёта отражённого света, когда предмет сдвинулся.",
+          "textEn": "The new Metal refused the wave shader and the sea did not start. Bounced light also no longer stops updating when an object moves.",
+          "date": "2026-12-25"
+        },
+        {
           "id": "web-stack-size",
           "status": "done",
           "target": "5.2.0",
