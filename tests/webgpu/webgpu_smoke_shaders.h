@@ -37,4 +37,15 @@ out vec4 o_color;
 void main() { o_color = texture(tex0, v_uv) * u_tint; }
 )";
 
+// Volume pass: a 3D texture, its two slices left and right (level 0) below its generated level 1 above.
+inline const char* kVolumeFragment = R"(
+uniform highp sampler3D tex0;
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    float z = v_uv.x < 0.5 ? 0.25 : 0.75;
+    o_color = v_uv.y < 0.5 ? textureLod(tex0, vec3(0.5, 0.5, z), 0.0) : textureLod(tex0, vec3(0.5), 1.0);
+}
+)";
+
 } // namespace aiverse::webgpu_smoke

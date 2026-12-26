@@ -27,11 +27,14 @@ const char* backendName(gfx::Backend b) {
 }
 uint64_t g_frames = 0;
 struct Scene {
-    gfx::TextureHandle target;
-    gfx::PipelineHandle gradient, quad;
+    gfx::TextureHandle target, volume, volumeTarget;
+    gfx::TextureViewHandle volumeView;
+    gfx::PipelineHandle gradient, quad, slices;
     gfx::BufferHandle vertices, indices;
     bool ok = false;
 } g_scene;
+
+constexpr float kFull[8] = {-1, -1, 1, -1, 1, 1, -1, 1}, kNowhere[8] = {};
 
 void createScene(gfx::Device& d) {
     gfx::TextureDesc rt;
@@ -50,15 +53,31 @@ void createScene(gfx::Device& d) {
     pb.shader = sb; pb.depthTest = false; pb.depthWrite = false; pb.cull = gfx::CullMode::Back;
     pb.attrCount = 1; pb.attrs[0] = {0, gfx::VertexFormat::Float2, 0}; pb.stride = 8;
     g_scene.quad = d.createPipeline(pb);
-    const float quad[8] = {-1, -1, 1, -1, 1, 1, -1, 1};
+    // A 2x2x2 volume, slice 0 red 200, slice 1 green 100: level 1 is their mean. Drawn into 4x4 texels.
+    uint8_t voxels[32] = {};
+    for (int i = 0; i < 8; ++i) { voxels[i * 4 + (i < 4 ? 0 : 1)] = i < 4 ? 200 : 100; voxels[i * 4 + 3] = 255; }
+    gfx::TextureDesc v3;
+    v3.dimension = gfx::TextureDimension::Texture3D; v3.width = v3.height = v3.depth = 2; v3.mipmaps = true; v3.data = voxels;
+    g_scene.volume = d.createTexture(v3);
+    gfx::TextureViewDesc vd;
+    vd.dimension = v3.dimension; vd.mipLevelCount = 2;
+    g_scene.volumeView = d.createTextureView(g_scene.volume, vd);
+    rt.width = rt.height = 4;
+    g_scene.volumeTarget = d.createTexture(rt);
+    gfx::ShaderDesc c;
+    c.glslVertex = webgpu_smoke::kGradientVertex; c.glslFragment = webgpu_smoke::kVolumeFragment; c.textureSlots = 1; c.uniformSlots = 0;
+    gfx::PipelineDesc pc = pa;
+    pc.shader = d.createShader(c);
+    g_scene.slices = d.createPipeline(pc);
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};   // counter-clockwise (GL front faces): back-face culling keeps it
     gfx::BufferDesc vb;
-    vb.type = gfx::BufferType::Vertex; vb.size = sizeof quad; vb.data = quad;
+    vb.type = gfx::BufferType::Vertex; vb.usage = gfx::Usage::Dynamic; vb.size = sizeof kFull; vb.data = kFull;
     g_scene.vertices = d.createBuffer(vb);
     gfx::BufferDesc ib;
     ib.type = gfx::BufferType::Index; ib.size = sizeof idx; ib.data = idx;
     g_scene.indices = d.createBuffer(ib);
     g_scene.ok = g_scene.target.valid() && g_scene.gradient.valid() && g_scene.quad.valid() &&
+                 g_scene.volume.valid() && g_scene.volumeView.valid() && g_scene.volumeTarget.valid() && g_scene.slices.valid() &&
                  g_scene.vertices.valid() && g_scene.indices.valid();
 }
 }
@@ -114,6 +133,12 @@ int aiverseMain(int, char**) {
             d.setPipeline(g_scene.gradient);
             d.draw(3);
             d.endPass();
+            a.colorTarget = g_scene.volumeTarget;
+            d.beginPass(a);
+            d.setPipeline(g_scene.slices);
+            if (!d.bindTextureView(0, g_scene.volumeView)) d.setTexture(0, g_scene.volume);   // GL binds no views
+            d.draw(3);
+            d.endPass();
         }
         d.setGpuPassLabel("smoke-present");
         gfx::PassDesc p;
@@ -121,6 +146,7 @@ int aiverseMain(int, char**) {
         d.beginPass(p);
         if (g_scene.ok) {
             const float tint[4] = {1, 1, 1, 1};
+            d.updateBuffer(g_scene.vertices, kFull, sizeof kFull);
             d.setPipeline(g_scene.quad);
             d.setVertexBuffer(g_scene.vertices);
             d.setIndexBuffer(g_scene.indices);
@@ -136,6 +162,8 @@ int aiverseMain(int, char**) {
             d.setUniforms(0, black, sizeof black);
             d.drawIndexed(6);
             d.setScissor({});
+            // Updates keep their place among the draws: this one comes after both, so the picture must not lose its quad.
+            d.updateBuffer(g_scene.vertices, kNowhere, sizeof kNowhere);
         }
         d.endPass();
         if (++g_frames == 45) {
@@ -166,6 +194,17 @@ int aiverseMain(int, char**) {
                 std::printf("[webgpu-smoke] texel %d,%d,%d\n", v.size() == 4 ? v[0] : -1, v.size() == 4 ? v[1] : -1, v.size() == 4 ? v[2] : -1);
                 if (v.size() == 4) EM_ASM({ Module.aiverseSmokeTexel = new Array(3); Module.aiverseSmokeTexel[0] = $0; Module.aiverseSmokeTexel[1] = $1; Module.aiverseSmokeTexel[2] = $2; }, v[0], v[1], v[2]);
             });
+            // Volume: bottom left and right (slices), top (generated level): 200,0 | 0,100 | 100,50.
+            static int volume[6] = {-1, -1, -1, -1, -1, -1};
+            const int at[3][2] = {{0, 3}, {3, 3}, {0, 0}};
+            for (int i = 0; i < 3; ++i)
+                d.readTexturePixelAsync(g_scene.volumeTarget, at[i][0], at[i][1], [i](std::vector<uint8_t> v) {
+                    if (v.size() == 4) { volume[i * 2] = v[0]; volume[i * 2 + 1] = v[1]; }
+                    if (i < 2) return;
+                    std::printf("[webgpu-smoke] volume %d,%d %d,%d %d,%d\n", volume[0], volume[1], volume[2], volume[3], volume[4], volume[5]);
+                    EM_ASM({ Module.aiverseSmokeVolume = []; }, 0);
+                    for (int c : volume) EM_ASM({ Module.aiverseSmokeVolume.push($0); }, c);
+                });
             const bool buf = d.readBufferAsync(g_scene.indices, 12, [](std::vector<uint8_t> v) {
                 uint16_t idx[6] = {};
                 if (v.size() == 12) std::memcpy(idx, v.data(), 12);
