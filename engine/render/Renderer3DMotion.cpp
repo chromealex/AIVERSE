@@ -13,16 +13,16 @@
 
 namespace aiverse::render {
 
-Renderer3D::MotionRetirementStats Renderer3D::motionRetirementStats() const {
+Renderer3D::MotionRetirementStats ObjectMotionPass::retirementStats(const Renderer3D& r) const {
     MotionRetirementStats stats;
     stats.liveViews = objectMotionViews_.size();
     stats.fencedTextures = motionRetired_.pendingCount();
     stats.unfencedTextures = motionUnfenced_.size();
-    stats.lastGpuCompletedFence = dev_ ? dev_->gpuCompletedFence() : 0;
-    auto bytesOf = [this](gfx::TextureHandle handle) -> uint64_t {
-        if (!dev_ || !handle.valid()) return 0;
+    stats.lastGpuCompletedFence = r.dev_ ? r.dev_->gpuCompletedFence() : 0;
+    auto bytesOf = [&r](gfx::TextureHandle handle) -> uint64_t {
+        if (!r.dev_ || !handle.valid()) return 0;
         gfx::TextureInfo t{};
-        if (!dev_->textureInfo(handle,t) || t.width <= 0 || t.height <= 0)
+        if (!r.dev_->textureInfo(handle,t) || t.width <= 0 || t.height <= 0)
             return 0;
         const uint64_t bpp =
             t.format == gfx::PixelFormat::RGBA16F ? 8 :
@@ -37,13 +37,13 @@ Renderer3D::MotionRetirementStats Renderer3D::motionRetirementStats() const {
     return stats; // lower bound when RHI cannot describe an allocation
 }
 
-void Renderer3D::queueObjectMotionTexture(
+void ObjectMotionPass::queueTexture(Renderer3D& r,
     gfx::TextureHandle& texture, uint64_t lastSubmittedFence) {
     if (!texture.valid()) return;
     // Prefer a token from the live backend's own CURRENT GPU submission.
     // This frame's fence covers all previous submissions on its graphics
     // queue, including work referencing the stale texture.
-    const uint64_t currentGpuFence = dev_ ? dev_->gpuSubmissionFence() : 0;
+    const uint64_t currentGpuFence = r.dev_ ? r.dev_->gpuSubmissionFence() : 0;
     if (currentGpuFence) lastSubmittedFence = currentGpuFence;
     if (lastSubmittedFence)
         motionRetired_.retire(texture,lastSubmittedFence);
@@ -52,20 +52,20 @@ void Renderer3D::queueObjectMotionTexture(
     texture = {};
 }
 
-void Renderer3D::retireObjectMotionView(
+void ObjectMotionPass::retireView(Renderer3D& r,
     uint64_t viewId, uint64_t lastSubmittedFence) {
     auto it = objectMotionViews_.find(viewId);
     if (it == objectMotionViews_.end()) return;
     // The caller must provide a backend-submitted fence token that covers
     // ALL work referencing this view. A zero token quarantines until GPU idle.
-    queueObjectMotionTexture(it->second.target,lastSubmittedFence);
-    queueObjectMotionTexture(it->second.depth,lastSubmittedFence);
-    queueObjectMotionTexture(it->second.reactive,lastSubmittedFence);
+    queueTexture(r, it->second.target,lastSubmittedFence);
+    queueTexture(r, it->second.depth,lastSubmittedFence);
+    queueTexture(r, it->second.reactive,lastSubmittedFence);
     objectMotionViews_.erase(it);
     if (objectMotionStats_.viewId == viewId) objectMotionStats_ = {};
 }
 
-size_t Renderer3D::retireUnregisteredObjectMotionViews(
+size_t ObjectMotionPass::retireUnregisteredViews(Renderer3D& r,
     const std::vector<uint64_t>& liveViewIds) {
     // Explicit per-host roster; do not infer view liveness from dimensions
     // or a CPU frame timestamp. Copy IDs before erasing map entries.
@@ -76,38 +76,38 @@ size_t Renderer3D::retireUnregisteredObjectMotionViews(
         (void)history;
         if (!live.contains(id)) orphanIds.push_back(id);
     }
-    const uint64_t submission = dev_ ? dev_->gpuSubmissionFence() : 0;
+    const uint64_t submission = r.dev_ ? r.dev_->gpuSubmissionFence() : 0;
     for (const uint64_t id : orphanIds)
-        retireObjectMotionView(id, submission);
+        retireView(r, id, submission);
     return orphanIds.size();
 }
 
-size_t Renderer3D::collectCompletedObjectMotion(
+size_t ObjectMotionPass::collectCompleted(Renderer3D& r,
     uint64_t completedGpuFence) {
-    if (!dev_ || !completedGpuFence) return 0;
+    if (!r.dev_ || !completedGpuFence) return 0;
     // completedGpuFence MUST come from an actual signaled backend fence.
     return motionRetired_.collect(completedGpuFence,
-        [this](gfx::TextureHandle h) { dev_->destroyTexture(h); });
+        [&r](gfx::TextureHandle h) { r.dev_->destroyTexture(h); });
 }
 
-size_t Renderer3D::drainObjectMotionAfterGpuIdle() {
-    if (!dev_) return 0;
+size_t ObjectMotionPass::drainAfterGpuIdle(Renderer3D& r) {
+    if (!r.dev_) return 0;
     size_t removed = motionRetired_.drainAfterGpuIdle(
-        [this](gfx::TextureHandle h) { dev_->destroyTexture(h); });
+        [&r](gfx::TextureHandle h) { r.dev_->destroyTexture(h); });
     for (auto h : motionUnfenced_)
-        if (h.valid()) { dev_->destroyTexture(h); ++removed; }
+        if (h.valid()) { r.dev_->destroyTexture(h); ++removed; }
     motionUnfenced_.clear();
     return removed;
 }
 
-void Renderer3D::resetObjectMotionHistory(uint64_t viewId) {
+void ObjectMotionPass::resetHistory(uint64_t viewId) {
     auto it = objectMotionViews_.find(viewId);
     if (it == objectMotionViews_.end()) return;
     it->second.previous.clear();
     it->second.previousDeformed.clear();
     it->second.valid = false;
 }
-void Renderer3D::resetAllObjectMotionHistory() {
+void ObjectMotionPass::resetAllHistory() {
     for (auto& [id, view] : objectMotionViews_) {
         view.previous.clear();
         view.previousDeformed.clear();
@@ -115,23 +115,23 @@ void Renderer3D::resetAllObjectMotionHistory() {
     }
 }
 
-void Renderer3D::releaseObjectMotionViewAfterGpuIdle(uint64_t viewId) {
+void ObjectMotionPass::releaseViewAfterGpuIdle(Renderer3D& r, uint64_t viewId) {
     // The caller must have waited for all submissions referencing the view.
     // We cannot infer this from CPU frameSerial() or viewport close events.
     auto it = objectMotionViews_.find(viewId);
     if (it == objectMotionViews_.end()) return;
-    if (dev_) {
-        if (it->second.target.valid()) dev_->destroyTexture(it->second.target);
-        if (it->second.depth.valid()) dev_->destroyTexture(it->second.depth);
-        if (it->second.reactive.valid()) dev_->destroyTexture(it->second.reactive);
+    if (r.dev_) {
+        if (it->second.target.valid()) r.dev_->destroyTexture(it->second.target);
+        if (it->second.depth.valid()) r.dev_->destroyTexture(it->second.depth);
+        if (it->second.reactive.valid()) r.dev_->destroyTexture(it->second.reactive);
     }
     objectMotionViews_.erase(it);
     if (objectMotionStats_.viewId == viewId) objectMotionStats_ = {};
 }
 
-void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
+void ObjectMotionPass::renderVectors(Renderer3D& r, PostProcess& post) {
     objectMotionStats_ = {};
-    if (!post.wantsObjectMotionVectors() || !dev_) {
+    if (!post.wantsObjectMotionVectors() || !r.dev_) {
         objectMotionStats_.reactiveCallbacksDropped =
             static_cast<uint32_t>(motionReactiveDraws_.size());
         return;
@@ -155,7 +155,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
     // instancing batches cannot accidentally advance history multiple times.
     using Key = std::pair<uint64_t, int>;
     decltype(history.previous) current;
-    auto eligible = [](const ModelItem& it) {
+    auto eligible = [](const Renderer3D::ModelItem& it) {
         return it.motionPersistentId != 0 && it.motionNodeIndex >= 0 &&
             it.rigid && it.inView && it.tint.w >= 0.99f &&
             it.dissolve <= 0.0f && it.joints < 0 && !it.baked &&
@@ -169,14 +169,14 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
             it.model && !it.model->geometry && it.model->vb.valid() &&
             it.model->ib.valid() && it.indexCount > 0;
     };
-    for (const auto& it : modelItems_)
+    for (const auto& it : r.modelItems_)
         if (eligible(it))
             current.insert(Key{it.motionPersistentId,it.motionNodeIndex},
                                 MotionRigidPose{it.model,it.world});
 
     using DeformKey = std::tuple<uint64_t,int,size_t>;
     decltype(history.previousDeformed) currentDeformed;
-    auto deformEligible = [&](const ModelItem& it) {
+    auto deformEligible = [&](const Renderer3D::ModelItem& it) {
         if (!it.motionPersistentId || it.motionNodeIndex < 0 ||
             !it.inView || !it.model || !it.prim || !it.mat ||
             !it.model->vb.valid() || !it.model->ib.valid() ||
@@ -198,7 +198,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
             !it.lodInvert && it.mat->alpha == AlphaMode::Opaque &&
             !it.mat->transparent && !(it.flags & kDrawTransparent);
     };
-    for (const auto& it : modelItems_) {
+    for (const auto& it : r.modelItems_) {
         if (!deformEligible(it)) continue;
         MotionDeformPose pose;
         pose.world = it.world;
@@ -207,13 +207,13 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
         pose.baked = it.baked;
         pose.animation = it.anim;
         if (pose.hasSkin &&
-            size_t(it.joints) + pose.joints.size() <= jointData_.size())
-            std::memcpy(pose.joints.data(), jointData_.data() + it.joints,
+            size_t(it.joints) + pose.joints.size() <= r.jointData_.size())
+            std::memcpy(pose.joints.data(), r.jointData_.data() + it.joints,
                         pose.joints.size()*sizeof(float));
         else if (pose.hasSkin) continue;
         if (it.morph >= 0 &&
-            size_t(it.morph) + pose.weights.size() <= morphData_.size())
-            std::memcpy(pose.weights.data(),morphData_.data()+it.morph,
+            size_t(it.morph) + pose.weights.size() <= r.morphData_.size())
+            std::memcpy(pose.weights.data(),r.morphData_.data()+it.morph,
                         pose.weights.size()*sizeof(float));
         currentDeformed.replace({it.motionPersistentId,it.motionNodeIndex,
                                  it.geometryPrimitive}, std::move(pose));
@@ -222,16 +222,16 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
     // Velocity requires a previously admitted camera and transform epoch;
     // current-frame reactive coverage does not. Never submit a fake zero
     // velocity buffer on an initial frame/cut/resize.
-    const int w = std::max(sceneW_,1), h = std::max(sceneH_,1);
+    const int w = std::max(r.sceneW_,1), h = std::max(r.sceneH_,1);
     const bool resize = (history.width != 0 && history.height != 0) &&
                         (history.width != w || history.height != h);
     const bool velocityHistoryReady =
         previousCameraValid && history.valid && !resize;
     objectMotionStats_.velocitySeedOnly = !velocityHistoryReady;
     if (resize) {
-        queueObjectMotionTexture(history.target,motionLastSubmittedFence_);
-        queueObjectMotionTexture(history.depth,motionLastSubmittedFence_);
-        queueObjectMotionTexture(history.reactive,motionLastSubmittedFence_);
+        queueTexture(r, history.target,motionLastSubmittedFence_);
+        queueTexture(r, history.depth,motionLastSubmittedFence_);
+        queueTexture(r, history.reactive,motionLastSubmittedFence_);
     }
     history.width = w; history.height = h;
     history.valid = true;
@@ -246,7 +246,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
 
     // Only the velocity producer needs signed RGBA16F and previous poses.
     // The RGBA8 reactive producer below remains available without either.
-    if (velocityHistoryReady && dev_->supports(gfx::PixelFormat::RGBA16F)) {
+    if (velocityHistoryReady && r.dev_->supports(gfx::PixelFormat::RGBA16F)) {
     if (!history.target.valid()) {
         gfx::TextureDesc desc;
         desc.width = w; desc.height = h;
@@ -254,7 +254,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
         desc.format = gfx::PixelFormat::RGBA16F;
         desc.filter = gfx::Filter::Nearest;
         desc.label = "prisma rigid motion velocity";
-        history.target = dev_->createTexture(desc);
+        history.target = r.dev_->createTexture(desc);
     }
     if (!history.depth.valid()) {
         gfx::TextureDesc desc;
@@ -263,7 +263,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
         desc.format = gfx::PixelFormat::Depth;
         desc.filter = gfx::Filter::Nearest;
         desc.label = "prisma rigid motion scratch depth";
-        history.depth = dev_->createTexture(desc);
+        history.depth = r.dev_->createTexture(desc);
     }
     if (!objectMotionPipeline_.valid() && !objectMotionShader_.valid()) {
         gfx::ShaderDesc shader;
@@ -272,7 +272,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
         shader.msl = motion_shaders::kMSL;
         shader.textureSlots = 1; shader.uniformSlots = 1;
         shader.label = "prisma rigid motion overlay";
-        objectMotionShader_ = dev_->createShader(shader);
+        objectMotionShader_ = r.dev_->createShader(shader);
         if (objectMotionShader_.valid()) {
             gfx::PipelineDesc pipeline;
             pipeline.shader = objectMotionShader_;
@@ -285,7 +285,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
             pipeline.depthWrite = false;
             pipeline.colorFormat = gfx::PixelFormat::RGBA16F;
             pipeline.label = "prisma rigid motion overlay";
-            objectMotionPipeline_ = dev_->createPipeline(pipeline);
+            objectMotionPipeline_ = r.dev_->createPipeline(pipeline);
         }
     }
     if (!objectMotionInstancedShader_.valid()) {
@@ -296,7 +296,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
         shader.textureSlots = 1;
         shader.uniformSlots = 1;
         shader.label = "prisma batched rigid velocity";
-        objectMotionInstancedShader_ = dev_->createShader(shader);
+        objectMotionInstancedShader_ = r.dev_->createShader(shader);
         if (objectMotionInstancedShader_.valid()) {
             gfx::PipelineDesc pipeline;
             pipeline.shader = objectMotionInstancedShader_;
@@ -309,7 +309,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
             pipeline.depthWrite = false;
             pipeline.colorFormat = gfx::PixelFormat::RGBA16F;
             pipeline.label = "prisma batched rigid velocity";
-            objectMotionInstancedPipeline_ = dev_->createPipeline(pipeline);
+            objectMotionInstancedPipeline_ = r.dev_->createPipeline(pipeline);
         }
     }
     if (!objectMotionDeformedShader_.valid()) {
@@ -320,7 +320,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
         shader.textureSlots = 9; // original morph delta texture at slot 8
         shader.uniformSlots = 6; // U0 plus current/previous palette U3/U4 and morph U5
         shader.label = "prisma skinned morph velocity";
-        objectMotionDeformedShader_ = dev_->createShader(shader);
+        objectMotionDeformedShader_ = r.dev_->createShader(shader);
         if (objectMotionDeformedShader_.valid()) {
             gfx::PipelineDesc pipeline;
             pipeline.shader = objectMotionDeformedShader_;
@@ -337,7 +337,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
             pipeline.depthWrite = false;
             pipeline.colorFormat = gfx::PixelFormat::RGBA16F;
             pipeline.label = "prisma skinned morph velocity";
-            objectMotionDeformedPipeline_ = dev_->createPipeline(pipeline);
+            objectMotionDeformedPipeline_ = r.dev_->createPipeline(pipeline);
         }
     }
     if (!objectMotionBakedShader_.valid()) {
@@ -348,7 +348,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
         shader.textureSlots = 9; // texture 0 scene depth, 7 baked atlas, 8 morph deltas
         shader.uniformSlots = 6; // U0, U3 palette, U4 animation, U5 prior/current morph
         shader.label = "prisma baked animation velocity";
-        objectMotionBakedShader_ = dev_->createShader(shader);
+        objectMotionBakedShader_ = r.dev_->createShader(shader);
         if (objectMotionBakedShader_.valid()) {
             gfx::PipelineDesc pipeline;
             pipeline.shader = objectMotionBakedShader_;
@@ -365,7 +365,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
             pipeline.depthWrite = false;
             pipeline.colorFormat = gfx::PixelFormat::RGBA16F;
             pipeline.label = "prisma baked animation velocity";
-            objectMotionBakedPipeline_ = dev_->createPipeline(pipeline);
+            objectMotionBakedPipeline_ = r.dev_->createPipeline(pipeline);
         }
     }
     if (!objectMotionMaskedShader_.valid()) {
@@ -376,7 +376,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
         shader.textureSlots = 2; // sampled scene depth + alpha base texture
         shader.uniformSlots = 1;
         shader.label = "prisma alpha-cutout velocity";
-        objectMotionMaskedShader_ = dev_->createShader(shader);
+        objectMotionMaskedShader_ = r.dev_->createShader(shader);
         if (objectMotionMaskedShader_.valid()) {
             gfx::PipelineDesc pipeline;
             pipeline.shader = objectMotionMaskedShader_;
@@ -393,7 +393,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
             pipeline.depthWrite = false;
             pipeline.colorFormat = gfx::PixelFormat::RGBA16F;
             pipeline.label = "prisma alpha-cutout velocity";
-            objectMotionMaskedPipeline_ = dev_->createPipeline(pipeline);
+            objectMotionMaskedPipeline_ = r.dev_->createPipeline(pipeline);
         }
     }
     if (history.target.valid() && history.depth.valid()) {
@@ -411,17 +411,17 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
         pass.clearColor[2] = pass.clearColor[3] = 0.0f; // B=0: no object
         pass.clearColorEnabled = true;
         pass.clearDepthEnabled = true;
-        dev_->beginPass(pass);
-        dev_->setViewport({0,0,w,h});
-        dev_->setPipeline(objectMotionPipeline_);
-        dev_->setTexture(0, sceneDepth);
+        r.dev_->beginPass(pass);
+        r.dev_->setViewport({0,0,w,h});
+        r.dev_->setPipeline(objectMotionPipeline_);
+        r.dev_->setTexture(0, sceneDepth);
         // Geometry-equivalent rigid draws can share one instanced velocity
         // submission even when their ordinary material states differ.
         // The source Model pointer is part of the key: model buffer IDs,
         // index offsets and base vertex must be identical in one batch.
         using BatchKey = std::tuple<const Model*, uint32_t, uint32_t>;
-        std::map<BatchKey, std::vector<const ModelItem*>> batches;
-        for (const auto& it : modelItems_) {
+        std::map<BatchKey, std::vector<const Renderer3D::ModelItem*>> batches;
+        for (const auto& it : r.modelItems_) {
             if (!eligible(it) || it.mat->alpha == AlphaMode::Mask ||
                 it.macroTemporalDepthEncoded) continue;
             batches[{it.model,it.firstIndex,it.indexCount}].push_back(&it);
@@ -432,7 +432,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
             float params[4];
         };
         static_assert(sizeof(BatchU) <= 4096);
-        const auto lastModel = [&](const ModelItem& it) {
+        const auto lastModel = [&](const Renderer3D::ModelItem& it) {
             const Key key{it.motionPersistentId,it.motionNodeIndex};
             const auto previous = history.previous.find(key);
             return !previous ||
@@ -443,36 +443,36 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
             for (size_t first = 0; first < items.size();) {
                 const size_t n = objectMotionInstancedPipeline_.valid()
                     ? std::min<size_t>(16,items.size()-first) : 1;
-                const ModelItem& sample = *items[first];
+                const Renderer3D::ModelItem& sample = *items[first];
                 if (n > 1) {
                     BatchU uniforms{};
                     uniforms.params[0] = float(w);
                     uniforms.params[1] = float(h);
-                    uniforms.params[2] = dev_->info().renderTargetFlipY ? 1.0f : 0.0f;
+                    uniforms.params[2] = r.dev_->info().renderTargetFlipY ? 1.0f : 0.0f;
                     for (size_t i=0; i<n; ++i) {
-                        const ModelItem& it = *items[first+i];
-                        const mat4 currentMvp = viewProj_ * it.world;
+                        const Renderer3D::ModelItem& it = *items[first+i];
+                        const mat4 currentMvp = r.viewProj_ * it.world;
                         const mat4 previousMvp = previousCamera * lastModel(it);
                         std::memcpy(uniforms.current[i], currentMvp.m, sizeof currentMvp.m);
                         std::memcpy(uniforms.previous[i], previousMvp.m, sizeof previousMvp.m);
                     }
-                    dev_->setPipeline(objectMotionInstancedPipeline_);
-                    dev_->setUniforms(0,&uniforms,sizeof uniforms);
+                    r.dev_->setPipeline(objectMotionInstancedPipeline_);
+                    r.dev_->setUniforms(0,&uniforms,sizeof uniforms);
                 } else {
-                    const mat4 currentMvp = viewProj_ * sample.world;
+                    const mat4 currentMvp = r.viewProj_ * sample.world;
                     const mat4 previousMvp = previousCamera * lastModel(sample);
                     MotionU uniforms{};
                     std::memcpy(uniforms.current,currentMvp.m,sizeof uniforms.current);
                     std::memcpy(uniforms.previous,previousMvp.m,sizeof uniforms.previous);
                     uniforms.params[0] = float(w);
                     uniforms.params[1] = float(h);
-                    uniforms.params[2] = dev_->info().renderTargetFlipY ? 1.0f : 0.0f;
-                    dev_->setPipeline(objectMotionPipeline_);
-                    dev_->setUniforms(0,&uniforms,sizeof uniforms);
+                    uniforms.params[2] = r.dev_->info().renderTargetFlipY ? 1.0f : 0.0f;
+                    r.dev_->setPipeline(objectMotionPipeline_);
+                    r.dev_->setUniforms(0,&uniforms,sizeof uniforms);
                 }
-                dev_->setVertexBuffer(sample.model->vb);
-                dev_->setIndexBuffer(sample.model->ib);
-                dev_->drawIndexed(sample.indexCount,
+                r.dev_->setVertexBuffer(sample.model->vb);
+                r.dev_->setIndexBuffer(sample.model->ib);
+                r.dev_->drawIndexed(sample.indexCount,
                     sample.firstIndex + sample.model->gpuFirstIndex,
                     int32_t(sample.model->gpuBaseVertex),
                     static_cast<uint32_t>(n));
@@ -489,8 +489,8 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
                 float current[16], previous[16], params[4];
                 float uvTransform0[4], uvTransform1[4];
             };
-            dev_->setPipeline(objectMotionMaskedPipeline_);
-            for (const auto& it : modelItems_) {
+            r.dev_->setPipeline(objectMotionMaskedPipeline_);
+            for (const auto& it : r.modelItems_) {
                 if (!eligible(it) || it.mat->alpha != AlphaMode::Mask ||
                     it.macroTemporalDepthEncoded)
                     continue;
@@ -498,7 +498,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
                 const auto previous = history.previous.find(key);
                 if (!previous ||
                     previous->sourceModel != it.model) continue;
-                const mat4 currentMvp = viewProj_ * it.world;
+                const mat4 currentMvp = r.viewProj_ * it.world;
                 const mat4 previousMvp = previousCamera * previous->world;
                 MaskU u{};
                 std::memcpy(u.current,currentMvp.m,sizeof u.current);
@@ -512,17 +512,17 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
                 u.uvTransform1[1]=it.mat->alphaCutoff;
                 u.uvTransform1[2]=it.mat->baseColor.w;
                 u.uvTransform1[3]=it.mat->vertexColors ? 1.0f : 0.0f;
-                dev_->setUniforms(0,&u,sizeof u);
-                gfx::TextureHandle base=white_;
+                r.dev_->setUniforms(0,&u,sizeof u);
+                gfx::TextureHandle base=r.white_;
                 if (it.mat->baseTex >= 0 &&
                     size_t(it.mat->baseTex) < it.model->images.size()) {
                     auto tex=resolvedMaterialTexture(*it.model,*it.mat,&Material::baseTex);
                     if (tex.valid()) base=tex;
                 }
-                dev_->setTexture(1,base);
-                dev_->setVertexBuffer(it.model->vb);
-                dev_->setIndexBuffer(it.model->ib);
-                dev_->drawIndexed(it.indexCount,
+                r.dev_->setTexture(1,base);
+                r.dev_->setVertexBuffer(it.model->vb);
+                r.dev_->setIndexBuffer(it.model->ib);
+                r.dev_->drawIndexed(it.indexCount,
                     it.firstIndex + it.model->gpuFirstIndex,
                     int32_t(it.model->gpuBaseVertex));
                 objectMotionStats_.cutoutDraws++;
@@ -540,8 +540,8 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
                 float info2[4] = {};
             };
             static_assert(sizeof(MorphU) <= 4096);
-            dev_->setPipeline(objectMotionDeformedPipeline_);
-            for (const auto& it : modelItems_) {
+            r.dev_->setPipeline(objectMotionDeformedPipeline_);
+            for (const auto& it : r.modelItems_) {
                 if (!deformEligible(it)) continue;
                 const DeformKey key{it.motionPersistentId,it.motionNodeIndex,
                                     it.geometryPrimitive};
@@ -555,7 +555,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
                     it.baked) { ++objectMotionStats_.rejected; continue; }
                 const auto& cur = *now;
                 const auto& prev = *prior;
-                const mat4 currentMvp = viewProj_ * cur.world;
+                const mat4 currentMvp = r.viewProj_ * cur.world;
                 const mat4 previousMvp = previousCamera * prev.world;
                 MotionU u{};
                 std::memcpy(u.current,currentMvp.m,sizeof u.current);
@@ -576,16 +576,16 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
                     mo.info[3] = float(it.prim->morphTargets);
                     mo.info2[0] = float(it.model->morphTexWidth);
                 }
-                dev_->setUniforms(0,&u,sizeof u);
-                dev_->setUniforms(3,cur.joints.data(),
+                r.dev_->setUniforms(0,&u,sizeof u);
+                r.dev_->setUniforms(3,cur.joints.data(),
                                   cur.joints.size()*sizeof(float));
-                dev_->setUniforms(4,prev.joints.data(),
+                r.dev_->setUniforms(4,prev.joints.data(),
                                   prev.joints.size()*sizeof(float));
-                dev_->setUniforms(5,&mo,sizeof mo);
-                if (morph) dev_->setTexture(8,it.model->morphTex);
-                dev_->setVertexBuffer(it.model->vb);
-                dev_->setIndexBuffer(it.model->ib);
-                dev_->drawIndexed(it.indexCount,
+                r.dev_->setUniforms(5,&mo,sizeof mo);
+                if (morph) r.dev_->setTexture(8,it.model->morphTex);
+                r.dev_->setVertexBuffer(it.model->vb);
+                r.dev_->setIndexBuffer(it.model->ib);
+                r.dev_->drawIndexed(it.indexCount,
                     it.firstIndex + it.model->gpuFirstIndex,
                     int32_t(it.model->gpuBaseVertex));
                 objectMotionStats_.skinnedDraws++;
@@ -608,8 +608,8 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
                 float info2[4] = {};
             };
             static_assert(sizeof(BakedMorphU) <= 4096);
-            dev_->setPipeline(objectMotionBakedPipeline_);
-            for (const auto& it : modelItems_) {
+            r.dev_->setPipeline(objectMotionBakedPipeline_);
+            for (const auto& it : r.modelItems_) {
                 if (!it.baked || !deformEligible(it)) continue;
                 const DeformKey key{it.motionPersistentId,it.motionNodeIndex,
                                      it.geometryPrimitive};
@@ -619,7 +619,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
                     !now ||
                     before->sourceModel != now->sourceModel ||
                     !before->baked) continue;
-                const mat4 currentMvp = viewProj_ * now->world;
+                const mat4 currentMvp = r.viewProj_ * now->world;
                 const mat4 previousMvp = previousCamera * before->world;
                 BakedMotionU u{};
                 std::memcpy(u.current,currentMvp.m,sizeof u.current);
@@ -649,21 +649,21 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
                     morph.info[3] = float(it.prim->morphTargets);
                     morph.info2[0] = float(it.model->morphTexWidth);
                 }
-                dev_->setUniforms(0,&u,sizeof u);
-                dev_->setUniforms(3,palette,sizeof palette);
-                dev_->setUniforms(4,&anim,sizeof anim);
-                dev_->setUniforms(5,&morph,sizeof morph);
-                dev_->setTexture(7,it.model->baked.tex);
-                dev_->setTexture(8,hasMorph ? it.model->morphTex : white_);
-                dev_->setVertexBuffer(it.model->vb);
-                dev_->setIndexBuffer(it.model->ib);
-                dev_->drawIndexed(it.indexCount,
+                r.dev_->setUniforms(0,&u,sizeof u);
+                r.dev_->setUniforms(3,palette,sizeof palette);
+                r.dev_->setUniforms(4,&anim,sizeof anim);
+                r.dev_->setUniforms(5,&morph,sizeof morph);
+                r.dev_->setTexture(7,it.model->baked.tex);
+                r.dev_->setTexture(8,hasMorph ? it.model->morphTex : r.white_);
+                r.dev_->setVertexBuffer(it.model->vb);
+                r.dev_->setIndexBuffer(it.model->ib);
+                r.dev_->drawIndexed(it.indexCount,
                     it.firstIndex + it.model->gpuFirstIndex,
                     int32_t(it.model->gpuBaseVertex));
                 objectMotionStats_.bakedDraws++;
             }
         }
-        dev_->endPass();
+        r.dev_->endPass();
         objectMotionStats_.submitted = true;
         post.acceptObjectMotionVectors(MotionTextureInput::declared(
             history.target,w,h,gfx::PixelFormat::RGBA16F));
@@ -673,7 +673,7 @@ void Renderer3D::renderObjectMotionVectors(PostProcess& post) {
     } // previous camera velocity eligibility
     // ALWAYS produce current-frame coverage after the velocity phase,
     // including its history-seeding and RGBA16F-unavailable cases.
-    renderCurrentFrameReactiveMask(post,history,sceneDepth,w,h);
+    renderReactiveMask(r, post,history,sceneDepth,w,h);
     history.previous = std::move(current);
     history.previousDeformed = std::move(currentDeformed);
 }
@@ -686,64 +686,64 @@ void Renderer3D::resolvePrisma() {
         markupReactiveRequest_={};
 #endif
         sceneDepthConsumer_={};resolvedDepthSource_={};
-        sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackPrepared_=false;
-        objectMotionStats_ = {};
-        objectMotionStats_.reactiveCallbacksDropped =
-            static_cast<uint32_t>(motionReactiveDraws_.size());
-        motionReactiveDraws_.clear();
-        displayDraws_.clear();
+        virtualShadows_.sunVsmSecondaryFeedback_.reset();virtualShadows_.sunVsmSecondaryFeedbackPrepared_=false;
+        motion_.objectMotionStats_ = {};
+        motion_.objectMotionStats_.reactiveCallbacksDropped =
+            static_cast<uint32_t>(motion_.motionReactiveDraws_.size());
+        motion_.motionReactiveDraws_.clear();
+        customDraws_.displayDraws_.clear();
         closeSections();
-        staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
-        checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
+        customDraws_.staticSurfaceFrame_.clear();customDraws_.staticSurfacePost_=nullptr;
+        customDraws_.checkedReceiverFrame_.clear();customDraws_.checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
         return;
     }
     PostProcess* post = post_;
     section("post.motion");
-    auto displayDraws=std::move(displayDraws_);displayDraws_.clear();
+    auto displayDraws=std::move(customDraws_.displayDraws_);customDraws_.displayDraws_.clear();
     const auto displayDepth=resolvedDepthSource_;
     post_ = nullptr;
     dev_->endPass();
-    if(sunVsmFeedbackPrepared_&&sunVsmReceiverFeedback_&&resolvedDepthSource_.valid()){
+    if(virtualShadows_.sunVsmFeedbackPrepared_&&virtualShadows_.sunVsmReceiverFeedback_&&resolvedDepthSource_.valid()){
         section("shadow.vsmReceiverFeedback");
-        sunVsmReceiverFeedback_->capture(resolvedDepthSource_,viewProj_,camPos_);
+        virtualShadows_.sunVsmReceiverFeedback_->capture(resolvedDepthSource_,viewProj_,camPos_);
         section("post.motion");
     }
-    if(sunVsmSecondaryFeedbackPrepared_&&sunVsmSecondaryFeedback_&&resolvedDepthSource_.valid()&&
-       sunVsmSecondaryFeedbackAudience_.layers==visibilityMask_){
+    if(virtualShadows_.sunVsmSecondaryFeedbackPrepared_&&virtualShadows_.sunVsmSecondaryFeedback_&&resolvedDepthSource_.valid()&&
+       virtualShadows_.sunVsmSecondaryFeedbackAudience_.layers==visibilityMask_){
         section("shadow.vsmSecondaryFeedback");
-        sunVsmSecondaryFeedback_->capture(resolvedDepthSource_,viewProj_,camPos_);
+        virtualShadows_.sunVsmSecondaryFeedback_->capture(resolvedDepthSource_,viewProj_,camPos_);
         section("post.motion");
     }
-    sunVsmSecondaryFeedback_.reset();sunVsmSecondaryFeedbackPrepared_=false;
-    if(localVsmFeedbackPrepared_&&localVsmFeedback_&&resolvedDepthSource_.valid()){
+    virtualShadows_.sunVsmSecondaryFeedback_.reset();virtualShadows_.sunVsmSecondaryFeedbackPrepared_=false;
+    if(virtualShadows_.localVsmFeedbackPrepared_&&virtualShadows_.localVsmFeedback_&&resolvedDepthSource_.valid()){
         section("shadow.localVsmReceiverFeedback");
-        localVsmFeedback_->capture(resolvedDepthSource_,viewProj_);
+        virtualShadows_.localVsmFeedback_->capture(resolvedDepthSource_,viewProj_);
         section("post.motion");
     }
-    localVsmFeedbackPrepared_=false;localVsmGroundPrepared_=false;localVsmFeedbackEpoch_=0;
-    sunVsmFeedbackPrepared_=false;sunVsmFeedbackEpoch_=0;
+    virtualShadows_.localVsmFeedbackPrepared_=false;virtualShadows_.localVsmGroundPrepared_=false;virtualShadows_.localVsmFeedbackEpoch_=0;
+    virtualShadows_.sunVsmFeedbackPrepared_=false;virtualShadows_.sunVsmFeedbackEpoch_=0;
     auto depthConsumer=std::move(sceneDepthConsumer_);
     sceneDepthConsumer_={};
     if(depthConsumer&&resolvedDepthSource_.valid())depthConsumer(*dev_,resolvedDepthSource_,viewProj_,camPos_);
     resolvedDepthSource_={};
     // The actual main callbacks have encoded by now. Always report an
     // empty set as well, so switching back to fallback invalidates history.
-    post->acceptStaticSurfaceHistory(staticSurfaceFrame_.keys(),
-        staticSurfaceFrame_.complete()&&(!staticSurfacePost_||staticSurfacePost_==post));
-    staticSurfaceFrame_.clear();staticSurfacePost_=nullptr;
-    const auto checkedPlan=checkedReceiverFrame_.plan();
+    post->acceptStaticSurfaceHistory(customDraws_.staticSurfaceFrame_.keys(),
+        customDraws_.staticSurfaceFrame_.complete()&&(!customDraws_.staticSurfacePost_||customDraws_.staticSurfacePost_==post));
+    customDraws_.staticSurfaceFrame_.clear();customDraws_.staticSurfacePost_=nullptr;
+    const auto checkedPlan=customDraws_.checkedReceiverFrame_.plan();
     post->acceptCheckedSurfaceReceiverFrame(checkedPlan,
-        !checkedPlan.valid()||(checkedReceiverFrame_.complete()&&checkedReceiverPost_==post&&checkedModelMacroReceiversComplete()));
-    checkedReceiverFrame_.clear();checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
-    renderObjectMotionVectors(*post);
+        !checkedPlan.valid()||(customDraws_.checkedReceiverFrame_.complete()&&customDraws_.checkedReceiverPost_==post&&macro_.checkedReceiversComplete(*this)));
+    customDraws_.checkedReceiverFrame_.clear();customDraws_.checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
+    motion_.renderVectors(*this, *post);
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     markupReactiveRequest_={};
 #endif
     PostFrame f{viewProj_, camPos_, lighting,
                 sceneW_ > 0 ? sceneW_ : dev_->framebufferWidth(),
                 sceneH_ > 0 ? sceneH_ : dev_->framebufferHeight(),
-                quality_ != ShadowQuality::Off ? shadowMap_ : gfx::TextureHandle{},
-                lightViewProj_,
+                sunShadow_.quality_ != ShadowQuality::Off ? sunShadow_.shadowMap_ : gfx::TextureHandle{},
+                sunShadow_.lightViewProj_,
                 cam_.ortho ? -200.0f : cam_.zNear,
                 cam_.ortho ? 1000.0f : cam_.zFar, cam_.ortho};
     auto skyView=cam_.view();
@@ -751,14 +751,14 @@ void Renderer3D::resolvePrisma() {
     f.relativeViewProj=cam_.proj(f.height>0?float(f.width)/float(f.height):1.f,
                                 dev_->info().clipDepthZeroToOne)*skyView;
     f.hasRelativeViewProj=true;
-    f.forwardModelReflections = ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
-    f.macroTemporal=macroTemporalStamp_;
-    f.macroRigidMotion=macroRigidMotion_;
-    f.macroReceivers=macroReceiverFrame_;
+    f.forwardModelReflections = sceneCapture_.ssrThisFrame_ && modelReflections() && hdrFrame_ && traceActive();
+    f.macroTemporal=macro_.macroTemporalStamp_;
+    f.macroRigidMotion=macro_.macroRigidMotion_;
+    f.macroReceivers=macro_.macroReceiverFrame_;
     // Use the actually submitted logical tier, not authored cap or a
     // requested quality. This does not claim per-pixel GPU visibility.
     uint8_t focusTier=0;
-    for(uint8_t tier=1;tier<=3;++tier)if(macroDetailDraws_[tier])focusTier=tier;
+    for(uint8_t tier=1;tier<=3;++tier)if(macro_.macroDetailDraws_[tier])focusTier=tier;
     if(focusTier&&!cam_.obliqueClip&&f.width>0&&f.height>0){
         const auto projection=cam_.proj(float(f.width)/float(f.height),dev_->info().clipDepthZeroToOne);
         const auto targetView=cam_.view()*float4{cam_.target.x,cam_.target.y,cam_.target.z,1.f};
@@ -766,7 +766,7 @@ void Renderer3D::resolvePrisma() {
     }
     section("post");
     post->resolve(*dev_, postOut_, f);
-    macroReceiverFrame_={};macroReceiverSources_.clear();
+    macro_.macroReceiverFrame_={};macro_.macroReceiverSources_.clear();
     section("display");
     gfx::TextureInfo outputInfo{};
     int outputW=f.width,outputH=f.height;
@@ -776,10 +776,52 @@ void Renderer3D::resolvePrisma() {
         outputW=dev_->framebufferWidth();outputH=dev_->framebufferHeight();
     }
     for(auto& draw:displayDraws)draw(*dev_,displayDepth,outputW,outputH);
-    motionReactiveDraws_.clear();
-    displayDraws_.clear();
+    motion_.motionReactiveDraws_.clear();
+    customDraws_.displayDraws_.clear();
     hdrFrame_ = false;
     closeSections();
+}
+
+void ObjectMotionPass::shutdown(Renderer3D& r) {
+    for (auto& [id, history] : objectMotionViews_) {
+        if (history.target.valid()) r.dev_->destroyTexture(history.target);
+        if (history.depth.valid()) r.dev_->destroyTexture(history.depth);
+        if (history.reactive.valid()) r.dev_->destroyTexture(history.reactive);
+    }
+    objectMotionViews_.clear();
+    // Renderer shutdown must occur at the existing host's confirmed
+    // GPU-idle teardown point. Quarantined textures are not discarded.
+    drainAfterGpuIdle(r);
+    motionLastSubmittedFence_ = 0;
+    if (objectMotionPipeline_.valid()) r.dev_->destroyPipeline(objectMotionPipeline_);
+    if (objectMotionShader_.valid()) r.dev_->destroyShader(objectMotionShader_);
+    if (objectMotionInstancedPipeline_.valid()) r.dev_->destroyPipeline(objectMotionInstancedPipeline_);
+    if (objectMotionInstancedShader_.valid()) r.dev_->destroyShader(objectMotionInstancedShader_);
+    if (objectMotionDeformedPipeline_.valid()) r.dev_->destroyPipeline(objectMotionDeformedPipeline_);
+    if (objectMotionDeformedShader_.valid()) r.dev_->destroyShader(objectMotionDeformedShader_);
+    if (objectMotionBakedPipeline_.valid()) r.dev_->destroyPipeline(objectMotionBakedPipeline_);
+    if (objectMotionBakedShader_.valid()) r.dev_->destroyShader(objectMotionBakedShader_);
+    if (objectMotionMaskedPipeline_.valid()) r.dev_->destroyPipeline(objectMotionMaskedPipeline_);
+    if (objectMotionMaskedShader_.valid()) r.dev_->destroyShader(objectMotionMaskedShader_);
+    if (objectMotionReactivePipeline_.valid()) r.dev_->destroyPipeline(objectMotionReactivePipeline_);
+    if (objectMotionReactiveMeshPipeline_.valid()) r.dev_->destroyPipeline(objectMotionReactiveMeshPipeline_);
+    if (objectMotionReactiveCutoutPipeline_.valid()) r.dev_->destroyPipeline(objectMotionReactiveCutoutPipeline_);
+    if (objectMotionReactiveCutoutShader_.valid()) r.dev_->destroyShader(objectMotionReactiveCutoutShader_);
+    if (objectMotionReactiveShader_.valid()) r.dev_->destroyShader(objectMotionReactiveShader_);
+    objectMotionPipeline_ = {}; objectMotionShader_ = {};
+    objectMotionInstancedPipeline_ = {}; objectMotionInstancedShader_ = {};
+    objectMotionDeformedPipeline_ = {}; objectMotionDeformedShader_ = {};
+    objectMotionBakedPipeline_ = {}; objectMotionBakedShader_ = {};
+    objectMotionMaskedPipeline_ = {}; objectMotionMaskedShader_ = {};
+    objectMotionReactivePipeline_ = {}; objectMotionReactiveShader_ = {};
+    objectMotionReactiveCutoutPipeline_ = {}; objectMotionReactiveCutoutShader_ = {};
+    objectMotionReactiveMeshPipeline_ = {};
+    if (objectMotionReactiveSkinPipeline_.valid()) r.dev_->destroyPipeline(objectMotionReactiveSkinPipeline_);
+    if (objectMotionReactiveSkinShader_.valid()) r.dev_->destroyShader(objectMotionReactiveSkinShader_);
+    if (objectMotionReactiveBakedPipeline_.valid()) r.dev_->destroyPipeline(objectMotionReactiveBakedPipeline_);
+    if (objectMotionReactiveBakedShader_.valid()) r.dev_->destroyShader(objectMotionReactiveBakedShader_);
+    objectMotionReactiveSkinPipeline_ = {}; objectMotionReactiveSkinShader_ = {};
+    objectMotionReactiveBakedPipeline_ = {}; objectMotionReactiveBakedShader_ = {};
 }
 
 } // namespace aiverse::render
