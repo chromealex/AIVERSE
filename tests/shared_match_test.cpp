@@ -1,11 +1,13 @@
 // Grid systems (units, economy, orders, triggers) and actor systems (characters, shots, cars) in one GameCore match:
 // one map with "size" + rules "types" next to "colliders" + "spawns" + rules "actor". CTest: shared_match.
 #include "engine/actor/ActorModule.h"
+#include "engine/core/WorkerPool.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/SharedMatch.h"
 #include "engine/net/authority/Session.h"
+#include <algorithm>
 #include <cstdint>
 #include <iostream>
 #include <memory>
@@ -507,6 +509,62 @@ uint64_t fightReplays(bool cow) {
     return end;
 }
 
+// Path searches, avoidance, target search and vision of a crowd on worker threads, with characters in the middle of it:
+// every checksum equals the match without threads, also after a restore and when the threads come and go.
+void crowdOnWorkers() {
+    Content c = arena(R"({"respawnTicks":10})", R"([{"id":2,"min":[28,0,24],"max":[36,4,25]}])");
+    c.map.set("size", Json::parse("[64,64]"));
+    std::string rows;   // rocks to walk round, so that orders need a search
+    for (int y = 0; y < 64; ++y) {
+        rows += y ? ",\"" : "\"";
+        for (int x = 0; x < 64; ++x) rows += x > 17 && x < 46 && y % 4 == 1 && (x + y) % 9 < 6 && (y < 28 || y > 36) ? '#' : '.';
+        rows += '"';
+    }
+    c.map.set("terrain", Json::parse("{\"rows\":[" + rows + "]}"));
+    c.map.set("spawns", Json::parse("[[24.5,0.01,32.5],[40.5,0.01,32.5]]"));
+    const auto crowd = [&](size_t threads, bool changing) {
+        auto sim = make(c);
+        const std::shared_ptr<WorkerPool> pool = threads ? std::make_shared<WorkerPool>(threads) : nullptr;
+        sim->setWorkers(pool);
+        std::vector<Command> orders;
+        for (int i = 0; i < 240; ++i) {
+            const uint8_t owner = uint8_t(1 + i % 2);
+            const int column = i / 2 % 8, row = i / 16;
+            const Entity unit = place(*sim, "guard", owner, {Real::fromInt(owner == 1 ? 6 + column : 57 - column), {}, Real::fromInt(12 + row * 2)});
+            Command go = move(*sim, owner, unit, {Real::fromInt(owner == 1 ? 52 : 12), {}, Real::fromInt(12 + (row * 7) % 40)});
+            go.type = game::kCmdAttack;
+            go.seq = uint32_t(1 + i);
+            orders.push_back(go);
+        }
+        for (const Command& go : orders) sim->inject(go);
+        std::vector<uint64_t> sums;
+        SimSnapshot saved;
+        int died = 0;
+        uint32_t fell = 0;
+        for (int t = 0; t < 240; ++t) {
+            if (changing) sim->setWorkers(t / 30 % 2 ? nullptr : pool);
+            if (t == 120) {
+                sim->saveState(saved);
+                for (int i = 0; i < 10; ++i) sim->step();
+                sim->loadState(saved);
+            }
+            const uint32_t fire = t % 8 == 0 ? uint32_t(actor::Fire) : 0u;
+            sim->inject(input(*sim, 1, t % 20 < 12 ? 700 : 0, Real::fromRatio(1, 4), fire));
+            sim->inject(input(*sim, 2, t % 24 < 12 ? 700 : 0, Real::fromRatio(3, 4), fire));
+            sim->step();
+            sums.push_back(sim->checksum());
+            for (const auto& e : sim->events()) died += e.type == game::kEvDied;
+            fell = std::max(fell, actor::host(*sim).character(*sim, 1).life);
+        }
+        CHECK(died >= 10 && fell > 1);   // the sides met, and a character fell and came back
+        CHECK(!threads || core(*sim).batchedPaths() > 100);
+        return sums;
+    };
+    const auto serial = crowd(0, false);
+    for (const size_t threads : {size_t(1), size_t(3), size_t(7)}) CHECK(crowd(threads, false) == serial);
+    CHECK(crowd(3, true) == serial);
+}
+
 void characterTypes() {
     Content c = arena(R"({"unitType":"porter"})");
     bool refused = false;
@@ -738,6 +796,7 @@ int main() {
         unitsHurtCharacters();
         bodiesBlock();
         CHECK(fightReplays(false) == fightReplays(true));
+        crowdOnWorkers();
         characterTypes();
         result();
         screenObjects();
