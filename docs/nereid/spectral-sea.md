@@ -59,6 +59,10 @@ Where land reaches past the horizon the sea neither moves its waves nor draws, p
 `NereidSeaScene::heightAt(x, z)` is for cameras, spray and sound. **Buoyancy still rides the ECS waves** (`WaterWaveComponent`),
 floats of the GPU never enter the simulation.
 
+The sea learns the ground around the eye from `SeaHost::heights` and asks again all the time, as finer ground may come. Where a place by
+the water has changed, the two finest levels are told anew at once, from the eye outwards, 2.5 ms a frame. Until that is done the mesh
+does not carry the picture of a beach: part of it lay on the old ground, part on the new one, and water stood up between them as a jagged wall.
+
 Waves need water to run over. `NereidSea` looks from every cell of the bed around the eye twelve ways, up to 40 km, until land
 stops it: waves grow as the root of that way. A pond and a lagoon behind a narrow mouth have ripples only, and surf breaks where
 the waves of an open sea arrive and the bed rises away from it, not in rings round every hole. `open(place)` tells the share.
