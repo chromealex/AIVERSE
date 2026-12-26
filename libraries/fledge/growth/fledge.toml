@@ -2,3 +2,6 @@
 name = "growth"
 version = "0.1.0"
 capabilities = ""
+
+[dependencies]
+bignum = { git = "https://github.com/chromealex/fledge", path = "packages/bignum", rev = "1dbb27e764492f0894c71b9ce9832701fb9fbea5" }

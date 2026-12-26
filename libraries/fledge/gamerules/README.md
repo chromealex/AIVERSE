@@ -25,6 +25,7 @@ fn main() {
 | `gamerules/runs` | a run through a map of rooms with encounters and rewards |
 | `gamerules/rhythm` | tempo changes, judging presses and held notes, combo |
 | `gamerules/factory` | recipes, storage and links between nodes |
+| `gamerules/power` | power, water or gas: what connected parts share, storage, who goes dark first |
 | `gamerules` | paying with several resources, goals that count events, jobs for workers |
 
 A function that is not allowed now gives `false` or `none` and changes nothing. `valid` checks a state that comes from a
