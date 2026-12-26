@@ -50,7 +50,7 @@ def git(*args):
 
 def version():
     text = open(os.path.join(ROOT, "CMakeLists.txt"), encoding="utf-8").read()
-    m = re.search(r"project\(Nemi VERSION ([0-9.]+)", text)
+    m = re.search(r"project\(NEMI VERSION ([0-9.]+)", text)
     return (m.group(1) if m else "0.0.0"), git("rev-parse", "--short=8", "HEAD"), git("log", "-1", "--format=%cs")
 
 

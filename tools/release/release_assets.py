@@ -36,7 +36,7 @@ ASSET_KINDS = [
 
 def engine_version():
     text = open(os.path.join(ROOT, "CMakeLists.txt"), encoding="utf-8").read()
-    m = re.search(r"project\(Nemi VERSION ([0-9]+\.[0-9]+\.[0-9]+)", text)
+    m = re.search(r"project\(NEMI VERSION ([0-9]+\.[0-9]+\.[0-9]+)", text)
     if not m:
         sys.exit("CMakeLists.txt declares no project(NEMI VERSION x.y.z)")
     return m.group(1)

@@ -37,7 +37,7 @@ LEGACY_READERS = {
     'engine/core/UserData.h', 'apps/editor/core/FileAssoc.cpp', 'apps/editor/core/NativeBuildOps.cpp',
     'apps/editor/core/ProjectFile.cpp', 'apps/editor/core/ProjectFile.h', 'apps/editor/core/Projects.cpp',
     'apps/studio-native/mac/StudioInfo.plist.in', 'tests/project_migrate_test.cpp', 'tests/release_index.py', 'tools/agent_bridge/start-bridge.command',
-    'tools/cloudbuild/cloud_build.py', 'tools/migrate/ProjectMigrate.cpp', 'tools/migrate/ProjectMigrate.h',
+    'libraries/modeling/AssetPack.cpp', 'tools/cloudbuild/cloud_build.py', 'tools/migrate/ProjectMigrate.cpp', 'tools/migrate/ProjectMigrate.h',
     'tools/nemibuild/Toolchains.cpp', 'tools/nemibuild/main.cpp', 'tools/perf/android-bench.sh',
     'tools/release/publish_builds.py', 'tools/release/test_release.py',
 }
@@ -71,6 +71,7 @@ KEEP = [
     r'plugin-(?:command|error|init|op|props|ready|reply|rpc|scripts|theme)|protect-(?:activation|(?:grant|kcv|layout|mask|toc)-v1)|'
     r'protected-keys|raw|root-motion-v1|save|secret-zone-(?:salt-)?v1|shatter-street-v1|slots|streamed-world|studio-1|'
     r'studio-plugin-1|studio-preview-1|telemetry|tmp|voice|write-lock)(?![\w]|-[a-z])',
+    r'\becs\.persistent\.aiverse\.\w+',
     r'\baiverse-(?:asset|type|panel):',
     r'\baiverse:(?=wind-|ground-)',
     r'\baiverse(?:Macro|Lods|Subsurface|SurfaceProxy|Relay|Grant|GrantError)\b',
@@ -85,7 +86,7 @@ RULES = [
     (re.compile(r'\b([Aa])n(\s+[`*"\']?)(?=(?:AIVERSE|Aiverse|aiverse)\b)'), r'\1\2'),
     # reverse domain of nemi.software
     (re.compile(r'(?<![A-Za-z0-9])(?:com|org)([./_\\])aiverse(?![A-Za-z0-9])'), r'software\1nemi'),
-    (re.compile(r'\bproject\(AIVERSE\b'), 'project(NEMI'),
+    (re.compile(r'\bproject(\\?)\(AIVERSE\b'), r'project\1(NEMI'),
     (re.compile(r'AIVERSE(?=\.(?:xcodeproj|xcworkspace|play|game|errors|opened|wasm|args)\b)'), 'NEMI'),
     (re.compile(r'((?:const|let|var|window\.|globalThis\.|self\.)\s*)AIVERSE\b'), r'\1NEMI'),
     (re.compile(r'AIVERSE(?=_|::|[A-Z0-9])'), 'NEMI'),
@@ -223,6 +224,8 @@ def main() -> int:
             while parent != ROOT and not any(parent.iterdir()):
                 parent.rmdir(); parent = parent.parent
     refresh_digests(digests)
+    # The catalog is sorted by skill id.
+    subprocess.run([sys.executable, str(ROOT / 'tools/skills/catalog.py'), 'generate'], cwd=ROOT, check=True)
     print(f'{changed} files changed, {moved} renamed')
     return 0
 

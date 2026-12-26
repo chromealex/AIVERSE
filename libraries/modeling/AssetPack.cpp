@@ -317,7 +317,7 @@ Json assetPackSpec(const Json &in) {
         require(in["authors"].isArray() && in["authors"].size() <= 16, "authors must be an array of names");
         for (const auto &a : in["authors"].items()) {
             require(a.isString() && !a.str().empty() && a.str().size() <= 80, "author names are 1..80 characters");
-            require(a.str() != "Nemi", "\"Nemi\" marks official packages; only the catalog owner sets it there");
+            require(a.str() != "Nemi" && a.str() != "AIVERSE", "\"Nemi\" marks official packages; only the catalog owner sets it there");
             authors.push(a);
         }
     }

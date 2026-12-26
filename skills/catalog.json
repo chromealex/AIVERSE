@@ -2,6 +2,616 @@
   "schema": 1,
   "skills": [
     {
+      "id": "meta-ads",
+      "package": "ads",
+      "path": "skills/meta/meta-ads/SKILL.md",
+      "domain": "meta",
+      "summary": "rewarded ads tickets caps cooldown server callbacks",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_ads",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "rewarded",
+        "ads",
+        "реклам"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-albums",
+      "package": "albums",
+      "path": "skills/meta/meta-albums/SKILL.md",
+      "domain": "meta",
+      "summary": "seasonal collections albums duplicate trades",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_albums",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "album",
+        "collection",
+        "trade",
+        "альбом",
+        "коллекц",
+        "обмен"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-async-pvp",
+      "package": "async-pvp",
+      "path": "skills/meta/meta-async-pvp/SKILL.md",
+      "domain": "meta",
+      "summary": "asynchronous PvP defense snapshots raids revenge shields",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_async_pvp",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "raid",
+        "revenge",
+        "рейд",
+        "месть",
+        "асинхрон"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-backend",
+      "package": "backend",
+      "path": "skills/meta/meta-backend/SKILL.md",
+      "domain": "meta",
+      "summary": "backend HTTP SQLite authentication persistence entitlements subscription native transport",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_backend",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/Service.h",
+      "keywords": [
+        "entitlement",
+        "subscription",
+        "подписк",
+        "прав"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-clans",
+      "package": "clans",
+      "path": "skills/meta/meta-clans/SKILL.md",
+      "domain": "meta",
+      "summary": "friends requests clan roles donations goals",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_clans",
+      "dependencies": [
+        "meta-social"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/Service.h",
+      "keywords": [
+        "clan",
+        "guild",
+        "клан",
+        "гильди"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-client",
+      "package": "client",
+      "path": "skills/meta/meta-client/SKILL.md",
+      "domain": "meta",
+      "summary": "native host UI durable outbox retry restart backend requests",
+      "side": "client",
+      "runtime": "static",
+      "target": "NEMI::meta_client",
+      "dependencies": [],
+      "backendDependencies": [],
+      "source": "engine/meta/Client.h",
+      "keywords": [
+        "client",
+        "outbox",
+        "retry",
+        "клиент",
+        "повтор"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-compose",
+      "package": null,
+      "path": "skills/meta/meta-compose/SKILL.md",
+      "domain": "workflow",
+      "summary": "Compose a selected meta project",
+      "side": "tools",
+      "runtime": "none",
+      "target": null,
+      "dependencies": [],
+      "backendDependencies": [],
+      "source": "tools/skills/catalog.py",
+      "keywords": [],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-database",
+      "package": "database",
+      "path": "skills/meta/meta-database/SKILL.md",
+      "domain": "meta",
+      "summary": "server SQLite schema migrations sessions atomic snapshot CAS",
+      "side": "database",
+      "runtime": "none",
+      "target": null,
+      "dependencies": [
+        "meta-server"
+      ],
+      "backendDependencies": [],
+      "source": "tools/meta/db/001_initial.sql",
+      "keywords": [
+        "database",
+        "sqlite",
+        "migration",
+        "бд",
+        "баз",
+        "данных",
+        "миграц"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-economy",
+      "package": "economy",
+      "path": "skills/meta/meta-economy/SKILL.md",
+      "domain": "meta",
+      "summary": "shop offers currencies crafting rewards payments",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_economy",
+      "dependencies": [],
+      "backendDependencies": [],
+      "source": "engine/meta/Meta.h",
+      "keywords": [
+        "shop",
+        "store",
+        "offer",
+        "currency",
+        "wallet",
+        "магазин",
+        "оффер",
+        "валют",
+        "кошелек",
+        "покупк"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-events",
+      "package": "events",
+      "path": "skills/meta/meta-events/SKILL.md",
+      "domain": "meta",
+      "summary": "global personal events phases late joins catchup event currencies",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_events",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "event",
+        "событ",
+        "ивент"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-game",
+      "package": null,
+      "path": "skills/meta/meta-game/SKILL.md",
+      "domain": "workflow",
+      "summary": "Choose meta-game recipes",
+      "side": "tools",
+      "runtime": "none",
+      "target": null,
+      "dependencies": [],
+      "backendDependencies": [],
+      "source": "tools/skills/catalog.py",
+      "keywords": [],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-items",
+      "package": "items",
+      "path": "skills/meta/meta-items/SKILL.md",
+      "domain": "meta",
+      "summary": "collection instance equipment upgrade merge salvage",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_items",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/Service.h",
+      "keywords": [
+        "equipment",
+        "instance",
+        "экипиров",
+        "предмет"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-jobs",
+      "package": "jobs",
+      "path": "skills/meta/meta-jobs/SKILL.md",
+      "domain": "meta",
+      "summary": "crafting construction queues timed slots speedups cancellation",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_jobs",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "queue",
+        "crafting",
+        "очередь",
+        "крафт"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-loot",
+      "package": "loot",
+      "path": "skills/meta/meta-loot/SKILL.md",
+      "domain": "meta",
+      "summary": "nested chests weighted rewards pity duplicate protection",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_loot",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "chest",
+        "loot",
+        "сундук",
+        "лут"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-matchmaking",
+      "package": "matchmaking",
+      "path": "skills/meta/meta-matchmaking/SKILL.md",
+      "domain": "meta",
+      "summary": "party matchmaking regions widening queues backfill leave penalties",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_matchmaking",
+      "dependencies": [
+        "meta-ratings"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "matchmaking",
+        "матчмейкинг",
+        "подбор"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-notifications",
+      "package": "notifications",
+      "path": "skills/meta/meta-notifications/SKILL.md",
+      "domain": "meta",
+      "summary": "notification badges grouped priorities reminders read state",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_notifications",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "notification",
+        "badge",
+        "уведомлен"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-offer-chains",
+      "package": "offer-chains",
+      "path": "skills/meta/meta-offer-chains/SKILL.md",
+      "domain": "meta",
+      "summary": "offer chains accept dismiss transitions impression frequency",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_offer_chains",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "chain",
+        "цепочк"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-offline",
+      "package": "offline",
+      "path": "skills/meta/meta-offline/SKILL.md",
+      "domain": "meta",
+      "summary": "offline income capped accrual rate tiers checkpoints",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_offline",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "offline",
+        "income",
+        "оффлайн",
+        "доход"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-progression",
+      "package": "progression",
+      "path": "skills/meta/meta-progression/SKILL.md",
+      "domain": "meta",
+      "summary": "quests achievements pass daily energy inbox",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_progression",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/Meta.h",
+      "keywords": [
+        "daily",
+        "energy",
+        "battlepass",
+        "achievement",
+        "ежеднев",
+        "энерг",
+        "достижен",
+        "боевой",
+        "пропуск"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-quests",
+      "package": "quests",
+      "path": "skills/meta/meta-quests/SKILL.md",
+      "domain": "meta",
+      "summary": "compound quests all any goals daily variants reroll branching",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_quests",
+      "dependencies": [
+        "meta-progression"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "quest",
+        "квест",
+        "задан"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-ratings",
+      "package": "ratings",
+      "path": "skills/meta/meta-ratings/SKILL.md",
+      "domain": "meta",
+      "summary": "Elo Glicko2 ranked periods provisional teams streaks leavers",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_ratings",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "elo",
+        "glicko",
+        "эло",
+        "глико"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-referrals",
+      "package": "referrals",
+      "path": "skills/meta/meta-referrals/SKILL.md",
+      "domain": "meta",
+      "summary": "referral invites milestone rewards promo codes",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_referrals",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "referral",
+        "promo",
+        "реферал",
+        "промокод"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-research",
+      "package": "research",
+      "path": "skills/meta/meta-research/SKILL.md",
+      "domain": "meta",
+      "summary": "research trees dependencies exclusive branches prestige",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_research",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "research",
+        "prestige",
+        "исследован",
+        "престиж"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-server",
+      "package": "server",
+      "path": "skills/meta/meta-server/SKILL.md",
+      "domain": "meta",
+      "summary": "authoritative server policies permissions transactions service modules",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_server",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/Service.h",
+      "keywords": [
+        "server",
+        "сервер",
+        "сервак"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-social",
+      "package": "social",
+      "path": "skills/meta/meta-social/SKILL.md",
+      "domain": "meta",
+      "summary": "leaderboards ranking chat moderation",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_social",
+      "dependencies": [
+        "meta-economy"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/Social.h",
+      "keywords": [
+        "leaderboard",
+        "ranking",
+        "chat",
+        "лидeрборд",
+        "лидерборд",
+        "рейтинг",
+        "таблица",
+        "чат"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-tournaments",
+      "package": "tournaments",
+      "path": "skills/meta/meta-tournaments/SKILL.md",
+      "domain": "meta",
+      "summary": "tournament league cohorts seasons promotion rewards",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_tournaments",
+      "dependencies": [
+        "meta-social"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/Service.h",
+      "keywords": [
+        "tournament",
+        "league",
+        "турнир",
+        "лиг"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-ui",
+      "package": "ui",
+      "path": "skills/meta/meta-ui/SKILL.md",
+      "domain": "meta",
+      "summary": "screens shop chat leaderboard inbox UI themes localization",
+      "side": "client",
+      "runtime": "assets",
+      "target": null,
+      "dependencies": [
+        "meta-client"
+      ],
+      "backendDependencies": [],
+      "source": "examples/meta/ui/app.js",
+      "keywords": [
+        "screen",
+        "interface",
+        "экран",
+        "интерфейс"
+      ],
+      "contentPackages": []
+    },
+    {
+      "id": "meta-wars",
+      "package": "wars",
+      "path": "skills/meta/meta-wars/SKILL.md",
+      "domain": "meta",
+      "summary": "clan wars roster pairing contributions settlement rewards",
+      "side": "server",
+      "runtime": "static",
+      "target": "NEMI::meta_wars",
+      "dependencies": [
+        "meta-clans"
+      ],
+      "backendDependencies": [],
+      "source": "engine/meta/LiveOps.h",
+      "keywords": [
+        "clanwar",
+        "войн"
+      ],
+      "contentPackages": []
+    },
+    {
       "id": "nemi-abilities",
       "package": "abilities",
       "path": "skills/gameplay/nemi-abilities/SKILL.md",
@@ -9995,616 +10605,6 @@
       "requiresOwner": null,
       "source": "engine/strategy/ZoneGraph.h",
       "keywords": [],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-ads",
-      "package": "ads",
-      "path": "skills/meta/meta-ads/SKILL.md",
-      "domain": "meta",
-      "summary": "rewarded ads tickets caps cooldown server callbacks",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_ads",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "rewarded",
-        "ads",
-        "реклам"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-albums",
-      "package": "albums",
-      "path": "skills/meta/meta-albums/SKILL.md",
-      "domain": "meta",
-      "summary": "seasonal collections albums duplicate trades",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_albums",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "album",
-        "collection",
-        "trade",
-        "альбом",
-        "коллекц",
-        "обмен"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-async-pvp",
-      "package": "async-pvp",
-      "path": "skills/meta/meta-async-pvp/SKILL.md",
-      "domain": "meta",
-      "summary": "asynchronous PvP defense snapshots raids revenge shields",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_async_pvp",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "raid",
-        "revenge",
-        "рейд",
-        "месть",
-        "асинхрон"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-backend",
-      "package": "backend",
-      "path": "skills/meta/meta-backend/SKILL.md",
-      "domain": "meta",
-      "summary": "backend HTTP SQLite authentication persistence entitlements subscription native transport",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_backend",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/Service.h",
-      "keywords": [
-        "entitlement",
-        "subscription",
-        "подписк",
-        "прав"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-clans",
-      "package": "clans",
-      "path": "skills/meta/meta-clans/SKILL.md",
-      "domain": "meta",
-      "summary": "friends requests clan roles donations goals",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_clans",
-      "dependencies": [
-        "meta-social"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/Service.h",
-      "keywords": [
-        "clan",
-        "guild",
-        "клан",
-        "гильди"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-client",
-      "package": "client",
-      "path": "skills/meta/meta-client/SKILL.md",
-      "domain": "meta",
-      "summary": "native host UI durable outbox retry restart backend requests",
-      "side": "client",
-      "runtime": "static",
-      "target": "NEMI::meta_client",
-      "dependencies": [],
-      "backendDependencies": [],
-      "source": "engine/meta/Client.h",
-      "keywords": [
-        "client",
-        "outbox",
-        "retry",
-        "клиент",
-        "повтор"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-compose",
-      "package": null,
-      "path": "skills/meta/meta-compose/SKILL.md",
-      "domain": "workflow",
-      "summary": "Compose a selected meta project",
-      "side": "tools",
-      "runtime": "none",
-      "target": null,
-      "dependencies": [],
-      "backendDependencies": [],
-      "source": "tools/skills/catalog.py",
-      "keywords": [],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-database",
-      "package": "database",
-      "path": "skills/meta/meta-database/SKILL.md",
-      "domain": "meta",
-      "summary": "server SQLite schema migrations sessions atomic snapshot CAS",
-      "side": "database",
-      "runtime": "none",
-      "target": null,
-      "dependencies": [
-        "meta-server"
-      ],
-      "backendDependencies": [],
-      "source": "tools/meta/db/001_initial.sql",
-      "keywords": [
-        "database",
-        "sqlite",
-        "migration",
-        "бд",
-        "баз",
-        "данных",
-        "миграц"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-economy",
-      "package": "economy",
-      "path": "skills/meta/meta-economy/SKILL.md",
-      "domain": "meta",
-      "summary": "shop offers currencies crafting rewards payments",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_economy",
-      "dependencies": [],
-      "backendDependencies": [],
-      "source": "engine/meta/Meta.h",
-      "keywords": [
-        "shop",
-        "store",
-        "offer",
-        "currency",
-        "wallet",
-        "магазин",
-        "оффер",
-        "валют",
-        "кошелек",
-        "покупк"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-events",
-      "package": "events",
-      "path": "skills/meta/meta-events/SKILL.md",
-      "domain": "meta",
-      "summary": "global personal events phases late joins catchup event currencies",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_events",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "event",
-        "событ",
-        "ивент"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-game",
-      "package": null,
-      "path": "skills/meta/meta-game/SKILL.md",
-      "domain": "workflow",
-      "summary": "Choose meta-game recipes",
-      "side": "tools",
-      "runtime": "none",
-      "target": null,
-      "dependencies": [],
-      "backendDependencies": [],
-      "source": "tools/skills/catalog.py",
-      "keywords": [],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-items",
-      "package": "items",
-      "path": "skills/meta/meta-items/SKILL.md",
-      "domain": "meta",
-      "summary": "collection instance equipment upgrade merge salvage",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_items",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/Service.h",
-      "keywords": [
-        "equipment",
-        "instance",
-        "экипиров",
-        "предмет"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-jobs",
-      "package": "jobs",
-      "path": "skills/meta/meta-jobs/SKILL.md",
-      "domain": "meta",
-      "summary": "crafting construction queues timed slots speedups cancellation",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_jobs",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "queue",
-        "crafting",
-        "очередь",
-        "крафт"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-loot",
-      "package": "loot",
-      "path": "skills/meta/meta-loot/SKILL.md",
-      "domain": "meta",
-      "summary": "nested chests weighted rewards pity duplicate protection",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_loot",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "chest",
-        "loot",
-        "сундук",
-        "лут"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-matchmaking",
-      "package": "matchmaking",
-      "path": "skills/meta/meta-matchmaking/SKILL.md",
-      "domain": "meta",
-      "summary": "party matchmaking regions widening queues backfill leave penalties",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_matchmaking",
-      "dependencies": [
-        "meta-ratings"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "matchmaking",
-        "матчмейкинг",
-        "подбор"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-notifications",
-      "package": "notifications",
-      "path": "skills/meta/meta-notifications/SKILL.md",
-      "domain": "meta",
-      "summary": "notification badges grouped priorities reminders read state",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_notifications",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "notification",
-        "badge",
-        "уведомлен"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-offer-chains",
-      "package": "offer-chains",
-      "path": "skills/meta/meta-offer-chains/SKILL.md",
-      "domain": "meta",
-      "summary": "offer chains accept dismiss transitions impression frequency",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_offer_chains",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "chain",
-        "цепочк"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-offline",
-      "package": "offline",
-      "path": "skills/meta/meta-offline/SKILL.md",
-      "domain": "meta",
-      "summary": "offline income capped accrual rate tiers checkpoints",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_offline",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "offline",
-        "income",
-        "оффлайн",
-        "доход"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-progression",
-      "package": "progression",
-      "path": "skills/meta/meta-progression/SKILL.md",
-      "domain": "meta",
-      "summary": "quests achievements pass daily energy inbox",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_progression",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/Meta.h",
-      "keywords": [
-        "daily",
-        "energy",
-        "battlepass",
-        "achievement",
-        "ежеднев",
-        "энерг",
-        "достижен",
-        "боевой",
-        "пропуск"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-quests",
-      "package": "quests",
-      "path": "skills/meta/meta-quests/SKILL.md",
-      "domain": "meta",
-      "summary": "compound quests all any goals daily variants reroll branching",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_quests",
-      "dependencies": [
-        "meta-progression"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "quest",
-        "квест",
-        "задан"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-ratings",
-      "package": "ratings",
-      "path": "skills/meta/meta-ratings/SKILL.md",
-      "domain": "meta",
-      "summary": "Elo Glicko2 ranked periods provisional teams streaks leavers",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_ratings",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "elo",
-        "glicko",
-        "эло",
-        "глико"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-referrals",
-      "package": "referrals",
-      "path": "skills/meta/meta-referrals/SKILL.md",
-      "domain": "meta",
-      "summary": "referral invites milestone rewards promo codes",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_referrals",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "referral",
-        "promo",
-        "реферал",
-        "промокод"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-research",
-      "package": "research",
-      "path": "skills/meta/meta-research/SKILL.md",
-      "domain": "meta",
-      "summary": "research trees dependencies exclusive branches prestige",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_research",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "research",
-        "prestige",
-        "исследован",
-        "престиж"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-server",
-      "package": "server",
-      "path": "skills/meta/meta-server/SKILL.md",
-      "domain": "meta",
-      "summary": "authoritative server policies permissions transactions service modules",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_server",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/Service.h",
-      "keywords": [
-        "server",
-        "сервер",
-        "сервак"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-social",
-      "package": "social",
-      "path": "skills/meta/meta-social/SKILL.md",
-      "domain": "meta",
-      "summary": "leaderboards ranking chat moderation",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_social",
-      "dependencies": [
-        "meta-economy"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/Social.h",
-      "keywords": [
-        "leaderboard",
-        "ranking",
-        "chat",
-        "лидeрборд",
-        "лидерборд",
-        "рейтинг",
-        "таблица",
-        "чат"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-tournaments",
-      "package": "tournaments",
-      "path": "skills/meta/meta-tournaments/SKILL.md",
-      "domain": "meta",
-      "summary": "tournament league cohorts seasons promotion rewards",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_tournaments",
-      "dependencies": [
-        "meta-social"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/Service.h",
-      "keywords": [
-        "tournament",
-        "league",
-        "турнир",
-        "лиг"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-ui",
-      "package": "ui",
-      "path": "skills/meta/meta-ui/SKILL.md",
-      "domain": "meta",
-      "summary": "screens shop chat leaderboard inbox UI themes localization",
-      "side": "client",
-      "runtime": "assets",
-      "target": null,
-      "dependencies": [
-        "meta-client"
-      ],
-      "backendDependencies": [],
-      "source": "examples/meta/ui/app.js",
-      "keywords": [
-        "screen",
-        "interface",
-        "экран",
-        "интерфейс"
-      ],
-      "contentPackages": []
-    },
-    {
-      "id": "meta-wars",
-      "package": "wars",
-      "path": "skills/meta/meta-wars/SKILL.md",
-      "domain": "meta",
-      "summary": "clan wars roster pairing contributions settlement rewards",
-      "side": "server",
-      "runtime": "static",
-      "target": "NEMI::meta_wars",
-      "dependencies": [
-        "meta-clans"
-      ],
-      "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
-      "keywords": [
-        "clanwar",
-        "войн"
-      ],
       "contentPackages": []
     },
     {

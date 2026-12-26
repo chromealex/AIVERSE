@@ -723,7 +723,7 @@ static void durableAuthorityRestart(bool async=false){
             // Portable checkpoints compare this mapping by persistent ID instead.
             if(section.hash!=beforeRestore.entries[i].hash){
                 std::printf("Remapped checksum section %s\n",section.name.c_str());
-                CHECK(section.name=="ecs.persistent.nemi.world.region_stable_identity");
+                CHECK(section.name=="ecs.persistent.aiverse.world.region_stable_identity");
             }
         }
         std::puts("PASS restored authority gameplay, RNG and resource sections");

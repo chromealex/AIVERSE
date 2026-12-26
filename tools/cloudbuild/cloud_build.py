@@ -305,7 +305,7 @@ def engine_dir() -> Path:
 
 def engine_version() -> str:
     text = (engine_dir() / 'CMakeLists.txt').read_text(encoding='utf-8', errors='replace')
-    m = re.search(r'project\(Nemi\s+VERSION\s+([0-9.]+)', text)
+    m = re.search(r'project\(NEMI\s+VERSION\s+([0-9.]+)', text)
     return m.group(1) if m else ''
 
 

@@ -474,7 +474,7 @@ def engine_root() -> Path:
 
 
 def engine_version() -> str | None:
-    m = re.search(r'project\(Nemi VERSION (\d+\.\d+\.\d+)', (engine_root() / 'CMakeLists.txt').read_text(encoding='utf-8')
+    m = re.search(r'project\(NEMI VERSION (\d+\.\d+\.\d+)', (engine_root() / 'CMakeLists.txt').read_text(encoding='utf-8')
                   if (engine_root() / 'CMakeLists.txt').is_file() else '')
     return m.group(1) if m else None
 
