@@ -363,7 +363,7 @@ def build(out, tree_species="apple", season="summer"):
     mixed=material("Quartz and meadow earth - particle shoulder",(1,1,1),sand,sand_profile)
     particle_mix=dict(version=1,material=soil,fraction=1.,weightSource="COLOR_0.a",
                       cellMetres=.00020,seed=315876)
-    materials[mixed]["extras"]["nemiMacroParticleMix"]=particle_mix
+    materials[mixed]["extras"]["aiverseMacroParticleMix"]=particle_mix
     leaf_profile = grass_material_profile(tex(grass["height"]))
     gm = [material("Grass blade "+str(i), tone, grass, leaf_profile, True)
           for i, tone in enumerate(((.74,.81,.65), (1.,1.,1.), (1.,.91,.67)))]

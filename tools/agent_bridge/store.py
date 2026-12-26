@@ -177,7 +177,7 @@ def proposal_auth_message(feedback_id, envelope, expires, options=()):
     """Canonical ASCII fields. Device bearer is a session-scoped MAC key.
     Stage 36: owner options (if any) are covered by the MAC as a last line "options:a,b"."""
     s = envelope["scope"]
-    fields = ["Nemi-BRIDGE-PROPOSAL-1", feedback_id, s["buildSha"],
+    fields = ["AIVERSE-BRIDGE-PROPOSAL-1", feedback_id, s["buildSha"],
               s["projectHash"], s["sessionId"], str(s["runtimeEpoch"]),
               envelope["patchId"], envelope["payloadSha256"],
               str(envelope["baseRevision"]), str(envelope["tick"]),

@@ -67,7 +67,7 @@ class FurTest(unittest.TestCase):
             self.assertEqual(len(asset["images"]), 2)
             for mesh in asset["meshes"]:
                 material = asset["materials"][mesh["primitives"][0]["material"]]
-                self.assertAlmostEqual(material["extras"]["nemiShadowDiffusion"], 0.003)
+                self.assertAlmostEqual(material["extras"]["aiverseShadowDiffusion"], 0.003)
             self.assertEqual([asset["accessors"][mesh["primitives"][0]["indices"]]["count"] // 3
                               for mesh in asset["meshes"]], [300, 60, 12])
 

@@ -159,7 +159,7 @@ int applyMetaHumanMaterialSpec(render::Model& m,const Json& spec,HumanAppearance
         if(role=="eyes") {
             look.values["eyes.roughness"]=.12f;   // smooth wet cornea: sharp light glints
             // Baked package (bake_materials.cjs): the painted iris/sclera lives in mesh UV (texture
-            // transform removed, nemiEye optics on the material): draw it, do not repaint it.
+            // transform removed, aiverseEye optics on the material): draw it, do not repaint it.
             if(baked&&mat.shading==render::ShadingModel::Eye){look.values["eyes.bakedIris"]=1;look.values["eyes.irisUvScale"]=1;}
             // Eye optics follow the export's iris pole and colour (VIVID eye graph centre / tint).
             const auto& pole=params["eye_pole_uv"];

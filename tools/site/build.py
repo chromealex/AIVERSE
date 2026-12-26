@@ -713,7 +713,7 @@ def brand_font_zips(fonts):
     if not fonts.is_dir():
         return
     groups = {}
-    for f in sorted(fonts.glob('nemi_*.*')):
+    for f in sorted(fonts.glob('aiverse_*.*')):
         if f.suffix in ('.ttf', '.woff2'):
             groups.setdefault(f.name.split('-', 1)[0], []).append(f)
     for name, files in groups.items():

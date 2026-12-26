@@ -25,9 +25,9 @@ def capture(binary, scene, output, variant):
             raise ValueError(f"{link} points to a different source scene")
     model=read(scene/"scene.gltf")
     mats=model["materials"]
-    mixed=next(i for i,mat in enumerate(mats) if "nemiMacroParticleMix" in mat.get("extras",{}))
+    mixed=next(i for i,mat in enumerate(mats) if "aiverseMacroParticleMix" in mat.get("extras",{}))
     if variant!="mixture":
-        soil=mats[mixed]["extras"]["nemiMacroParticleMix"]["material"]
+        soil=mats[mixed]["extras"]["aiverseMacroParticleMix"]["material"]
         quartz=next(i for i,mat in enumerate(mats)
                     if i!=mixed and mat.get("extras",{}).get("aiverseMacro")==mats[mixed]["extras"]["aiverseMacro"]
                     and mat.get("pbrMetallicRoughness")==mats[mixed].get("pbrMetallicRoughness"))

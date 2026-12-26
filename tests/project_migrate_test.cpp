@@ -61,7 +61,7 @@ int main() {
         CHECK(migrate::renameEngine(c) == 6);
         CHECK(c == "#include \"nemilib/gameplay/InputFlow.h\"\nnamespace nemi { using nemi::Json; }\nNEMI_MODULE(x)\n"
                    "import software.nemi.platform.NemiPlugin;\n");
-        const std::string kept = "f(\"aiverse.data\", m[\"aiverseMacro\"], \"com.aiverse.mygame\"); // github.com/chromealex/AIVERSE, made with AIVERSE\n";
+        const std::string kept = "f(\"aiverse.data\", m[\"aiverseMacro\"], e[\"aiverseBlend\"], \"com.aiverse.mygame\"); // github.com/chromealex/AIVERSE, made with AIVERSE\n";
         c = kept;
         CHECK(migrate::renameEngine(c) == 0 && c == kept);
     }

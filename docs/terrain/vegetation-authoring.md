@@ -351,7 +351,7 @@ intersect beneath bark; this is not a welded mesh or slope-fitted root system.
 Material.thinTransmission defaults to0. Native botanical mesh recipes and bundled
 leaf libraries opt into.35. The generic material-library key is thinTransmission
 (clamped0..1); modeling documents validate0..1. Native glTF/GLB roundtrip stores
-extras.nemiThinTransmission; standard viewers may ignore this native extra.
+extras.aiverseThinTransmission; standard viewers may ignore this native extra.
 It divides directional diffuse energy into reflected and opposite-hemisphere
 transmitted fractions, keeps PBR specular/alpha masks, and samples normal shadow
 visibility from the light-facing side. It does not emit light with the sun off.

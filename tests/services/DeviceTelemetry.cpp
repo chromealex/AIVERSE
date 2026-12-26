@@ -155,7 +155,7 @@ void reportsAndQueue() {
     NEMI_TEST_CHECK(r["thermal"]["known"].boolean() && r["thermal"]["worst"].str() == "serious");
     NEMI_TEST_CHECK(r["throttled"].boolean() && r["throttleSec"].num() >= 8);
     bool key = false;
-    for (auto& [k, v] : server.headers.front()) key |= k == "X-Nemi-Telemetry-Key" && v == "k1";
+    for (auto& [k, v] : server.headers.front()) key |= k == "X-Aiverse-Telemetry-Key" && v == "k1";
     NEMI_TEST_CHECK(key);
     NEMI_TEST_CHECK(s.throttledNow() && s.thermal() == telemetry::Thermal::Serious);
 

@@ -44,6 +44,8 @@
 - идентификаторы существующих игр (`com.aiverse.<игра>`): по ним устройство хранит сохранения;
 - компоненты сохранений и ресурсов `aiverse.<имя>`, ключи JSON `aiverseMacro`, `aiverseLods`, `aiverseSubsurface`,
   `aiverseSurfaceProxy`, `aiverseRelay`, `aiverseGrant`;
+- свойства материалов glTF в `extras` (`aiverseMacroParticleMix`, `aiverseShadowDiffusion`, `aiverseThinTransmission`,
+  `aiverseBlend`, `aiverseEye`), заголовок `X-Aiverse-Telemetry-Key` и прогресс игр-страниц в браузере;
 - метки форматов, протоколов и хешей вида `aiverse-…-v1`;
 - `aiverse.package.json`, `aiverse.lock`, `.aiverse-package`, `.aiverse-cache`;
 - точки входа установленных плагинов Studio (`aiverseStudioV1` и другие) и `aiverse_native_module_abi_v1`;

@@ -73,7 +73,7 @@ int main(){
         render::Model b=m;b.materials[6].baseTex=3;b.materials[6].roughness=.5f;
         const int eye=b.findMaterial("ada_facemesh_eyeLeft_shader_shader");
         check(eye>=0,"eye material");
-        b.materials[std::size_t(eye)].shading=render::ShadingModel::Eye;   // nemiEye extras from the baker
+        b.materials[std::size_t(eye)].shading=render::ShadingModel::Eye;   // aiverseEye extras from the baker
         vivid::HumanAppearance baked;
         check(vivid::applyMetaHumanMaterialSpec(b,spec,baked,true)==3,"baked spec materials not matched");
         check(b.materials[6].baseTex==3&&std::fabs(b.materials[6].roughness-.5f)<1e-6f,"baked cloth colour must stay the package's image");

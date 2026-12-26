@@ -33,7 +33,7 @@ inline constexpr const char* kCrashFileName = "crash-pending.txt";
 
 struct Config {
     std::string endpoint;      // POST URL; empty = telemetry disabled for this game
-    std::string key;           // public ingest key sent as X-Nemi-Telemetry-Key (identifies the game, not a secret)
+    std::string key;           // public ingest key sent as X-Aiverse-Telemetry-Key (identifies the game, not a secret)
     double intervalSec = 300;  // one interval report per this many seconds of play (30 .. 3600)
     size_t maxQueueFiles = 32; // reports kept on the device while offline; the oldest are dropped first
     bool enabled() const { return !endpoint.empty(); }

@@ -343,7 +343,7 @@ static void testParticleLayoutSpecialization(){
 static void testParticleMixImport(){
     const auto load=[](const std::string& fields,const std::string& secondary="{}"){
         std::vector<std::string> warnings;
-        return importMaterial(R"({"extras":{"nemiMacroParticleMix":)"+fields+"}},"+secondary,warnings);
+        return importMaterial(R"({"extras":{"aiverseMacroParticleMix":)"+fields+"}},"+secondary,warnings);
     };
     auto pair=load(R"({"version":1,"material":1,"fraction":0.25,"weightSource":"COLOR_0.a","cellMetres":0.002,"seed":4294967295})");
     NEMI_TEST_CHECK(pair&&pair->materials.size()>=2);
@@ -359,7 +359,7 @@ static void testParticleMixImport(){
         pair=load(fields);
         NEMI_TEST_CHECK(pair&&pair->materials[0].macroParticleMix.material==-1);
     }
-    for(const char* second:{R"({"alphaMode":"BLEND"})",R"({"extras":{"nemiMacroParticleMix":{"version":1,"material":0}}})"}){
+    for(const char* second:{R"({"alphaMode":"BLEND"})",R"({"extras":{"aiverseMacroParticleMix":{"version":1,"material":0}}})"}){
         pair=load(R"({"version":1,"material":1})",second);
         NEMI_TEST_CHECK(pair&&pair->materials[0].macroParticleMix.material==-1);
     }

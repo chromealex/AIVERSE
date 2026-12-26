@@ -263,7 +263,7 @@ void Session::pump(double nowSec) {
     auto job = std::make_shared<InFlight>();
     job->file = files.front();
     std::vector<std::pair<std::string, std::string>> headers = {{"Content-Type", "application/json"}};
-    if (!cfg_.key.empty()) headers.emplace_back("X-Nemi-Telemetry-Key", cfg_.key);
+    if (!cfg_.key.empty()) headers.emplace_back("X-Aiverse-Telemetry-Key", cfg_.key);
     lastSend_ = nowSec;
     inFlight_ = job;
     if (!send_(cfg_.endpoint, headers, body, [job](int status) { job->status.store(std::max(0, status), std::memory_order_release); })) {
