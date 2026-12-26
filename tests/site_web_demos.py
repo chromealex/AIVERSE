@@ -216,7 +216,7 @@ class RoadmapSummary(unittest.TestCase):
                 self.assertEqual(len(rows), len(systems))
                 for system, row in zip(systems, rows):
                     items = sorted_roadmap(system['roadmap'])
-                    self.assertIn(f'href="roadmap.html#{esc(system["id"])}"', row)
+                    self.assertIn(f'href="{ctx.root}roadmap#{esc(system["id"])}"', row)
                     self.assertIn(f'--intervals:{max(len(items) - 1, 1)}', row)
                     self.assertEqual(row.count('class="ln-st ln-'), len(items))
                     self.assertEqual(row.count('class="ln-st ln-done"'), sum(it['status'] == 'done' for it in items))

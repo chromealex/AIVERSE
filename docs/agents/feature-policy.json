@@ -89,6 +89,7 @@
     "game-unused-gamestate-refs": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-game-unused-gamestate-refs"}, "api_paths": []},
     "speech-test-portable-sleep": {"requires": [], "roadmap": {"system": "audio", "id": "accept-speech-test-portable-sleep"}, "api_paths": []},
     "webgpu-tools-relative-dir": {"requires": [], "roadmap": {"system": "render", "id": "accept-webgpu-tools-relative-dir"}, "api_paths": []},
+    "site-routes": {"requires": [], "roadmap": {"system": "build", "id": "site-routes"}, "api_paths": []},
     "site-dark-theme": {"requires": [], "roadmap": {"system": "build", "id": "site-dark-theme"}, "api_paths": []},
     "site-system-catalog": {"requires": [], "roadmap": {"system": "build", "id": "site-system-catalog"}, "api_paths": []},
     "ui-touch-scroll": {"requires": [], "roadmap": {"system": "ui", "id": "accept-ui-touch-scroll"}, "api_paths": ["engine/ui/UiTouchScroll.h"]},

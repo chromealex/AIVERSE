@@ -20,21 +20,7 @@
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
-<header class="top">
-<nav class="wrap" aria-label="Главное меню">
-<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span class="wordmark" translate="no">Nemi Engine</span></a>
-<div class="menu">
-<a href="#systems">Системы</a>
-<a href="#genres">Жанры</a>
-<a href="roadmap.html">Роадмап</a>
-<a href="releases.html">Релизы</a>
-<a href="devlog.html">Ход разработки</a>
-<a href="docs.html">Документация</a>
-</div>
-<a class="lang-switch" href="../index.html" hreflang="en" lang="en">EN</a>
-<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
-</nav>
-</header>
+<!--HEADER-->
 
 <main>
 <section class="atrium" aria-labelledby="engine-title">
@@ -45,11 +31,11 @@
 <h1 id="engine-title" translate="no">Nemi Engine</h1>
 <p>Движок, в котором ИИ-агент собирает игру из данных и сам её проверяет.</p>
 <div class="actions">
-<a class="btn btn-accent" href="releases.html">Скачать движок ↓</a>
+<a class="btn btn-accent" href="{{L}}releases">Скачать движок ↓</a>
 </div>
 </div>
 <div class="atrium-footer">
-<a href="devblog-terraweave.html#2026-12-03-terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>Внутри кроны дуба ↗</span></a>
+<a href="{{L}}devlog/terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>Внутри кроны дуба ↗</span></a>
 <button type="button" data-pause="Пауза" data-play="Воспроизвести" aria-label="Воспроизвести">▶</button>
 </div>
 </div>
@@ -176,7 +162,7 @@
 <h3 class="h3">Красиво — даже на слабом мобильном GPU</h3>
 <p>Тени, частицы, террейн и постэффекты имеют уровни качества и подстраиваются под GPU — от старых Mali и Adreno до Apple Silicon. Свой RHI: Metal, GLES3/WebGL2, GL 3.3, Vulkan.</p>
 <div class="pills"><span>PBR</span><span>PRISMA постобработка</span><span>SpectraFX</span><span>Shader Graph</span><span>объёмные облака</span></div>
-<a href="devlog.html" style="font-weight:600">Все снимки по системам — в ходе разработки →</a>
+<a href="{{L}}devlog" style="font-weight:600">Все снимки по системам — в ходе разработки →</a>
 </div>
 </div>
 </section>
@@ -241,7 +227,7 @@
 <div class="start">
 <div><span class="tag">01 — Собрать движок</span>
 <pre>./studio_mac.command</pre>
-<span style="font-size:14px;color:var(--muted)">Не хотите компилировать — <a href="releases.html">скачайте готовый редактор</a>.</span></div>
+<span style="font-size:14px;color:var(--muted)">Не хотите компилировать — <a href="{{L}}releases">скачайте готовый редактор</a>.</span></div>
 <div><span class="tag">02 — Сделать игру</span><div class="box">В хабе нажмите <strong>«Сделать игру»</strong> или создайте проект из шаблона. В окне Game сразу играйте против ботов.</div></div>
 <div><span class="tag">03 — Подключить агента</span><div class="box accent">Окно <strong>Agent</strong> в редакторе показывает готовый конфиг aiversemcp — вставьте его в Claude Code или другой MCP-клиент.</div></div>
 </div>

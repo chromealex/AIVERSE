@@ -2,7 +2,7 @@
 
 The site (`site/`, published to GitHub Pages from the `gh-pages` branch) includes these data-driven sections:
 
-- **devlog page** — `devlog.html`, one card per entry in `docs/devlog/entries/*.json`, filterable by system;
+- **devlog page** — `/devlog`, one card per entry in `docs/devlog/entries/*.json`, filterable by system;
 - **"Кадр движка" on the main page** — `frames[0]` in `docs/devlog/showcase.json`;
 - **"Системы движка" on the main page** — flagships and core systems in `docs/devlog/systems.json`.
   Each core system sets `group` to world, simulation, graphics, interaction, network, studio or delivery.
@@ -13,10 +13,15 @@ The site (`site/`, published to GitHub Pages from the `gh-pages` branch) include
   without changing its feature policy owner. An item appears once in roadmap and release counts.
 
 Entries about topics that are not flagship systems (Studio, builds, networking, meta, gameplay,
-render, world, ECS, agent tools) appear in the same development log, `devlog.html`, filterable by system. Their
+render, world, ECS, agent tools) appear in the same development log, `/devlog`, filterable by system. Their
 `media` may be empty; flagship entries need at least one frame.
 
-Every system also has its own diary page, `devblog-<system>.html`: all its entries, newest first,
+Every entry has a standalone page at `/devlog/<slug>`. The slug is the part of its id after
+the ISO date and separator. Keep it unique across dates. Prefix the path with the locale
+for translated pages, e.g. `/ru/devlog/build-gpu-choice`. GitHub Pages serves these URLs from
+the corresponding HTML files. Use the clean path in links, including live lists and language menus.
+
+Every system also has its own diary page, `/devlog/topics/<system>`: all its entries, newest first,
 fully expanded with every screenshot. Each successfully finished stage gets an entry with real
 frames; failed or partial attempts and build/test chatter stay in handoffs (AGENTS.md has the rules).
 
@@ -66,8 +71,8 @@ Systems with `"flagship": true` are cards in "Системы движка" on th
 `tagline`, `essence` (what the system is), `where` (`main` or `branch`), `cover` and `coverBrief`.
 `cover` is one real frame that shows the essence of the system (landscape, ≥ 1280 px,
 PNG/JPG ≤ 6 MB, `caption`, `approved`). Without a cover the card shows the system name.
-Each flagship system also has its own page (`system-<id>.html`) and feeds the shared roadmap
-(`roadmap.html`): `article` (repository doc or `https://` link about its development), `started`
+Each flagship system also has its own page (`/systems/<id>`) and feeds the shared roadmap
+(`/roadmap`): `article` (repository doc or `https://` link about its development), `started`
 (date of its first commit), `includes` (`[{"name", "text"}]` — parts of the system), `enables`
 (what a game can do with it) and `roadmap` items `{"status", "title", "text"?, "date"|"target"}`:
 `done` needs `date` (YYYY-MM-DD, when it landed), `in-progress`/`planned` take `target` (YYYY-MM,
@@ -83,24 +88,24 @@ land. Require the manifest checks and evidence before closing a verification ite
 The website shows two entries per column and expands longer lists in place.
 
 Core systems (`"core": true`) may have the same optional `roadmap`; with one they get the roadmap
-section on their page and a row on `roadmap.html`. Publishing: `python3 tools/site/build.py publish`
+section on their page and a row on `/roadmap`. Publishing: `python3 tools/site/build.py publish`
 after pushing `main` (skills/workflow/aiverse-site-publish).
 An `includes` item can grow into a mini-article: give it a slug `id`, write
 `docs/devlog/features/<system>/<id>.md` (English twin `<id>.en.md`; long text, `##` sections,
 tables, code, images by paths relative to the file) and/or a `media` list (`[{src, caption, captionEn}]`).
-The card then links to `system-<system>-<id>.html` and shows the first media as its thumbnail;
+The card then links to `/systems/<system>/<id>` and shows the first media as its thumbnail;
 with no article the page is a captioned gallery. `check` validates slugs, files, sizes and captions.
 `coverBrief` says what the frame must show; the owning agent renders it and, if it has no cover
 yet, may set `cover` with `"approved": false`. Replacing an existing cover needs the user.
 
-## Gallery: `gallery.html`
+## Gallery: `/gallery`
 
 "Галерея: скрины из хода разработки" collects every still frame of every devlog entry, newest first,
 with a filter by system and links back to the entry. It is built from the entries: nothing to edit.
 
 ## Releases: `docs/devlog/releases.json`
 
-`releases.html` lists engine releases newest first. Each entry: `version`, `tag` (the git tag of the
+`/releases` lists engine releases newest first. Each entry: `version`, `tag` (the git tag of the
 GitHub release), `date` (YYYY-MM-DD), `commit` (hex SHA of the tag), `title`, `summary`,
 `highlights` (`[{"title", "text", "media"?}]`, may be empty), optional `verified` — each text field with its
 `En` twin. A highlight about something visible carries `media: [{"src", "caption", "captionEn"}]`: a real
@@ -146,7 +151,7 @@ page chrome comes from `site/_layout.html`. The hand-written main and devlog pag
 
 ## Documentation pages
 
-"Документация" (`docs.html`, `docs-<id>.html`) renders repository Markdown files listed in
+"Документация" (`/docs`, `/docs/<id>`) renders repository Markdown files listed in
 `site/docs.json`: `sections[] → {title, titleEn, pages[] → {id, source, title, titleEn, lead, leadEn}}`. Relative
 links to other listed docs become site links, other repository links go to GitHub, images to
 raw.githubusercontent. Docs are written in one language; the other page says so. A flagship
