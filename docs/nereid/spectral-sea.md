@@ -25,6 +25,9 @@ does not ask for it draws the same wave mesh with the same six sines as before.
   coming closer only adds. The sea repeats after 1024 s.
 - **Shore.** Water stands wherever the ground lies below the sea, to the pixel. Waves lose height over a shoal, surf runs up
   the beach. The bed is seen bent and absorbed colour by colour, with the light the waves gather on it.
+  A bed lies in a net of light only as deep as a wave brings its light together: the deeper it is, the longer the shortest wave
+  that `seaCaustic` still takes (three hundredths of the depth). With all of them the rays have crossed on the way, and the
+  net tears into bright sheets with hard folds, as a crumpled film over the bed.
 - **Light.** Mirror of the scene's sky (fog colour to zenith, `Lighting`), glitter of the sun from slopes too small to see,
   foam on steep crests and in the surf.
 - **Under water.** The surface from below with the round window of the sky, daylight that fades with depth, haze of the water.

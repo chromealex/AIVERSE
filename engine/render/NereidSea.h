@@ -452,11 +452,13 @@ vec3 seaBed(vec3 rgb,vec3 Ed){ return seaScene(rgb); }
 vec3 murkOf(vec4 s){ return vec3(.108,.107,.072); }
 )";
     static constexpr const char* kLight=R"(
-// How the waves gather the light at a depth dw under a place of the surface; foot: size of a pixel there.
-float seaCaustic(vec2 q,float dw,float foot){ vec2 c0=q, cq=q; float bend=.25*min(dw*2.,7.)*wState.x; vec2 lod=vec2(log2(max(foot*wTurn[2].z,dw*.05+.5)),log2(max(foot*wTurn[3].z,dw*.4+.5))); mat2 G=mat2(1.);
+// How the waves gather the light at a depth dw under a place of the surface; foot: size of a pixel there. Light bent by a slope lands a quarter of the depth times that slope aside.
+// A short wave brings its light together a little way under itself; below that its rays have crossed and lie even. So the deeper the bed, the longer the shortest wave that still draws
+// on it: with all of them the place on the surface a ray came through is no longer one, and the net tears into bright sheets with hard folds.
+float seaCaustic(vec2 q,float dw,float foot){ vec2 c0=q, cq=q; float bend=.25*min(dw,40.)*wState.x, wide=max(foot,dw*.03); vec2 lod=vec2(log2(max(wide*wTurn[2].z,1.)),log2(max(wide*wTurn[3].z,1.))); mat2 G=mat2(1.);
   for(int k=0;k<3;k++) cq=c0+bend*(textureLod(SEA_SLOPE,vec3(seaUv(cq,2),2.),lod.x).xy+textureLod(SEA_SLOPE,vec3(seaUv(cq,3),3.),lod.y).xy);    // where on the surface the light of this place came through
-  for(int i=2;i<4;i++){ float l=max(lod[i-2],0.), e=(i==2?58.7:9.31)/170.*exp2(l); vec2 a=textureLod(SEA_SLOPE,vec3(seaUv(cq,i),float(i)),l).xy, b=textureLod(SEA_SLOPE,vec3(seaUv(cq+vec2(e,0.),i),float(i)),l).xy, c=textureLod(SEA_SLOPE,vec3(seaUv(cq+vec2(0.,e),i),float(i)),l).xy; G-=mat2(b-a,c-a)*(bend/e); }
-  return .42+.62*min(1./(max(foot*2.,0.)+abs(G[0][0]*G[1][1]-G[0][1]*G[1][0])+.13),5.); }
+  for(int i=2;i<4;i++){ float l=lod[i-2], e=(i==2?58.7:9.31)/170.*exp2(l); vec2 a=textureLod(SEA_SLOPE,vec3(seaUv(cq,i),float(i)),l).xy, b=textureLod(SEA_SLOPE,vec3(seaUv(cq+vec2(e,0.),i),float(i)),l).xy, c=textureLod(SEA_SLOPE,vec3(seaUv(cq+vec2(0.,e),i),float(i)),l).xy; G-=mat2(b-a,c-a)*(bend/e); }
+  return .42+.62*min(1./(max(foot*2.,0.)+abs(G[0][0]*G[1][1]-G[0][1]*G[1][0])+.13),4.); }
 // The star's light under water, from the body: bent towards the vertical.
 vec3 sunUnder(vec3 up){ float mu=dot(up,uSun.xyz); vec3 s=(uSun.xyz-up*mu)*.75; return normalize(s+up*sqrt(max(1.-dot(s,s),.05))); }
 vec3 daylight(float r,float mu){ return airSun(r,mu)*max(mu,0.)*.95+airSky(mu); }
@@ -550,7 +552,7 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
     static constexpr const char* kDim=R"(
 in vec2 vUv;
 void main(){ vec3 d=lensRay(vUv); float t=min(groundFar(seaRows(vUv),d),1e4); vec3 p=d*t; float z=max(uKd.w-dot(p,uUp.xyz),0.), foot=t*uB.w, cau=1.; vec3 s=sunUnder(uUp.xyz), n=cross(dFdx(p),dFdy(p)); n*=(dot(n,d)>0.?-1.:1.)/max(length(n),1e-9); float face=dot(n,uUp.xyz), lit=dot(n,s);     // the light net lies on what looks up and to the light, not on the underside of a boat or the far wall of a berg
-  if(z>.05&&z<60.&&t<200.) cau=mix(1.,seaCaustic(seaQ(p+s*(z/max(dot(s,uUp.xyz),.35))),z,foot),smoothstep(0.,.4,z)*exp(-z*.05)*smoothstep(.6,.15,foot)*smoothstep(.02,.2,uSun.w)*smoothstep(-.2,.3,face)*smoothstep(0.,.25,lit));
+  if(z>.05&&z<60.&&t<200.) cau=mix(1.,seaCaustic(seaQ(p+s*(z/max(dot(s,uUp.xyz),.35))),z,foot),smoothstep(0.,.4,z)*exp(-z*(.03+.15*uLost.y))*smoothstep(.6,.15,foot)*smoothstep(.02,.2,uSun.w)*smoothstep(-.2,.3,face)*smoothstep(0.,.25,lit));
   o=vec4(rtsEncodeScene(exp(-uLost.rgb*t-uKd.rgb*z)*cau),1.); }
 )";
     static constexpr const char* kHaze=R"(
