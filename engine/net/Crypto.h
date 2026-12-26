@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::net {
+namespace nemi::net {
 
 using Key = std::array<uint8_t, 32>;
 using Nonce = std::array<uint8_t, 24>;
@@ -35,4 +35,4 @@ std::string toHexString(const uint8_t* data, size_t n);
 bool fromHexString(const std::string& hex, std::vector<uint8_t>& out);
 std::optional<Key> keyFromHex(const std::string& hex);
 
-} // namespace aiverse::net
+} // namespace nemi::net

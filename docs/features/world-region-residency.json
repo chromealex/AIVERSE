@@ -24,7 +24,7 @@
     "apps/studio-web/src/types.ts",
     "tools/studio/test_world_persistence_panel.py",
     "tests/world/world_persistence_mcp_test.py",
-    "skills/world/aiverse-region-lifecycle/SKILL.md",
+    "skills/world/nemi-region-lifecycle/SKILL.md",
     "docs/devlog/systems.json",
     "docs/evidence/world-region-residency-ed6438eb0.json",
     "docs/evidence/world-region-residency-ed6438eb0.log.txt",
@@ -67,7 +67,7 @@
       "status": "pass",
       "note": "W1.40 section in the region lifecycle skill.",
       "evidence": [
-        "skills/world/aiverse-region-lifecycle/SKILL.md"
+        "skills/world/nemi-region-lifecycle/SKILL.md"
       ]
     },
     "mcp": {
@@ -121,7 +121,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new libraries; aiverse_fps already links aiverse_world/aiverse_pack.",
+      "note": "No new libraries; nemi_fps already links nemi_world/nemi_pack.",
       "evidence": [
         "engine/actor/CMakeLists.txt"
       ]
@@ -163,7 +163,7 @@
       "status": "pass",
       "note": "Skill section and roadmap item.",
       "evidence": [
-        "skills/world/aiverse-region-lifecycle/SKILL.md",
+        "skills/world/nemi-region-lifecycle/SKILL.md",
         "docs/devlog/systems.json"
       ]
     },
@@ -175,7 +175,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-region-lifecycle"
+      "nemi-region-lifecycle"
     ],
     "mcp_tools": [
       "world_region_residency_get",

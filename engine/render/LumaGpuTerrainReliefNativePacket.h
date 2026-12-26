@@ -11,7 +11,7 @@
 #include <functional>
 #include <span>
 
-namespace aiverse::render {
+namespace nemi::render {
 class LumaGpuTerrainReliefNativePacket final {
 public:
     LumaGpuTerrainReliefNativePacket(LumaGpuTerrainReliefNativePacket&&)=default;
@@ -49,4 +49,4 @@ private:
     GiGpuCasterFrameStamp stamp_{};
     std::function<bool()> proof_; // synchronous owner/receipt recheck only; never uploaded
 };
-} // namespace aiverse::render
+} // namespace nemi::render

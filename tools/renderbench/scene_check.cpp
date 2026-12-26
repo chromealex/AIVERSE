@@ -1,6 +1,6 @@
-// aiverse_scene_check: offline check of a renderbench scene recipe (scene.json), every problem in one pass.
-//   aiverse_scene_check <scene.json> [--profile baseline|hdr|full|low] [--json]
-//   aiverse_scene_check --reference            (prints docs/renderbench-scene-reference.md)
+// nemi_scene_check: offline check of a renderbench scene recipe (scene.json), every problem in one pass.
+//   nemi_scene_check <scene.json> [--profile baseline|hdr|full|low] [--json]
+//   nemi_scene_check --reference            (prints docs/renderbench-scene-reference.md)
 // Exit code: 0 no errors (warnings allowed), 1 errors, 2 usage or unreadable file.
 #include "apps/renderbench/RecipeCheck.h"
 #include <cstdio>
@@ -8,7 +8,7 @@
 #include <sstream>
 
 int main(int argc, char** argv) {
-    using namespace aiverse;
+    using namespace nemi;
     std::string path, profile;
     bool json = false;
     for (int i = 1; i < argc; ++i) {
@@ -17,11 +17,11 @@ int main(int argc, char** argv) {
         if (a == "--json") json = true;
         else if (a == "--profile" && i + 1 < argc) profile = argv[++i];
         else if (a.rfind("--", 0) == 0 || !path.empty()) {
-            std::fprintf(stderr, "usage: aiverse_scene_check <scene.json> [--profile baseline|hdr|full|low] [--json] | --reference\n");
+            std::fprintf(stderr, "usage: nemi_scene_check <scene.json> [--profile baseline|hdr|full|low] [--json] | --reference\n");
             return 2;
         } else path = a;
     }
-    if (path.empty()) { std::fprintf(stderr, "usage: aiverse_scene_check <scene.json> [--profile p] [--json] | --reference\n"); return 2; }
+    if (path.empty()) { std::fprintf(stderr, "usage: nemi_scene_check <scene.json> [--profile p] [--json] | --reference\n"); return 2; }
     std::ifstream f(path);
     if (!f) { std::fprintf(stderr, "cannot read %s\n", path.c_str()); return 2; }
     std::stringstream text; text << f.rdbuf();

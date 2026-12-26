@@ -6,7 +6,7 @@
 #include "apps/editor/core/ProjectDocumentJournal.h"
 #include "apps/studio-native/StudioAssetTransfers.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline std::string mcpAssetHistoryVersion(const std::filesystem::path& project){
     namespace fs=std::filesystem;
     const auto path=fs::canonical(project)/".aiverse-cache"/"asset-history.json";
@@ -55,4 +55,4 @@ inline void installMcpAiGraphHistory(Workspace& ws){
             mcpAssetHistoryVersion(ws.project.dir),ws.projectLifetime());
     };
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

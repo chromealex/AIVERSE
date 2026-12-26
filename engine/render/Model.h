@@ -30,7 +30,7 @@
 #include "graph/TextureGraphImagePins.h"
 #include "ModelAlphaCoverage.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class MeshBuilder;
 class ModelTextureCache;
@@ -675,4 +675,4 @@ int addImage(gfx::Device& dev, Model& m, Image img);   // extra texture for mate
 void appendModelOwnedGpuMemory(const Model& m, GpuOwnedMemoryCounter& counter);
 void releaseModel(gfx::Device& dev, Model& m);
 
-} // namespace aiverse::render
+} // namespace nemi::render

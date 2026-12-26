@@ -4,7 +4,7 @@
 // No permission to consume production temporal colour history.
 #include "MacroSurfaceRayPlanarReplay.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 struct SurfaceRayTriangleReplayView {
     const SurfaceRayTrianglePatch* patch=nullptr;
     SurfaceRayPlanarReplayView raster{};
@@ -186,4 +186,4 @@ inline bool verifySurfaceRayTriangleReintersection(const TemporalReceiverSource&
        !temporalReceiverDepthMatch(da,a.nativeDepth)||!temporalReceiverDepthMatch(db,b.nativeDepth))return false;
     out=result;if(faceIndex)*faceIndex=qa.face;return true;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

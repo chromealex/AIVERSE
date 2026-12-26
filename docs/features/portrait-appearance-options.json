@@ -16,7 +16,7 @@
     "engine/view/PortraitOptions.h",
     "engine/view/game/GamePortrait.cpp",
     "engine/view/game/GamePortrait.h",
-    "skills/gameplay/aiverse-view/SKILL.md",
+    "skills/gameplay/nemi-view/SKILL.md",
     "tests/tests.cpp",
     "tests/view/portrait_appearance_api.cpp"
   ],
@@ -55,9 +55,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Existing aiverse-view recipe identifies shared owners, content-reader and resource shutdown contract, plus rules_set/set_manifest authoring.",
+      "note": "Existing nemi-view recipe identifies shared owners, content-reader and resource shutdown contract, plus rules_set/set_manifest authoring.",
       "evidence": [
-        "skills/gameplay/aiverse-view/SKILL.md"
+        "skills/gameplay/nemi-view/SKILL.md"
       ]
     },
     "mcp": {
@@ -180,7 +180,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-view"
+      "nemi-view"
     ],
     "mcp_tools": [
       "rules_set",

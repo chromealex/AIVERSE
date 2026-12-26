@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridReflectionFrame.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline constexpr char hybridReflectionPackBody[]=R"S(
  if(i>=count)return;
  Receiver s=receivers[i];Result r=resolved[i];Input o;
@@ -26,7 +26,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridReflectionPackBody+"}";
 }
 inline std::string hybridReflectionPackMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 struct Receiver{float4 positionMax,normalRoughness,viewEpsilon,randomBias;};

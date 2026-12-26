@@ -7,7 +7,7 @@
 #include <array>
 #include <cmath>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct MacroFlyCamera {
     render::CameraLook look;
     render::float3 eye{};

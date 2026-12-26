@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline float studioMacroPreviewHalfExtent(const render::macro::MaterialProfile& profile) {
     return std::clamp(std::max(profile.tileMetresU,profile.tileMetresV),.01f,5.f);
 }
@@ -58,4 +58,4 @@ void prepareStudioMacroPreview(render::Model& model,const Json& resolved,
             throw std::runtime_error(error);
     }
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -3,7 +3,7 @@
 // External serialized key: "prismaVolumes"; existing "postfx" format is not changed.
 #include "PrismaVolumes.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // game and map are each the corresponding "prismaVolumes" block, not the whole JSON document.
 // Shape: global | sphere | box; each volume holds a "profile" with the existing postfx schema.
@@ -16,4 +16,4 @@ Json makePrismaVolumeJson(const std::string& id, PrismaVolumeShape shape, float3
 PrismaVolumeStack parsePrismaVolumes(const Json& game, const Json& map,
                                     std::vector<std::string>* issues = nullptr);
 
-} // namespace aiverse::render
+} // namespace nemi::render

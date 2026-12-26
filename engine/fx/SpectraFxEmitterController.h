@@ -9,7 +9,7 @@
 #include "SpectraFxEmitterRuntime.h"
 #include "SpectraFxEmitterEvents.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 class SpectraFxEmitterController {
 public:
@@ -98,4 +98,4 @@ private:
     view::SceneRows<Data> records_;
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

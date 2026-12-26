@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 inline terraweave::AnchoredPlantId terraPlantId(NatureFallPlantId id) {
     return {id.speciesId, id.plantKey};
@@ -516,4 +516,4 @@ inline NatureFallHostBarrierResult advanceNatureFallHostBarrier(
     return result;
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

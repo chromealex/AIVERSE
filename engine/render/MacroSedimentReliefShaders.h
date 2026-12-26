@@ -2,7 +2,7 @@
 
 #include <string>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 // Analytic derivatives of compact curved depressions in a metric material chart.
 // The two staggered populations have independent orientations, sizes and seeds.
@@ -132,4 +132,4 @@ SR3 macroSedimentNormal(SR3 n,SR2 uv,SR2 du,SR2 dv,SR3 dx,SR3 dy,
     return source;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

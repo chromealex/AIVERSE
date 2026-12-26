@@ -13,7 +13,7 @@
 #include <cstring>
 #include <tuple>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 static_assert(sizeof(LightUniforms) == sizeof(float) * 332, "RtFrameResources::lightBlock mirrors LightUniforms");
 
@@ -282,4 +282,4 @@ bool RtReflectionPass::dispatch(const RtFrameResources& scene, const RtReflectio
     return ok;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

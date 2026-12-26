@@ -1,20 +1,20 @@
-// aiverse_i18n — string tables for the engine and games.
+// nemi_i18n — string tables for the engine and games.
 //
-//   aiverse_i18n check   [--project templates/skirmish] [--engine engine/assets]
+//   nemi_i18n check   [--project templates/skirmish] [--engine engine/assets]
 //       Validates engine tables against English and the game's tables against its data
 //       (names in rules/maps/game.json). Exit code 1 if there are errors.
-//   aiverse_i18n extract --project templates/skirmish --lang ru [--write]
+//   nemi_i18n extract --project templates/skirmish --lang ru [--write]
 //       Prints lang/ru.json with every translatable key: existing translations are kept,
 //       missing ones get the source text and a // TODO comment. --write saves it.
-//   aiverse_i18n languages --project DIR --add site|de,ja,...
+//   nemi_i18n languages --project DIR --add site|de,ja,...
 //       Adds languages to game.json ("site" = the 9 site languages) and writes their tables.
-//   aiverse_i18n status  --project DIR                 translated / TODO / missing per language
-//   aiverse_i18n pending --project DIR --lang de [--limit N]
+//   nemi_i18n status  --project DIR                 translated / TODO / missing per language
+//   nemi_i18n pending --project DIR --lang de [--limit N]
 //       JSON batch of strings that still need a translation (for an agent or translator).
-//   aiverse_i18n apply   --project DIR --lang de --in answers.json
+//   nemi_i18n apply   --project DIR --lang de --in answers.json
 //       Checks the answers ({key: text | {plural forms}}) and writes them into lang/de.json.
-//   aiverse_i18n fonts   --project DIR [--lang de]     characters no UI font can draw (CJK, Arabic...)
-//   aiverse_i18n fit     --project DIR [--lang de] [--ratio 1.5]   translations much wider than the source
+//   nemi_i18n fonts   --project DIR [--lang de]     characters no UI font can draw (CJK, Arabic...)
+//   nemi_i18n fit     --project DIR [--lang de] [--ratio 1.5]   translations much wider than the source
 //   --engine-tables: pending/apply/status/fonts/fit on engine/assets/lang instead of the game.
 #include "engine/data/Json.h"
 #include "engine/data/JsonCompose.h"
@@ -33,7 +33,7 @@
 #include <algorithm>
 #include <cstdlib>
 
-using namespace aiverse;
+using namespace nemi;
 namespace fs = std::filesystem;
 
 namespace {
@@ -176,7 +176,7 @@ int checkGame(const Game& g, const fs::path& assets, int& warnings) {
         if (tag == g.langs.source) continue;
         fs::path f = g.dir / "lang" / (tag + ".json");
         if (!fs::exists(f)) {
-            std::printf("%s: warning: missing (run: aiverse_i18n extract --project %s --lang %s --write)\n",
+            std::printf("%s: warning: missing (run: nemi_i18n extract --project %s --lang %s --write)\n",
                         f.string().c_str(), g.dir.string().c_str(), tag.c_str());
             ++warnings;
             continue;
@@ -272,14 +272,14 @@ int fit(const i18n::ProjectTables& p, i18n::TableScope scope, const std::string&
 
 int usage() {
     std::fprintf(stderr,
-                 "usage: aiverse_i18n check [--project DIR] [--engine DIR]\n"
-                 "       aiverse_i18n extract --project DIR --lang TAG [--write]\n"
-                 "       aiverse_i18n languages --project DIR --add site|TAG,TAG...\n"
-                 "       aiverse_i18n status  --project DIR [--engine-tables]\n"
-                 "       aiverse_i18n pending --project DIR --lang TAG [--limit N] [--engine-tables]\n"
-                 "       aiverse_i18n apply   --project DIR --lang TAG --in FILE.json [--engine-tables]\n"
-                 "       aiverse_i18n fonts   --project DIR [--lang TAG] [--engine-tables]\n"
-                 "       aiverse_i18n fit     --project DIR [--lang TAG] [--ratio 1.5] [--engine-tables]\n");
+                 "usage: nemi_i18n check [--project DIR] [--engine DIR]\n"
+                 "       nemi_i18n extract --project DIR --lang TAG [--write]\n"
+                 "       nemi_i18n languages --project DIR --add site|TAG,TAG...\n"
+                 "       nemi_i18n status  --project DIR [--engine-tables]\n"
+                 "       nemi_i18n pending --project DIR --lang TAG [--limit N] [--engine-tables]\n"
+                 "       nemi_i18n apply   --project DIR --lang TAG --in FILE.json [--engine-tables]\n"
+                 "       nemi_i18n fonts   --project DIR [--lang TAG] [--engine-tables]\n"
+                 "       nemi_i18n fit     --project DIR [--lang TAG] [--ratio 1.5] [--engine-tables]\n");
     return 2;
 }
 
@@ -288,8 +288,8 @@ int usage() {
 int main(int argc, char** argv) {
     if (argc < 2) return usage();
     std::string cmd = argv[1], project, lang;
-#ifdef AIVERSE_SOURCE_DIR
-    fs::path assets = fs::path(AIVERSE_SOURCE_DIR) / "engine" / "assets";
+#ifdef NEMI_SOURCE_DIR
+    fs::path assets = fs::path(NEMI_SOURCE_DIR) / "engine" / "assets";
 #else
     fs::path assets = "engine/assets";
 #endif
@@ -348,7 +348,7 @@ int main(int argc, char** argv) {
             const auto added = i18n::addLanguages(p, tags);
             std::string list;
             for (auto& l : p.langs.available) list += (list.empty() ? "" : ", ") + l;
-            std::printf("languages: %s (%zu new); tables written to lang/, translate with: aiverse_i18n pending\n", list.c_str(), added.size());
+            std::printf("languages: %s (%zu new); tables written to lang/, translate with: nemi_i18n pending\n", list.c_str(), added.size());
             return 0;
         }
         const i18n::ProjectTables p = i18n::loadProjectTables(project, assets);
@@ -376,7 +376,7 @@ int main(int argc, char** argv) {
             return r.errors() ? 1 : 0;
         }
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "aiverse_i18n: %s\n", e.what());
+        std::fprintf(stderr, "nemi_i18n: %s\n", e.what());
         return 1;
     }
     return usage();

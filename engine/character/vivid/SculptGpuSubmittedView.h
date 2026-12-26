@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 enum class SculptGpuSubmittedViewReason : std::uint8_t {
     Accepted, WrongFrame, NoMainSubmission, Incomplete,
@@ -177,4 +177,4 @@ inline bool sculptGpuPairedRendererViewsAccepted(
     return a.valid() && b.valid() && a!=b;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

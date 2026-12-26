@@ -45,9 +45,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/ui/aiverse-xr/SKILL.md (X10a).",
+      "note": "skills/ui/nemi-xr/SKILL.md (X10a).",
       "evidence": [
-        "skills/ui/aiverse-xr/SKILL.md"
+        "skills/ui/nemi-xr/SKILL.md"
       ]
     },
     "mcp": {
@@ -89,7 +89,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "Engine runtime built for web with AIVERSE_WEB_XR=ON.",
+      "note": "Engine runtime built for web with NEMI_WEB_XR=ON.",
       "evidence": [
         "demos/xr-room/build.sh"
       ]
@@ -142,8 +142,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-xr",
-      "aiverse-input"
+      "nemi-xr",
+      "nemi-input"
     ],
     "mcp_tools": [],
     "studio_panels": [],

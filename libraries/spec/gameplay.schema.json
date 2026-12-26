@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "AIVERSE gameplay configuration",
+  "title": "Nemi gameplay configuration",
   "type": "object",
   "additionalProperties": false,
   "required": [

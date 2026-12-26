@@ -6,7 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 int main(int argc,char** argv) {
     check(argc==2,"external fixture directory required");

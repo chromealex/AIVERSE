@@ -9,7 +9,7 @@
 #include "../../engine/core/Fixed.h"
 #include "../../engine/core/ECS.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // a rectangle on the map (cells): [x, x + w) x [z, z + h)
 struct ModeRect { Real x{}, z{}, w{}, h{}; };
@@ -125,4 +125,4 @@ struct ModesState {
 // made since it was last captured. A component on the point.
 struct ModePointStats { int64_t produced = 0, kills = 0; };
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -30,8 +30,8 @@
 #include "SpectraFxView.h"
 #include "SpectraSceneCollision.h"
 
-namespace aiverse::render { class GpuResourceRetirement; class Renderer3D; }
-namespace aiverse::fx {
+namespace nemi::render { class GpuResourceRetirement; class Renderer3D; }
+namespace nemi::fx {
 
 struct QualityLimits {
     int maxParticles;       // pool size: spawns beyond it are dropped
@@ -42,7 +42,7 @@ struct QualityLimits {
 };
 QualityLimits limitsFor(FxQuality q);
 
-// Default tier: env AIVERSE_PARTICLES=off|low|medium|high, else by GPU name (same weak-GPU list as shadows).
+// Default tier: env NEMI_PARTICLES=off|low|medium|high, else by GPU name (same weak-GPU list as shadows).
 FxQuality defaultQualityFor(const std::string& gpuName, bool mobile);
 FxQuality defaultQualityFor(const gfx::Device& dev, bool mobile);
 
@@ -272,4 +272,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

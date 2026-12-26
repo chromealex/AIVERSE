@@ -12,7 +12,7 @@
 #include "engine/spatial/CubeSphere.h"
 #include "engine/view/game/GamePlanet.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 using render::float3;
 
@@ -247,4 +247,4 @@ Json planetDetailOp(Workspace& ws, const Json& p) {
     return r;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 template <typename Handle>
 class PrismaGraphResourcePool {
@@ -169,4 +169,4 @@ private:
     std::vector<Entry> entries_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

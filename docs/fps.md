@@ -1,7 +1,7 @@
 # FPS: reference runtime and examples
 
 Optional FPS skeletal animations are powered by **Nemi Engine MotionWeave**.
-New native modules link `AIVERSE::MotionWeave` and include
+New native modules link `NEMI::MotionWeave` and include
 `"engine/animation/MotionWeave.h"`.
 See [MotionWeave](motionweave.md). The old animation ECS target remains valid.
 
@@ -60,16 +60,16 @@ complete animated weapon asset. Extended mode adds synthesized audio. Damage and
 
 ## Runtime and verification
 
-Build `aiverse_client` (AiverseGame), `aiverse_actor_server`, `aiverse_actor_tests`, `aiverse_headless` with CMake.
+Build `nemi_client` (NemiGame), `nemi_actor_server`, `nemi_actor_tests`, `nemi_headless` with CMake.
 The first three binaries are under `<build>/engine/actor/`.
 
 ```sh
-<build>/AiverseGame --project templates/fps_training
-<build>/AiverseGame --project templates/fps_arena --listen
-<build>/engine/actor/aiverse_actor_server --project templates/fps_arena --port 27100
-<build>/AiverseGame --project templates/fps_arena --connect udp://127.0.0.1:27100
-<build>/engine/actor/aiverse_actor_tests examples/actor/arena
-<build>/aiverse_headless --project templates/fps_arena --seed 3 --verify-restore-at 1 --verify-restore-ticks 20
+<build>/NemiGame --project templates/fps_training
+<build>/NemiGame --project templates/fps_arena --listen
+<build>/engine/actor/nemi_actor_server --project templates/fps_arena --port 27100
+<build>/NemiGame --project templates/fps_arena --connect udp://127.0.0.1:27100
+<build>/engine/actor/nemi_actor_tests examples/actor/arena
+<build>/nemi_headless --project templates/fps_arena --seed 3 --verify-restore-at 1 --verify-restore-ticks 20
 ```
 
 Client and server require identical content and protocol. The current FPS save version is 9
@@ -83,11 +83,11 @@ server may give orders to units and buildings instead of walking a character. Al
 `"actor": {"commanders": true}` (default false), then:
 
 ```sh
-<build>/AiverseGame --project demos/shared-match --listen
-<build>/AiverseGame --project demos/shared-match --module game --connect udp://127.0.0.1:27100
+<build>/NemiGame --project demos/shared-match --listen
+<build>/NemiGame --project demos/shared-match --module game --connect udp://127.0.0.1:27100
 ```
 
-`--map N` picks the map, `--session-token-file FILE` passes an admission token. `aiverse_actor_server` accepts such
+`--map N` picks the map, `--session-token-file FILE` passes an admission token. `nemi_actor_server` accepts such
 clients too. Each connection takes one seat; the character of a commander's seat stands still.
 
 - `net::authority::Commander` (`engine/net/authority/Commander.h`): the client receives the match state once (reliable,
@@ -110,7 +110,7 @@ interest filtering and bounded hitscan rewind. UDP latest snapshots use fragment
 WebSocket uses its reliable transport. Production authentication, matchmaking, admission,
 reconnect, anti-cheat operations and WAN capacity qualification remain separate work.
 Snapshots travel as deltas against the newest snapshot the client acknowledged (its input `viewTick`)
-through the [snapshot-delta](../skills/network/aiverse-snapshot-delta/SKILL.md) package (protocol 5);
+through the [snapshot-delta](../skills/network/nemi-snapshot-delta/SKILL.md) package (protocol 5);
 `Server::snapshotStats()` reports packets, bytes and the full-snapshot equivalent. A 100-client loopback test is not evidence of production PUBG capacity.
 
 Large-world support uses sparse static AABB collision, relative render origins and
@@ -162,7 +162,7 @@ software GL); the zone wall and the banner have not been looked at on screen yet
 
 ## Typed vehicles (opt-in)
 
-`actor.vehicleTypes` (requires `mechanics.enabled`) holds [vehicle-controllers](../skills/gameplay/aiverse-vehicle-controllers/SKILL.md)
+`actor.vehicleTypes` (requires `mechanics.enabled`) holds [vehicle-controllers](../skills/gameplay/nemi-vehicle-controllers/SKILL.md)
 definitions (`examples/libraries/mechanics/vehicles-sports/vehicles.json` format: wheeled / tracked / hover / flight
 controller, damage zones, seats). A map vehicle with `"type": id` (and optional `"yaw"` in turns) drives with that
 controller: the driver's forward / back become throttle / brake (reverse when stopped), right steers, Jump is the
@@ -207,7 +207,7 @@ shows the chase camera (rules / map `"camera": {"chase": {...}}`, first-person l
 
 ## Generated buildings (opt-in)
 
-Map `buildings` lists [building-gen](../skills/world/aiverse-building-gen/SKILL.md) houses:
+Map `buildings` lists [building-gen](../skills/world/nemi-building-gen/SKILL.md) houses:
 `{"pos":[x,y,z],"yaw":0..3,"seed":n,"building":{"width":12,"depth":10,"floors":2,...},"loot":[item types]}`.
 At setup each becomes static collision boxes (ids from `kBuildingColliderBase`; slabs, walls with a door and
 windows, a partition, switchback stairs, roof) sized for the FPS motor (radius, height, step height), and its loot
@@ -217,7 +217,7 @@ through the door, climb a floor with the real motor).
 
 ## Library bots (opt-in)
 
-`actor.bots` holds [bots-combatant](../skills/ai/aiverse-bots-combatant/SKILL.md) settings (`{"preset":"normal","sightRange":120}`).
+`actor.bots` holds [bots-combatant](../skills/ai/nemi-bots-combatant/SKILL.md) settings (`{"preset":"normal","sightRange":120}`).
 Map players with `"bot": true` then run that controller inside the authoritative tick instead of the reference
 fallback bot: perception, reaction, bounded aim, reload, retreat and the last-standing zone (the announced circle).
 On top of it the module adds goals: wanted loot within 25 m (weapons it lacks, better gear, medkits, ammo) and
@@ -236,7 +236,7 @@ collision ids are allocated from `kRotatedColliderBase`; the navmesh treats it b
 
 ## Gear (opt-in)
 
-`actor.gear` (requires `mechanics.enabled`) is a [gear-tiers](../skills/gameplay/aiverse-gear-tiers/SKILL.md) catalog:
+`actor.gear` (requires `mechanics.enabled`) is a [gear-tiers](../skills/gameplay/nemi-gear-tiers/SKILL.md) catalog:
 pieces with `id` 1..55, `slot`, `tier`, `durability`, `reduction` / `wear` (milli), `zones` (1 = head shots,
 2 = every other hit) and `capacity` (extra inventory stacks, up to 24 in total). Loot type `200 + id` is a gear piece
 (map `loot`, `actor.crate`); Interact equips it and the replaced piece takes its place on the ground with its
@@ -280,7 +280,7 @@ The server sends each player its own locomotion state (snapshot-delta record kin
 with the same motor and reconciles them with the rest of the pose. Saves (version 10) append the per-character state
 only with the block; the checksum includes it only with the block. Existing ladder volumes keep their own controls.
 The host still does not report climbable walls or one-way platforms to the mode machine.
-Run `aiverse_actor_tests --locomotion-only` for movement, save and restore, rollback and client prediction.
+Run `nemi_actor_tests --locomotion-only` for movement, save and restore, rollback and client prediction.
 
 ## Close combat (opt-in)
 
@@ -493,7 +493,7 @@ motion-matching state and remains limited to simple clips.
 
 The FPS reference client maps both animated models and ordinary
 scene meshes (cube fallback actors, collider debug shapes, world boxes)
-to the shared **genre-independent** `aiverse::View`.
+to the shared **genre-independent** `nemi::View`.
 The renderer still receives the same world transforms, color and
 draw flags: `View::submitOne` for ModelDraw and
 `View::submitMesh` for simple Mesh packets. No FPS state is ever

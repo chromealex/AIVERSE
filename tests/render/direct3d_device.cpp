@@ -8,7 +8,7 @@
 
 namespace {
 using Microsoft::WRL::ComPtr;
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 bool draw11(Direct3DTarget& target) {
     const char* source=R"(
         float4 vs_main(uint id:SV_VertexID):SV_Position {
@@ -45,7 +45,7 @@ bool draw9(Direct3DTarget& target) {
 }
 }
 int main(int argc,char** argv) {
-    using namespace aiverse::gfx;
+    using namespace nemi::gfx;
     if(argc!=2 || (std::strcmp(argv[1],"9") && std::strcmp(argv[1],"11")))return 2;
     const bool modern=std::strcmp(argv[1],"11")==0;
     std::string error;

@@ -12,7 +12,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class VirtualShadowPass {
@@ -154,4 +154,4 @@ private:
     SunVsmLightingStats sunVsmLightingStats_{};
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

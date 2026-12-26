@@ -8,7 +8,7 @@
 #include "engine/nav/BestFirstSearch.h"
 #include <optional>
 #include <tuple>
-namespace aiverse::lib::bots {
+namespace nemi::lib::bots {
 using systems::BlockPos;using systems::VoxelWorld;using systems::BlockRegistry;using systems::BlockId;
 struct VoxelAgent{int height=2,maxStep=1,maxDrop=3;bool swim=true,diagonal=false,avoidFluidSurface=false;std::uint32_t maxNodes=4096;std::uint32_t avoidDamage=0;};
 inline bool voxelPassable(const VoxelWorld& w,const BlockRegistry& r,BlockPos p){auto b=w.block(p);return b&&!r[*b].solid;}
@@ -28,12 +28,12 @@ inline std::optional<VoxelPathResult> voxelPath(const VoxelWorld& w,const BlockR
     // SPATIUM best-first search (BestFirstSearch.h): pops the smallest (f, g, cell), as the former ordered set did
     // (a cell is pushed again only with a strictly smaller g, so the set never merged entries).
     using Node=std::tuple<int,int,BlockPos>;
-    ::aiverse::nav::SearchFrontier<Node> open;std::map<BlockPos,std::pair<int,BlockPos>> best; // g, parent
+    ::nemi::nav::SearchFrontier<Node> open;std::map<BlockPos,std::pair<int,BlockPos>> best; // g, parent
     open.push({h(start),0,start});best[start]={0,start};VoxelPathResult out;
     auto finish=[&](BlockPos p){std::vector<BlockPos> path{p};while(!(path.back()==start))path.push_back(best[path.back()].second);std::reverse(path.begin(),path.end());out.path=std::move(path);return out;};
     std::optional<BlockPos> goalCell;
-    using ::aiverse::nav::SearchStep;
-    ::aiverse::nav::runBestFirstSearch(open,
+    using ::nemi::nav::SearchStep;
+    ::nemi::nav::runBestFirstSearch(open,
         [&](const Node& e){const auto& [f,g,p]=e;(void)f;
             if(best[p].first<g)return SearchStep::Skip;
             if(reached(p)){goalCell=p;return SearchStep::Stop;}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Audit the actual built AIVERSE MCP tools/list, not just source-code mentions.
+"""Audit the actual built Nemi MCP tools/list, not just source-code mentions.
 
-Usage: python3 tools/mcp/audit_registry.py /path/to/aiversemcp [--engine /path/to/AIVERSE]
+Usage: python3 tools/mcp/audit_registry.py /path/to/nemimcp [--engine /path/to/Nemi]
 This checks registration and the mcp_registry tool; it is not a GPU/runtime parity test.
 Manifests declaring scoped Agent Bridge operations also require its pinned SDK in
 this Python environment. The audit uses temporary sessions, never a project token.
@@ -23,7 +23,7 @@ REQUIRED = {
     "scene": ("scene_entity_list", "scene_component_set"),
     "camera": ("lens_scene_get", "lens_camera_set"),
     "animation": ("animation_graph_list", "animation_graph_set"),
-    # Motion Director (4.1.0, CMake AIVERSE_MOTION_DIRECTOR, default ON); an OFF build fails this family by design.
+    # Motion Director (4.1.0, CMake NEMI_MOTION_DIRECTOR, default ON); an OFF build fails this family by design.
     "motion_director": ("motion_list", "motion_create", "motion_get", "motion_set", "motion_validate", "motion_providers",
                         "motion_sample", "motion_generate", "motion_retarget"),
     "terrain": ("terrain_season_get", "terrain_season_set", "terraweave_photo_preview", "terraweave_photo_import", "terrain_sculpt", "terrain_material", "terraweave_meadow_get", "terraweave_meadow_set"),
@@ -142,7 +142,7 @@ def main():
     if args.engine:
         cmd += ["--engine", args.engine]
     requests = [
-        {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"aiverse-audit","version":"1"}}},
+        {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"nemi-audit","version":"1"}}},
         {"jsonrpc":"2.0","method":"notifications/initialized","params":{}},
         {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}},
         {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mcp_registry","arguments":{}}},

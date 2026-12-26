@@ -12,7 +12,7 @@
 #include <sys/stat.h>
 #endif
 
-using namespace aiverse::editor::net;
+using namespace nemi::editor::net;
 
 #define CHECK(x) do { if (!(x)) { std::cerr << "agent_link failed line " << __LINE__ << ": " #x "\n"; std::exit(1); } } while (false)
 
@@ -33,12 +33,12 @@ static void settle(LineServer& server, int ms = 200) {
 }
 
 int main() {
-    const auto dir = std::filesystem::temp_directory_path() / "aiverse_agent_link_test";
+    const auto dir = std::filesystem::temp_directory_path() / "nemi_agent_link_test";
     std::filesystem::remove_all(dir);
 #if defined(_WIN32)
-    _putenv_s("AIVERSE_AGENT_LINK_DIR", dir.string().c_str());
+    _putenv_s("NEMI_AGENT_LINK_DIR", dir.string().c_str());
 #else
-    setenv("AIVERSE_AGENT_LINK_DIR", dir.c_str(), 1);
+    setenv("NEMI_AGENT_LINK_DIR", dir.c_str(), 1);
 #endif
 
     {   // plain servers (tests, tools) publish nothing

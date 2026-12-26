@@ -1,7 +1,7 @@
 // GameClient match lifecycle: match / replay files, MARKUP repro points, starting a match and fitting
 // the camera. Split from GameClient.cpp (build memory).
 #include <algorithm>
-#if defined(AIVERSE_DEFORMED_MESH)
+#if defined(NEMI_DEFORMED_MESH)
 #include "engine/view/game/DeformationMesh.h"
 #endif
 #include "engine/game/LocalComputerAdmission.h"
@@ -11,7 +11,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "engine/livepatch/NativeParity.h"
 #include "engine/pack/Sha256.h"
 #endif
@@ -29,7 +29,7 @@
 #include "engine/render/SunShadowCascadeSettings.h"
 #include "engine/render/Prisma.h"
 #include "engine/view/game/GameView.h"
-#if !defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
 #include "engine/view/game/CharacterScene.h"
 #endif
 #include "engine/world/WorldScene.h"
@@ -39,13 +39,13 @@
 #include "engine/world/TerraWeaveCavernsClientVisualHost.h"
 #include "engine/world/TerraWeaveCavernsArchive.h"
 
-using namespace aiverse;
+using namespace nemi;
 using platform::Event;
 using platform::EventType;
 using platform::Key;
 using i18n::Args;
 
-namespace aiverse::client {
+namespace nemi::client {
 
 const std::shared_ptr<WorkerPool>& GameClient::simWorkers() {
     if (!simWorkers_) simWorkers_ = std::make_shared<WorkerPool>(WorkerPool::recommendedWorkers(kSimulationWorkers));
@@ -97,7 +97,7 @@ bool GameClient::writeMatchFile(const std::string& slot, bool replay) {
     error_.clear();
     return true;
 }
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 
 std::optional<markup::ReproPoint> GameClient::markupReproPoint() {
     // Local authority only, like replay slots: never a network/city/playback session.
@@ -132,7 +132,7 @@ bool GameClient::openMatchFile(const std::string& slot, bool replay) {
 bool GameClient::autostartPulseReplay(const std::filesystem::path& path, size_t map) {
     if (netMatch_ || remote_ || sim_ || map >= maps_.size()) return false;
     MatchFile file;
-    if (!MatchFiles::readLocalReplay(path, std::getenv("AIVERSE_PULSE_REPLAY_SHA256"), file, error_) ||
+    if (!MatchFiles::readLocalReplay(path, std::getenv("NEMI_PULSE_REPLAY_SHA256"), file, error_) ||
         !file.replay.playableHere(&error_)) return false;
     return startMatchFile(file, true, map);
 }
@@ -171,12 +171,12 @@ void GameClient::startMatchView(const Json& rules, const Json& map, uint8_t slot
     scriptUiReset();
     canvas_.clear();
     groundCanvas_.clear();
-    if (std::getenv("AIVERSE_SCRIPT_LOG"))   // view scripts' log lines too ("[view]" / "[view error]")
+    if (std::getenv("NEMI_SCRIPT_LOG"))   // view scripts' log lines too ("[view]" / "[view error]")
         viewScripts_.onLog = [](const ScriptLogEntry& e) {
             std::printf("[view%s] t=%u %s\n", e.error ? " error" : "", unsigned(e.tick), e.text.c_str()); std::fflush(stdout); };
     if (viewScripts_.load(*sim_, rules, map, slot)) viewScripts_.attach(*sim_);
     view_->lights().configure(manifest_["lighting"], map["lighting"], map["lights"]); // day/night, map lights
-#if !defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
     if (characters_) { characters_->shutdown(*dev_); characters_.reset(); }
     if (actor::tryHost(*sim_)) {   // shared match: its characters, their walls and shots
         characters_ = std::make_shared<actor::view::CharacterSceneView>();
@@ -250,7 +250,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         if (!applyTilesToMap(map, [](const std::string& p, std::string& o) { return platform::readContentFile(p, o); }, &terr)) throw std::runtime_error(terr);
         SimConfig cfg;
         cfg.seed = uint64_t(std::time(nullptr));
-        if (const char* sd = std::getenv("AIVERSE_SEED")) cfg.seed = uint64_t(std::strtoull(sd, nullptr, 10));   // testing: reproducible matches
+        if (const char* sd = std::getenv("NEMI_SEED")) cfg.seed = uint64_t(std::strtoull(sd, nullptr, 10));   // testing: reproducible matches
         if (file) cfg.seed = file->seed;
         if (playback) {
             cfg.tickRate = file->replay.tickRate;
@@ -267,7 +267,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         auto candidate = std::make_unique<Simulation>(cfg, std::make_unique<GameCore>());
         Hasher content;
         content.str(rules.dump()); content.str(map.dump());
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         // LivePatch Stage 36: a relaunch restores into the rebuilt build, whose carried-over commit may change rules
         // (a module's config); the save-state load below still checks the World it restores.
         const bool relaunchRestore = livePatchRelaunchRestoring_;
@@ -277,7 +277,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         if (file && !file->nativeReplay && !relaunchRestore && content.value() != file->contentHash) throw std::runtime_error("Match rules or map changed");
         candidate->setWorkers(simWorkers());
         candidate->setup(rules, map);
-#if defined(AIVERSE_DEFORMED_MESH)
+#if defined(NEMI_DEFORMED_MESH)
         game::installDeformationMeshes(*candidate, [](const std::string& path,std::string& out) {
             return platform::readContentFile(path,out);
         });
@@ -290,7 +290,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
             if(core && core->hasGrid() && !core->rules().scriptedAI && !core->aiKind()){
                 if(game::localMatchNeedsBuiltinComputer(candidate->players(), map, human,
                     setup.getBool("spectator"), file!=nullptr, file&&!file->bots.empty(),
-                    std::getenv("AIVERSE_FAST_FORWARD")!=nullptr))throw std::runtime_error(
+                    std::getenv("NEMI_FAST_FORWARD")!=nullptr))throw std::runtime_error(
                     "Built-in computer player is not in this build; add computer-player to packaging.engineModules");
             }
         }
@@ -370,9 +370,9 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         quality_.reset(int(r3d_->shadowQuality()), int(r3d_->lights.quality()), int(r3d_->materialQuality()));
         // resolution steps after the tiers where the platform can change the render size at run time (Android);
         // every match starts at the device's default resolution
-        // On by default; AIVERSE_RESOLUTION_GOVERNOR=0 turns it off. Galaxy A05s (09-terrain-gles-a05s, NEREID wet ocean):
+        // On by default; NEMI_RESOLUTION_GOVERNOR=0 turns it off. Galaxy A05s (09-terrain-gles-a05s, NEREID wet ocean):
         // the governor settles at 2/3 (800x360), wet 38.7 / 38.0 fps GLES and 37.2 fps Vulkan, dry stays 1200x540 at 60 fps.
-        static const bool resolutionRung = [] { const char* e = std::getenv("AIVERSE_RESOLUTION_GOVERNOR"); return !(e && *e == '0'); }();
+        static const bool resolutionRung = [] { const char* e = std::getenv("NEMI_RESOLUTION_GOVERNOR"); return !(e && *e == '0'); }();
         quality_.setResolutionSteps(resolutionRung && platform::setRenderScaleFactor(1.0f) ?
                                     render::QualityGovernor::kResolutionLevels - 1 : 0);
     } catch (const std::exception& e) {
@@ -403,15 +403,15 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         else view_->setWorld(vm);
         view_->setTerrainMaterial(vm["terrainMaterial"], mod().state(*sim_).grid.w, mod().state(*sim_).grid.h);
         view_->setTerrainDetail(vm);
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         livePatchTerrainMap_=vm;livePatchTerrain_.reset();   // terrain edits on pause start from this map
 #endif
     }
     view_->buildTerrain(*dev_, mod().state(*sim_).grid);
-    if (std::getenv("AIVERSE_SCRIPT_LOG") && mod().scripts())   // testing (screenshots, captures): script log lines on stdout
+    if (std::getenv("NEMI_SCRIPT_LOG") && mod().scripts())   // testing (screenshots, captures): script log lines on stdout
         mod().scripts()->onLog = [](const ScriptLogEntry& e) {
             std::printf("[script%s] t=%u %s\n", e.error ? " error" : "", unsigned(e.tick), e.text.c_str()); std::fflush(stdout); };
-    if (const char* ff = std::getenv("AIVERSE_FAST_FORWARD"); !file && ff) { // testing (screenshots): bots play N game seconds first
+    if (const char* ff = std::getenv("NEMI_FAST_FORWARD"); !file && ff) { // testing (screenshots): bots play N game seconds first
         const uint32_t ticks = uint32_t(std::max(0.0, std::atof(ff)) * sim_->tickRate());
         std::vector<ComputerPlayer> ffBots = bots_;   // the human slot is played by a bot too while fast-forwarding
         if (!spectator_) ffBots.emplace_back(human_, sim_->config().seed, AIConfig{});
@@ -448,7 +448,7 @@ void GameClient::fitCamera() {
     const float viewportAspect = platform::windowHeight() > 0 ? platform::windowWidth() / platform::windowHeight() : 1.6f;
     cam_.distance = small ? std::max(g.w / cam_.projectionAspect(viewportAspect), float(g.h)) * 1.05f + 4 : 24.0f;
     render::applyOverheadCamera(overhead, cam_, float(platform::framebufferHeight())); // game.json "camera" (2D games)
-    if (const char* e = std::getenv("AIVERSE_CAM")) { // testing (close-up screenshots): "x,z,distance[,pitchDeg[,yawDeg]]"
+    if (const char* e = std::getenv("NEMI_CAM")) { // testing (close-up screenshots): "x,z,distance[,pitchDeg[,yawDeg]]"
         float v[5] = {c.x, c.z, cam_.distance, cam_.pitch * 57.2958f, cam_.yaw * 57.2958f};
         int n = std::sscanf(e, "%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4]);
         if (n >= 2) { cam_.target = {v[0], 0, v[1]}; cam_.distance = v[2]; cam_.pitch = v[3] / 57.2958f; cam_.yaw = v[4] / 57.2958f; cam_.minDistance = std::min(cam_.minDistance, v[2]); }
@@ -463,4 +463,4 @@ void GameClient::fitCamera() {
     directControlConfigure();   // directly controlled heroes: follow camera on the own hero (ClientDirectControl.cpp)
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

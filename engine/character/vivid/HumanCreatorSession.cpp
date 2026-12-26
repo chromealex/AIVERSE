@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 HumanCreatorSession::HumanCreatorSession():HumanCreatorSession(HumanDNA{}) {}
 HumanCreatorSession::HumanCreatorSession(HumanDNA dna):dna_(std::move(dna)) {
     dna_.validate();
@@ -101,4 +101,4 @@ bool HumanCreatorSession::saveFile(const std::string& path,std::string* error) {
         return false;
     }
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

@@ -1,5 +1,5 @@
 #include "LiveOpsInternal.h"
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 Call::Call(const ServiceConfig &c, Json &s, const Principal &w, const ServiceRequest &r, Time t, const Context &ctx,
            const RewardDraw &rng)
     : cfg(c), state(s), who(w), req(r), now(t), context(ctx), draw(rng), id(detail::id(r.arguments["id"])),
@@ -39,8 +39,8 @@ void Call::once(const std::string &providerEvent) {
     need(!used.has(providerEvent), Code::Conflict, "provider event already consumed");
     used.set(providerEvent, str(who.player));
 }
-} // namespace aiverse::meta::live
-namespace aiverse::meta {
+} // namespace nemi::meta::live
+namespace nemi::meta {
 ServiceReply dispatchLiveOpsSelected(const ServiceConfig &cfg, Json &state, const Principal &who,
                                      const ServiceRequest &req, Time now, const Context &ctx, const RewardDraw &draw,
                                      Json (*handler)(live::Call &)) {
@@ -57,4 +57,4 @@ ServiceReply dispatchLiveOpsSelected(const ServiceConfig &cfg, Json &state, cons
         return detail::fail(e.code, e.what());
     }
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

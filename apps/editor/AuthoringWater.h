@@ -2,7 +2,7 @@
 #pragma once
 #include "apps/editor/AuthoringComponents.h"
 #include "engine/world/NereidFlowAuthoring.h"
-namespace aiverse::editor {
+namespace nemi::editor {
 inline Json authoredWaterDocument(const MapDoc& map) {
     auto result=map.data.extra;auto entities=Json::array();
     for(const auto& e:map.data.entities)if(e.extra["components"].has("NereidWater")) {
@@ -27,4 +27,4 @@ inline void editAuthoredWaterFlow(MapDoc& map,const Json& input) {
     if(candidate.has("nereidWater"))extra.set("nereidWater",candidate["nereidWater"]);
     map.beginEdit();map.data.entities=std::move(entities);map.data.extra=std::move(extra);map.touched();
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

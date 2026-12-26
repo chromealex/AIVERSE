@@ -1,7 +1,7 @@
 // Who may enter a place server (docs/replica.md § Place hosting).
 //
 // - With a server key, every player needs a ticket: net::MatchTicket (player id + expiry + session keys, sealed
-//   with the 32-byte key), issued by a login service that shares the key or by `aiverse_place ticket`.
+//   with the 32-byte key), issued by a login service that shares the key or by `nemi_place ticket`.
 //   Over SecureUdp the ticket is the transport handshake itself (SecureListener). Over WebSocket and plain UDP the
 //   PlaceGate below runs first on the raw connection: the client sends the sealed part, the server answers with a
 //   random challenge, the client proves it holds the ticket's c2s key (keyed BLAKE2b). A copied sealed part alone
@@ -23,7 +23,7 @@
 #include "engine/net/Crypto.h"
 #include "engine/net/MatchTicket.h"
 
-namespace aiverse::place {
+namespace nemi::place {
 
 // Tickets of a place carry this match id (a place server admits nothing else).
 constexpr uint64_t kPlaceMatch = 0x504C414345ull;   // "PLACE"

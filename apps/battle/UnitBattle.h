@@ -9,7 +9,7 @@
 #include <string>
 #include "BattleLoad.h"
 
-namespace aiverse::battle {
+namespace nemi::battle {
 
 struct UnitBattleOptions {
     std::string project;        // directory with game.json (rules, maps, scripts)
@@ -23,4 +23,4 @@ struct UnitBattleOptions {
 // Throws std::runtime_error with a readable message when the project cannot be loaded.
 std::unique_ptr<BattleGame> unitBattleGame(const UnitBattleOptions& options);
 
-} // namespace aiverse::battle
+} // namespace nemi::battle

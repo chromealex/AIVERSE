@@ -4,8 +4,8 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse::gfx;
-using namespace aiverse::render;
+using namespace nemi::gfx;
+using namespace nemi::render;
 namespace {
 void require(bool ok,const char* why) { if(!ok) throw std::runtime_error(why); }
 bool same(Rect a,Rect b) { return a.x==b.x&&a.y==b.y&&a.w==b.w&&a.h==b.h; }

@@ -18,7 +18,7 @@
 #include "GlobalGeometryPool.h"
 #include "Renderer3D.h"
 #include "LightmapUv.h"
-#ifdef AIVERSE_RUNTIME_AUTOLOD
+#ifdef NEMI_RUNTIME_AUTOLOD
 #include "AutoLodRuntime.h"
 #endif
 
@@ -51,7 +51,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 std::string lower(std::string s) {
@@ -231,13 +231,13 @@ using Loader = std::unique_ptr<Model> (*)(const std::string&, const std::string&
 struct Format { const char* ext; Loader load; };
 const Format kFormats[] = {
     {".gltf", loadGltf}, {".glb", loadGltf},
-#if !defined(AIVERSE_NO_OBJ)
+#if !defined(NEMI_NO_OBJ)
     {".obj", loadObj},
 #endif
-#if !defined(AIVERSE_NO_FBX)
+#if !defined(NEMI_NO_FBX)
     {".fbx", loadFbx},
 #endif
-#if !defined(AIVERSE_NO_LEGACY_MODELS)
+#if !defined(NEMI_NO_LEGACY_MODELS)
     {".bsp", loadBsp}, {".vox", loadVox}, {".vxl", loadVxl}, {".ply", loadPly}, {".stl", loadStl}, {".3ds", load3ds}, {".dae", loadDae},
     {".mdx", loadMdx}, {".mdl", loadMdl}, {".3do", load3do}, {".w3d", loadW3d},
 #endif
@@ -367,16 +367,16 @@ std::unique_ptr<Model> loadModel(const std::string& path, const FileReader& read
             wind::applyWindSidecar(*m, path, read, warnings);   // "<model>.wind.json" (WindRigModel.h)
             return m;
         }
-#if defined(AIVERSE_NO_FBX)
-        if (ext == ".fbx") throw std::runtime_error(path + ": FBX import is disabled in this build (AIVERSE_FBX=OFF); convert to .glb");
+#if defined(NEMI_NO_FBX)
+        if (ext == ".fbx") throw std::runtime_error(path + ": FBX import is disabled in this build (NEMI_FBX=OFF); convert to .glb");
 #endif
-#if defined(AIVERSE_NO_OBJ)
-        if (ext == ".obj") throw std::runtime_error(path + ": OBJ import is disabled in this build (AIVERSE_OBJ=OFF); convert to .glb");
+#if defined(NEMI_NO_OBJ)
+        if (ext == ".obj") throw std::runtime_error(path + ": OBJ import is disabled in this build (NEMI_OBJ=OFF); convert to .glb");
 #endif
-#if defined(AIVERSE_NO_LEGACY_MODELS)
+#if defined(NEMI_NO_LEGACY_MODELS)
         if (ext == ".bsp" || ext == ".vox" || ext == ".vxl" || ext == ".ply" || ext == ".stl" || ext == ".3ds" ||
             ext == ".dae" || ext == ".mdx" || ext == ".mdl" || ext == ".3do" || ext == ".w3d")
-            throw std::runtime_error(path + ": legacy model import is disabled in this build (AIVERSE_LEGACY_MODELS=OFF); convert to .glb");
+            throw std::runtime_error(path + ": legacy model import is disabled in this build (NEMI_LEGACY_MODELS=OFF); convert to .glb");
 #endif
         if (!read(path, bytes)) throw std::runtime_error(path + ": file not found");
         throw std::runtime_error(path + ": unsupported model format '" + ext + "' (convert it with tools/models/modelconv, "
@@ -490,7 +490,7 @@ bool decodeImage(const std::string& bytes, Image& out) {
         return true;
     }
     if (bytes.size() >= 4 && (bytes.compare(0, 4, "BLP1") == 0 || bytes.compare(0, 4, "BLP2") == 0)) {
-#if defined(AIVERSE_NO_BLP)
+#if defined(NEMI_NO_BLP)
         return false;
 #else
         return decodeBlp(bytes, out);
@@ -1156,7 +1156,7 @@ void prepareModelUpload(Model& m) {
     // algorithm itself rejects skinned, animated, morph, variant, LOD and
     // runtimeMutable nodes. Leave disabled by default: untagged client-side
     // node animation cannot be inferred from imported model metadata.
-    const char* automaticRigid = std::getenv("AIVERSE_AUTO_RIGID_MERGE");
+    const char* automaticRigid = std::getenv("NEMI_AUTO_RIGID_MERGE");
     const bool rigidMerge = m.batching.mergeRigid ||
         (automaticRigid && std::strcmp(automaticRigid, "1") == 0);
     m.batching.reason = rigidMerge ? "" : "rigid compaction not enabled for asset";
@@ -1183,30 +1183,30 @@ void prepareModelUpload(Model& m) {
     // Missing imported LODs are generated once per CPU model preparation,
     // before shadow/material batches and before GPU geometry upload.
     // Node hierarchy and LOD0 mesh data remain unchanged. An external
-    // asset policy or AIVERSE_AUTOLOD=off restores authored-only behavior.
-#ifdef AIVERSE_RUNTIME_AUTOLOD
-    const char* lodFlag = std::getenv("AIVERSE_AUTOLOD");
+    // asset policy or NEMI_AUTOLOD=off restores authored-only behavior.
+#ifdef NEMI_RUNTIME_AUTOLOD
+    const char* lodFlag = std::getenv("NEMI_AUTOLOD");
     if (!lodFlag || (std::strcmp(lodFlag, "off") != 0 &&
                      std::strcmp(lodFlag, "0") != 0))
         generateMissingModelLods(m);
     else {
         m.autoLod.attempted = true;
-        m.autoLod.reason = "disabled by AIVERSE_AUTOLOD";
+        m.autoLod.reason = "disabled by NEMI_AUTOLOD";
     }
 #else
     m.autoLod.attempted = true;
     m.autoLod.reason = "runtime automatic LOD disabled at build time";
 #endif
-    if (const char* trace = std::getenv("AIVERSE_AUTOLOD_TRACE"); trace && std::strcmp(trace, "1") == 0 &&
+    if (const char* trace = std::getenv("NEMI_AUTOLOD_TRACE"); trace && std::strcmp(trace, "1") == 0 &&
         isNativeModelFormat(m.path)) {
         std::fprintf(stderr, "[auto-lod] model=%s meshes=%zu generated=%zu added-indices=%llu reason=%s\n",
             m.path.c_str(), m.meshes.size(), m.autoLod.generatedLevels,
             (unsigned long long)m.autoLod.addedIndices, m.autoLod.reason.c_str());
     }
 
-        const char* shadowBatches = std::getenv("AIVERSE_AUTO_SHADOW_BATCHES");
+        const char* shadowBatches = std::getenv("NEMI_AUTO_SHADOW_BATCHES");
         if (!shadowBatches || std::string(shadowBatches) != "off") prepareShadowBatches(m);
-        const char* materialBatches = std::getenv("AIVERSE_AUTO_MATERIAL_BATCHES");
+        const char* materialBatches = std::getenv("NEMI_AUTO_MATERIAL_BATCHES");
         if (!materialBatches || std::string(materialBatches) != "off") prepareMaterialBatches(m);
     m.uploadPrepared = true;
     m.markGeometryChanged(); // runtime LOD / static / shadow / material batches
@@ -1314,7 +1314,7 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
             if(threshold==0)threshold=value;else if(threshold!=value)threshold=-1;
         }
     }
-    const char* coverageOption=std::getenv("AIVERSE_ALPHA_COVERAGE_MIPS");
+    const char* coverageOption=std::getenv("NEMI_ALPHA_COVERAGE_MIPS");
     const bool coverageEnabled=!(coverageOption&&std::strcmp(coverageOption,"0")==0);
     for(size_t i=0;i<m.images.size();++i) {
         auto& image=m.images[i];
@@ -1431,7 +1431,7 @@ bool uploadModel(gfx::Device& dev, Model& m, bool keepCpu,
     // reject an oversized asset BEFORE allocation; no silent morph
     // channel truncation or LOD-pose corruption. RHI may impose even lower
     // maximum texture dimensions and can still reject createTexture().
-    if(const char* budget=std::getenv("AIVERSE_MORPH_TEXTURE_MIB")) {
+    if(const char* budget=std::getenv("NEMI_MORPH_TEXTURE_MIB")) {
         char* end=nullptr;
         const unsigned long mib=std::strtoul(budget,&end,10);
         if(end==budget || *end!='\0' || mib<1 || mib>256)return false;
@@ -1573,4 +1573,4 @@ void releaseModel(gfx::Device& dev, Model& m) {
     m.markMaterialChanged(); // texture bindings removed; handles may be reused
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

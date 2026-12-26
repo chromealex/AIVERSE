@@ -2,7 +2,7 @@
 #include "engine/core/FixedMath.h"
 #include <algorithm>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 const SphereFace kSphereFaces[6] = {
     {{+1, 0, 0}, {0, 0, -1}, {0, -1, 0}},
@@ -242,4 +242,4 @@ void cubeSphereCellsAround(const CubeSphere& cs, int c, int k, int base, std::ve
     out.erase(std::unique(out.begin(), out.end()), out.end());
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -22,7 +22,7 @@
     "engine/render/ProceduralMesh.h",
     "libraries/catalog.json",
     "skills/catalog.json",
-    "skills/gameplay/aiverse-ecs-reactive-targets/SKILL.md",
+    "skills/gameplay/nemi-ecs-reactive-targets/SKILL.md",
     "tests/animation/HumanoidLocomotionFixture.h",
     "tests/animation/locomotion_presentation.cpp",
     "tests/ecs_reactive_targets_test.cpp",
@@ -55,16 +55,16 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Header library AIVERSE::lib_ecs_reactive_targets (catalog id ecs-reactive-targets).",
+      "note": "Header library NEMI::lib_ecs_reactive_targets (catalog id ecs-reactive-targets).",
       "evidence": [
         "libraries/catalog.json"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "skills/gameplay/aiverse-ecs-reactive-targets/SKILL.md, registered in skills/catalog.json.",
+      "note": "skills/gameplay/nemi-ecs-reactive-targets/SKILL.md, registered in skills/catalog.json.",
       "evidence": [
-        "skills/gameplay/aiverse-ecs-reactive-targets/SKILL.md"
+        "skills/gameplay/nemi-ecs-reactive-targets/SKILL.md"
       ]
     },
     "mcp": {
@@ -106,7 +106,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "Depends on ecs-hitscan-resolution, ecs-timed-mechanics, aiverse_world; renderbench adds aiverse_fx/aiverse_audio when present.",
+      "note": "Depends on ecs-hitscan-resolution, ecs-timed-mechanics, nemi_world; renderbench adds nemi_fx/nemi_audio when present.",
       "evidence": [
         "CMakeLists.txt"
       ]
@@ -144,7 +144,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-ecs-reactive-targets"
+      "nemi-ecs-reactive-targets"
     ],
     "mcp_tools": [],
     "studio_panels": [],

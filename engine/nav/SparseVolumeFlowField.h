@@ -53,7 +53,7 @@
 #include "GridLinks.h"
 #include "SparseNavVolume.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 inline constexpr uint32_t kSparseFlowInfinity = 0xffffffffu;
 inline constexpr uint32_t kSparseFlowLink = 26, kSparseFlowNone = 0xffffffffu;
@@ -635,4 +635,4 @@ private:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

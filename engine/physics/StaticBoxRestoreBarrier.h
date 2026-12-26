@@ -3,7 +3,7 @@
 #include <optional>
 #include <utility>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 // Derived cache invalidation; serial is supplied by the existing host.
 // A failure removes this adapter's leases and prevents the physics callback.
 // No promise to roll back the host simulation tick or unrelated physics bodies.
@@ -28,4 +28,4 @@ public:
 private:
     std::optional<std::uint64_t> serial_;
 };
-} // namespace aiverse::physics
+} // namespace nemi::physics

@@ -12,7 +12,7 @@
 // pending native GLSL/MSL and on-device verification.
 // The mask never writes borrowed scene depth; it samples scene depth and
 // attaches Renderer3D's own private depth scratch.
-namespace aiverse::render::reactive_shaders {
+namespace nemi::render::reactive_shaders {
 inline const char* kVS = R"(
 layout(location=0) in vec3 a_pos;
 layout(std140) uniform U0 { mat4 mvp; vec4 params; vec4 lod; };
@@ -38,7 +38,7 @@ void main() {
     o_color = vec4(params.z,0.0,0.0,1.0);
 }
 )";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kMSL = "";
 #else
 inline const char* kMSL = R"(
@@ -156,7 +156,7 @@ void main() {
     o_color=vec4(params.z,0.0,0.0,1.0);
 }
 )";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kCutoutMSL = "";
 #else
 inline const char* kCutoutMSL = R"(
@@ -469,4 +469,4 @@ fragment float4 fs_main(VOut in [[stage_in]],
 // Dither and actor-aperture patterns are copied from ModelShaders.
 // U1 is per reactive draw (material/LOD/reveal) and is never a temporal
 // history. Rigid and animated variants encode only current-frame coverage.
-} // namespace aiverse::render::reactive_shaders
+} // namespace nemi::render::reactive_shaders

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The animated AIVERSE mark used as the loading indicator on every web surface.
+"""The animated Nemi mark used as the loading indicator on every web surface.
 
     python3 tools/branding/logo/loader.py           # rewrites the marked regions below
     python3 tools/branding/logo/loader.py --check   # fails when a copy differs (CTest branding_loader)
@@ -11,7 +11,7 @@ Colours follow the page: --aiv-mark-ink (blades, default #141210) and --aiv-mark
 (diamond, default #E9C3A4). Size it with CSS on .aiv-mark. With prefers-reduced-motion the mark
 is drawn still. Restarting the animation: replace the element (or toggle the class off and on).
 
-Copies live between `aiverse-loader:begin` and `aiverse-loader:end` markers in each TARGETS file,
+Copies live between `nemi-loader:begin` and `nemi-loader:end` markers in each TARGETS file,
 as plain markup (HTML) or as a JS string (TS/JS/Python), because those files are served as is.
 """
 import json
@@ -63,7 +63,7 @@ TARGETS = {
     "apps/studio-web/src/ui/StudioLoader.tsx": "js",
 }
 
-MARK = re.compile(r"(aiverse-loader:begin[^\n]*\n)(.*?)(\n[^\n]*aiverse-loader:end)", re.S)
+MARK = re.compile(r"(nemi-loader:begin[^\n]*\n)(.*?)(\n[^\n]*nemi-loader:end)", re.S)
 
 
 def body(kind):
@@ -81,7 +81,7 @@ def main():
         text = open(path, encoding="utf-8").read()
         m = MARK.search(text)
         if not m:
-            print(f"{rel}: no aiverse-loader:begin/end markers")
+            print(f"{rel}: no nemi-loader:begin/end markers")
             bad += 1
             continue
         want = body(kind)

@@ -4,13 +4,13 @@
 #include "apps/editor/core/WorldInspect.h"
 #include "engine/world/WorldPersistenceDiagnostics.h"
 #include "engine/game/Script.h"
-#include <aiverselib/BehaviorDiagnostics.h>
+#include <nemilib/BehaviorDiagnostics.h>
 #include <map>
 #include <sstream>
 #include <charconv>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // UI projection of the hosted world's real entities; never an editable mirror.
 class StudioRuntimeInspect {
     editor::WorldModel model_;

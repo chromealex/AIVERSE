@@ -24,8 +24,8 @@ These are **not** a replacement for `ModelResourceCache`'s finer-grained model/t
 #include "engine/view/MotionWeaveSceneOwnedHost.h"
 
 // Device and epoch must outlive host. Host owns only cosmetic scene state.
-aiverse::render::RenderDeviceLifetime deviceEpoch(device);
-aiverse::view::MotionWeaveSceneOwnedHost visuals(deviceEpoch.lease());
+nemi::render::RenderDeviceLifetime deviceEpoch(device);
+nemi::view::MotionWeaveSceneOwnedHost visuals(deviceEpoch.lease());
 
 // For a ready scene, build and publish all models in a NEW dedicated
 // std::unique_ptr<ModelAssetProvider> provider, and collect complete visual
@@ -33,8 +33,8 @@ aiverse::view::MotionWeaveSceneOwnedHost visuals(deviceEpoch.lease());
 // Provider must already have its proper GPU lease and published assets.
 // Never use a provider shared between independently retired scenes.
 auto candidate = /* prepared unique_ptr<ModelAssetProvider> from host */;
-std::vector<aiverse::view::MotionWeaveSceneOwnedHost::Object> objects;
-aiverse::view::MotionWeaveSceneOwnedHost::Statistics stats;
+std::vector<nemi::view::MotionWeaveSceneOwnedHost::Object> objects;
+nemi::view::MotionWeaveSceneOwnedHost::Statistics stats;
 std::string error;
 
 if(visuals.stage(device,sceneId,objects,std::move(candidate),stats,&error)) {

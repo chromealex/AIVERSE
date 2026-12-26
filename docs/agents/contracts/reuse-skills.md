@@ -1,4 +1,4 @@
-# AIVERSE mandatory reuse-skills rules
+# Nemi mandatory reuse-skills rules
 
 Extracted verbatim from the previous root AGENTS.md; original section numbering and repository-root-relative paths remain intentional. Follow cross-references via the root routing table. These rules are binding, not optional guidance.
 
@@ -22,13 +22,13 @@ Run `python3 tools/libraries/catalog.py check`, `python3 tests/libraries/run.py`
 `python3 tests/libraries/native_consumer.py`.
 Integration changes to simulation still require the full tests and all template matches from §4.
 
-Native game projects consume individual `AIVERSE::lib_<package>` targets after
-`aiverse_native_module(...)`; include `<aiverselib/Name.h>`. This target must exist before project
-native CMake code executes. Keep `libraries/` in aiversebuild source exports. No Lua dependency
+Native game projects consume individual `NEMI::lib_<package>` targets after
+`nemi_native_module(...)`; include `<nemilib/Name.h>`. This target must exist before project
+native CMake code executes. Keep `libraries/` in nemibuild source exports. No Lua dependency
 or engine-source edit is required for a game to consume these headers. Do not store mutable
 library objects as NativeModule members: persist their fields through NativeState instead.
 
-### Where library code goes (`libraries/include/aiverselib`)
+### Where library code goes (`libraries/include/nemilib`)
 
 Pick the folder by what the code is, not by who wrote it or which game needs it first.
 
@@ -65,7 +65,7 @@ Rules:
 - **Infrastructure is not a mechanic.** If code is about running native modules (budgets, memory,
   hot reload, tracing, serialization bytes) it goes to `runtime/`, even when one game needs it
   first. If it is reusable by any game (tags, curves, loot), it goes to `systems/`.
-- Namespaces follow the folder (`aiverse::lib::genre`, `aiverse::lib::runtime`, ...); a package
+- Namespaces follow the folder (`nemi::lib::genre`, `nemi::lib::runtime`, ...); a package
   subfolder does not add a namespace level.
 
 Current state (legacy, being migrated): `genre/` holds 11 packages as 49 flat files, and
@@ -74,7 +74,7 @@ production, run and zone graphs, puzzle VM) — these are mechanics packages too
 `genre/<package>/`. The shared `genre/Persistence.h`, `genre/Configured.h`, `genre/Data.h`
 and `strategy/Persistence.h` are aggregates to be split per package. When migrating, move
 files with `git mv`, leave a one-line forwarding header at every old path so existing
-`#include <aiverselib/mechanics/X.h>` keeps compiling, keep package IDs, CMake targets and
+`#include <nemilib/mechanics/X.h>` keeps compiling, keep package IDs, CMake targets and
 namespaces, then drop dependencies that only existed because of the aggregates and prove
 isolation with `tests/skills/isolation.py`. Do not migrate a package while its owner has an
 unmerged branch touching it.
@@ -85,10 +85,10 @@ For shops, offers, crafting, currencies/inventory, quests, passes, daily rewards
 inbox, leaderboards, chat and segmentation, start with `skills/meta/meta-game/SKILL.md`.
 Load only the matching recipe (`skills/meta/meta-economy`, `skills/meta/meta-progression`,
 `skills/meta/meta-social`) and relevant sections of `docs/meta-game.md`.
-Use `aiverse::meta` from `engine/meta`; configure project-local JSON via
-`tools/meta/scaffold.py` and validate with `aiverse_meta_validate`. Do not reimplement the
+Use `nemi::meta` from `engine/meta`; configure project-local JSON via
+`tools/meta/scaffold.py` and validate with `nemi_meta_validate`. Do not reimplement the
 same algorithms in game scripts/native code. Native consumers select client or server policies;
-registered object modules use `aiverse_native_use_meta(aiverse_native_<id> CLIENT)` or a selected kit target.
+registered object modules use `nemi_native_use_meta(nemi_native_<id> CLIENT)` or a selected kit target.
 Meta clocks/network/storage stay outside deterministic simulation. Online authority,
 receipt validation and durable CAS storage belong to the backend. Local social
 policies are not an online service. Never describe an offline/mock service as deployed.
@@ -102,7 +102,7 @@ Policy changes must pass `tests/meta` and the external C++ consumer in `examples
 Before implementing controls, cameras, construction UX, abilities, inventory/equipment,
 squad controls, feedback, tutorials, save migrations, diagnostics, content workflows or
 acceptance gates, consult `docs/gameplay-packages.md` and the catalog's `cpp-subsystem` /
-`tool-workflow` entries. Use `AIVERSE::gameplay_native` for native command adapters.
+`tool-workflow` entries. Use `NEMI::gameplay_native` for native command adapters.
 Existing engine mechanics remain authoritative: custom preview/helper state must not
 become a second source of truth for built-in costs, cooldowns, inventories or navigation.
 `libraries/spec/gameplay.json` owns settings; regenerate C++ types, schema and reference
@@ -119,8 +119,8 @@ claiming an in-game UX is complete. JSON backup tools do not replace engine bina
 For UI bindings/screens/themes, application lifecycle, match rewards, network session policy,
 content dependencies, balance experiments, play scenarios, performance budgets, genre recipes
 and change planning, read `docs/application-packages.md` and the matching catalog skill first.
-Use `libraries/include/aiverselib/app` from project native/host code; never move presentation/session
-state into simulation. Match rewards use `grantMatch` with the existing `aiverse::meta::Economy` and
+Use `libraries/include/nemilib/app` from project native/host code; never move presentation/session
+state into simulation. Match rewards use `grantMatch` with the existing `nemi::meta::Economy` and
 its durable CAS store; no parallel wallet or receipt implementation. A session policy is not a
 transport/backend; a genre recipe is not a complete game. Verify integration before claiming it.
 RmlUi bindings must die before document roots. Localize all display labels, escape dynamic text,
@@ -132,7 +132,7 @@ Run app C++/CLI tests, native/export consumers and actual visual QA for client w
 For friends/clans, instance collections/equipment, entitlements, tournament cohorts,
 backend integration and meta screens, search `tools/meta/catalog.py` and read only the
 matching `skills/meta-{clans,items,tournaments,backend,ui}/SKILL.md`.
-Use `aiverse::meta::Service` from native host code; never run wall-clock/network policy
+Use `nemi::meta::Service` from native host code; never run wall-clock/network policy
 inside simulation ticks. Preserve authenticated Principal, atomic aggregate Commit,
 operation IDs and authoritative payment/match inputs. Do not duplicate the wallet.
 Generate only selected features (full only when requested), edit meta source JSON, then run tools/meta/compose.py
@@ -198,7 +198,7 @@ For character jump/motion policies, melee timing/combos, recoil/projectiles, rou
 story choices, read `docs/mechanics-packages.md` and matching catalog skills. Reuse built-in movement,
 weapon/ammo, damage/status and victory owners where applicable; these are explicit custom policies.
 Use generated settings adapters and stable localized narrative graph IDs. Persist typed state with
-its immutable definition versions. Native OBJECT modules use aiverse_native_use_mechanics to propagate
+its immutable definition versions. Native OBJECT modules use nemi_native_use_mechanics to propagate
 backend dependencies. Test collision, repeated commands, invalid choices, overflow and restore.
 Do not claim climbing, a complete fighting game, bomb rules or cinematic playback from these policies.
 Scene flow, QTEs, time scales and staging use `cinematic-gameplay`; presentation stays a host that reports
@@ -208,7 +208,7 @@ progress by tick and never drives the timeline.
 
 All repository agent skills live in `skills/`. Resolve the exact skill path from
 `libraries/catalog.json` or `tools/meta/catalog.py`; general engine skills use
-`aiverse-*`, RTS-only navigation/spatial/generation/bots recipes keep `rts-*`.
+`nemi-*`, RTS-only navigation/spatial/generation/bots recipes keep `rts-*`.
 Keep package IDs and lock identities stable when moving recipes. Do not recreate
 skills under docs or load the entire catalog/schema to configure one subsystem.
 
@@ -238,8 +238,8 @@ adapter. Validate kits, native linking, client retries and selected UI screens.
   MCP / process recipes without a runtime library are registered in `WORKFLOWS` of
   `tools/skills/catalog.py`; run `python3 tools/skills/catalog.py generate` after any change and
   `python3 tools/skills/audit.py --strict` (referenced paths and MCP tool names must exist). A skill that
-  needs behaviour the engine lacks ships that code with tests; recipe: `skills/workflow/aiverse-skill-authoring`
-  (a code skill = library + tests registered in both CMake trees + catalog entry + SKILL.md, in one change). Use `aiverse-*` for every engine capability and `meta-*` for meta-game policies. Never name, group or
+  needs behaviour the engine lacks ships that code with tests; recipe: `skills/workflow/nemi-skill-authoring`
+  (a code skill = library + tests registered in both CMake trees + catalog entry + SKILL.md, in one change). Use `nemi-*` for every engine capability and `meta-*` for meta-game policies. Never name, group or
   scope a skill by genre or legacy module (no `rts-*`/`fps-*` ids, no "genres" category, no "for RTS projects"):
   describe the capability and the data that enables it; if it is currently hosted only by a legacy module, say so as
   debt with its id from `docs/no-genre-split-audit.md`. Do not add recipes under `docs/`.
@@ -259,10 +259,10 @@ adapter. Validate kits, native linking, client retries and selected UI screens.
   all-features library does not satisfy per-skill isolation. Existing aggregate
   targets are compatibility paths, not a pattern for new packages.
 - Explicitly separate client, server and database work. Client builds link
-  `AIVERSE::meta_client`; authoritative hosts link `AIVERSE::meta_server`. Native
-  OBJECT modules use `aiverse_native_use_meta(target CLIENT|SERVER)`. The legacy
-  `aiverse::meta` includes both sides. The server target is the aggregate/transaction core only; select policies with
-  `aiverse_add_meta_server(game_meta MODULES ...)` and construct
+  `NEMI::meta_client`; authoritative hosts link `NEMI::meta_server`. Native
+  OBJECT modules use `nemi_native_use_meta(target CLIENT|SERVER)`. The legacy
+  `nemi::meta` includes both sides. The server target is the aggregate/transaction core only; select policies with
+  `nemi_add_meta_server(game_meta MODULES ...)` and construct
   `Service(kits::game_meta(), config, state, commit, draw)`.
 - Keep credentials, trusted grants, policy configuration, sessions and SQL on the
   server. Document schemas, migration ownership, compatibility, atomicity and
@@ -276,20 +276,20 @@ adapter. Validate kits, native linking, client retries and selected UI screens.
 
 ## Skill orchestration and isolated builds
 
-Start cross-subsystem tasks with `skills/workflow/aiverse-orchestrator/SKILL.md` and
+Start cross-subsystem tasks with `skills/workflow/nemi-orchestrator/SKILL.md` and
 `python3 tools/skills/catalog.py search INTENT`. Generate a plan with exact IDs and
 `--side client|server|both`; load only selected recipes. `skills/catalog.json` is a
 GENERATED responsibility/index map, not a replacement for the source catalogs.
 
 - New code skills get distinct targets. Gameplay header libraries use
-  `AIVERSE::lib_<package>` and `aiverse_native_use_libraries(target package ...)`.
+  `NEMI::lib_<package>` and `nemi_native_use_libraries(target package ...)`.
   Existing-engine reference/workflow recipes explicitly declare runtime none.
 - `engine/meta/modules.json` owns policy IDs, registration and selection dependencies.
-  `aiverse_add_meta_server` uses that manifest; a selected kit references only its
+  `nemi_add_meta_server` uses that manifest; a selected kit references only its
   policies. No static registration or all-policy link is permitted on minimal paths.
-  `aiverse::meta` and the legacy Service constructor explicitly select everything.
+  `nemi::meta` and the legacy Service constructor explicitly select everything.
 - Native OBJECT modules propagate the selected kit via
-  `aiverse_native_use_meta(target game_meta)`; clients use CLIENT. The generated
+  `nemi_native_use_meta(target game_meta)`; clients use CLIENT. The generated
   factory header must be used by the host. Missing-policy configuration fails closed.
 - Register source catalog entries, update CMake/source/API/skill/examples together,
   then run `python3 tools/skills/catalog.py generate` and `check`. Update search

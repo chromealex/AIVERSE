@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr int kSunVsmAtlasSlot=25,kSunVsmPageTableSlot=26;
 inline constexpr int kSunVsmDynamicAtlasSlot=27,kSunVsmDynamicTableSlot=28;
 inline constexpr int kSunVsmFilterSide=4,kSunVsmMaxFallbackLevels=3;
@@ -153,4 +153,4 @@ SunVsmFilterResult sunVsmSample(const SunVsmDepthBinding& b,const SunVsmProjecti
     }
     return {};
 }
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -3,7 +3,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include <string>
 #include "SpectraFunctionalRenderShaders.h"
-namespace aiverse::spectra::volume::render_shaders {
+namespace nemi::spectra::volume::render_shaders {
 // WebGL has no compute backend; do not materialize GPU-only sources.
 #if defined(__EMSCRIPTEN__)
 inline constexpr const char* kBody="";
@@ -345,7 +345,7 @@ KERNEL_BEGIN
     WRITE_COLOR(id,float4(clamp(background.rgb*trans+radiance,float3(0.0f),float3(65504.0f)),background.a));
 }
 )VOL";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline const std::string kMetalSource{};
 #else
 inline const std::string kMetalSource=std::string(R"MSL(#include <metal_stdlib>

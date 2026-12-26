@@ -8,7 +8,7 @@
 #include <vector>
 #include <algorithm>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 // All scene/graph owners MUST be new and unused, with collision ID leases
 // reserved by the actual shared SceneCollisionNamespaces owner. Rebuild
@@ -136,4 +136,4 @@ inline bool restoreBuildingEcsLeafScene(
     return true;
 }
 
-} // namespace aiverse::building
+} // namespace nemi::building

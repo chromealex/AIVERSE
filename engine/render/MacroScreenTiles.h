@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 constexpr uint32_t screenTileSide=32;
 constexpr uint32_t maxScreenTileDemands=65536;
@@ -271,4 +271,4 @@ inline bool planScreenTiles(uint32_t w,uint32_t h,std::span<const ScreenTileDema
     out=std::move(p);return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

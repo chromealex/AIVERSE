@@ -2,7 +2,7 @@
 #include "VehicleRace.h"
 #include <algorithm>
 
-namespace aiverse::vehicles {
+namespace nemi::vehicles {
 
 // A binding consists only of static systems and references borrowed for this
 // tick. No callbacks are stored on a vehicle or in the simulation. Earlier
@@ -146,4 +146,4 @@ void VehicleRace::after(typename Systems::Tick ctx, const DriveRules& drive, uin
     }
 }
 
-} // namespace aiverse::vehicles
+} // namespace nemi::vehicles

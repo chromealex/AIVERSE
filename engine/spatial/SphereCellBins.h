@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Dense 3D light/sphere binning: every sphere is appended (in index order) to
 // each cell of an nx*ny*nz grid (origin lo, cubic cells of `cellSize`) whose
@@ -36,4 +36,4 @@ void binSpheresInDenseGrid(std::size_t count,Sphere&& sphere,const std::array<fl
     }
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -73,7 +73,7 @@
     "engine/render/Renderer3D.cpp",
     "engine/view/game/GameLiquids.cpp",
     "engine/view/game/GameLiquids.h",
-    "skills/world/aiverse-liqua/SKILL.md",
+    "skills/world/nemi-liqua/SKILL.md",
     "tests/fluid/liqua_data_test.cpp",
     "tests/fluid/liqua_game_view_test.cpp",
     "tests/fluid/liqua_gpu_runner_test.py",
@@ -127,9 +127,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-liqua native mesh setup and limitations.",
+      "note": "nemi-liqua native mesh setup and limitations.",
       "evidence": [
-        "skills/world/aiverse-liqua/SKILL.md"
+        "skills/world/nemi-liqua/SKILL.md"
       ]
     },
     "mcp": {
@@ -207,7 +207,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Map 0 in demos/liqua-pools with and without AIVERSE_LIQUA_MESH=1 at frames 75 and 245. WebGL2 optical comparison, 1,000 particles.",
+      "note": "Map 0 in demos/liqua-pools with and without NEMI_LIQUA_MESH=1 at frames 75 and 245. WebGL2 optical comparison, 1,000 particles.",
       "evidence": [
         "tests/render/compute_gpu_liqua_mesh_fixture.h",
         "docs/evidence/liqua-mesh-f23-metal-75.png",
@@ -280,7 +280,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-liqua"
+      "nemi-liqua"
     ],
     "mcp_tools": [
       "liqua_set",

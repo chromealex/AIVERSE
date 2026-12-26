@@ -4,7 +4,7 @@
 #include <map>
 #include <tuple>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 struct Range { uint32_t first = 0, count = 0, minVertex = 0, maxVertex = 0; };
 Range rangeOf(const Model& m, const Primitive& p) {

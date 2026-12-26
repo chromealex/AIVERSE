@@ -4,7 +4,7 @@
 #include <cctype>
 #include <limits>
 
-namespace aiverse::world {
+namespace nemi::world {
 bool safeAssetPath(const std::string& s){return !s.empty()&&s.front()!='/'&&s.find("..") == std::string::npos&&s.find('\\')==std::string::npos&&s.find(':')==std::string::npos&&s.find('\0')==std::string::npos;}
 int64_t worldInteger(const Json& j,const char* key,int64_t fallback,int64_t low,int64_t high) {
     if(!j.has(key))return fallback;

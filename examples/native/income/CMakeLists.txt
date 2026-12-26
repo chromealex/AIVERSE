@@ -1,1 +1,1 @@
-aiverse_native_module(ID income VERSION 1 ENTRY createIncomeModule SOURCES Income.cpp)
+nemi_native_module(ID income VERSION 1 ENTRY createIncomeModule SOURCES Income.cpp)

@@ -1,4 +1,4 @@
-/** Public AIVERSE Studio UI component library entrypoint. */
+/** Public Nemi Studio UI component library entrypoint. */
 export * from './StudioUI';
 export { StudioLoader } from './StudioLoader';
 export type { StudioLoaderProps } from './StudioLoader';

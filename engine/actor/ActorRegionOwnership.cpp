@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <tuple>
 
-namespace aiverse::actor {
+namespace nemi::actor {
 namespace {
 // Derived World resource: follows rollback snapshots, is absent from native
 // disk schemas, and is rebuilt by the compatibility pass after disk load.
@@ -79,8 +79,8 @@ bool ActorHost::reportRegionMoveIfCrossed(Simulation& sim,Entity entity) {
 }
 
 std::vector<uint32_t> ActorHost::portableDerivedResourceTypes(){
-    return {aiverse::detail::componentTypeId<RegionIdentityIndex>(),aiverse::detail::componentTypeId<RegionSeatIndex>(),
-        aiverse::detail::componentTypeId<world::RegionOwnershipDiagnostics>(),aiverse::detail::componentTypeId<world::SimulationLodDiagnostics>(),aiverse::detail::componentTypeId<CharacterIndex>()};
+    return {nemi::detail::componentTypeId<RegionIdentityIndex>(),nemi::detail::componentTypeId<RegionSeatIndex>(),
+        nemi::detail::componentTypeId<world::RegionOwnershipDiagnostics>(),nemi::detail::componentTypeId<world::SimulationLodDiagnostics>(),nemi::detail::componentTypeId<CharacterIndex>()};
 }
 
 void ActorHost::invalidateRegionOwnershipCaches(Simulation& sim) {
@@ -491,4 +491,4 @@ void ActorHost::synchronizeRegionOwnership(Simulation& sim) {
     (void)ecs.drainComponentChanges<Loot>();
     (void)ecs.drainComponentChanges<Projectile>();
 }
-} // namespace aiverse::actor
+} // namespace nemi::actor

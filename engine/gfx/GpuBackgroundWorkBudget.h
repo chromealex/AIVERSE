@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 // Optional background compute admission, not a GPU time guarantee.
 // Owner-thread only. Fixed device policy prevents individual clients from
@@ -49,4 +49,4 @@ private:
     uint32_t attempts_=0;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

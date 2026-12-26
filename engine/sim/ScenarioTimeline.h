@@ -4,7 +4,7 @@
 #include <future>
 #include <optional>
 
-namespace aiverse::timeline {
+namespace nemi::timeline {
 
 // The owner supplies freshly set up simulations with identical rules, map and seed.
 using Factory = std::function<std::unique_ptr<Simulation>()>;
@@ -69,4 +69,4 @@ private:
     std::string materialize(size_t index) const;
     void verify(const Simulation& sim) const;
 };
-} // namespace aiverse::timeline
+} // namespace nemi::timeline

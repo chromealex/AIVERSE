@@ -19,7 +19,7 @@ def bake_native_bark(source, output, resolution=2048, material="oak_bark"):
         raise ValueError("output exists; refusing overwrite")
     doc = json.loads(source.read_text())
     if (doc.get("animations") or doc.get("skins") or doc.get("extensionsUsed") or
-            doc.get("asset", {}).get("generator") != "AIVERSE modeling"):
+            doc.get("asset", {}).get("generator") != "Nemi modeling"):
         raise ValueError("only rigid native Arbor glTF is supported")
 
     def resource(uri):

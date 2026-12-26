@@ -1,7 +1,7 @@
 #pragma once
 #include "UnifiedCheckpointSections.h"
 #include "engine/sim/PersistentEcs.h"
-namespace aiverse::world {
+namespace nemi::world {
 class UnifiedResourceSection {
 public:
     using State=UnifiedWorldReplay::State;

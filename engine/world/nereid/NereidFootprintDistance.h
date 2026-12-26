@@ -4,7 +4,7 @@
 #include "NereidGeometry.h"
 #include <optional>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 inline std::optional<Real> waterFootprintDistance(
         const WaterBodyComponent& body,const WaterGeometryComponent* geometry,Vec2 point) {
     if(!body.enabled||body.surfaceY<=body.bottomY)return std::nullopt;
@@ -43,4 +43,4 @@ inline std::optional<Real> waterFootprintDistance(
         default:return std::nullopt;
     }
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

@@ -2,7 +2,7 @@
 """Tests of the Unity animation importer (stdlib unittest), on synthetic Unity YAML written here.
 
     python3 tools/importers/unity_anim/test_unity_anim.py
-    AIVERSE_CLIPINFO=build/<cfg>/aiverse_clipinfo python3 tools/importers/unity_anim/test_unity_anim.py   # + engine dry run
+    NEMI_CLIPINFO=build/<cfg>/nemi_clipinfo python3 tools/importers/unity_anim/test_unity_anim.py   # + engine dry run
 """
 import json
 import math
@@ -496,7 +496,7 @@ class UnityAnimTests(unittest.TestCase):
 
     def test_import_project(self):
         out = os.path.join(self.tmp, 'out')
-        clipinfo = os.environ.get('AIVERSE_CLIPINFO')
+        clipinfo = os.environ.get('NEMI_CLIPINFO')
         rep = IM.Importer(self.assets, out, clipinfo=clipinfo, scripts=[os.path.join(self.tmp, 'Assets', 'Scripts')]).run()
         self.assertEqual(len(rep['models']), 1)
         side = load_json(os.path.join(out, 'models', 'Bot', 'Bot.gltf.clips.json'))

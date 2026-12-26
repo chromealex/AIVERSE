@@ -4,7 +4,7 @@
 #include <vector>
 #include <algorithm>
 #include <initializer_list>
-namespace aiverse {
+namespace nemi {
 inline bool fxCurveBounded(Vec3 p){
     constexpr int64_t l=int64_t(1)<<30;
     for(auto v:{p.x,p.y,p.z})if(q16(v) < -l||q16(v)>l)return false;

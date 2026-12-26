@@ -1,5 +1,5 @@
-// AR device probe in the game client (roadmap xr-ar X8b/X8d). Compiled only with CMake AIVERSE_AR_PROBE=ON (together
-// with AIVERSE_ARKIT on iOS or AIVERSE_ARCORE on Android): starts engine/xr/ArProbe.h on the first frame, logs its
+// AR device probe in the game client (roadmap xr-ar X8b/X8d). Compiled only with CMake NEMI_AR_PROBE=ON (together
+// with NEMI_ARKIT on iOS or NEMI_ARCORE on Android): starts engine/xr/ArProbe.h on the first frame, logs its
 // summary to the device console and draws the camera picture behind the game's scene (ArCameraBackground).
 // A device check, not a game feature: the game itself keeps running as usual.
 #include "engine/platform/Platform.h"
@@ -14,7 +14,7 @@
 #include <android/log.h>
 #endif
 
-namespace aiverse::client {
+namespace nemi::client {
 namespace {
 std::unique_ptr<xr::ArProbe> g_probe;
 xr::ArCameraBackground g_background;
@@ -33,7 +33,7 @@ void clientArProbeFrame(double dt) {
         }
         g_probe = std::make_unique<xr::ArProbe>(std::move(backend), [](const std::string& line) {
 #if defined(__ANDROID__)
-            __android_log_print(ANDROID_LOG_INFO, "aiverse-ar", "%s", line.c_str());
+            __android_log_print(ANDROID_LOG_INFO, "nemi-ar", "%s", line.c_str());
 #else
             std::fprintf(stderr, "%s\n", line.c_str());
             std::fflush(stderr);
@@ -59,4 +59,4 @@ void clientArProbeDraw(gfx::Device& dev, render::Renderer3D& r) {
     g_background.draw(r);
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

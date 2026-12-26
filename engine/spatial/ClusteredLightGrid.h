@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Clustered (froxel) light assignment, SPATIUM stage 44. CPU reference and
 // fast CPU binner; GpuClusteredLights.h runs the same test on the GPU.
@@ -268,4 +268,4 @@ inline ClusterLightLists buildClusterLights(const ClusterGridConfig& c,std::span
     return out;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

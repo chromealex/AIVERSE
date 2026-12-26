@@ -8,7 +8,7 @@
 #include <sstream>
 #include <set>
 #include <type_traits>
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 inline constexpr const char* kFunctionalFormat="aiverse.spectrafx.functional-volume";
 namespace asset_codec {
 template<class T> struct Schema;
@@ -128,4 +128,4 @@ inline bool writeFunctionalAsset(const SceneFunctionalAsset& asset,Json& out,std
     Json root=Json::object();root.set("format",Json::string(kFunctionalFormat));root.set("version",Json::number(int64_t(1)));root.set("asset",asset_codec::write(asset));
     out=std::move(root);error.clear();return true;
 }
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

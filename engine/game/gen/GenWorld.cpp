@@ -13,7 +13,7 @@
 #include <map>
 #include <queue>
 
-namespace aiverse::gen {
+namespace nemi::gen {
 
 namespace {
 
@@ -819,4 +819,4 @@ bool generateWorld(Ctx& c, const GenRequest& req, Json& map, std::string* err) {
     return true;
 }
 
-} // namespace aiverse::gen
+} // namespace nemi::gen

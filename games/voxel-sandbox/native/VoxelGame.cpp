@@ -11,7 +11,7 @@
 #include <set>
 #include <stdexcept>
 #include <tuple>
-namespace aiverse::voxelgame {
+namespace nemi::voxelgame {
 using namespace lib::systems;
 namespace {
 Real ratio(int64_t a,int64_t b){return Real::fromRatio(a,b);}
@@ -290,7 +290,7 @@ bool VoxelHost::serializeState(Simulation& sim,Archive& a){
 }
 }
 
-namespace aiverse::voxelgame {
+namespace nemi::voxelgame {
 // The registration object (VoxelHostRegistration.cpp) names this; it pulls the module into every program
 // that links the game host.
 std::shared_ptr<game::HostSystems> makeVoxelHost() { return game::HostSystems::bind<VoxelHost>(); }

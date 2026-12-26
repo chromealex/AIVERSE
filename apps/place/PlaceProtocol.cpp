@@ -4,7 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::place {
+namespace nemi::place {
 using replica::ClassDef;
 using replica::FieldKind;
 

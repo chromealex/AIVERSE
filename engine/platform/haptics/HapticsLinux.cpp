@@ -17,7 +17,7 @@
 #include <cstring>
 #include <string>
 
-namespace aiverse::platform::haptics::detail {
+namespace nemi::platform::haptics::detail {
 namespace {
 struct Pad { int fd = -1; int effect = -1; bool tried = false; };
 Pad g_pads[kMaxGamepadDevices];
@@ -92,4 +92,4 @@ const Backend& platformBackend() {
     static const Backend b{"evdev", devices, motors, nullptr, stop};
     return b;
 }
-} // namespace aiverse::platform::haptics::detail
+} // namespace nemi::platform::haptics::detail

@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 struct InstanceParameterDef {
     uint32_t slot=0;
@@ -105,4 +105,4 @@ inline bool migrateLiveInstanceParameters(const InstanceParameterTable& before,
     }
     migrated=next;return true;
 }
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

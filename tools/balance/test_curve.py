@@ -19,7 +19,7 @@ class Study(unittest.TestCase):
         valid = dict(scope, rows=[row], capturedAt=100000, schema=1)
         with tempfile.TemporaryDirectory() as root, patch("study.time.time",return_value=100000):
             path = Path(root) / "study.json"
-            with patch.dict(os.environ, AIVERSE_DIFFICULTY_REPORT=str(path)):
+            with patch.dict(os.environ, NEMI_DIFFICULTY_REPORT=str(path)):
                 path.write_text(json.dumps(valid))
                 self.assertEqual(study.server_snapshot(scope),([row],100000))
                 for bad in (dict(capturedAt=True),dict(capturedAt=100061),dict(capturedAt=13599),

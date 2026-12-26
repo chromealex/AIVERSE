@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 struct NereidEcsPresentationOptions {
     lib::nereid::WaterSurfaceMeshOptions mesh{};
     lib::nereid::WaterSurfaceStyle style{};
@@ -53,4 +53,4 @@ inline std::vector<NereidSceneSurface> snapshotNereidEcsWater(
               [](const auto& a,const auto& b){return a.id<b.id;});
     return result;
 }
-} // namespace aiverse::world
+} // namespace nemi::world

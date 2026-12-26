@@ -24,7 +24,7 @@ Changed file: `tests/ecs_nereid_native_pipeline_test.cpp` (eight disambiguators 
 ## Next action
 
 ```sh
-cd ~/Projects/AIVERSE
+cd ~/Projects/Nemi
 git fetch origin feature/nereid-water-core
 git switch feature/nereid-water-core
 git pull --ff-only origin feature/nereid-water-core

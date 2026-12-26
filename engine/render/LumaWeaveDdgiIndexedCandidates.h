@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveDdgiLightCandidates.h"
 #include "LumaWeaveDdgiLightGridLookup.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Each surfel gets a fixed-width tile of its local+global list.
 // Invalid cell coordinates fall back to the full light list.
 inline std::string ddgiIndexedCandidatesSource(bool metal){
@@ -12,7 +12,7 @@ inline std::string ddgiIndexedCandidatesSource(bool metal){
   if(at==std::string::npos)return {};
   lookup.insert(at,"layout(std430,binding=3) readonly buffer Cells {DdgiLightCell ddgiLightCells[];};\n");
  }
- return std::string(metal?"#include <metal_stdlib>\nusing namespace metal;\n":"#version 450\nlayout(local_size_x=64) in;\n")+ddgiGpuLightCandidateSource(metal)+lookup+(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?"#include <metal_stdlib>\nusing namespace metal;\n":"#version 450\nlayout(local_size_x=64) in;\n")+ddgiGpuLightCandidateSource(metal)+lookup+(metal?NEMI_MSL_SOURCE(R"S(
 struct Surface {float4 positionRadius,normal,albedo,direct,emissive;};
 struct U {uint4 tile,counts;float4 params;};
 kernel void indexedCandidates(device const Surface* surfaces [[buffer(0)]],device const DdgiLight* lights [[buffer(1)]],

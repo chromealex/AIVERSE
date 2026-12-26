@@ -2,8 +2,8 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Event.h>
 #include <RmlUi/Core/EventListener.h>
-#include <aiverselib/app/Screens.h>
-namespace aiverse::lib::app {
+#include <nemilib/app/Screens.h>
+namespace nemi::lib::app {
 // Root must outlive this binding. Destroy bindings before closing/reloading the document.
 // Retain one root per screen; replacing children does not invalidate the root listener.
 class RmlScreenBinding final : public Rml::EventListener {

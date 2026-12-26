@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Trusted host only. Each mount has a distinct owner, each owner is bound
 // to the actual native WebView identity, never an identity from JSON.
 // This does not isolate malicious code sharing a trusted JS realm.

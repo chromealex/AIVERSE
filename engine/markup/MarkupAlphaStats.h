@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 inline constexpr std::size_t MaxUiAlphaPixels=2304000;
 inline bool validUiAlphaSize(std::uint32_t w,std::uint32_t h) noexcept {
     return w&&h&&w<=MaxUiAlphaPixels/h;
@@ -58,4 +58,4 @@ inline std::optional<UiAlphaStats> inspectUiAlpha(std::uint32_t w,std::uint32_t 
     if(!s)return {};
     return UiAlphaStats{s->pixels,s->intermediate,s->saturated,s->sum,s->maxValue};
 }
-} // namespace aiverse::markup
+} // namespace nemi::markup

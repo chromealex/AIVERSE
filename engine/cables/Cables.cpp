@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-namespace aiverse::cables {
+namespace nemi::cables {
 namespace {
 using namespace render;
 constexpr float pi = 3.14159265358979323846f;
@@ -87,4 +87,4 @@ Mesh build(const Options &o, const std::atomic<bool> *cancel) {
     }
     return m;
 }
-} // namespace aiverse::cables
+} // namespace nemi::cables

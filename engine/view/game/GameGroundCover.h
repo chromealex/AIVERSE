@@ -24,7 +24,7 @@
 #include "../../render/NativePresentationRetirement.h"
 #include "../../render/Renderer3D.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameGroundCover {
 public:
@@ -86,4 +86,4 @@ private:
     render::NativePresentationRetirement retirement_;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

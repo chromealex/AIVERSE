@@ -3,7 +3,7 @@
 #include "engine/render/AnimationLod.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse::cloth;
+using namespace nemi::cloth;
 void check(bool b,const char* message){if(!b)throw std::runtime_error(message);}
 void equal(const Cloth& a,const Cloth& b){for(size_t i=0;i<a.positions().size();++i){auto p=a.positions()[i],q=b.positions()[i];check(p.x==q.x&&p.y==q.y&&p.z==q.z,"scheduled solve differs from manual dt");}}
 int main(){try{
@@ -45,7 +45,7 @@ int main(){try{
     lod.step(identical,batch,{},env,{},hints);check(std::abs(lod.timeSteps()[0]-1.f/60)<1e-7,"hidden time caught up");
     hints[0].visible=false;lod.setEnabled(false);lod.step(identical,batch,{},env,{},hints);
     check(lod.timeSteps()[0]>0,"manual override did not disable auto LOD");lod.setEnabled(true);
-    using namespace aiverse::render;
+    using namespace nemi::render;
     auto projection=mat4::ortho(-10,10,-10,10,.1f,2000,false);
     auto near=projectedAnimationLod(projection,{0,0,-10},{0,1,-10});
     auto far=projectedAnimationLod(projection,{0,0,-1000},{0,1,-1000});

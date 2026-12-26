@@ -3,7 +3,7 @@
 #include <iostream>
 #include <limits>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 
 static void check(bool result) {
     if (!result) {

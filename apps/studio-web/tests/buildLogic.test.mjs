@@ -18,8 +18,8 @@ test('bytes', () => {
   assert.equal(formatBytes(5 * 1024 * 1024), '5.0 MB');
   assert.equal(formatBytes('x'), '0 B');
 });
-test('steps, errors and missing toolchains from the aiversebuild log', () => {
-  const log = '$ aiversebuild --target web\n\n==> Пак контента\n    ok\n\n==> Сборка web\nОШИБКА: для сборки web не хватает: Emscripten.\nAIVERSE_MISSING_TOOLCHAIN web: emsdk, cmake\n\n=== FAILED ===\n';
+test('steps, errors and missing toolchains from the nemibuild log', () => {
+  const log = '$ nemibuild --target web\n\n==> Пак контента\n    ok\n\n==> Сборка web\nОШИБКА: для сборки web не хватает: Emscripten.\nNEMI_MISSING_TOOLCHAIN web: emsdk, cmake\n\n=== FAILED ===\n';
   assert.deepEqual(buildSteps(log), ['Пак контента', 'Сборка web']);
   assert.deepEqual(missingToolchain(log), { target: 'web', ids: ['emsdk', 'cmake'] });
   assert.deepEqual(buildErrors(log), ['ОШИБКА: для сборки web не хватает: Emscripten.']);

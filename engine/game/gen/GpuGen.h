@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::gen {
+namespace nemi::gen {
 
 enum class GpuGenNoiseKind : uint32_t { Value2 = 0, Gradient2 = 1, Gradient3 = 2, Fbm2 = 3, Fbm3 = 4 };
 
@@ -307,4 +307,4 @@ public:
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
 };
 
-} // namespace aiverse::gen
+} // namespace nemi::gen

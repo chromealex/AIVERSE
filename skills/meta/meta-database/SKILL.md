@@ -1,6 +1,6 @@
 ---
 name: meta-database
-description: Set up or migrate server-only AIVERSE meta storage using the SQLite reference schema or an atomic CAS provider; keep DB state and session hashes off clients.
+description: Set up or migrate server-only Nemi meta storage using the SQLite reference schema or an atomic CAS provider; keep DB state and session hashes off clients.
 ---
 
 - Reference schema: `tools/meta/db/001_initial.sql`; migration owner: `tools/meta/server.py`.

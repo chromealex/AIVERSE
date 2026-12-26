@@ -6,22 +6,22 @@
 #endif
 #include <vulkan/vulkan_core.h>
 
-#define AIVERSE_VK_GLOBAL_FUNCS(X) \
+#define NEMI_VK_GLOBAL_FUNCS(X) \
     X(vkCreateInstance) X(vkEnumerateInstanceExtensionProperties) X(vkEnumerateInstanceLayerProperties) \
     X(vkEnumerateInstanceVersion)
 
-#define AIVERSE_VK_INSTANCE_FUNCS(X) \
+#define NEMI_VK_INSTANCE_FUNCS(X) \
     X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceFeatures) \
     X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceMemoryProperties) \
     X(vkGetPhysicalDeviceFormatProperties) X(vkGetPhysicalDeviceImageFormatProperties) \
     X(vkEnumerateDeviceExtensionProperties) X(vkCreateDevice) \
     X(vkGetDeviceProcAddr)
 
-#define AIVERSE_VK_SURFACE_FUNCS(X) \
+#define NEMI_VK_SURFACE_FUNCS(X) \
     X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) \
     X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR)
 
-#define AIVERSE_VK_DEVICE_FUNCS(X) \
+#define NEMI_VK_DEVICE_FUNCS(X) \
     X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkQueueSubmit) X(vkQueueWaitIdle) \
     X(vkAllocateMemory) X(vkFreeMemory) X(vkMapMemory) X(vkUnmapMemory) \
     X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) \
@@ -42,27 +42,27 @@
     X(vkCmdClearDepthStencilImage) X(vkCreateQueryPool) X(vkDestroyQueryPool) X(vkCmdResetQueryPool) \
     X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults)
 
-#define AIVERSE_VK_SWAPCHAIN_FUNCS(X) \
+#define NEMI_VK_SWAPCHAIN_FUNCS(X) \
     X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) \
     X(vkQueuePresentKHR)
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 
 // Zeroed create-info struct with its sType (brace init with one member trips -Wmissing-field-initializers).
 template <class T> T vkStruct(VkStructureType type) { T v{}; v.sType = type; return v; }
 
-#define AIVERSE_VK_DECLARE(name) extern PFN_##name name;
+#define NEMI_VK_DECLARE(name) extern PFN_##name name;
 extern PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr;
-AIVERSE_VK_GLOBAL_FUNCS(AIVERSE_VK_DECLARE)
-AIVERSE_VK_INSTANCE_FUNCS(AIVERSE_VK_DECLARE)
-AIVERSE_VK_SURFACE_FUNCS(AIVERSE_VK_DECLARE)
-AIVERSE_VK_DEVICE_FUNCS(AIVERSE_VK_DECLARE)
-AIVERSE_VK_SWAPCHAIN_FUNCS(AIVERSE_VK_DECLARE)
-#undef AIVERSE_VK_DECLARE
+NEMI_VK_GLOBAL_FUNCS(NEMI_VK_DECLARE)
+NEMI_VK_INSTANCE_FUNCS(NEMI_VK_DECLARE)
+NEMI_VK_SURFACE_FUNCS(NEMI_VK_DECLARE)
+NEMI_VK_DEVICE_FUNCS(NEMI_VK_DECLARE)
+NEMI_VK_SWAPCHAIN_FUNCS(NEMI_VK_DECLARE)
+#undef NEMI_VK_DECLARE
 
 // Opens the system loader (libvulkan.so.1 / vulkan-1.dll / libvulkan.so) once; false when absent.
 bool loadLoader();
 bool loadInstanceFunctions(VkInstance instance);
 bool loadDeviceFunctions(VkInstance instance, VkDevice device);   // see VkApi.cpp: several devices per process
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

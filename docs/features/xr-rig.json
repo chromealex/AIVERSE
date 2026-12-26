@@ -42,7 +42,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "XR skill aiverse-xr comes with stage X10.",
+      "note": "XR skill nemi-xr comes with stage X10.",
       "evidence": []
     },
     "mcp": {
@@ -134,7 +134,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input"
+      "nemi-input"
     ],
     "mcp_tools": [],
     "studio_panels": [],

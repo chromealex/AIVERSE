@@ -1,4 +1,4 @@
-# AIVERSE mandatory release-site rules
+# Nemi mandatory release-site rules
 
 Extracted verbatim from the previous root AGENTS.md; original section numbering and repository-root-relative paths remain intentional. Follow cross-references via the root routing table. These rules are binding, not optional guidance.
 
@@ -12,7 +12,7 @@ Extracted verbatim from the previous root AGENTS.md; original section numbering 
 - **The next release is 5.2.0.**
   `next.version` in `docs/devlog/releases.json` is `5.2.0`. A flagship system that reaches
   `main` gets `"release": "5.2.0"` in `docs/devlog/systems.json` (site: «появится в 5.2.0»).
-- Do not bump `project(AIVERSE VERSION ...)` in `CMakeLists.txt` and do not tag or publish
+- Do not bump `project(NEMI VERSION ...)` in `CMakeLists.txt` and do not tag or publish
   builds yourself: the integrator (MAIN agent) does it at release time (§8). Write in your
   handoff what of your work should be mentioned in the assigned version’s release notes, including breaking changes
   (save/format changes, renamed paths or APIs).
@@ -27,10 +27,10 @@ Extracted verbatim from the previous root AGENTS.md; original section numbering 
   `devblog-<system>.html` собирается из всех её записей, новые сверху. Агент в той же ветке
   добавляет `docs/devlog/entries/<date>-<system>-<slug>.json` и реальные кадры движка в
   `docs/devlog/media/<id>/`. Порядок и формат: навык
-  [skills/workflow/aiverse-devlog/SKILL.md](skills/workflow/aiverse-devlog/SKILL.md),
+  [skills/workflow/nemi-devlog/SKILL.md](skills/workflow/nemi-devlog/SKILL.md),
   описание формата — [docs/devlog/README.md](docs/devlog/README.md).
 - **Как выложить на сайт и что обновить** (указание пользователя 2026-11-22): навык
-  [skills/workflow/aiverse-site-publish/SKILL.md](skills/workflow/aiverse-site-publish/SKILL.md).
+  [skills/workflow/nemi-site-publish/SKILL.md](skills/workflow/nemi-site-publish/SKILL.md).
   С 2026-12-12 сайт публикует workflow `Site` при каждом пуше в `main` (`build.py publish`: проверка,
   сборка, один коммит в `gh-pages`); интегратор проверяет, что запуск прошёл, и при сбое запускает
   `publish` сам на чистом `origin/main`. Изменение системы затрагивает не только дневник: карточку на главной, страницу
@@ -144,7 +144,7 @@ Extracted verbatim from the previous root AGENTS.md; original section numbering 
   Демо — отдельный маленький проект `demos/<id>/` (только нужный контент, без чужих ассетов;
   загрузка как можно меньше, ориентир до 30 МБ), сборка `--target web`, ссылка на демо в записи
   дневника и на странице системы. Как собрать, проверить и опубликовать — навык
-  `skills/workflow/aiverse-site-demo` (его делает отдельный этап инфраструктуры демо; пока навыка
+  `skills/workflow/nemi-site-demo` (его делает отдельный этап инфраструктуры демо; пока навыка
   нет — собрать демо-проект и web-билд, проверить в браузере и описать в handoff, MAIN опубликует).
   **Картинку демо рисует только рендер движка, и демо — трёхмерная сцена (указания пользователя
   2026-12-23).** `render::Renderer3D` из web-сборки движка, а не свой WebGL/Canvas-код страницы и не
@@ -157,7 +157,7 @@ Extracted verbatim from the previous root AGENTS.md; original section numbering 
 ## 8. Published builds (`builds` branch)
 
 Ready-to-run editor packages for Windows, macOS and Linux live on the orphan branch **`builds`** on GitHub
-(never on `main`): `<platform>/AIVERSE-<version>-<commit>-<platform>.zip` + a README index. Each zip is
+(never on `main`): `<platform>/Nemi-<version>-<commit>-<platform>.zip` + a README index. Each zip is
 the engine sources at that commit plus `bin/` with the editor and tools; they find the engine next to
 themselves (`engine/platform/EngineDir.h`), so the unpacked folder runs anywhere.
 
@@ -167,45 +167,45 @@ themselves (`engine/platform/EngineDir.h`), so the unpacked folder runs anywhere
 1. Windows — build the HTML5 frontend in `apps/studio-web` with `npm install --no-audit --no-fund`
    and `npm run build`. From the repository root, configure the Windows x64 build with the Visual
    Studio 2022 generator used by the staged Studio launch check:
-   `cmake -S . -B build/.temp/windows -G "Visual Studio 17 2022" -A x64 -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_PORTABLE_PATHS=ON`.
+   `cmake -S . -B build/.temp/windows -G "Visual Studio 17 2022" -A x64 -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=ON -DNEMI_BUILD_TOOLS=ON -DNEMI_PORTABLE_PATHS=ON`.
    For the mingw-w64 cross-build on Linux or macOS, use the Ninja generator with
    `-DCMAKE_TOOLCHAIN_FILE=<mingw toolchain> -DCMAKE_BUILD_TYPE=Release` in place of the Visual Studio generator and architecture.
    Build the Release configuration:
-   `cmake --build build/.temp/windows --config Release --target aiverse_studio aiversemcp aiversebuild aiverse_headless aiverse_client assetpipe`.
-   The Windows package contains `AiverseStudio.exe`, `WebView2Loader.dll` and the built `studio-web` assets.
+   `cmake --build build/.temp/windows --config Release --target nemi_studio nemimcp nemibuild nemi_headless nemi_client assetpipe`.
+   The Windows package contains `NemiStudio.exe`, `WebView2Loader.dll` and the built `studio-web` assets.
 2. macOS — `tools/release/build_engine_mac.sh` (universal arm64 + x86_64 by default, `--arch arm64` for Apple
    Silicon only; build tree on `$BUILD_VOLUME`). It passes `CMAKE_OSX_ARCHITECTURES` explicitly: a cmake running
    under Rosetta otherwise configures an x86_64-only build (the 4.0.0 package), and `package_engine.py --platform
    macos` now refuses binaries without the arm64 slice (`--mac-arch universal|arm64`). The build uses
-   `-DAIVERSE_PORTABLE_PATHS=ON`.
+   `-DNEMI_PORTABLE_PATHS=ON`.
    Package builds always use that option: it keeps the source tree, build tree and home folder out of the
-   binaries (no baked `AIVERSE_SOURCE_DIR` / `AIVERSE_TEMPLATES_DIR`, `-ffile-prefix-map` / `/d1trimfile` for
+   binaries (no baked `NEMI_SOURCE_DIR` / `NEMI_TEMPLATES_DIR`, `-ffile-prefix-map` / `/d1trimfile` for
    `__FILE__`), and `package_engine.py` refuses a build without it or with any such path left in `bin/`.
 3. `python3 tools/release/package_engine.py --platform windows|macos --bin <build dir>` → `build/dist/*.zip`.
 4. `python3 tools/release/publish_builds.py <zips>` — replaces the branch with one commit holding the newest
    5 versions per platform (force-push), so the repository does not grow with every build.
-   It also writes `index.json` (platform, arch, url, size, sha256, aiversemcp path per zip) that other apps
+   It also writes `index.json` (platform, arch, url, size, sha256, nemimcp path per zip) that other apps
    download from: keep its fields backward compatible (README § Готовые сборки движка).
    A zip over 95 MB (GitHub refuses files over 100 MB in a branch) is not committed: pass `--release v<x.y.z>`,
    attach the zip to that GitHub release under the same name, and index.json points to the release asset.
    Linux is optional: `package_engine.py --platform linux --bin build/linux-release` (tools only is fine).
 
 **Tag release (4.1.0+).** Pushing a tag `v<x.y.z>` runs `.github/workflows/release.yml`: the engine for Windows
-(MSVC), macOS (universal, own Mac runner `aiverse-mac` when `AIVERSE_MAC_RUNNER=1`, else hosted macos-15) and Linux
+(MSVC), macOS (universal, own Mac runner `aiverse-mac` when `NEMI_MAC_RUNNER=1`, else hosted macos-15) and Linux
 (tools), plus the skirmish sample game for Android (APK + AAB), the iOS Simulator and the web. The tag must equal
-`project(AIVERSE VERSION)` (bump it first). `publish` creates the GitHub release with the English notes of the
+`project(NEMI VERSION)` (bump it first). `publish` creates the GitHub release with the English notes of the
 version's `releases.json` entry (write that entry before tagging, or the notes fall back to `next.summaryEn`;
 a release made by hand keeps its notes and only gets the files), uploads every file and republishes the `builds`
 branch with the engine zips (steps 3-4 above, `--release <tag>`). A failed platform is listed in the run summary and
 fails `publish` after the rest is uploaded: re-run the failed jobs. Before tagging, a manual run of the workflow on
 `main` (input `ref`, publish off) builds every package as a dry run. Sample games built on the own Mac use
-`aiversebuild --portable-paths` and are scanned with `tools/release/release_assets.py scan-paths`. The game
+`nemibuild --portable-paths` and are scanned with `tools/release/release_assets.py scan-paths`. The game
 release workflow for a game's own repository is `.github/workflows/game-release.yml` (manual here).
 
 When a version is tagged as a GitHub release, also add it to the top of `docs/devlog/releases.json`
 (website page `releases.html`, rules in the site section at the top of this file).
 
-The version is `project(AIVERSE VERSION x.y.z)` in CMakeLists.txt + the short commit hash; bump the
+The version is `project(NEMI VERSION x.y.z)` in CMakeLists.txt + the short commit hash; bump the
 version for releases worth naming. Only publish builds whose tests and template matches passed.
 Other agents don't publish; they say in their report that a republish is due.
 

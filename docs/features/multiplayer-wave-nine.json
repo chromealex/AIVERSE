@@ -16,7 +16,7 @@
     "engine/net/online/Online.h",
     "engine/net/online/OnlineLua.cpp",
     "engine/net/online/OnlineLua.h",
-    "skills/network/aiverse-online-backend/SKILL.md",
+    "skills/network/nemi-online-backend/SKILL.md",
     "tests/online/online_backend_test.py",
     "tests/online/online_client_tests.cpp",
     "tests/online_mcp.py",
@@ -55,7 +55,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-online-backend covers publishing and discovery.",
+      "note": "nemi-online-backend covers publishing and discovery.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nine.md",
         "docs/evidence/multiplayer-wave-nine-c6a5a4fe0d.json"
@@ -175,7 +175,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-online-backend"
+      "nemi-online-backend"
     ],
     "mcp_tools": [
       "online_server_config_get",

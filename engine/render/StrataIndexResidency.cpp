@@ -6,7 +6,7 @@
 #include <numeric>
 #include <utility>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 bool fail(std::string* error, const char* why) {
     if (error) *error = why;
@@ -387,4 +387,4 @@ void IndexResidency::shutdown(gfx::Device& device) {
     parent_.clear();
     stats_ = {};
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

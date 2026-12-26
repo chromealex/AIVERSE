@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct WalkBar {
     struct Button {
         std::string label;

@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 struct BuildingApertureTextureGuids {
     std::string baseColor;
@@ -98,4 +98,4 @@ public:
     }
 };
 
-} // namespace aiverse::building
+} // namespace nemi::building

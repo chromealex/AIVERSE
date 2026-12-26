@@ -1,7 +1,7 @@
 #include <tuple>
 #include "StudioPortraitSequence.h"
 #include "engine/bake/CapturedBake.h"
-// macOS-only native preview: AIVERSE gfx::Device + Renderer3D over a CAMetalLayer.
+// macOS-only native preview: Nemi gfx::Device + Renderer3D over a CAMetalLayer.
 // No ImGui, no CPU texture readback, no dependency on UI component hierarchy.
 #pragma once
 #include "apps/studio-native/StudioHierarchyFrame.h"
@@ -62,9 +62,9 @@
 #include "apps/studio-native/StudioSpectraPreview.h"
 #include "apps/studio-native/StudioSpectraSources.h"
 
-namespace aiverse::editor { class Workspace; class TextureGraphGpuPreview; }
-namespace aiverse::world { struct NaturePresentationFrame; }
-namespace aiverse::studio {
+namespace nemi::editor { class Workspace; class TextureGraphGpuPreview; }
+namespace nemi::world { struct NaturePresentationFrame; }
+namespace nemi::studio {
 class StudioScene final {
 public:
     // The host makes the device for its native surface (Metal: CAMetalLayer; Vulkan: an HWND).
@@ -591,8 +591,8 @@ public:
         weatherDay_=day;weatherSeconds_=seconds;
     }
     void setContinuousRedraw(bool on) { continuousRedraw_ = on; }
-    // Automation (AIVERSE_STUDIO_WIND_SHOTS): frame a point of interest.
-    // Automation (AIVERSE_STUDIO_SKY_SHOTS): the engine's PhysicalSky with a given sun, for the splash art.
+    // Automation (NEMI_STUDIO_WIND_SHOTS): frame a point of interest.
+    // Automation (NEMI_STUDIO_SKY_SHOTS): the engine's PhysicalSky with a given sun, for the splash art.
     struct SkyShot { float elevationDeg = 8, azimuthDeg = 250, coverage = .5f; render::float3 sunColor{1.f, .85f, .66f}; };
     void setSkyShot(std::optional<SkyShot> shot) { skyShot_ = shot; }
     void setShotCamera(float tx, float ty, float tz, float distance, float yaw, float pitch) {

@@ -6,7 +6,7 @@
 ## Exact reproduced external diagnostic (Mac Studio user log)
 
 The user ran a full build under
-`~/Projects/AIVERSE-terraweave-qa-fix/build/terraweave-final-qa`
+`~/Projects/Nemi-terraweave-qa-fix/build/terraweave-final-qa`
 and reported the first build blocker:
 
 ```text
@@ -27,11 +27,11 @@ assert(p.material == layer);
 
 The compile error originates from a **new test** that unconditionally
 included the optional Box3D physics adapter while linking only
-`aiverse_models`, `aiverse_world`, `aiverse_zstd_dec`.
+`nemi_models`, `nemi_world`, `nemi_zstd_dec`.
 Top-level CMake declares
-`option(AIVERSE_ENABLE_PHYSICS "... Box3D ..." OFF)`. Only when enabled,
+`option(NEMI_ENABLE_PHYSICS "... Box3D ..." OFF)`. Only when enabled,
 `engine/physics/CMakeLists.txt` adds vendored `third_party/box3d`
-and exports `AIVERSE::physics` with a PUBLIC link to `box3d::box3d`.
+and exports `NEMI::physics` with a PUBLIC link to `box3d::box3d`.
 That target is the owner of public `<box3d/...>` includes.
 The engine physics module and Box3D library were **not** defective
 based on this evidence; the smoke-test CMake/header boundary was.
@@ -41,17 +41,17 @@ based on this evidence; the smoke-test CMake/header boundary was.
 1. `c6d9d5d77869f82a220614ba395c31888db4f6b5` —
    `tests/terraweave_native_micro_compile_test.cpp` now imports
    `examples/world/terraweave_native/PhysicsIntegration.h`
-   only with `AIVERSE_TERRAWEAVE_SMOKE_WITH_PHYSICS` defined.
+   only with `NEMI_TERRAWEAVE_SMOKE_WITH_PHYSICS` defined.
    The base test still compiles the native ECS, NEREID, Stage70 micro
    nutrient and optional PHYSIS weather bridge headers, but does not
    require Box3D in normal engine builds with physics OFF.
 2. `e061226d7e1687c1eeee16cdfc5737c305f4fdff` —
    `CMakeLists.txt` retains the base
-   `aiverse_terraweave_native_micro_compile_test` and registers
-   a separate `aiverse_terraweave_native_micro_physics_compile_test`
-   **only when `TARGET aiverse_physics` exists**.
-   The latter defines `AIVERSE_TERRAWEAVE_SMOKE_WITH_PHYSICS=1`
-   and links `AIVERSE::physics`, receiving the correct vendored
+   `nemi_terraweave_native_micro_compile_test` and registers
+   a separate `nemi_terraweave_native_micro_physics_compile_test`
+   **only when `TARGET nemi_physics` exists**.
+   The latter defines `NEMI_TERRAWEAVE_SMOKE_WITH_PHYSICS=1`
+   and links `NEMI::physics`, receiving the correct vendored
    Box3D include paths and linked implementation through its PUBLIC
    CMake dependencies. Its CTest name is
    `terraweave_native_micro_physics_compile`.
@@ -63,7 +63,7 @@ based on this evidence; the smoke-test CMake/header boundary was.
    `-Wsign-compare` warning without changing expected behavior.
 4. `fbab34116618ac88c3a90c12c90a6cc598f2bfc1` —
    `.github/workflows/terraweave-full-qa.yml`: enable
-   `AIVERSE_ENABLE_PHYSICS=ON` and disable the optional
+   `NEMI_ENABLE_PHYSICS=ON` and disable the optional
    interactive physics demo for the full Linux/macOS CI build.
    It now compiles/runs both the base and the physics-enabled smoke
    as part of the complete CTest inventory.
@@ -74,7 +74,7 @@ based on this evidence; the smoke-test CMake/header boundary was.
 
 - Inspected the exact CMake option and
   `engine/physics/CMakeLists.txt`: target
-  `AIVERSE::physics` transitively links `box3d::box3d`.
+  `NEMI::physics` transitively links `box3d::box3d`.
 - Inspected `engine/physics/Scene.h`: it directly includes
   `<box3d/box3d.h>`, explaining the compiler diagnostic.
 - Inspected the vendored `third_party/box3d` directory:
@@ -97,22 +97,22 @@ based on this evidence; the smoke-test CMake/header boundary was.
 Use the existing isolated QA worktree named in the user's error:
 
 ```bash
-cd ~/Projects/AIVERSE-terraweave-qa-fix
+cd ~/Projects/Nemi-terraweave-qa-fix
 git status --short
 git fetch origin feature/terraweave
 # If detached QA worktree, explicitly update to newest remote head:
 git switch --detach origin/feature/terraweave
 
 cmake -S . -B build/terraweave-final-qa \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_ENABLE_PHYSICS=ON \
-  -DAIVERSE_BUILD_PHYSICS_DEMO=OFF
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_ENABLE_PHYSICS=ON \
+  -DNEMI_BUILD_PHYSICS_DEMO=OFF
 
 # Fast isolated first error and with Box3D public dependency:
 cmake --build build/terraweave-final-qa --parallel 4 \
-  --target aiverse_terraweave_native_micro_compile_test \
-           aiverse_terraweave_native_micro_physics_compile_test \
-           aiverse_terraweave_model_test
+  --target nemi_terraweave_native_micro_compile_test \
+           nemi_terraweave_native_micro_physics_compile_test \
+           nemi_terraweave_model_test
 
 ctest --test-dir build/terraweave-final-qa --output-on-failure \
   -R '^(terraweave_native_micro_compile|terraweave_native_micro_physics_compile|terraweave_model)$'
@@ -129,15 +129,15 @@ ctest --test-dir build/terraweave-final-qa --output-on-failure --parallel 2 \
 isolated worktree. If `git status --short` shows uncommitted user/agent
 changes, do NOT switch or overwrite; create a fresh clean worktree at
 the fetched remote SHA instead. An existing unrelated
-`AIVERSE-static-scene` checkout must not be changed.
+`Nemi-static-scene` checkout must not be changed.
 
 Alternatively, to verify the **physics-off** header dependency:
 
 ```bash
 cmake -S . -B build/terraweave-no-physics \
-  -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_ENABLE_PHYSICS=OFF
+  -DNEMI_BUILD_TESTS=ON -DNEMI_ENABLE_PHYSICS=OFF
 cmake --build build/terraweave-no-physics --parallel 4 \
-  --target aiverse_terraweave_native_micro_compile_test
+  --target nemi_terraweave_native_micro_compile_test
 ctest --test-dir build/terraweave-no-physics --output-on-failure \
   -R '^terraweave_native_micro_compile$'
 ```

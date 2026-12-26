@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::game::view_adapter {
+namespace nemi::game::view_adapter {
 
 enum class ModelSourceKind : uint8_t {
     Model=1, Texture=2, AnimationGraph=4, MaterialLibrary=8
@@ -203,4 +203,4 @@ private:
     std::set<size_t> libraryUsers_;
 };
 
-} // namespace aiverse::game::view_adapter
+} // namespace nemi::game::view_adapter

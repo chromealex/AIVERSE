@@ -5,7 +5,7 @@
 #include <cctype>
 #include <cstdlib>
 
-namespace aiverse::net {
+namespace nemi::net {
 
 bool parseUrl(const std::string& url, UrlParts& out) {
     const size_t p = url.find("://");
@@ -234,5 +234,5 @@ void HttpClient::update(uint64_t now) {
     for (auto& [cb, r] : finished) if (cb) cb(std::move(r));
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net
 #endif

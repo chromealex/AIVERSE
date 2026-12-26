@@ -6,7 +6,7 @@
 #include <tuple>
 #include <vector>
 
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 
 // Area-of-interest (network relevance) for N-D integer positions (SPATIUM
 // stage 42). Each update rebuilds a SortedCellGrid snapshot of entities,
@@ -97,4 +97,4 @@ public:
     const std::vector<Event>& events()const noexcept{return events_;}
 };
 
-} // namespace aiverse::lib::algorithms
+} // namespace nemi::lib::algorithms

@@ -11,7 +11,7 @@ SpectraFX владеет **мировыми визуальными эффект�
 Канонические исходники теперь `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `PrismaShaders.h`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` и `apps/editor/windows/PrismaWindow.cpp`. Устаревшие заголовки PostFx перенаправляют на PRISMA, устаревшие .cpp не содержат реализации. Стабильные JSON `postfx`, MCP `postfx_*` и editor saved id `postfx` **не переименовывать**: это внешние форматы, а не владельцы кода.
 
 ## Текущее устройство
-- Основной C++ API: `#include "engine/render/Prisma.h"`; класс `aiverse::render::Prisma`.
+- Основной C++ API: `#include "engine/render/Prisma.h"`; класс `nemi::render::Prisma`.
 - Совместимость: `PostFx` и `PostFxData` — исходные alias/forwarding includes; основная компиляция через `Prisma.cpp` и `PrismaData.cpp`. Старые `postfx_*` MCP имена сохранены.
 - `Renderer3D` запрашивает `PostProcess::scenePass` и вызывает `resolve()`; `ScreenLighting` при HDR/High выполняет экранное освещение и TAA до финального resolve.
 - Параметры: `game.json` / карта, `postfx` с объединением по типу эффекта; панель редактора и MCP-операции уже реализованы.
@@ -23,7 +23,7 @@ SpectraFX владеет **мировыми визуальными эффект�
 
 **Важно:** это пока только граф зависимостей + lifetime planner, не GPU-executor. Реальный `Prisma::resolve()` пока исполняет текущий фиксированный pipeline. Нельзя заявлять, что RenderGraph уже управляет рендерингом; следующий этап — RHI-resource pool и execution callbacks с реальными pass bindings. Неправильные зависимости намеренно отклоняются, а не исправляются неявным shader blit.
 
-Тестовый код: `tests/render/prisma_graph.cpp`, CTest `prisma_graph`, при `AIVERSE_BUILD_TESTS=ON` включён в стандартную CMake ALL сборку и `./run-tests.sh`. Нативный запуск тестов ещё требуется.
+Тестовый код: `tests/render/prisma_graph.cpp`, CTest `prisma_graph`, при `NEMI_BUILD_TESTS=ON` включён в стандартную CMake ALL сборку и `./run-tests.sh`. Нативный запуск тестов ещё требуется.
 
 ## Целевые интерфейсы
 1. GPU-free `PrismaProfile`, `PrismaVolume`, `PrismaVolumeStack` и разрешение параметров по положению камеры.
@@ -182,7 +182,7 @@ compute encoder. `optionalDepth` должен совпадать по разме
 
 Первая производственная точка вызова `PrismaRhiExecutor` — **opt-in**
 SDR FXAA-препроход в `Prisma::resolve()`. Установите
-`AIVERSE_PRISMA_GRAPH_FXAA=1`, чтобы создать граф из двух внешних ресурсов
+`NEMI_PRISMA_GRAPH_FXAA=1`, чтобы создать граф из двух внешних ресурсов
 (`scene-fxaa` -> `fxaa-output`) и выполнить существующий FXAA pipeline,
 с теми же uniform и привязками текстур, за один raster-проход RHI.
 
@@ -215,7 +215,7 @@ JSON-схемы, переключателя в редакторе или изм�
 перезаписывают цель, но экспериментальные точки вызова FXAA и Bloom используют поведение
 по умолчанию, совместимое с устаревшим путём. Это устраняет известный риск расхождения Stage 14.
 
-`AIVERSE_PRISMA_GRAPH_BLOOM_PREFILTER=1` переводит в `PrismaRhiExecutor`
+`NEMI_PRISMA_GRAPH_BLOOM_PREFILTER=1` переводит в `PrismaRhiExecutor`
 только **первый raster-проход Bloom Prefilter**. Он использует существующий
 шейдерный pipeline `kPrefilter`, uniform-блок и одну исходную текстуру;
 входной/выходной ресурсы — цели `Sized` с внешним управлением (вход в полном разрешении,
@@ -225,7 +225,7 @@ JSON-схемы, переключателя в редакторе или изм�
 
 Остальная цепочка downsample/upsample Bloom остаётся исходным прямым
 рендерером; эксперимент с FXAA по-прежнему использует свой независимый
-флаг `AIVERSE_PRISMA_GRAPH_FXAA=1`. Путь по умолчанию не изменился, и любая
+флаг `NEMI_PRISMA_GRAPH_FXAA=1`. Путь по умолчанию не изменился, и любая
 ошибка предварительной проверки/выделения приводит к fallback на `Prisma::draw`. Экспериментальный
 raster callback возвращает true после отправленной отрисовки; ошибку **после** отправки на
 GPU откатить нельзя. Совпадение полного кадра не установлено.
@@ -238,7 +238,7 @@ GPU откатить нельзя. Совпадение полного кадр�
 
 ## Stage 16 — opt-in полный RenderGraph Bloom down/up
 
-`AIVERSE_PRISMA_GRAPH_BLOOM_CHAIN=1` включает экспериментальный полный граф Bloom
+`NEMI_PRISMA_GRAPH_BLOOM_CHAIN=1` включает экспериментальный полный граф Bloom
 **Prefilter → Downsample → Upsample** внутри `Prisma::resolve()`.
 По умолчанию флаг выключен. Граф объявляет один внешний вход Scene и
 внешние down/up цели для каждого уровня, хранящиеся в существующем кэше текстур
@@ -265,7 +265,7 @@ RHI executor теперь принимает необязательный пос
 графа не проходит. При любой неожиданной ошибке **после** отправки прохода на GPU
 граф не воспроизводится повторно (частичная отрисовка не должна отправляться дважды).
 На этом этапе не был перенесён ни один эффект, кроме Bloom. Если установлены и
-`AIVERSE_PRISMA_GRAPH_BLOOM_CHAIN`, и флаг Stage 15 только для prefilter,
+`NEMI_PRISMA_GRAPH_BLOOM_CHAIN`, и флаг Stage 15 только для prefilter,
 при успехе приоритет имеет флаг полной цепочки.
 
 Новые GPU-free тесты графа проверяют 1/2/4 уровня downsample для SDR/HDR,
@@ -288,7 +288,7 @@ mip-целей до выполнения проходов. Эти исходни
 Основной кэш viewport `Prisma::Sized` теперь владеет
 `PrismaBloomGraphCache`, так что у Scene/Game view раздельные раскладки
 графа и нет общей между view history. Opt-in путь Stage 16
-`AIVERSE_PRISMA_GRAPH_BLOOM_CHAIN=1` использует кэшированный неизменяемый граф
+`NEMI_PRISMA_GRAPH_BLOOM_CHAIN=1` использует кэшированный неизменяемый граф
 и перестраивает только *привязки кадра*: threshold/knee/scatter,
 uniform шейдеров, handle исходной и выходной текстур и depth attachment
 для каждого mip. Существующий fallback и выключенное по умолчанию поведение
@@ -338,8 +338,8 @@ Bloom prefilter и полного графа Bloom. Он сохраняет со
 
 ## Stage 19 — opt-in выделение mip Bloom, принадлежащих графу
 
-При одновременных `AIVERSE_PRISMA_GRAPH_BLOOM_CHAIN=1` и
-`AIVERSE_PRISMA_GRAPH_BLOOM_POOL=1` полный RenderGraph Bloom
+При одновременных `NEMI_PRISMA_GRAPH_BLOOM_CHAIN=1` и
+`NEMI_PRISMA_GRAPH_BLOOM_POOL=1` полный RenderGraph Bloom
 теперь может выделять свои цели downsample/upsample через
 `PrismaGraphResourcePool` в постоянном RHI executor каждого viewport.
 Внешним остаётся только входной цвет Scene/FXAA. Граф объявляет каждый
@@ -374,7 +374,7 @@ GPU-текстуры одинакового формата/размера, ес�
 
 ## Stage 20 — opt-in граф для Tilt Shift
 
-`AIVERSE_PRISMA_GRAPH_TILT_SHIFT=1` направляет существующий трёхпроходный
+`NEMI_PRISMA_GRAPH_TILT_SHIFT=1` направляет существующий трёхпроходный
 Tilt Shift (downsample, горизонтальное гауссово размытие, вертикальное гауссово размытие)
 через `PrismaRhiExecutor`. Четыре логических SSA-ресурса описывают
 источник, первую цель A, цель B и финальную цель A. Две версии
@@ -390,7 +390,7 @@ Uniform каждого прохода и исходные pipeline сохран�
 
 ## Stage 21 — opt-in граф для Sun Shafts
 
-`AIVERSE_PRISMA_GRAPH_SUN_SHAFTS=1` включает двухпроходный граф для
+`NEMI_PRISMA_GRAPH_SUN_SHAFTS=1` включает двухпроходный граф для
 существующей prefilter-маски солнечного света и операции радиального рассеивания.
 Положение солнца, fallback по краю за пределами экрана, порог видимости, цвет,
 уровень качества, число сэмплов и uniform шейдеров не изменились. Три
@@ -414,7 +414,7 @@ Uniform каждого прохода и исходные pipeline сохран�
 По умолчанию эта запись требует качества постобработки High и отнесена к Heavy в
 модели оценки стоимости.
 
-Opt-in `AIVERSE_PRISMA_DOF=1` активирует один проход размытия по девяти соседям
+Opt-in `NEMI_PRISMA_DOF=1` активирует один проход размытия по девяти соседям
 в полном разрешении **до** SDR FXAA и Bloom; он читает
 цвет сцены и глубину render target через существующий путь полноэкранных
 программ GLSL/MSL и создаёт новую цветовую текстуру, которую последующие эффекты используют
@@ -451,7 +451,7 @@ pipeline. Без флага существующая обработка изоб
 
 `postfx.effects` теперь может содержать `{"type":"autoExposure"}`. Необязательная
 функция остаётся выключенной при рендеринге, если не установлен
-`AIVERSE_PRISMA_AUTO_EXPOSURE=1` **и** текущая сцена не
+`NEMI_PRISMA_AUTO_EXPOSURE=1` **и** текущая сцена не
 использует линейный HDR RGBA16F. На SDR/RGBA8 эффект не выполняет действий на GPU,
 поскольку обрезанные светлые участки нельзя восстановить замером.
 
@@ -557,7 +557,7 @@ log2 яркости (R) и сумму весов (G); каждый послед�
  "minMeterLogL":-8,"maxMeterLogL":6}
 ```
 
-Весь рендеринг остаётся opt-in через `AIVERSE_PRISMA_AUTO_EXPOSURE=1`,
+Весь рендеринг остаётся opt-in через `NEMI_PRISMA_AUTO_EXPOSURE=1`,
 только HDR уровня High. Существующая схема `postfx` расширена, а не мигрирована.
 CMake, CTest и реальная проверка Metal/GL **НЕ ЗАПУСКАЛИСЬ**, как и просили.
 
@@ -567,7 +567,7 @@ CMake, CTest и реальная проверка Metal/GL **НЕ ЗАПУСКА
 `postfx.effects` теперь принимает `motionBlur` через общий,
 не зависящий от жанра каталог PRISMA. Новый эффект по умолчанию имеет
 `minQuality: "high"` и включается в runtime через
-`AIVERSE_PRISMA_MOTION_BLUR=1`; дополнительно требуется HDR-сцена
+`NEMI_PRISMA_MOTION_BLUR=1`; дополнительно требуется HDR-сцена
 RGBA16F (знаковые RG-векторы движения невозможно представить в
 существующем пути RGBA8 без кодирования).
 
@@ -622,7 +622,7 @@ CTest и проверки на GPU остаются **НЕ ЗАПУЩЕННЫМ�
 ## Stage 26 — автоматические векторы движения жёстких объектов (экспериментально)
 
 Когда HDR `motionBlur` активен с
-`AIVERSE_PRISMA_MOTION_BLUR=1`, у Renderer3D теперь есть необязательный GPU-проход
+`NEMI_PRISMA_MOTION_BLUR=1`, у Renderer3D теперь есть необязательный GPU-проход
 наложения для **непрозрачных жёстких примитивов ModelDraw со стабильным
 `persistentId`**. Он выполняется между проходом сцены и
 `Prisma::resolve()`, вне любого открытого render pass, а затем передаёт
@@ -678,7 +678,7 @@ MotionBlur не активен.
 
 Необязательный путь HDR `motionBlur` теперь содержит два новых варианта
 рендеринга скоростей в `Renderer3D`, оба активны только при
-`AIVERSE_PRISMA_MOTION_BLUR=1`:
+`NEMI_PRISMA_MOTION_BLUR=1`:
 
 **Instancing скоростей жёстких объектов.** Геометрически эквивалентные видимые непрозрачные жёсткие
 экземпляры `ModelItem` группируются по указателю на исходную модель, первому индексу
@@ -773,7 +773,7 @@ History жёстких объектов теперь хранит идентич
 ```
 
 Все дополнительные пути остаются за уже существующими
-`AIVERSE_PRISMA_MOTION_BLUR=1` и проверками HDR/качества. Они используют
+`NEMI_PRISMA_MOTION_BLUR=1` и проверками HDR/качества. Они используют
 тот же мост текстуры скоростей с маской и не изменяют gameplay ECS или
 SpectraFX. Поза запечённых клипов и движение жёстких alpha-cutout объектов используют новые
 варианты GLSL/MSL; никакое тестирование конкретных backend пока не подтвердило
@@ -785,7 +785,7 @@ SpectraFX. Поза запечённых клипов и движение жёс
 
 Экспериментальный путь HDR motionBlur в PRISMA теперь имеет три дополнительные
 возможности только для представления, все за существующим runtime-флагом
-`AIVERSE_PRISMA_MOTION_BLUR=1` и настроенным качеством.
+`NEMI_PRISMA_MOTION_BLUR=1` и настроенным качеством.
 
 **Явный жизненный цикл камеры/view.** `Prisma::resetMotionHistory(viewId)`
 увеличивает монотонно растущую эпоху camera cut для каждого view, доступную через
@@ -931,7 +931,7 @@ crossfade с дизерингом: эти пиксели помечают себ
  "velocityDilation":1}
 ```
 
-Все добавления используют существующий opt-in флаг `AIVERSE_PRISMA_MOTION_BLUR=1`,
+Все добавления используют существующий opt-in флаг `NEMI_PRISMA_MOTION_BLUR=1`,
 HDR RGBA16F и соответствующий уровень качества. Callback реактивных масок —
 это расширение представления `Renderer3D`, независимое от владения
 FPS, RTS, водой или SpectraFX.
@@ -976,7 +976,7 @@ FPS, RTS, водой или SpectraFX.
   кадрами вида.
 
 Эти пути остаются **за** обычным эффектом `motionBlur`,
-`AIVERSE_PRISMA_MOTION_BLUR=1`, требуемым форматом HDR и порогом minQuality.
+`NEMI_PRISMA_MOTION_BLUR=1`, требуемым форматом HDR и порогом minQuality.
 Вода и частицы — жанронезависимые *производители* покрытия представления
 текущего кадра; PRISMA по-прежнему владеет полноэкранной
 постобработкой и не зависит от какого-либо конкретного модуля воды/FX.
@@ -1110,7 +1110,7 @@ completedGpuFence)` уничтожает только те дескриптор�
 собственные интеграции с учётом завершения на GPU.
 
 Все добавленные GPU-пути включаются по желанию через
-`AIVERSE_PRISMA_MOTION_BLUR=1`; ничего нового не включено по умолчанию.
+`NEMI_PRISMA_MOTION_BLUR=1`; ничего нового не включено по умолчанию.
 **NOT RUN:** нативная компиляция, CTest, компиляция шейдеров GLSL/MSL,
 изображения Metal/GL/Vulkan, замеры производительности GPU и CI.
 Исходники не подтверждены как готовые к продакшену.
@@ -1353,7 +1353,7 @@ Renderer3D. Ими **не** владеет PRISMA: новый владелец
 вычисленный по метаданным `knownPendingBytes`, порог и признак
 `overBudget`. Общий бюджет известных ожидающих ресурсов по умолчанию составляет
 **128 MiB** и настраивается через
-`AIVERSE_PRISMA_RETIRE_BUDGET_MB` (32..4096 MiB). Редактор
+`NEMI_PRISMA_RETIRE_BUDGET_MB` (32..4096 MiB). Редактор
 проверяет сумму *известных* ожидающих байт Viewport, PRISMA и
 Renderer3D на **границе перед рендерингом** в `Editor::frame`,
 до отправки любой новой отрисовки на GPU. Обычно он собирает уже
@@ -1736,7 +1736,7 @@ fence отправки GPU бэкенда или не наступит подт�
 узлов JSON (`itemsMut()`) вместо константного представления items; это
 исправление корректности типов на уровне исходников, ожидающее фактической компиляции.
 
-Независимая галерея `aiverse_modelview` имеет другой
+Независимая галерея `nemi_modelview` имеет другой
 жизненный цикл: её Portrait и рендереры обычно освобождаются при
 завершении всего просмотрщика, а не при горячей перезагрузке отдельной вкладки редактора.
 Её завершение теперь пытается выполнить `Device::waitForSubmittedGpuWork()`
@@ -1860,7 +1860,7 @@ smoke-тесты Metal/GL/Vulkan/WebGL, переключение вкладок/
 заголовки совместимости PostFx не изменились.
 
 Для активации хост должен использовать **HDR/High** и явно включить функцию через
-`AIVERSE_PRISMA_TEMPORAL=1` в дополнение к авторскому эффекту:
+`NEMI_PRISMA_TEMPORAL=1` в дополнение к авторскому эффекту:
 
 ```json
 {
@@ -1940,8 +1940,8 @@ RGBA16F на камеру; цель рендеринга пониженного 
 
 - `jitterPixels`: 0..0.5 (по умолчанию 0.5) задаёт максимальное субпиксельное
   смещение проекции. Смещение дополнительно требует
-  `AIVERSE_PRISMA_JITTER=1` и исходного
-  `AIVERSE_PRISMA_TEMPORAL=1`, HDR + качество High и авторского
+  `NEMI_PRISMA_JITTER=1` и исходного
+  `NEMI_PRISMA_TEMPORAL=1`, HDR + качество High и авторского
   включённого эффекта `temporalResolve`. Существующие игры не изменяются
   без обоих явных флагов окружения.
 - `historyConfidence`: 0..1 (по умолчанию 0.65) задаёт, насколько агрессивно
@@ -2018,8 +2018,8 @@ Stage 44 расширяет канонический opt-in путь `temporalRe
   сжатом HDR перед накоплением истории с весами по достоверности.
 
 Функция **выключена, пока явно не заданы все три флага**:
-`AIVERSE_PRISMA_TEMPORAL=1`, `AIVERSE_PRISMA_JITTER=1` и
-`AIVERSE_PRISMA_UPSCALE=1`. Кроме того, требуются включённый
+`NEMI_PRISMA_TEMPORAL=1`, `NEMI_PRISMA_JITTER=1` и
+`NEMI_PRISMA_UPSCALE=1`. Кроме того, требуются включённый
 `temporalResolve`, заданный в обычном каталоге `postfx` игры/карты, поддержка
 HDR, качество High, `historyWeight>0`, `jitterPixels>0` и `renderScale<1`.
 Существующие проекты и уровни качества low/medium/mobile по умолчанию
@@ -2106,9 +2106,9 @@ Metal/GL/GLES/Vulkan, сравнение скриншотов, память, к�
 (4..50ms, по умолчанию 16.6) и `minRenderScale` (0.5..1, по умолчанию 0.5).
 Заданный автором `renderScale` из Stage 44 остаётся *потолком качества*
 и не может быть превышен адаптивным контроллером. Чтобы включить функцию,
-задайте `AIVERSE_PRISMA_ADAPTIVE=1` **в дополнение** ко всем трём флагам
-Stage 44 (`AIVERSE_PRISMA_TEMPORAL=1`, `AIVERSE_PRISMA_JITTER=1`,
-`AIVERSE_PRISMA_UPSCALE=1`), выберите HDR/High и добавьте включённый эффект
+задайте `NEMI_PRISMA_ADAPTIVE=1` **в дополнение** ко всем трём флагам
+Stage 44 (`NEMI_PRISMA_TEMPORAL=1`, `NEMI_PRISMA_JITTER=1`,
+`NEMI_PRISMA_UPSCALE=1`), выберите HDR/High и добавьте включённый эффект
 `temporalResolve` с `adaptiveResolution:true`.
 
 `PrismaAdaptiveResolution` — жанронезависимая политика, работающая только на
@@ -2198,7 +2198,7 @@ Metal и Vulkan **не** заявляют измерений по viewport: API 
 возвращает false/пустой результат. `gpuFrameMs()` у Metal — длительность всего
 command buffer, и её всегда нужно обозначать именно так.
 
-Opt-in в редакторе: `AIVERSE_PRISMA_VIEWPORT_GPU_TIMING=1`. Для Scene/Game
+Opt-in в редакторе: `NEMI_PRISMA_VIEWPORT_GPU_TIMING=1`. Для Scene/Game
 редактор начинает scope измерения времени GPU непосредственно перед графическим
 `Renderer3D::render` и завершает его после `Renderer3D::resolvePrisma`
 и последнего прохода viewport. В этот интервал попадают отрисованные тени,
@@ -2226,7 +2226,7 @@ FPS CPU в миллисекунды GPU. Длительность scoped-инт�
 **Ограниченное давление известной памяти:** `temporalResolve` получает
 `maxPrismaMemoryMiB` (32..4096, по умолчанию 256 MiB) как opt-in порог
 давления для адаптивного разрешения. Только когда активны эффект
-`adaptiveResolution` из Stage 45 и `AIVERSE_PRISMA_ADAPTIVE=1`, политика
+`adaptiveResolution` из Stage 45 и `NEMI_PRISMA_ADAPTIVE=1`, политика
 сравнивает порог с
 `Prisma::memoryStats().liveKnownBytes +
 Prisma::retirementStats().knownPendingBytes`. Эти оценки учитывают общие
@@ -2304,7 +2304,7 @@ elapsed. Vulkan/GLES/WebGL scoped-таймеров не получили; `Devic
 fallback, и никогда не обозначается как измерение на viewport.
 
 Scene/Game редактора по-прежнему используют существующий opt-in
-`AIVERSE_PRISMA_VIEWPORT_GPU_TIMING=1` с ограниченными scope вокруг
+`NEMI_PRISMA_VIEWPORT_GPU_TIMING=1` с ограниченными scope вокруг
 рендеринга на GPU и postresolve Prisma; опрос редактора перед рендером
 читает только завершённые результаты scope. Это исключает работу GPU,
 отправленную вне scope (например, предшествующие загрузки текстур), и может
@@ -2636,7 +2636,7 @@ Stage 50 переносит эту проверку допуска сразу п
 только через существующую политику владения с GPU-fence; камера остаётся в
 нативном/полном разрешении и без jitter.
 
-Для `AIVERSE_PRISMA_JITTER=1` TAA в полном нативном разрешении теперь также
+Для `NEMI_PRISMA_JITTER=1` TAA в полном нативном разрешении теперь также
 заранее выделяет и проверяет две текстуры HDR-истории, нативные цвет/глубину
 сцены, скорости движения, внутреннюю и выходную scratch-глубину и свои
 fallback/composite пайплайны через существующий `preflightUpscale(w,h,w,h)`
@@ -3005,7 +3005,7 @@ readback HDR пикселей, backend stress/CI/benchmarks. <!-- internal:start
 ## Stage 56 — Depth of Field: фокус по расстоянию и защита силуэтов
 
 Экспериментальный `depthOfField` остаётся частью PRISMA и
-по-прежнему требует `AIVERSE_PRISMA_DOF=1` и подходящий quality tier.
+по-прежнему требует `NEMI_PRISMA_DOF=1` и подходящий quality tier.
 Старые карты/JSON автоматически используют **прежний режим**:
 `focusDepth` и `focusRange` в аппаратной глубине [0,1];
 `maxBlur` и `intensity` остаются без изменений. В shader этот
@@ -3086,7 +3086,7 @@ Metal/GL/GLES/WebGL/Vulkan GPU pixel/readback,
 ## Stage 57 — устойчивый HDR Auto Exposure и согласованный camera-cut reset
 
 `autoExposure` по-прежнему требует эффекта в postfx-профиле,
-эффективного HDR и переменной `AIVERSE_PRISMA_AUTO_EXPOSURE=1`.
+эффективного HDR и переменной `NEMI_PRISMA_AUTO_EXPOSURE=1`.
 Измерение яркости остаётся в линейном scene-referred HDR до
 тонмаппинга и UI, а его отдельная 1×1 ping-pong history принадлежит
 **стабильному `viewId`**, независимо от размеров Scene/Game viewport.
@@ -3196,7 +3196,7 @@ Exposure owner или обязательных параметров JSON.
 Для игр без новых ключей прежняя обработка остаётся
 функционально неизменной; оба режима выключены по умолчанию.
 Существующий эффект всё ещё требует HDR, соответствующий tier
-и `AIVERSE_PRISMA_AUTO_EXPOSURE=1`.
+и `NEMI_PRISMA_AUTO_EXPOSURE=1`.
 
 **Freeze:** при валидной истории `ExposureView.history[current]`
 предыдущая 1×1 GPU-текстура просто подключается к final
@@ -3305,7 +3305,7 @@ postfx effect; он не запускает второй HDR owner, GPU-исто
 у существующих проектов `manualExposure=false` и
 `meterBox=false` означают отсутствие изменений. Обычная
 автоматическая экспозиция всё так же требует
-`AIVERSE_PRISMA_AUTO_EXPOSURE=1`, а **явно включённый**
+`NEMI_PRISMA_AUTO_EXPOSURE=1`, а **явно включённый**
 manualExposure работает без этого флага (но требует
 authored `autoExposure`, enabled postFX, разрешённый tier
 и линейный HDR).
@@ -4038,7 +4038,7 @@ camera profile. В обычных исходниках
 Там перечислены реальные зарегистрированные
 в CMake тесты `prisma_graph`, `prisma_volume`,
 `shader_graph`, `hdr_policy`, общий
-`aiverse_tests` и opt-in HDR backend fixtures.
+`nemi_tests` и opt-in HDR backend fixtures.
 
 **Фактически выполнено:** GitHub source
 readback; 19/19 catalog/cost/runtime/
@@ -4068,15 +4068,15 @@ Stage 65 закрыл каталог только **по исходникам**.
 в PRISMA/Renderer3D/Editor/Client или вручную через
 `workflow_dispatch`. Linux (`ubuntu-24.04`)
 и macOS (`macos-15`) получают одинаковые требования:
-`AIVERSE_BUILD_TESTS=ON`, `AIVERSE_BUILD_HDR_TESTS=ON`,
-`AIVERSE_BUILD_EDITOR=ON`, CMake Release, полный
+`NEMI_BUILD_TESTS=ON`, `NEMI_BUILD_HDR_TESTS=ON`,
+`NEMI_BUILD_EDITOR=ON`, CMake Release, полный
 `cmake --build ... --parallel 4`, затем **один
 полный** `ctest --output-on-failure -j 4`.
 Linux runner устанавливает X11/EGL/GLES/Vulkan/Mesa/Xvfb
 заголовки для desktop renderer. После CTest
 workflow пытается запустить HDR fixture:
-Linux `aiverse_hdr_scene` через Xvfb (Mesa),
-macOS `aiverse_hdr_gl` с Cocoa/OpenGL context;
+Linux `nemi_hdr_scene` через Xvfb (Mesa),
+macOS `nemi_hdr_gl` с Cocoa/OpenGL context;
 запуск ограничен 240 секундами и логируется,
 отсутствие бинарника явно обозначается как
 `GPU SMOKE NOT RUN`, а не `PASS`.
@@ -4198,7 +4198,7 @@ focusRangeMeters, maxBlur})` заменяет метрическую плоск�
 `occlusionToleranceMeters` эффекта. `enabled=false` выключает расфокусировку для этого вида.
 Значения при поступлении ограничиваются границами каталога; `clearViewDepthOfField` и
 `retireView` удаляют переопределение. По-прежнему требуются авторский эффект и
-`AIVERSE_PRISMA_DOF=1`; в профиль ничего неявно не добавляется.
+`NEMI_PRISMA_DOF=1`; в профиль ничего неявно не добавляется.
 
 LENS управляет им из `CameraLensComponent::driveDepthOfField` через
 `CameraPostFxPool`: интервал резкости тонкой линзы `[near, far]` превращается в

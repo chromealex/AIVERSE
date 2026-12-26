@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace fs=std::filesystem;
-namespace io=aiverse::physis::remote::posix_journal;
+namespace io=nemi::physis::remote::posix_journal;
 static int failures=0;
 #define CHECK(expr) do {if(!(expr)) {std::printf("PHYSIS POSIX JOURNAL FAIL %s:%d: %s\n",__FILE__,__LINE__,#expr);++failures;}} while(0)
 

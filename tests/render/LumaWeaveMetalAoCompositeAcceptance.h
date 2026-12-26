@@ -15,7 +15,7 @@
 #include <thread>
 #include <vector>
 
-namespace aiverse::tests {
+namespace nemi::tests {
 inline void verifyMetalAoComposite(gfx::Device& d) {
  using namespace render::hybrid;
  constexpr int W=12,H=2,N=W*H;

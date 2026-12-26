@@ -3,7 +3,7 @@
 #include <map>
 #include <limits>
 #include <utility>
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Borrow the owner's existing sparse map; no duplicate index or cache.
 // Half-open world rectangle, lexicographic cell order (X then Z), exact
@@ -35,4 +35,4 @@ void visitOrderedCellMap(const std::map<std::pair<int64_t,int64_t>,Value>& cells
                 fn(it->first,it->second);
     }
 }
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -14,7 +14,7 @@
 
 #include "SpectraFxGraphRegistry.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 enum class SpectraFxStage : uint8_t { Spawn, Initialize, Update, Render };
 
@@ -149,4 +149,4 @@ private:
     Stats stats_{};
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

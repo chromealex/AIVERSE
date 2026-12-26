@@ -26,7 +26,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 namespace {
 
 constexpr uint32_t kNgspMagic = 0x5053474e;
@@ -204,4 +204,4 @@ SplatImportResult decodeSpz(std::span<const uint8_t> bytes, const SplatImportOpt
     return r;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

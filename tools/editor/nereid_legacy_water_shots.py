@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Before/after evidence for the legacy-water -> NEREID migration.
 Drives a running editor host (HTML5 Studio since 5.0; written for the removed
-ImGui aiverse_editor and not re-verified against Studio) (--listen PORT) that was started with
-AIVERSE_WATER_RENDERER=legacy or =nereid, opens MAP, frames its water cells
+ImGui nemi_editor and not re-verified against Studio) (--listen PORT) that was started with
+NEMI_WATER_RENDERER=legacy or =nereid, opens MAP, frames its water cells
 and writes OUT/<tag>-{near,wide}.png plus OUT/<tag>-stats.json
 (geometry_stats: water renderer, NEREID map-water draws/triangles, refusal).
 The map is never saved.  usage: nereid_legacy_water_shots.py PORT MAP_FILE OUT TAG
@@ -27,7 +27,7 @@ def connect():
             time.sleep(1)
     sys.exit("editor agent link not reachable")
 sock = connect(); buf = b""; seq = 0
-path = os.path.expanduser("~/.aiverse/agent-link/%d.token" % port)
+path = os.path.expanduser("~/.nemi/agent-link/%d.token" % port)
 for _ in range(120):
     if os.path.exists(path): break
     time.sleep(1)

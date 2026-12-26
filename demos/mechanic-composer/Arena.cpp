@@ -2,7 +2,7 @@
 #include "engine/game/GameCore.h"
 #include <cmath>
 
-namespace aiverse::composerdemo {
+namespace nemi::composerdemo {
 namespace {
 constexpr double kRest = 1.6;                          // the last picture stays, then both matches start again
 float f(Real v) { return float(v.toDouble()); }
@@ -117,4 +117,4 @@ void Arena::picture(int side, float part01) {
     });
     w.each<game::Projectile, Transform>([&](Entity, game::Projectile&, Transform& t) { m.shots.push_back({f(t.pos.x) - 20, f(t.pos.y), f(t.pos.z) - 20}); });
 }
-} // namespace aiverse::composerdemo
+} // namespace nemi::composerdemo

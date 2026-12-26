@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Event-bound effects of an ME.BECS Unity game (Drone Fall) -> an AIVERSE fx binding plan (fx/fx.json, fx_bind).
+"""Event-bound effects of an ME.BECS Unity game (Drone Fall) -> a Nemi fx binding plan (fx/fx.json, fx_bind).
 
     python3 tools/importers/unity_vfx/becs_bindings.py --assets <Unity>/Assets [--configs ExtData/Configs]
         [--out plan.json] [--game <project> --import] [--json]
@@ -219,7 +219,7 @@ class Planner:
 
 
 def run(argv=None):
-    ap = argparse.ArgumentParser(description='ME.BECS effect bindings -> AIVERSE fx bindings')
+    ap = argparse.ArgumentParser(description='ME.BECS effect bindings -> Nemi fx bindings')
     ap.add_argument('--assets', required=True)
     ap.add_argument('--configs', action='append', default=[], help='config folders (relative to --assets); default ExtData/Configs')
     ap.add_argument('--index-cache', help='JSON cache of the GUID index (survey.py --index-cache)')

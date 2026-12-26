@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 struct SceneId {
     uint64_t value = 0;
@@ -212,4 +212,4 @@ private:
     World& world_;
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

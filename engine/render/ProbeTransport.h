@@ -1,6 +1,6 @@
 #pragma once
 #include "StaticDiffuseField.h"
-namespace aiverse::render {
+namespace nemi::render {
 // Offline diffuse transport links; no geometry traversal or extra coefficients at runtime.
 struct ProbeTransportLink {
     uint32_t receiver=0;

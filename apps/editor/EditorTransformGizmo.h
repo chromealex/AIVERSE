@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 inline int pickMoveGizmoAxis(
     const render::Camera& camera,
@@ -92,4 +92,4 @@ inline bool pickRotateYawGizmoRing(
     return false;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

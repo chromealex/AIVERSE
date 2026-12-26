@@ -10,7 +10,7 @@
 #include <limits>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 // No pointer/address or recycled GPU handle is used as a lifetime ID.
 uint64_t nextShadowSourceGeneration() noexcept {
@@ -390,4 +390,4 @@ void GpuActorStream::releaseAfterGpuCompletion() noexcept {
     lastAttemptedFrame_=lastCompletedFrame_=lastEncodedFence_=0;
     error_.clear();
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

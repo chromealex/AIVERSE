@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 inline void rayRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
@@ -67,4 +67,4 @@ inline void runRays(gfx::Device& d){
     query.shutdown(d);
     std::cout<<"SPATIUM native GPU ray BVH parity PASS ("<<exact<<"/"<<rays.size()<<" bit-exact, "<<hitCount<<" hits)\n";
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

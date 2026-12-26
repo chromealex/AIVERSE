@@ -40,8 +40,8 @@ structural/tick barrier.
 ## Native project wiring
 
 ```cpp
-using namespace aiverse;
-using namespace aiverse::view;
+using namespace nemi;
+using namespace nemi::view;
 
 // Project constructs Simulation, SceneLoadCoordinator, gfx::Device,
 // RenderDeviceLifetime, and MotionWeaveSceneGameHost in that lifetime order.
@@ -116,7 +116,7 @@ frame-scoped read/draw leases.
 Deferred Mac test target:
 
 ```sh
-cmake --build build/ecs-test --target aiverse_animation_scene_game_host_api_tests
+cmake --build build/ecs-test --target nemi_animation_scene_game_host_api_tests
 ctest --test-dir build/ecs-test --output-on-failure -R '^animation_scene_game_host_api$'
 ```
 

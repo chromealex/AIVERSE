@@ -9,7 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
-namespace aiverse::editor {
+namespace nemi::editor {
 class TexturePublicationJournal {
     using Path=std::filesystem::path;
     Path dir_;
@@ -259,4 +259,4 @@ public:
         return rows;
     }
 };
-} // namespace aiverse::editor
+} // namespace nemi::editor

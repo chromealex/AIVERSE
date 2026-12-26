@@ -2,7 +2,7 @@
 #pragma once
 #include "../gfx/Gfx.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class SkyDomePass {
@@ -18,4 +18,4 @@ private:
     gfx::BufferHandle skyDomeTriangle_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

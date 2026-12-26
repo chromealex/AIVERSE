@@ -8,7 +8,7 @@
 #include "engine/nav/MapGrid.h"
 #include "engine/spatial/CubeSphere.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 using render::float3;
 
@@ -348,4 +348,4 @@ void registerPlanetOps(Workspace& ws) {
                    }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

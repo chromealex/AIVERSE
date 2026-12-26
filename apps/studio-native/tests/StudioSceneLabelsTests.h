@@ -4,7 +4,7 @@
 #include "apps/studio-native/StudioWorldProcessesGizmos.h"
 #include "engine/platform/Platform.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline void checkSceneLabels(std::unique_ptr<gfx::Device> device,const std::filesystem::path& out,
                              const std::string& assets) {
     platform::setEngineAssetsDir(assets);

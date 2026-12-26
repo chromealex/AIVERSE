@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 struct BuildingStreamPolicy {
     double enterDistance=250,exitDistance=300;
     size_t maxInstances=2048,maxModels=256,maxNewModels=4;
@@ -100,4 +100,4 @@ bool planBuildingStream(std::span<const BuildingPlacedInstance> input,Vec3 eye,
     }
     out=std::move(next);if(error)error->clear();return true;
 }
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

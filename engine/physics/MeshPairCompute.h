@@ -2,7 +2,7 @@
 #include "engine/gfx/Gfx.h"
 #include <string>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 // Seven float4 values per pair: A[3], B[3] in B's frame, and the centre delta.
 // One float4 result: oriented axis.xyz and signed separation.w.
 // Sweep mode takes six start and six end positions (skin in the first w)
@@ -109,4 +109,4 @@ inline bool dispatchMeshPairAxes(gfx::Device& dev,gfx::ComputeHandle pipeline,
     const bool ok=dev.dispatchChecked(count);
     dev.endCompute();return ok;
 }
-} // namespace aiverse::physics
+} // namespace nemi::physics

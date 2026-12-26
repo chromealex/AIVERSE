@@ -22,9 +22,9 @@ static bool compile(const std::string& label,const std::string& body,bool es) {
 
 int main() {
     glslang::InitializeProcess();
-    using namespace aiverse::render::shaders;
+    using namespace nemi::render::shaders;
     bool ok=true;
-    const std::string color=aiverse::gfx::colorShaderPrefix(false,false);
+    const std::string color=nemi::gfx::colorShaderPrefix(false,false);
     for(bool transition:{false,true}) {
         const std::string t=transition?" transition":"";
         ok=compile("clipmap direct PBR"+t,color+geometryClipmapPbrShaderSource(transition).fragment,true)&&ok;
@@ -35,7 +35,7 @@ int main() {
         const std::string defs="#define TERRAIN_TIER "+std::to_string(tier)+"\n#define TERRAIN_DETAIL "+std::to_string(detail)+
                                "\n#define TERRAIN_GL_NORMAL_ATLAS "+std::to_string(atlas)+"\n";
         ok=compile("game terrain es="+std::to_string(es)+" tier="+std::to_string(tier)+" detail="+std::to_string(detail)+
-                   " atlas="+std::to_string(atlas),color+defs+aiverse::game::shaders::kTerrainFS,es!=0)&&ok;
+                   " atlas="+std::to_string(atlas),color+defs+nemi::game::shaders::kTerrainFS,es!=0)&&ok;
     }
     glslang::FinalizeProcess();
     std::puts(ok?"PASS":"FAIL");

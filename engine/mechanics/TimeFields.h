@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/mechanics/MechanicFields.h"
 
-namespace aiverse::lib::mechanics::authoring {
+namespace nemi::lib::mechanics::authoring {
 
 inline constexpr Field chronosFields[] = {
     {"player", "Controlling player slot", 1, 8, 1},
@@ -30,4 +30,4 @@ inline constexpr Spec timeSpecs[] = {
     {"Fold", "FOLD", "Link two perpendicular gates in the object's local frame.", foldFields}
 };
 
-} // namespace aiverse::lib::mechanics::authoring
+} // namespace nemi::lib::mechanics::authoring

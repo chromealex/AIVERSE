@@ -1,6 +1,6 @@
 #pragma once
 #include "RegionCheckpointArchive.h"
-namespace aiverse::world {
+namespace nemi::world {
 class RegionCheckpointBackup {
 public:
     // Caller holds source world session lock. Never modifies source files.

@@ -10,7 +10,7 @@
 #include "GameData.h"
 #include "engine/mechanics/AttackTiming.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // ---------------------------------------------------------------- commands
 enum CommandType : uint16_t {
@@ -358,9 +358,9 @@ struct AuthoredPose {
     Real y{};
     Real rotX{}, rotZ{};
     Vec3 scale{Real::fromInt(1), Real::fromInt(1), Real::fromInt(1)};
-    // Hidden friend: found by ADL only, so it never hides aiverse::io for other types in this namespace.
+    // Hidden friend: found by ADL only, so it never hides nemi::io for other types in this namespace.
     friend void io(Archive& a, AuthoredPose& x) {
-        using aiverse::io;
+        using nemi::io;
         io(a, x.hasY); io(a, x.y); io(a, x.rotX); io(a, x.rotZ); io(a, x.scale);
     }
 };
@@ -539,4 +539,4 @@ struct UpgradeModifier {    // upgrade orders of this structure: cost / time fac
     uint8_t refuse = 0;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

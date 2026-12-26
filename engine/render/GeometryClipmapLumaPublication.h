@@ -9,7 +9,7 @@
 #include "engine/render/GpuMaterialState.h"
 #include <functional>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Explicit terrain visibility, with an optional checked displaced receiver
 // group for selected terrain only. Optional contrast must be the exact
 // same immutable material generation. ModelDraw receiver parity is separate.
@@ -242,4 +242,4 @@ struct GeometryClipmapLumaPublicationRequest {
         return post->planCheckedSurfaceReceivers(revision)==CheckedSurfaceReceiverPlan{sceneToken,revision};
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

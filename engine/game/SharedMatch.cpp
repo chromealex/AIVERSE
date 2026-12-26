@@ -23,7 +23,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 namespace {
 struct CharacterType { uint16_t type = 0; };   // World resource, setup data
@@ -257,4 +257,4 @@ std::vector<GridObject> gridObjects(Simulation& sim, uint8_t viewer, Vec3 center
     std::sort(out.begin(), out.end(), [](const GridObject& a, const GridObject& b) { return a.entity.index < b.entity.index; });
     return out;
 }
-} // namespace aiverse::game
+} // namespace nemi::game

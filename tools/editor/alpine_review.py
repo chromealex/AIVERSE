@@ -25,7 +25,7 @@ sock = connect(); buf = b""; seq = 0
 def _hello():
     # Agent link v2: authenticate with the token the editor writes per port.
     global buf
-    path = os.path.expanduser("~/.aiverse/agent-link/%d.token" % port)
+    path = os.path.expanduser("~/.nemi/agent-link/%d.token" % port)
     for _ in range(120):
         if os.path.exists(path): break
         time.sleep(1)

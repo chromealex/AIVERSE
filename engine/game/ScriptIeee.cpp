@@ -56,7 +56,7 @@ inline float ieeeInff() { return std::numeric_limits<float>::infinity(); }
 #error "ScriptIeee must not be built with -ffast-math"
 #endif
 
-namespace aiverse::game::script {
+namespace nemi::game::script {
 namespace {
 
 constexpr uint32_t kNan32 = 0x7fc00000u;
@@ -436,4 +436,4 @@ void openIeee(lua_State* L) {
     lua_setglobal(L, "f64");
 }
 
-} // namespace aiverse::game::script
+} // namespace nemi::game::script

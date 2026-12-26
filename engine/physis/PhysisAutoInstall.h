@@ -2,10 +2,10 @@
 #pragma once
 #include "engine/data/Json.h"
 
-namespace aiverse {
+namespace nemi {
 class Simulation;
 namespace physis {
 // True when PHYSIS was installed by this call. Throws on a malformed block.
 bool autoInstallFromMap(Simulation& sim, const Json& map);
 } // namespace physis
-} // namespace aiverse
+} // namespace nemi

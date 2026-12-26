@@ -1,6 +1,6 @@
 # Meta LiveOps: 15 configurable policy groups
 
-`aiverse::meta` 0.3.0 adds optional `extensions.liveops` to ServiceConfig. Old service files
+`nemi::meta` 0.3.0 adds optional `extensions.liveops` to ServiceConfig. Old service files
 and snapshots without `live` still load. These are C++ policies usable from external
 native projects and the reference backend. They do not run inside deterministic simulation.
 
@@ -10,7 +10,7 @@ native projects and the reference backend. They do not run inside deterministic 
 python3 tools/meta/catalog.py search matchmaking
 python3 tools/meta/catalog.py describe matchmaking
 python3 tools/meta/scaffold.py --preset full --out /path/to/new-project
-python3 tools/meta/compose.py --project /path/to/new-project --validator /path/to/aiverse_meta_validate
+python3 tools/meta/compose.py --project /path/to/new-project --validator /path/to/nemi_meta_validate
 python3 tools/meta/catalog.py pin --project /path/to/new-project
 ```
 
@@ -23,7 +23,7 @@ daily quest; tune them and set actual seasonal start/end times before deployment
 `catalog.py describe <package>` emits only the relevant schema/example to save agent context.
 `generate_liveops.py --check` verifies the embedded C++ schema has not drifted.
 
-Link `aiverse::meta`; registered native modules call `aiverse_native_use_meta(aiverse_native_ID)`.
+Link `nemi::meta`; registered native modules call `nemi_native_use_meta(nemi_native_ID)`.
 Include `engine/meta/Service.h`; standalone rating algorithms are in `Rating.h`.
 No Unity/Unreal dependency or engine singleton is required.
 

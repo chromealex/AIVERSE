@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse::studio;
+using namespace nemi::studio;
 
 static void require(bool ok, const char* what) { if (!ok) throw std::runtime_error(what); }
 

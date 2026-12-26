@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ForestHarvestRecord {
     AnchoredPlantId id{};
@@ -300,4 +300,4 @@ inline bool restoreHarvestedForestTree(
     return true;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

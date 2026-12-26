@@ -13,9 +13,9 @@
 #include "engine/net/replica/ReplicaWire.h"
 
 namespace rt {
-using namespace aiverse;
-using namespace aiverse::net;
-using namespace aiverse::net::replica;
+using namespace nemi;
+using namespace nemi::net;
+using namespace nemi::net::replica;
 
 extern int g_failed, g_checks;
 #define CHECK(cond) do { ++::rt::g_checks; if (!(cond)) { ++::rt::g_failed; std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)

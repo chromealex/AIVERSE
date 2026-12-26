@@ -9,15 +9,15 @@
 #include <set>
 #include "SimTools.h"
 #include "../../../engine/vehicles/Vehicles.h"
-#include "../../../libraries/include/aiverselib/world/WorldProcessesInspector.h"
-#include "../../../libraries/include/aiverselib/world/WorldProcessesExtendedInspector.h"
-#if AIVERSE_PREVIEW_THREAD
+#include "../../../libraries/include/nemilib/world/WorldProcessesInspector.h"
+#include "../../../libraries/include/nemilib/world/WorldProcessesExtendedInspector.h"
+#if NEMI_PREVIEW_THREAD
 #include <thread>
 #endif
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
-using namespace aiverse::game;
+using namespace nemi::game;
 
 namespace {
 
@@ -120,41 +120,41 @@ Json orderJson(J& j, const Order& o) {
     return r;
 }
 
-#define AIVERSE_C(T, TITLE, ...) Desc{{#T, TITLE}, &hasC<T>, &touchC<T>, [](J& j, Entity e) { auto& x = *j.w.tryGet<T>(e); (void)x; __VA_ARGS__; }}
+#define NEMI_C(T, TITLE, ...) Desc{{#T, TITLE}, &hasC<T>, &touchC<T>, [](J& j, Entity e) { auto& x = *j.w.tryGet<T>(e); (void)x; __VA_ARGS__; }}
 
 const std::vector<Desc>& descs() {
     static const std::vector<Desc> d = {
-        AIVERSE_C(Transform, "Положение", j.f("pos", x.pos).f("yaw", x.yaw)),
-        AIVERSE_C(Parent, "Родитель", j.f("parent", x.value)),
-        AIVERSE_C(LocalTransform, "Локальный трансформ", {
+        NEMI_C(Transform, "Положение", j.f("pos", x.pos).f("yaw", x.yaw)),
+        NEMI_C(Parent, "Родитель", j.f("parent", x.value)),
+        NEMI_C(LocalTransform, "Локальный трансформ", {
             j.f("pos", x.position).f("scale", x.scale)
              .f("qx", x.rotation.x).f("qy", x.rotation.y)
              .f("qz", x.rotation.z).f("qw", x.rotation.w);
         }),
-        AIVERSE_C(WorldTransform, "Мировой трансформ (кэш)", {
+        NEMI_C(WorldTransform, "Мировой трансформ (кэш)", {
             j.f("pos", x.position).f("scale", x.scale)
              .f("qx", x.rotation.x).f("qy", x.rotation.y)
              .f("qz", x.rotation.z).f("qw", x.rotation.w);
         }),
-        AIVERSE_C(Owner, "Владелец", j.f("player", x.player)),
-        AIVERSE_C(Unit, "Объект", {
+        NEMI_C(Owner, "Владелец", j.f("player", x.player)),
+        NEMI_C(Unit, "Объект", {
             j.type("type", x.type).f("hp", x.hp).f("energy", x.energy).f("facing", x.facing).f("lastAttacker", x.lastAttacker).f("lastHitBy", x.lastHitBy);
             Json fl = Json::array();
             static const char* names[] = {"hold", "underConstruction", "disabled", "silent", "inHand", "possessed", "inTransit", "inCargo", "infected"};
             for (int b = 0; b < 9; ++b) if (x.flags & (1u << b)) fl.push(Json::string(names[b]));
             j.o.set("flags", fl);
         }),
-        AIVERSE_C(Orders, "Приказы", {
+        NEMI_C(Orders, "Приказы", {
             Json a = Json::array();
             for (auto& o : x.queue) a.push(orderJson(j, o));
             j.o.set("queue", a);
         }),
-        AIVERSE_C(Mobile, "Движение", j.f("moving", x.moving).f("goal", x.goal).f("goalRadius", x.goalRadius).f("pathLength", x.path.size()).f("pathPos", x.pathPos)
+        NEMI_C(Mobile, "Движение", j.f("moving", x.moving).f("goal", x.goal).f("goalRadius", x.goalRadius).f("pathLength", x.path.size()).f("pathPos", x.pathPos)
                                      .f("velocity", x.vel).f("stuck", x.stuck).f("flow", x.flow).f("yielded", x.yielded)),
-        AIVERSE_C(Combat, "Бой", j.f("target", x.target).f("autoTarget", x.autoTarget).list("cooldown", std::vector<Real>(x.cooldown, x.cooldown + 4))
+        NEMI_C(Combat, "Бой", j.f("target", x.target).f("autoTarget", x.autoTarget).list("cooldown", std::vector<Real>(x.cooldown, x.cooldown + 4))
                                  .f("chargeTarget", x.chargeTarget).f("slot", int(x.slot))),
-        AIVERSE_C(Cargo, "Груз", j.res("resource", x.res).f("amount", x.amount).f("lastNode", x.lastNode).f("field", x.field)),
-        AIVERSE_C(Production, "Производство", {
+        NEMI_C(Cargo, "Груз", j.res("resource", x.res).f("amount", x.amount).f("lastNode", x.lastNode).f("field", x.field)),
+        NEMI_C(Production, "Производство", {
             Json q = Json::array();
             for (auto& it : x.queue) {
                 Json r = Json::object();
@@ -170,17 +170,17 @@ const std::vector<Desc>& descs() {
             if (x.hasRally) j.f("rally", x.rally);
             j.f("rallyTarget", x.rallyTarget).type("ready", x.ready).f("charges", x.charges);
         }),
-        AIVERSE_C(Construction, "Стройка", j.f("progress", x.progress).f("paid", x.paid).f("builder", x.builder).f("selfBuild", x.selfBuild)),
-        AIVERSE_C(ResourceStock, "Запас ресурса", j.res("resource", x.res).f("amount", x.amount).f("infinite", x.infinite)),
-        AIVERSE_C(Extractor, "Добытчик", j.type("nodeType", x.nodeType).f("remaining", x.remaining)),
-        AIVERSE_C(Footprint, "Площадь", j.f("x", x.x).f("y", x.y).f("w", x.w).f("h", x.h)),
-        AIVERSE_C(Garrison, "Гарнизон", j.f("count", x.count).f("growth", x.growth).f("pendingOut", x.pendingOut).f("pendingTarget", x.pendingTarget).f("lost", x.lost)),
-        AIVERSE_C(Projectile, "Снаряд", j.f("source", x.source).f("target", x.target).f("aim", x.aim).f("speed", x.speed).f("damage", x.damage).f("splash", x.splash)
+        NEMI_C(Construction, "Стройка", j.f("progress", x.progress).f("paid", x.paid).f("builder", x.builder).f("selfBuild", x.selfBuild)),
+        NEMI_C(ResourceStock, "Запас ресурса", j.res("resource", x.res).f("amount", x.amount).f("infinite", x.infinite)),
+        NEMI_C(Extractor, "Добытчик", j.type("nodeType", x.nodeType).f("remaining", x.remaining)),
+        NEMI_C(Footprint, "Площадь", j.f("x", x.x).f("y", x.y).f("w", x.w).f("h", x.h)),
+        NEMI_C(Garrison, "Гарнизон", j.f("count", x.count).f("growth", x.growth).f("pendingOut", x.pendingOut).f("pendingTarget", x.pendingTarget).f("lost", x.lost)),
+        NEMI_C(Projectile, "Снаряд", j.f("source", x.source).f("target", x.target).f("aim", x.aim).f("speed", x.speed).f("damage", x.damage).f("splash", x.splash)
                                         .f("owner", x.owner).type("sourceType", x.sourceType).f("travel", x.travel).f("total", x.total)),
-        AIVERSE_C(Hero, "Герой", j.f("level", x.level).f("xp", x.xp).f("points", x.points).list("skills", std::vector<int>(x.skill, x.skill + 8))),
-        AIVERSE_C(Transit, "Перелёт", j.f("from", x.from).f("to", x.to).ticks("depart", x.depart).ticks("arrive", x.arrive).f("arrival", x.arrival)),
-        AIVERSE_C(Squad, "Отряд", j.f("reinforcing", x.reinforcing).f("reinforceTimer", x.reinforceTimer)),
-        AIVERSE_C(Buffs, "Баффы", {
+        NEMI_C(Hero, "Герой", j.f("level", x.level).f("xp", x.xp).f("points", x.points).list("skills", std::vector<int>(x.skill, x.skill + 8))),
+        NEMI_C(Transit, "Перелёт", j.f("from", x.from).f("to", x.to).ticks("depart", x.depart).ticks("arrive", x.arrive).f("arrival", x.arrival)),
+        NEMI_C(Squad, "Отряд", j.f("reinforcing", x.reinforcing).f("reinforceTimer", x.reinforceTimer)),
+        NEMI_C(Buffs, "Баффы", {
             Json a = Json::array();
             for (auto& b : x.list) {
                 Json r = Json::object();
@@ -193,9 +193,9 @@ const std::vector<Desc>& descs() {
             j.o.set("list", a);
             j.ticks("stunUntil", x.stunUntil);
         }),
-        AIVERSE_C(AbilityState, "Способности", j.list("readyAt", std::vector<uint32_t>(x.readyAt, x.readyAt + 8)).list("charges", std::vector<int>(x.charges, x.charges + 8))
+        NEMI_C(AbilityState, "Способности", j.list("readyAt", std::vector<uint32_t>(x.readyAt, x.readyAt + 8)).list("charges", std::vector<int>(x.charges, x.charges + 8))
                                                .ticks("busyUntil", x.busyUntil)),
-        AIVERSE_C(Statuses, "Статусы", {
+        NEMI_C(Statuses, "Статусы", {
             Json a = Json::array();
             for (auto& s : x.list) {
                 Json r = Json::object();
@@ -210,77 +210,77 @@ const std::vector<Desc>& descs() {
             j.o.set("list", a);
             j.f("flags", x.flags);
         }),
-        AIVERSE_C(Area, "Зона эффекта", j.f("caster", x.caster).type("sourceType", x.sourceType).f("radius", x.radius).ticks("fireAt", x.fireAt).ticks("endAt", x.endAt)
+        NEMI_C(Area, "Зона эффекта", j.f("caster", x.caster).type("sourceType", x.sourceType).f("radius", x.radius).ticks("fireAt", x.fireAt).ticks("endAt", x.endAt)
                                         .f("triggers", x.triggers).f("follow", x.follow).f("dest", x.dest).f("lane", x.lane).f("goal", x.goal).f("arrived", x.arrived)),
-        AIVERSE_C(Channel, "Поддержание", j.f("target", x.target).f("point", x.point).f("ability", x.ability).ticks("nextAt", x.nextAt).ticks("endAt", x.endAt)),
-        AIVERSE_C(GroupTag, "Группа", j.f("id", x.id).f("from", x.from).f("to", x.to)),
-        AIVERSE_C(Capture, "Захват", j.f("progress", x.progress).f("team", x.team)),
-        AIVERSE_C(Guard, "Охрана", j.f("home", x.home).f("leash", x.leash).f("returning", x.returning)),
-        AIVERSE_C(Summon, "Призванный", j.ticks("expire", x.expire).type("summonerType", x.summonerType).f("summoner", x.summoner)),
-        AIVERSE_C(Needs, "Потребности", j.f("hunger", x.hunger).f("sleep", x.sleep).f("happiness", x.happiness).f("leaving", x.leaving)),
-        AIVERSE_C(Possessed, "Под управлением", j.f("dir", x.dir).f("target", x.target).f("fire", x.fire)),
-        AIVERSE_C(PortalState, "Портал", j.f("timer", x.timer)),
-        AIVERSE_C(AutoTrainState, "Автонайм", j.f("timer", x.timer)),
-        AIVERSE_C(ClaimState, "Захват клеток", j.f("acc", x.acc)),
-        AIVERSE_C(Advancer, "Наступает", (void)0),
-        AIVERSE_C(Inventory, "Склад", j.resList("have", x.have).resList("incoming", x.incoming).resList("reserved", x.reserved)),
-        AIVERSE_C(Workshop, "Мастерская", j.f("progress", x.progress).f("running", x.running)),
-        AIVERSE_C(Carrier, "Носильщик", j.f("from", x.from).f("to", x.to).res("resource", x.res).f("amount", x.amount).f("loaded", x.loaded)),
-        AIVERSE_C(LaneWalker, "Идёт по линии", j.f("lane", x.lane).f("pos", x.pos).f("reverse", x.reverse)),
-        AIVERSE_C(Stance, "Стойка", j.f("mode", std::string(stanceName(x.mode))).f("home", x.home).f("homeSet", x.homeSet)),
-        AIVERSE_C(Retreating, "Отступает", j.f("to", x.to).f("point", x.point)),
-        AIVERSE_C(Transport, "Транспорт", j.list("cargo", x.cargo).f("used", x.used).f("unloading", x.unloading).f("unloadAt", x.unloadAt)),
-        AIVERSE_C(Boarded, "В транспорте", j.f("carrier", x.carrier).f("fires", x.fires)),
-        AIVERSE_C(Veteran, "Ветеран", j.f("level", x.level).f("xp", x.xp).f("lastHit", x.lastHit)),
-        AIVERSE_C(RallyPath, "Путь сбора", j.list("points", x.points)),
-        AIVERSE_C(Shield, "Щит", j.f("value", x.value).ticks("lastHit", x.lastHit)),
-        AIVERSE_C(Eater, "Пожиратель", j.f("kills", x.kills)),
-        AIVERSE_C(Formation, "Строй", j.f("group", x.group).f("shape", x.shape).f("offset", x.offset)),
-        AIVERSE_C(BridgeLaid, "Мост / ворота", j.f("laid", x.laid).f("cells", x.cells.size())),
-        AIVERSE_C(Ammo, "Боезапас", j.list("left", std::vector<int>(x.left, x.left + 4))),
-        AIVERSE_C(Merging, "Слияние", j.f("partner", x.partner)),
-        AIVERSE_C(Trader, "Торговец", j.f("home", x.home).f("dest", x.dest).f("loaded", x.loaded)),
-        AIVERSE_C(ItemBag, "Предметы", j.list("items", x.items).list("charges", x.charges)),
-        AIVERSE_C(Suppression, "Подавление", j.f("value", x.value)),
-        AIVERSE_C(Turret, "Башня", j.list("dir", std::vector<Vec3>(x.dir, x.dir + 4))),
-        AIVERSE_C(GrowState, "Рост", j.f("timer", x.timer)),
-        AIVERSE_C(Morale, "Мораль", j.f("value", x.value).f("fatigue", x.fatigue).f("state", x.state).f("outOfSupply", x.outOfSupply)),
-        AIVERSE_C(Weathering, "Выветривание", j.f("bare", x.bare)),
-        AIVERSE_C(TrapState, "Ловушка", j.f("charges", x.charges).ticks("readyAt", x.readyAt)),
-        AIVERSE_C(TeleportBack, "Возврат телепорта", j.f("home", x.home).ticks("at", x.at).f("caster", x.caster)),
-        AIVERSE_C(Belt, "Конвейер", j.f("dir", x.dir)),
-        AIVERSE_C(Crafter, "Производитель", j.resList("in", x.in).resList("out", x.out).f("timer", x.timer)),
-        AIVERSE_C(TurnBudget, "Ход", j.f("move", x.move).f("shots", x.shots).f("turn", x.turn)),
-        AIVERSE_C(Altitude, "Высота полёта", j.f("target", x.target).f("y", x.y)),
-        AIVERSE_C(ScriptData, "Данные скрипта", j.o = decodeScriptBlob(x.blob)),
-        AIVERSE_C(ScriptStats, "Базы статов скрипта", {
+        NEMI_C(Channel, "Поддержание", j.f("target", x.target).f("point", x.point).f("ability", x.ability).ticks("nextAt", x.nextAt).ticks("endAt", x.endAt)),
+        NEMI_C(GroupTag, "Группа", j.f("id", x.id).f("from", x.from).f("to", x.to)),
+        NEMI_C(Capture, "Захват", j.f("progress", x.progress).f("team", x.team)),
+        NEMI_C(Guard, "Охрана", j.f("home", x.home).f("leash", x.leash).f("returning", x.returning)),
+        NEMI_C(Summon, "Призванный", j.ticks("expire", x.expire).type("summonerType", x.summonerType).f("summoner", x.summoner)),
+        NEMI_C(Needs, "Потребности", j.f("hunger", x.hunger).f("sleep", x.sleep).f("happiness", x.happiness).f("leaving", x.leaving)),
+        NEMI_C(Possessed, "Под управлением", j.f("dir", x.dir).f("target", x.target).f("fire", x.fire)),
+        NEMI_C(PortalState, "Портал", j.f("timer", x.timer)),
+        NEMI_C(AutoTrainState, "Автонайм", j.f("timer", x.timer)),
+        NEMI_C(ClaimState, "Захват клеток", j.f("acc", x.acc)),
+        NEMI_C(Advancer, "Наступает", (void)0),
+        NEMI_C(Inventory, "Склад", j.resList("have", x.have).resList("incoming", x.incoming).resList("reserved", x.reserved)),
+        NEMI_C(Workshop, "Мастерская", j.f("progress", x.progress).f("running", x.running)),
+        NEMI_C(Carrier, "Носильщик", j.f("from", x.from).f("to", x.to).res("resource", x.res).f("amount", x.amount).f("loaded", x.loaded)),
+        NEMI_C(LaneWalker, "Идёт по линии", j.f("lane", x.lane).f("pos", x.pos).f("reverse", x.reverse)),
+        NEMI_C(Stance, "Стойка", j.f("mode", std::string(stanceName(x.mode))).f("home", x.home).f("homeSet", x.homeSet)),
+        NEMI_C(Retreating, "Отступает", j.f("to", x.to).f("point", x.point)),
+        NEMI_C(Transport, "Транспорт", j.list("cargo", x.cargo).f("used", x.used).f("unloading", x.unloading).f("unloadAt", x.unloadAt)),
+        NEMI_C(Boarded, "В транспорте", j.f("carrier", x.carrier).f("fires", x.fires)),
+        NEMI_C(Veteran, "Ветеран", j.f("level", x.level).f("xp", x.xp).f("lastHit", x.lastHit)),
+        NEMI_C(RallyPath, "Путь сбора", j.list("points", x.points)),
+        NEMI_C(Shield, "Щит", j.f("value", x.value).ticks("lastHit", x.lastHit)),
+        NEMI_C(Eater, "Пожиратель", j.f("kills", x.kills)),
+        NEMI_C(Formation, "Строй", j.f("group", x.group).f("shape", x.shape).f("offset", x.offset)),
+        NEMI_C(BridgeLaid, "Мост / ворота", j.f("laid", x.laid).f("cells", x.cells.size())),
+        NEMI_C(Ammo, "Боезапас", j.list("left", std::vector<int>(x.left, x.left + 4))),
+        NEMI_C(Merging, "Слияние", j.f("partner", x.partner)),
+        NEMI_C(Trader, "Торговец", j.f("home", x.home).f("dest", x.dest).f("loaded", x.loaded)),
+        NEMI_C(ItemBag, "Предметы", j.list("items", x.items).list("charges", x.charges)),
+        NEMI_C(Suppression, "Подавление", j.f("value", x.value)),
+        NEMI_C(Turret, "Башня", j.list("dir", std::vector<Vec3>(x.dir, x.dir + 4))),
+        NEMI_C(GrowState, "Рост", j.f("timer", x.timer)),
+        NEMI_C(Morale, "Мораль", j.f("value", x.value).f("fatigue", x.fatigue).f("state", x.state).f("outOfSupply", x.outOfSupply)),
+        NEMI_C(Weathering, "Выветривание", j.f("bare", x.bare)),
+        NEMI_C(TrapState, "Ловушка", j.f("charges", x.charges).ticks("readyAt", x.readyAt)),
+        NEMI_C(TeleportBack, "Возврат телепорта", j.f("home", x.home).ticks("at", x.at).f("caster", x.caster)),
+        NEMI_C(Belt, "Конвейер", j.f("dir", x.dir)),
+        NEMI_C(Crafter, "Производитель", j.resList("in", x.in).resList("out", x.out).f("timer", x.timer)),
+        NEMI_C(TurnBudget, "Ход", j.f("move", x.move).f("shots", x.shots).f("turn", x.turn)),
+        NEMI_C(Altitude, "Высота полёта", j.f("target", x.target).f("y", x.y)),
+        NEMI_C(ScriptData, "Данные скрипта", j.o = decodeScriptBlob(x.blob)),
+        NEMI_C(ScriptStats, "Базы статов скрипта", {
             Json m = Json::object();
             for (auto& s : x.list) m.set(std::to_string(int(s.stat)), J::num(s.base));
             j.o.set("base", m);
         }),
-        AIVERSE_C(Pulled, "Притягивается", j.f("target", x.target).f("way", x.way).f("dist", x.dist).f("vel", x.vel).f("done", x.done)),   // skill objects
-        AIVERSE_C(Transfer, "Телепорт гарнизона", j.f("from", x.from).f("to", x.to).f("collected", x.collected).f("toGrab", x.toGrab).f("wait", x.wait)),   // skill objects
+        NEMI_C(Pulled, "Притягивается", j.f("target", x.target).f("way", x.way).f("dist", x.dist).f("vel", x.vel).f("done", x.done)),   // skill objects
+        NEMI_C(Transfer, "Телепорт гарнизона", j.f("from", x.from).f("to", x.to).f("collected", x.collected).f("toGrab", x.toGrab).f("wait", x.wait)),   // skill objects
         // the vehicle system (engine/vehicles/Vehicles.h)
-        AIVERSE_C(vehicles::VehicleDrive, "Транспорт", j.type("type", int(x.type)).f("pos", x.controller.position).f("velocity", x.controller.velocity)
+        NEMI_C(vehicles::VehicleDrive, "Транспорт", j.type("type", int(x.type)).f("pos", x.controller.position).f("velocity", x.controller.velocity)
             .f("yaw", x.controller.yaw).f("gear", x.controller.gear).f("driver", x.driver).f("player", x.player).f("locked", x.locked)
             .f("deck", x.deck).f("autopilot", x.autopilot).ticks("doorUntil", x.doorUntil)
             .f("pitch", x.controller.pitch).f("roll", x.controller.roll).f("heave", lib::mechanics::vehicleBody(x.controller).heave)),   // body pose (suspension, flight)
-        AIVERSE_C(vehicles::VehicleOccupant, "За рулём", j.f("vehicle", x.vehicle).f("pos", x.position).f("yaw", x.yaw).f("speed", x.speed).f("deck", x.deck)),
+        NEMI_C(vehicles::VehicleOccupant, "За рулём", j.f("vehicle", x.vehicle).f("pos", x.position).f("yaw", x.yaw).f("speed", x.speed).f("deck", x.deck)),
         // gameplay data written by game code (ECS-only E4.2, engine/game/Components.h)
-        AIVERSE_C(SpeedModifier, "Модификатор скорости", j.f("add", x.add).f("mul", x.mul)),
-        AIVERSE_C(SendGate, "Запрет отправки", j.f("refuseIncoming", x.refuseIncoming != 0).f("refuseOutgoing", x.refuseOutgoing != 0)),
-        AIVERSE_C(DamageTaken, "Получаемый урон", j.f("mul", x.mul)),
-        AIVERSE_C(DefeatGuard, "Защита от поражения", j.f("on", x.on != 0)),
-        AIVERSE_C(GarrisonGrowthMod, "Рост гарнизона", j.f("rate", x.rate).f("cap", x.cap)),
-        AIVERSE_C(UpgradeModifier, "Улучшения", j.f("cost", x.cost).f("time", x.time).f("type", x.replaceType).f("refuse", x.refuse != 0)),
-        AIVERSE_C(MapRegion, "Регион карты", {
+        NEMI_C(SpeedModifier, "Модификатор скорости", j.f("add", x.add).f("mul", x.mul)),
+        NEMI_C(SendGate, "Запрет отправки", j.f("refuseIncoming", x.refuseIncoming != 0).f("refuseOutgoing", x.refuseOutgoing != 0)),
+        NEMI_C(DamageTaken, "Получаемый урон", j.f("mul", x.mul)),
+        NEMI_C(DefeatGuard, "Защита от поражения", j.f("on", x.on != 0)),
+        NEMI_C(GarrisonGrowthMod, "Рост гарнизона", j.f("rate", x.rate).f("cap", x.cap)),
+        NEMI_C(UpgradeModifier, "Улучшения", j.f("cost", x.cost).f("time", x.time).f("type", x.replaceType).f("refuse", x.refuse != 0)),
+        NEMI_C(MapRegion, "Регион карты", {
             j.f("slot", x.slot).f("name", x.name).f("owner", x.owner).f("center", x.center).list("adjacent", x.adjacent);
         }),
-        AIVERSE_C(MapZone, "Зона триггера", {
+        NEMI_C(MapZone, "Зона триггера", {
             j.f("slot", x.slot).f("name", x.name).f("x", x.bounds.x).f("z", x.bounds.z)
              .f("width", x.bounds.w).f("height", x.bounds.h);
         }),
-        AIVERSE_C(MapWave, "Волна подкреплений", {
+        NEMI_C(MapWave, "Волна подкреплений", {
             const auto& wd = x.definition;
             j.f("slot", x.slot).f("player", wd.player).f("at", wd.at).ticks("tick", wd.tick)
              .ticks("every", wd.every).f("repeats", wd.repeats).f("done", wd.done)
@@ -297,7 +297,7 @@ const std::vector<Desc>& descs() {
     };
     return d;
 }
-#undef AIVERSE_C
+#undef NEMI_C
 
 std::string lower(std::string s) { for (auto& c : s) c = char(std::tolower(uint8_t(c))); return s; }
 
@@ -959,7 +959,7 @@ WorldPreview::Result WorldPreview::run(const Json* simRules, const Json* simMap,
 WorldPreview::WorldPreview() = default;
 
 void WorldPreview::adopt(Result&& r) {
-#if AIVERSE_PREVIEW_THREAD
+#if NEMI_PREVIEW_THREAD
     if (sim_) trash_.push_back(std::move(sim_));
 #endif
     sim_ = std::move(r.sim);
@@ -975,7 +975,7 @@ bool WorldPreview::build(const Json& simRules, const Json& simMap, const MapData
     return sim_ != nullptr;
 }
 
-#if AIVERSE_PREVIEW_THREAD
+#if NEMI_PREVIEW_THREAD
 struct WorldPreview::Job {
     Request req;
     std::vector<std::unique_ptr<Simulation>> trash;
@@ -1037,4 +1037,4 @@ bool WorldPreview::poll() { const bool a = adopted_; adopted_ = false; return a;
 WorldPreview::~WorldPreview() = default;
 #endif
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

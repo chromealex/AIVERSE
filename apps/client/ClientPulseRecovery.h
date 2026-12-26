@@ -8,7 +8,7 @@
 #include <mutex>
 #include <thread>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 // GPU-TWIN: exempt — bounded diagnostic snapshots and file I/O.
 // A signal handler cannot safely serialize a trace. Keep the last complete
@@ -74,5 +74,5 @@ public:
         worker_.join();
     }
 };
-} // namespace aiverse::client
+} // namespace nemi::client
 #endif

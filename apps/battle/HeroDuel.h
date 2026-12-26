@@ -15,7 +15,7 @@
 #include "engine/net/HeroInput.h"
 #include "engine/sim/Simulation.h"
 
-namespace aiverse::battle {
+namespace nemi::battle {
 
 struct Hero {
     uint8_t slot = 0, team = 0;
@@ -160,4 +160,4 @@ inline std::string heroDuelMap(int players, int ticks = 2400, int killsToWin = 1
     return s + "],\"heroDuel\":{\"size\":30,\"hp\":100,\"killsToWin\":" + std::to_string(killsToWin) + ",\"ticks\":" + std::to_string(ticks) + "}}";
 }
 
-} // namespace aiverse::battle
+} // namespace nemi::battle

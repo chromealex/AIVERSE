@@ -4,7 +4,7 @@
 #include "engine/compute/GpuReal.h"
 #include "engine/spatial/GpuComputeKernel.h"
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 template<class S>
 inline std::vector<uint32_t> latticePack(const std::vector<LatticeCell<S>>& cells) {
@@ -184,4 +184,4 @@ public:
     }
 };
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

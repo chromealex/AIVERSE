@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::bc_encode {
+namespace nemi::render::bc_encode {
 enum class Format { BC1, BC3, BC4, BC5 };
 inline Format parseFormat(const std::string& name){
     if(name=="bc1")return Format::BC1;
@@ -140,4 +140,4 @@ inline Encoded encodeDds(std::span<const uint8_t> rgba,int w,int h,Format f,bool
     }
     return wrapDds(w,h,f,color,levels);
 }
-} // namespace aiverse::render::bc_encode
+} // namespace nemi::render::bc_encode

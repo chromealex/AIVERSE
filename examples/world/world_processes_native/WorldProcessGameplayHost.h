@@ -7,7 +7,7 @@
 #include "SocietyNpcHost.h"
 #include "EvolvePhysisHost.h"
 #include "EvolveTerraEcologyBridge.h"
-#include "aiverselib/world/EvolveSpatialIndex.h"
+#include "nemilib/world/EvolveSpatialIndex.h"
 #include "engine/world/TerraWeaveForestEcologyEcs.h"
 #include <cstdint>
 #include <functional>
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 class WorldProcessGameplayHost {
 public:
     CircuitDeviceHost& circuitDevices(){return circuits_;}
@@ -137,4 +137,4 @@ private:
     CircuitDeviceHost circuits_;
     SocietyNpcHost society_;
 };
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ArborImpostorAtlasSettings {
     ArborBillboardSettings tile{};
@@ -577,4 +577,4 @@ inline uint32_t selectArborImpostorAzimuth(uint32_t instanceYawMilliDegrees,
         relative * double(views) / tau + 0.5)) % views;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

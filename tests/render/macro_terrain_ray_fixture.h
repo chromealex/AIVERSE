@@ -10,7 +10,7 @@
 #include <cmath>
 #include <vector>
 
-namespace aiverse::render::test {
+namespace nemi::render::test {
 struct TerrainRayFixture {
     std::vector<GiGpuBvhTri> triangles;
     std::vector<GiGpuBvhNode> nodes;
@@ -148,4 +148,4 @@ inline TerrainRayFixture makeTerrainRayFixture(TerrainRayFixtureVariant variant)
     add({7.2f,1,.2f,2},{0,-1,0,0},2.f); // alpha row inside ALR3
     return out;
 }
-} // namespace aiverse::render::test
+} // namespace nemi::render::test

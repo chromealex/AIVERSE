@@ -3,7 +3,7 @@
 // writing an asset. Clients load the saved result, never reapply these edits.
 #include "SplatImport.h"
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 struct SplatConvertOptions {
     SplatBounds crop;               // inclusive, centres in engine metres before alignment
@@ -57,4 +57,4 @@ inline bool prepareSplatConversion(SplatImportResult& scan, const SplatConvertOp
     return true;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

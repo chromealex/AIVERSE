@@ -7,7 +7,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 constexpr uint32_t invalidNode = std::numeric_limits<uint32_t>::max();
 
@@ -150,4 +150,4 @@ inline bool select(const std::vector<ClusterNode>& nodes,
     }
     return true;
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

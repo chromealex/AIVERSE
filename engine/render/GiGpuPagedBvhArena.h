@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class GiGpuPagedBvhArena {
 public:
@@ -313,4 +313,4 @@ private:
     uint32_t nodeLimit_=kNodeLimit;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

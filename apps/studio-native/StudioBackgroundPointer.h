@@ -10,7 +10,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 class StudioBackgroundPointer {
 public:

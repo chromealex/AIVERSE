@@ -5,7 +5,7 @@
 #include <map>
 #include <optional>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 enum class AttackPhase {Idle,Windup,Active,Recovery};
 struct AttackDef {int64_t id=0;uint32_t windup=6,active=4,recovery=12,cancelFrom=10,bufferTicks=8;std::vector<int64_t> combos;};
 using AttackSet=std::map<int64_t,AttackDef>;

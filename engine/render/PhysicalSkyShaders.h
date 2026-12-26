@@ -1,8 +1,8 @@
 #pragma once
 #include "WebShaderSource.h"
-namespace aiverse::render::physicalsky {
+namespace nemi::render::physicalsky {
 // One common GLSL/MSL implementation: metres, Y up, linear radiance.
-AIVERSE_WEB_SHADER_SOURCE(helpers,
+NEMI_WEB_SHADER_SOURCE(helpers,
     R"(
 float skyHash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 float skyNoise(vec3 p){
@@ -212,7 +212,7 @@ vec3 skyNight(vec3 d,float altitude,vec3 atmo,vec4 air,vec4 globe,vec4 aero,vec3
     return col+tr*(stars*visible*(1.0-cover)+disk*mix(.35,1.0,visible));
 }
 )");
-AIVERSE_WEB_SHADER_SOURCE(body,
+NEMI_WEB_SHADER_SOURCE(body,
     R"(
     if(shaftGrid.w<0.0){
         vec2 xz=shaftGrid.xy+(s-.5)*shaftGrid.z;

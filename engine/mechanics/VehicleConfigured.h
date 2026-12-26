@@ -6,7 +6,7 @@
 #include "engine/mechanics/Vehicles.h"
 #include <string>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline RaceConfig vehicleRaceConfig(const gameplay::GameplaySettings& settings){
     const auto& p=settings.vehicles;
     return {uint32_t(p.wrongWayTicks),Real::fromRatio(p.wrongWaySpeedMilli,1000),uint32_t(p.respawnWrongWayTicks),Real::fromRatio(p.stuckSpeedMilli,1000),uint32_t(p.stuckTicks)};
@@ -24,7 +24,7 @@ inline std::vector<std::string> vehicleSettingsErrors(const gameplay::GameplaySe
     return out;
 }
 }
-namespace aiverse::lib::bots {
+namespace nemi::lib::bots {
 inline RaceBotConfig raceBotConfig(const gameplay::GameplaySettings& settings){
     const auto& p=settings.vehicles;RaceBotConfig c;auto m=[](int64_t v){return Real::fromRatio(v,1000);};
     c.lookahead=m(p.botLookaheadMilli);c.lookaheadTime=m(p.botLookaheadTimeMilli);c.maxSpeed=m(p.botMaxSpeedMilli);c.cornerAccel=m(p.botCornerAccelMilli);

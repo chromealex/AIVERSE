@@ -10,7 +10,7 @@
 #include <vector>
 #include <algorithm>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class BindPoseRebind {
     static bool finite(const render::mat4& m) noexcept {
         for(float value:m.m)if(!std::isfinite(value))return false;
@@ -157,4 +157,4 @@ public:
         return stats;
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

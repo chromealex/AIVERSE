@@ -1,4 +1,4 @@
-# SpectraFX — opt-in GPU emitter playback in native AIVERSE projects
+# SpectraFX — opt-in GPU emitter playback in native Nemi projects
 
 ## Stage 114 — reliable Editor GPU Preview / revision retry
 
@@ -20,7 +20,7 @@ See the Stage 114 handoff for regression details.
 
 ## Stage 111 — visual QA sheet and GPU performance diagnostics
 
-Set `AIVERSE_SPECTRAFX_SCENE_CAPTURE=/tmp/spectrafx-scene`
+Set `NEMI_SPECTRAFX_SCENE_CAPTURE=/tmp/spectrafx-scene`
 before running the standard acceptance script. After the Metal stage,
 `tools/spectrafx/review_frames.py` creates
 `spectrafx-visual-review.ppm` and `spectrafx-visual-review.json`
@@ -43,8 +43,8 @@ native test acceptance. See the Stage 111 handoff.
 `spectrafx_retirement` now covers 1024 keyed Play/replacement/reset
 cycles, at least 2048 production GPU-owner retirements, with bounded
 slot and mock-RHI handle checks. Real Apple Metal `spectrafx_metal_rhi`
-can be scaled using `AIVERSE_SPECTRAFX_RHI_STRESS_FRAMES=512` and
-`AIVERSE_SPECTRAFX_RHI_STRESS_CAPACITY=256` (defaults 24, 1).
+can be scaled using `NEMI_SPECTRAFX_RHI_STRESS_FRAMES=512` and
+`NEMI_SPECTRAFX_RHI_STRESS_CAPACITY=256` (defaults 24, 1).
 Prints peak **nominal** GPU bytes and health. This is not GPU allocator
 residency telemetry. PRISMA's post-Bloom output legitimately permits
 light spilling into foreground pixels; raw depth occlusion is verified
@@ -78,9 +78,9 @@ geometry hides the particle center and verifies scene reset/retirement.
 The fourth MetalGPU test has **not yet been run on Apple M3 Ultra**.
 
 Run strict native acceptance with
-`AIVERSE_ACCEPTANCE_REQUIRE_METAL=1`; the evidence parser now requires
+`NEMI_ACCEPTANCE_REQUIRE_METAL=1`; the evidence parser now requires
 **4/4 MetalGPU tests** with zero skips. Optionally set
-`AIVERSE_SPECTRAFX_SCENE_CAPTURE=/tmp/spectrafx-scene` to save
+`NEMI_SPECTRAFX_SCENE_CAPTURE=/tmp/spectrafx-scene` to save
 five top-down PPM files (both baseline and FX cameras, plus post-reset).
 No image is emitted without the flag. Read the Stage 104 handoff for
 exact commands and visualization limitations.
@@ -93,7 +93,7 @@ The `metal_evidence` stage now reports four real GPU tests (including
 the Stage 104 Renderer3D fixture). On Apple M3 Ultra, require 4/4 PASS:
 
 ```bash
-AIVERSE_ACCEPTANCE_REQUIRE_METAL=1 \
+NEMI_ACCEPTANCE_REQUIRE_METAL=1 \
   bash tools/spectrafx/acceptance.sh build/spectrafx-validation
 ```
 
@@ -176,7 +176,7 @@ tasks. See `docs/agent-handoffs/spectrafx-stage98-metal-rhi-2026-11-19.md`.
 ## Genre-independent scene/view contract (Stage 94)
 
 SpectraFX is independent of FPS, RTS and Editor. A native scene directly
-supplies an `aiverse::fx::SpectraFxView` containing camera eye, forward,
+supplies a `nemi::fx::SpectraFxView` containing camera eye, forward,
 right/up axes, `viewProj`, `projectionYScale` and viewport dimensions.
 Pass it to `SpectraFxSceneHost::prepareGpu(dt,view)`, then
 `prepareCpu(dt,view)`, then `render(lighting,view)` in the correct
@@ -358,7 +358,7 @@ source instances across grouped/dedicated one-shots and keyed effects.
 A one-shot in a shared pool receives an internal generation-safe ticket
 and retires after `oneShotSeconds`.
 
-**42 is an illustrative example, not a known AIVERSE event ID.** Replace
+**42 is an illustrative example, not a known Nemi event ID.** Replace
 it with the numeric `SimEvent::type` defined by *your* GameModule.
 Only local-player-owned events are eligible in the default RTS client;
 spectator viewer 0 receives none from this GPU collector. The route
@@ -391,7 +391,7 @@ to calibrate actual values for each target GPU.
 payload bytes for allocated particle positions, velocities, GPU output
 textures, optional Metal compaction and alpha sorting buffers. It
 excludes GPU driver/pipeline caches, alignment, transient staging and
-other renderer allocations. With `AIVERSE_FX_DEBUG` enabled, the
+other renderer allocations. With `NEMI_FX_DEBUG` enabled, the
 client reports this estimate (KiB), reserved GPU slot count, pool
 count, completed-frame budget filter and visual spawn scale.
 
@@ -497,9 +497,9 @@ Example using a native client that owns `SpectraFxSceneHost sceneFx`:
 
 ```cpp
 // A presentation adapter has already checked visibility.
-aiverse::fx::SpectraFxCue cue{};
+nemi::fx::SpectraFxCue cue{};
 cue.id = 1; // project-owned cue mapping, not a global game event ID
-cue.action = aiverse::fx::SpectraFxCue::Action::Play;
+cue.action = nemi::fx::SpectraFxCue::Action::Play;
 cue.position = {0, 1, 0};
 sceneFx.enqueueCue(cue, true, sceneFx.cueEpoch());
 
@@ -539,7 +539,7 @@ previous origin in a newly shifted render coordinate system.
 
 ## Native editor live emitter preview
 
-Open **Look → SpectraFX GPU Assets** in AIVERSE Editor. Select a named
+Open **Look → SpectraFX GPU Assets** in Nemi Editor. Select a named
 `fx/gpu/*.gpu.json` emitter asset (not `routes.json`) and expand its
 **Live CPU/GPU emitter preview**. The viewport shows the selected effect
 on a neutral floor grid, using a private editor camera. Drag with the
@@ -647,12 +647,12 @@ native games can opt into one shared GPU arena:
 ```cpp
 #include "engine/fx/SpectraFxGpuSharedArena.h"
 
-aiverse::fx::SpectraFxGpuSharedArena arena;
-aiverse::fx::SpectraFxGpuSharedArena::Config config;
+nemi::fx::SpectraFxGpuSharedArena arena;
+nemi::fx::SpectraFxGpuSharedArena::Config config;
 config.particles = 8192;
 config.gpuIndirectCompaction = true; // Metal only, optional
 if (arena.init(device, config)) {
-    aiverse::fx::SpectraFxGpuSharedArena::EmitterConfig flame;
+    nemi::fx::SpectraFxGpuSharedArena::EmitterConfig flame;
     flame.spawn.particlesPerSecond = 50;
     flame.spawn.lifetime = 1.5f;
     // Host supplies a generation-safe effect/source key.
@@ -707,7 +707,7 @@ fallback starts at the emitter origin rather than attempting an
 unsupported transfer of particle positions and ages. Shared arenas
 still need further pooled-failure recovery work.
 
-With `AIVERSE_FX_DEBUG` the client emits
+With `NEMI_FX_DEBUG` the client emits
 `[spectrafx-cpu-encode]` counters for average/peak microseconds spent
 in the playback's update/compute submission and draw submission.
 These measurements are **CPU wall-clock encoding time only**, not GPU

@@ -9,7 +9,7 @@
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "line %d: %s\n", __LINE__, #x); return 1; } } while (false)
 
 int main() {
-    using namespace aiverse;
+    using namespace nemi;
     using namespace render::splat;
     // Two walkable shelves with a gap wider than one navigation column.
     SplatCloud cloud;

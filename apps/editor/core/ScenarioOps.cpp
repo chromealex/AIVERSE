@@ -5,7 +5,7 @@
 // copies of the open rules and map; nothing is saved.
 #include "ScenarioOps.h"
 #include "engine/sim/ScenarioTimeline.h"
-#include "libraries/include/aiverselib/app/Scenario.h"
+#include "libraries/include/nemilib/app/Scenario.h"
 #include "NativeBuildOps.h"
 #include <algorithm>
 #include <cmath>
@@ -14,9 +14,9 @@
 #include "SimTools.h"
 #include "engine/game/ComputerPlayer.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
-using namespace aiverse::game;
+using namespace nemi::game;
 
 namespace {
 Json str(const std::string& s) { return Json::string(s); }
@@ -421,4 +421,4 @@ void registerScenarioOps(Workspace& ws) {
         Json::parse(schema), [&ws](const Json& p) { return scenarioRun(ws, p); }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -1,11 +1,11 @@
 // Spline road view adapter for packaged clients built without the "roads" engine module
-// (packaging.engineModules, CMake AIVERSE_GAME_WITH_ROADS=OFF). The view stays inactive: maps without a
+// (packaging.engineModules, CMake NEMI_GAME_WITH_ROADS=OFF). The view stays inactive: maps without a
 // "roadNetwork" draw unchanged; a map with one reports a readable warning and draws no roads. Roads are
 // presentation only here: the simulation's road data (engine/roads/RoadNet.h) is linked as before.
 #include "../../roads/RoadView.h"
 #include <cstdio>
 
-namespace aiverse::roads {
+namespace nemi::roads {
 
 void RoadView::init(gfx::Device&, const Json&, render::FileReader) {}
 void RoadView::inheritRuntimeStateForReload(const RoadView&) {}
@@ -41,4 +41,4 @@ void RoadView::setWeather(float wet, float puddles) { wet_ = wet; puddles_ = pud
 float RoadView::puddleScale(const PuddleSpot&, float) { return 0; }
 float RoadView::surfaceAt(float, float, float terrain) const { return terrain; }
 
-} // namespace aiverse::roads
+} // namespace nemi::roads

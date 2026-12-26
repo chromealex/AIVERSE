@@ -3,7 +3,7 @@
 #include "engine/video/CameraCapture.h"
 #include <emscripten/emscripten.h>
 #include <cstdio>
-using namespace aiverse::video;
+using namespace nemi::video;
 static CameraCapture cam;
 static int frames = 0, polls = 0;
 static void tick() {

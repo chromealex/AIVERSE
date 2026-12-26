@@ -2,7 +2,7 @@
 #include <cstdio>
 #include <memory>
 
-using namespace aiverse;
+using namespace nemi;
 namespace {
 int64_t clockValue=0;
 int64_t clockNow(){return ++clockValue*10;}

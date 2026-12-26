@@ -14,7 +14,7 @@
 #include <array>
 #include <cmath>
 
-namespace aiverse::ui {
+namespace nemi::ui {
 
 struct TouchScrollConfig {
     float slop = 8;                // logical px a finger may move before a tap turns into a pan
@@ -136,4 +136,4 @@ private:
     size_t count_ = 0, head_ = 0;
 };
 
-} // namespace aiverse::ui
+} // namespace nemi::ui

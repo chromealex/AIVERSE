@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
-namespace aiverse::studio {
+namespace nemi::studio {
 enum class StudioTransferType { Move, External };
 struct StudioTransferEntry {
     int id=0;

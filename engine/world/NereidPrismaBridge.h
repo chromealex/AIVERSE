@@ -7,7 +7,7 @@
 #include "engine/world/NereidUnderwaterPrisma.h"
 #include <algorithm>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 inline void updateNereidPrismaUnderwater(
         const WorldScene& scene,render::PostFx& prisma,
@@ -16,4 +16,4 @@ inline void updateNereidPrismaUnderwater(
         scene.nereidUnderwaterAt(cameraWorldPosition),
         cameraWorldPosition.y.toDouble()),deltaSeconds);
 }
-} // namespace aiverse::world
+} // namespace nemi::world

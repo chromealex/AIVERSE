@@ -18,14 +18,14 @@
     "docs/features/idle-numbers-prestige.json",
     "docs/strategy-libraries.md",
     "libraries/catalog.json",
-    "libraries/include/aiverselib/mechanics/prestige/Persistence.h",
-    "libraries/include/aiverselib/mechanics/prestige/PrestigeData.h",
-    "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h",
-    "libraries/include/aiverselib/strategy/BigNumber.h",
-    "libraries/include/aiverselib/strategy/Persistence.h",
+    "libraries/include/nemilib/mechanics/prestige/Persistence.h",
+    "libraries/include/nemilib/mechanics/prestige/PrestigeData.h",
+    "libraries/include/nemilib/mechanics/prestige/PrestigeLayers.h",
+    "libraries/include/nemilib/strategy/BigNumber.h",
+    "libraries/include/nemilib/strategy/Persistence.h",
     "skills/catalog.json",
-    "skills/core/aiverse-big-numbers/SKILL.md",
-    "skills/gameplay/aiverse-prestige-layers/SKILL.md",
+    "skills/core/nemi-big-numbers/SKILL.md",
+    "skills/gameplay/nemi-prestige-layers/SKILL.md",
     "tests/idle_numbers_mcp.py",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/prestige_tests.cpp",
@@ -57,22 +57,22 @@
       "status": "pass",
       "note": "Public C++ headers: strategy::BigFloat, formatNumber, numberFormatFor, applyNumberOverrides; mechanics::PrestigeGraph, prestigeFromJson, savePrestige/loadPrestige, storePrestige/restorePrestige.",
       "evidence": [
-        "libraries/include/aiverselib/strategy/BigNumber.h",
-        "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h",
-        "libraries/include/aiverselib/mechanics/prestige/Persistence.h"
+        "libraries/include/nemilib/strategy/BigNumber.h",
+        "libraries/include/nemilib/mechanics/prestige/PrestigeLayers.h",
+        "libraries/include/nemilib/mechanics/prestige/Persistence.h"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-big-numbers rewritten for BigFloat and formatting; new aiverse-prestige-layers; catalog regenerated and checked.",
+      "note": "nemi-big-numbers rewritten for BigFloat and formatting; new nemi-prestige-layers; catalog regenerated and checked.",
       "evidence": [
-        "skills/core/aiverse-big-numbers/SKILL.md",
-        "skills/gameplay/aiverse-prestige-layers/SKILL.md"
+        "skills/core/nemi-big-numbers/SKILL.md",
+        "skills/gameplay/nemi-prestige-layers/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Built aiversemcp: idle_numbers_mcp stdio test passed; audit_registry: tools/list == mcp_registry, both tools registered (runtime_verification by the audit itself stays declared not_run).",
+      "note": "Built nemimcp: idle_numbers_mcp stdio test passed; audit_registry: tools/list == mcp_registry, both tools registered (runtime_verification by the audit itself stays declared not_run).",
       "evidence": [
         "docs/evidence/idle-numbers-prestige-mac.log.txt",
         "tests/idle_numbers_mcp.py"
@@ -120,7 +120,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "prestige-layers depends on big-numbers and aiverse_engine (Json, Archive); declared in libraries/catalog.json; libraries catalog check OK.",
+      "note": "prestige-layers depends on big-numbers and nemi_engine (Json, Archive); declared in libraries/catalog.json; libraries catalog check OK.",
       "evidence": [
         "libraries/catalog.json"
       ]
@@ -136,7 +136,7 @@
       "status": "pass",
       "note": "JSON definition and code recipe in the skill and docs/strategy-libraries.md.",
       "evidence": [
-        "skills/gameplay/aiverse-prestige-layers/SKILL.md",
+        "skills/gameplay/nemi-prestige-layers/SKILL.md",
         "docs/strategy-libraries.md"
       ]
     },
@@ -175,8 +175,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-big-numbers",
-      "aiverse-prestige-layers"
+      "nemi-big-numbers",
+      "nemi-prestige-layers"
     ],
     "mcp_tools": [
       "number_format_preview",

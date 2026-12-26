@@ -9,7 +9,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 using SurfaceVertexKey=std::array<int64_t,3>;
 using SurfaceEdgeKey=std::pair<SurfaceVertexKey,SurfaceVertexKey>;
 inline SurfaceVertexKey surfaceVertexKey(Vec3 p){return {q16(p.x),q16(p.y),q16(p.z)};}
@@ -206,4 +206,4 @@ inline CaveSurfaceGroupPlan planCaveSurfaceGroup(const EarthworksLayer& earth,
     for(const auto& e:accepted)plan.rims.push_back(extractCaveSurfaceRim(plan.patches,e,rimWork));
     return plan;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

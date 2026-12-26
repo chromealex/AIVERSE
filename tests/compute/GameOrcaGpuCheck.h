@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::compute_check {
+namespace nemi::compute_check {
 
 inline const char* kCrowdRules = R"J({
   "victory": "noUnits",
@@ -147,7 +147,7 @@ inline bool runtimeRun(const compute::ComputeRuntime::DeviceFactory& factory, in
                 report["device"].isString() ? report.getStr("device").c_str() : "none", report["switches"].size(),
                 row.getStr("path").c_str(), cap["gpuCalls"].toDouble(), cap["gpuHostMs"].toDouble());
     if (!reportOk) std::printf("FAIL compute report: %s\n", row.dump().c_str());
-    if (const char* out = std::getenv("AIVERSE_COMPUTE_REPORT_OUT")) {   // evidence: the report as Studio receives it
+    if (const char* out = std::getenv("NEMI_COMPUTE_REPORT_OUT")) {   // evidence: the report as Studio receives it
         Json evidence = report;
         evidence.set("epoch", Json::string("1"));
         evidence.set("controllable", Json::fromBool(true));
@@ -321,4 +321,4 @@ inline int runGameOrcaGpuCheck(gfx::Device& device, const char* backend, const c
     return ok ? 0 : 1;
 }
 
-}  // namespace aiverse::compute_check
+}  // namespace nemi::compute_check

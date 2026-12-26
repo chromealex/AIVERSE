@@ -1,5 +1,5 @@
-// Moved from libraries/include/aiverselib/gameplay/EnhancedInput.h (2026-11-21); old include still works.
-// AIVERSE Enhanced Input: presentation-side action mapping, independent of games.
+// Moved from libraries/include/nemilib/gameplay/EnhancedInput.h (2026-11-21); old include still works.
+// Nemi Enhanced Input: presentation-side action mapping, independent of games.
 // See docs/enhanced-input-agent-handoff.md. No simulation or platform dependencies.
 #pragma once
 
@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::gameplay::enhanced {
+namespace nemi::lib::gameplay::enhanced {
 
 enum class ValueType : std::uint8_t { Boolean, Axis1D, Axis2D, Axis3D };
 enum class Device : std::uint8_t {
@@ -839,7 +839,7 @@ private:
 
 // Compatibility alias: callers using the old Enhanced Input type keep working.
 // New native clients should include engine/platform/input/InputFlowCore.h and use
-// aiverse::lib::gameplay::inputflow::InputFlow.
+// nemi::lib::gameplay::inputflow::InputFlow.
 using InputSystem = InputFlow;
 
-} // namespace aiverse::lib::gameplay::enhanced
+} // namespace nemi::lib::gameplay::enhanced

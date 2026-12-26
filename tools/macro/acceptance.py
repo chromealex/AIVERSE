@@ -15,22 +15,22 @@ from verify_ctest import evaluate
 
 ROOT = Path(__file__).resolve().parents[2]
 CORE = {
-    "macro_reference": "aiverse_macro_tests",
-    "macro_material": "aiverse_macro_material_tests",
-    "macro_scene": "aiverse_macro_scene_tests",
-    "macro_virtual_points": "aiverse_macro_virtual_points_tests",
-    "macro_screen": "aiverse_macro_screen_tests",
-    "macro_appearance": "aiverse_macro_appearance_tests",
-    "macro_appearance_shaders": "aiverse_macro_appearance_shaders_tests",
-    "macro_analytic": "aiverse_macro_analytic_tests",
-    "macro_gpu_screen": "aiverse_macro_gpu_screen_tests",
-    "view_appearance_authoring": "aiverse_appearance_authoring_tests",
-    "strata_portable": "aiverse_strata_portable_tests",
+    "macro_reference": "nemi_macro_tests",
+    "macro_material": "nemi_macro_material_tests",
+    "macro_scene": "nemi_macro_scene_tests",
+    "macro_virtual_points": "nemi_macro_virtual_points_tests",
+    "macro_screen": "nemi_macro_screen_tests",
+    "macro_appearance": "nemi_macro_appearance_tests",
+    "macro_appearance_shaders": "nemi_macro_appearance_shaders_tests",
+    "macro_analytic": "nemi_macro_analytic_tests",
+    "macro_gpu_screen": "nemi_macro_gpu_screen_tests",
+    "view_appearance_authoring": "nemi_appearance_authoring_tests",
+    "strata_portable": "nemi_strata_portable_tests",
 }
 STUDIO = {
-    "studio_macro_material_patch": "aiverse_studio_macro_material_patch_tests",
-    "studio_pbr_adapter": "aiverse_studio_pbr_adapter_tests",
-    "studio_session": "aiverse_studio_session_tests",
+    "studio_macro_material_patch": "nemi_studio_macro_material_patch_tests",
+    "studio_pbr_adapter": "nemi_studio_pbr_adapter_tests",
+    "studio_session": "nemi_studio_session_tests",
     "studio_material_schema": None,
 }
 SKILLS = ("skill_catalog", "skill_routing", "skill_audit", "skill_audit_parser", "genre_free_engine")
@@ -160,12 +160,12 @@ def main():
         return run.finish()
     options = ["cmake", "-S", ROOT, "-B", build,
                "-DCMAKE_BUILD_TYPE=" + args.config,
-               "-DAIVERSE_BUILD_TESTS=ON", "-DAIVERSE_BUILD_TOOLS=ON",
-               "-DAIVERSE_BUILD_CLIENT=ON", "-DAIVERSE_BUILD_EDITOR=OFF",
-               "-DAIVERSE_MACRO_GPU_TESTS=" + ("OFF" if args.backend == "cpu" else "ON"),
-               "-DAIVERSE_BUILD_STUDIO_HTML5=" + ("ON" if args.studio else "OFF")]
+               "-DNEMI_BUILD_TESTS=ON", "-DNEMI_BUILD_TOOLS=ON",
+               "-DNEMI_BUILD_CLIENT=ON", "-DNEMI_BUILD_EDITOR=OFF",
+               "-DNEMI_MACRO_GPU_TESTS=" + ("OFF" if args.backend == "cpu" else "ON"),
+               "-DNEMI_BUILD_STUDIO_HTML5=" + ("ON" if args.studio else "OFF")]
     if args.backend == "vulkan":
-        options.append("-DAIVERSE_VULKAN=ON")
+        options.append("-DNEMI_VULKAN=ON")
     if args.studio:
         web = ROOT / "apps/studio-web"
         dist = build / "macro-studio-web"
@@ -176,41 +176,41 @@ def main():
         if not run.stage("studio_web_build", ["npm", "run", "build", "--",
                           "--outDir", dist], cwd=web):
             return run.finish()
-        options.append("-DAIVERSE_STUDIO_WEB_DIST=" + str(dist))
+        options.append("-DNEMI_STUDIO_WEB_DIST=" + str(dist))
     if not run.stage("configure", options):
         return run.finish()
     if run.compile("core_build", CORE.values()):
         run.tests("core_ctest", tuple(CORE))
-    if run.compile("runtime_build", ["aiverse_runtime", "aiverse_game_view", "aiversemcp"]):
+    if run.compile("runtime_build", ["nemi_runtime", "nemi_game_view", "nemimcp"]):
         # An OBJECT library can compile with unresolved evaluator references.
         # Require the actual game client link even when Studio is disabled.
-        run.compile("runtime_client_link", ["aiverse_client"])
+        run.compile("runtime_client_link", ["nemi_client"])
     else:
         run.record("runtime_client_link", "BLOCKED", reason="runtime_build failed")
     run.tests("skills_ctest", SKILLS)
     if args.backend != "cpu":
         name = "macro_gpu_screen_" + args.backend
-        if run.compile("native_build", ["aiverse_" + name]):
+        if run.compile("native_build", ["nemi_" + name]):
             run.tests("native_ctest", (name,), jobs=1)
     # Keep production raster acceptance separate from the compute fixture.
     if args.backend == "metal":
-        if run.compile("scene_native_build", ["aiverse_macro_renderer_metal"]):
+        if run.compile("scene_native_build", ["nemi_macro_renderer_metal"]):
             run.tests("scene_native_ctest", ("macro_renderer_metal",), jobs=1)
-        if run.compile("multiview_native_build", ["aiverse_macro_renderer_multiview_metal"]):
+        if run.compile("multiview_native_build", ["nemi_macro_renderer_multiview_metal"]):
             run.tests("multiview_native_ctest", ("macro_renderer_multiview_metal",), jobs=1)
-        if run.compile("materials_native_build", ["aiverse_macro_renderer_materials_metal"]):
+        if run.compile("materials_native_build", ["nemi_macro_renderer_materials_metal"]):
             run.tests("materials_native_ctest", ("macro_renderer_materials_metal", "macro_renderer_materials_pooled_metal"), jobs=1)
             if args.gallery:
                 run.tests("gallery_native_ctest", ("macro_renderer_gallery_metal",), jobs=1)
     elif args.backend == "vulkan":
-        if run.compile("scene_native_build", ["aiverse_macro_renderer_vulkan"]):
+        if run.compile("scene_native_build", ["nemi_macro_renderer_vulkan"]):
             run.tests("scene_native_ctest", ("macro_renderer_vulkan",), jobs=1)
-        if run.compile("materials_native_build", ["aiverse_macro_renderer_materials_vulkan"]):
+        if run.compile("materials_native_build", ["nemi_macro_renderer_materials_vulkan"]):
             run.tests("materials_native_ctest", ("macro_renderer_materials_vulkan",), jobs=1)
             if args.gallery:
                 run.tests("gallery_native_ctest", ("macro_renderer_gallery_vulkan",), jobs=1)
     if args.studio:
-        if run.compile("studio_native_build", ["aiverse_studio", *filter(None, STUDIO.values())]):
+        if run.compile("studio_native_build", ["nemi_studio", *filter(None, STUDIO.values())]):
             run.tests("studio_ctest", tuple(STUDIO))
     return run.finish()
 

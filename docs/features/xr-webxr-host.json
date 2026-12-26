@@ -29,7 +29,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage X9b: WebXR session host (opt-in AIVERSE_WEB_XR), JS session loop, views and present into the XR layer.",
+      "note": "Stage X9b: WebXR session host (opt-in NEMI_WEB_XR), JS session loop, views and present into the XR layer.",
       "evidence": [
         "engine/xr/WebXrHost.h"
       ]
@@ -51,9 +51,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/ui/aiverse-xr/SKILL.md (X10a).",
+      "note": "skills/ui/nemi-xr/SKILL.md (X10a).",
       "evidence": [
-        "skills/ui/aiverse-xr/SKILL.md"
+        "skills/ui/nemi-xr/SKILL.md"
       ]
     },
     "mcp": {
@@ -147,7 +147,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input"
+      "nemi-input"
     ],
     "mcp_tools": [],
     "studio_panels": [],

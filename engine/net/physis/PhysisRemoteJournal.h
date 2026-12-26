@@ -31,7 +31,7 @@
 #include <windows.h>
 #endif
 
-namespace aiverse::physis::remote {
+namespace nemi::physis::remote {
 
 class FileJournal {
 public:
@@ -363,4 +363,4 @@ private:
     std::filesystem::path file_;
 };
 
-} // namespace aiverse::physis::remote
+} // namespace nemi::physis::remote

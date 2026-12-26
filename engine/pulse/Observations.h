@@ -11,7 +11,7 @@
 #include <ostream>
 #include <string_view>
 
-namespace aiverse::pulse {
+namespace nemi::pulse {
 
 struct Pacing {
     double endFrameMs, nextFrameMs;
@@ -163,4 +163,4 @@ public:
     }
 };
 
-} // namespace aiverse::pulse
+} // namespace nemi::pulse

@@ -6,7 +6,7 @@
 // disable the vehicle at zero. vehiclePerformance(def, state) feeds stepVehicle.
 #include "engine/mechanics/VehicleControllers.h"
 #include <map>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr std::size_t kVehicleMaxZones=32,kVehicleMaxPenalties=8,kVehicleMaxDamageInputs=1024;
 inline constexpr int64_t kVehicleMaxHealth=1000000000;
 enum class VehicleStat:uint8_t{Engine,Grip,Steering,Brakes,Lift};

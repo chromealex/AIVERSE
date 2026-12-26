@@ -6,8 +6,8 @@
 #include <stdexcept>
 #include <iostream>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace {
 void verify(bool condition, const char* message) {
     if(!condition) throw std::runtime_error(message);

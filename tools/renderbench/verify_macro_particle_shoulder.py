@@ -25,9 +25,9 @@ def capture(binary, scene, output, variant):
             raise ValueError(f"{link} points to a different source scene")
     model=read(scene/"scene.gltf")
     mats=model["materials"]
-    mixed=next(i for i,mat in enumerate(mats) if "aiverseMacroParticleMix" in mat.get("extras",{}))
+    mixed=next(i for i,mat in enumerate(mats) if "nemiMacroParticleMix" in mat.get("extras",{}))
     if variant!="mixture":
-        soil=mats[mixed]["extras"]["aiverseMacroParticleMix"]["material"]
+        soil=mats[mixed]["extras"]["nemiMacroParticleMix"]["material"]
         quartz=next(i for i,mat in enumerate(mats)
                     if i!=mixed and mat.get("extras",{}).get("aiverseMacro")==mats[mixed]["extras"]["aiverseMacro"]
                     and mat.get("pbrMetallicRoughness")==mats[mixed].get("pbrMetallicRoughness"))
@@ -42,10 +42,10 @@ def capture(binary, scene, output, variant):
     recipe["cameras"]=[dict(name="close_half_particle_coverage",eye=[x,.012,z+.003],
                             target=[x,0,z],fovYDegrees=38,near=.000045)]
     (folder/"view.json").write_text(json.dumps(recipe))
-    env=dict(os.environ,AIVERSE_BACKGROUND="1",AIVERSE_MODEL_SSR="0",AIVERSE_REFLECTION_PROBES="0",
-             AIVERSE_PRISMA_TEMPORAL="0",AIVERSE_PRISMA_AUTO_EXPOSURE="0",
-             AIVERSE_PRISMA_UPSCALE="0",AIVERSE_PRISMA_ADAPTIVE="0",
-             AIVERSE_MACRO_TEMPORAL_RECEIVERS="0",AIVERSE_MACRO_LOCAL_TILES="0")
+    env=dict(os.environ,NEMI_BACKGROUND="1",NEMI_MODEL_SSR="0",NEMI_REFLECTION_PROBES="0",
+             NEMI_PRISMA_TEMPORAL="0",NEMI_PRISMA_AUTO_EXPOSURE="0",
+             NEMI_PRISMA_UPSCALE="0",NEMI_PRISMA_ADAPTIVE="0",
+             NEMI_MACRO_TEMPORAL_RECEIVERS="0",NEMI_MACRO_LOCAL_TILES="0")
     with (folder/"render.log").open("w") as log:
         subprocess.run([binary,"--scene",folder/"view.json","--profile","hdr","--camera","0","--warmup","60",
                         "--samples","30","--freeze-time","0","--output",folder/"report.json",

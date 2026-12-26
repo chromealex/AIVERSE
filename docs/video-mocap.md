@@ -1,8 +1,8 @@
 # Video mocap (MIMIC): animation from ordinary video
 
 MIMIC turns ordinary footage (a phone video, a webcam, a recording) into skeleton animation for any humanoid model.
-You don't need a suit or markers. It ships in release 4.2.0: the CMake flag `AIVERSE_VIDEO_MOCAP` is ON by default
-once the engine version is 4.2.0. In earlier builds, configure with `-DAIVERSE_VIDEO_MOCAP=ON` to get the operations
+You don't need a suit or markers. It ships in release 4.2.0: the CMake flag `NEMI_VIDEO_MOCAP` is ON by default
+once the engine version is 4.2.0. In earlier builds, configure with `-DNEMI_VIDEO_MOCAP=ON` to get the operations
 and the Studio panel.
 
 ## Native streams in 5.0
@@ -19,7 +19,7 @@ excerpts described in the MIMIC acceptance handoff. Run the estimate test with
 the arguments below. It checks all 36 timestamps, detections and keypoint counts.
 
 ```sh
-"$BUILD_ROOT/aiverse_video_mocap_estimate_tests" --halpe26-pair "$POSE_MODEL" "$CLIP_4855" "$CLIP_32743"
+"$BUILD_ROOT/nemi_video_mocap_estimate_tests" --halpe26-pair "$POSE_MODEL" "$CLIP_4855" "$CLIP_32743"
 ```
 
 ## Pipeline
@@ -109,9 +109,9 @@ To check the file workflow without opening a device, run the following
 commands from the repository root in an enabled Mac build.
 
 ```sh
-"$BUILD_ROOT/aiverse_video_mocap_estimate_tests" --files-only
-python3 tests/animation/video_mocap_ops.py "$BUILD_ROOT/aiverse_modeling" . \
-  "$BUILD_ROOT/aiverse_video_core_test" "$BUILD_ROOT/aiverse_video_mocap_estimate_tests" --files-only
+"$BUILD_ROOT/nemi_video_mocap_estimate_tests" --files-only
+python3 tests/animation/video_mocap_ops.py "$BUILD_ROOT/nemi_modeling" . \
+  "$BUILD_ROOT/nemi_video_core_test" "$BUILD_ROOT/nemi_video_mocap_estimate_tests" --files-only
 ```
 
 These checks use generated MJPEG, a rotated test movie and the synthetic
@@ -202,7 +202,7 @@ The optional Mac acceptance uses the TensorFlow.js
 Place `asl_hand_3d.full.json` in `$FIXTURES`. With MIMIC enabled, run
 
 ```sh
-python3 -B tests/animation/video_mocap_asl.py "$BUILD_ROOT/aiversemcp" "$FIXTURES"
+python3 -B tests/animation/video_mocap_asl.py "$BUILD_ROOT/nemimcp" "$FIXTURES"
 ```
 
 For fresh inference add `--detect`, place `asl_hand.25fps.mp4` from the same

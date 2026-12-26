@@ -32,11 +32,11 @@
 #include <string>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 class Simulation;
 }
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 enum class PolicyMode : uint8_t {
     Infer = 0,     // the system writes action from the model
@@ -71,7 +71,7 @@ inline void io(Archive& a, NeuralPolicy& p) {
 // Exact conversions between the simulation scalar and the float tensors of a model.
 inline float policyFloat(Real v) { return float(v.toDouble()); }
 inline Real policyReal(float f) {
-#if AIVERSE_NUMERIC_FLOAT
+#if NEMI_NUMERIC_FLOAT
     return Real::fromDouble(double(f));
 #else
     return FloatReal::fromDouble(double(f)).toFixed();
@@ -130,4 +130,4 @@ private:
 // Registers "neural.policy" (persistent v1), adds the systems, returns the runtime (owned by the systems too).
 std::shared_ptr<NeuralPolicyRuntime> installNeuralPolicy(Simulation& sim, NeuralPolicyConfig config = {});
 
-} // namespace aiverse::neural
+} // namespace nemi::neural

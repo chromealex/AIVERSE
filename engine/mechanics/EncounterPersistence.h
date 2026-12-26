@@ -11,7 +11,7 @@
 #include "engine/mechanics/Persistence.h"
 #include "engine/core/Hash.h"
 #include <string>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline void io(Archive& a,TelegraphInstance& s){a(s.id,s.attack,s.source,s.team,s.target,s.started,s.lastTick,s.lastStrike,s.pose.origin.x,s.pose.origin.y,s.pose.yaw,s.caster.x,s.caster.y,s.live,s.stepped,s.released,s.struck,s.hit);}
 inline void io(Archive& a,StatusInstance& s){a(s.serial,s.def,s.source,s.applied,s.expires,s.nextTick);}
 inline void io(Archive& a,StatusActorState& s){a(s.active,s.immuneKinds,s.immuneDefs,s.nextSerial,s.lastTick,s.initialized);}

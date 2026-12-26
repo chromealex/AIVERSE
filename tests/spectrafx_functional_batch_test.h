@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/fx/SpectraFunctionalBatch.h"
 #include "examples/spectrafx/functional_fire.h"
-namespace aiverse::spectra::functional::tests {
+namespace nemi::spectra::functional::tests {
 template<class Check> void batchContracts(Check check){
     Definition a=examples::fireNetwork(),b=a;b.origin={.35f,.1f,.2f};b.scale=.8f;b.timeOffset=.4f;b.transport.sootAbsorption=.25f;
     BatchSource sources[]={{&a,2.1f,2.5f,true},{&b,1.8f,.5f,false}};

@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::editor::graph_properties {
+namespace nemi::editor::graph_properties {
 inline bool number(const Json& v){return v.isNumber()&&std::isfinite(v.toDouble());}
 inline bool vector(const Json& v,size_t n){
     if(!v.isArray()||v.size()!=n)return false;
@@ -62,4 +62,4 @@ inline void set(const std::string& family,Json& node,const Json& edit){
         throw std::invalid_argument("unsupported property or invalid typed value");
     node.set(key,edit["value"]);
 }
-} // namespace aiverse::editor::graph_properties
+} // namespace nemi::editor::graph_properties

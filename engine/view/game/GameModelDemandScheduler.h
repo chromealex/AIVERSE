@@ -9,7 +9,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::game::view_adapter {
+namespace nemi::game::view_adapter {
 
 enum class ModelDemandPriority : uint8_t {
     Background=0, Visible=1, Interactive=2
@@ -97,4 +97,4 @@ private:
     uint64_t sequence_=0,revision_=0;
 };
 
-} // namespace aiverse::game::view_adapter
+} // namespace nemi::game::view_adapter

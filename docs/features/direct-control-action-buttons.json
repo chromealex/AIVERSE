@@ -13,7 +13,7 @@
     "tests/tests_script_commands.cpp",
     "docs/direct-control.md",
     "docs/scripting.md",
-    "skills/gameplay/aiverse-special-modes/SKILL.md"
+    "skills/gameplay/nemi-special-modes/SKILL.md"
   ],
   "traits": {
     "editable": false,
@@ -23,7 +23,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-special-modes"
+      "nemi-special-modes"
     ],
     "mcp_tools": [],
     "studio_panels": [],
@@ -57,9 +57,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-special-modes names action buttons and view.control_button.",
+      "note": "nemi-special-modes names action buttons and view.control_button.",
       "evidence": [
-        "skills/gameplay/aiverse-special-modes/SKILL.md"
+        "skills/gameplay/nemi-special-modes/SKILL.md"
       ]
     },
     "mcp": {
@@ -96,7 +96,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux client compiled and run with AIVERSE_TOUCH_CONTROLS=1; web through the Taiga CI build.",
+      "note": "Linux client compiled and run with NEMI_TOUCH_CONTROLS=1; web through the Taiga CI build.",
       "evidence": []
     },
     "dependencies": {
@@ -120,7 +120,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "direct_control_action_buttons_show_hide_and_hold and view_control_button_requests authored; NOT RUN locally (aiverse_tests not built here).",
+      "note": "direct_control_action_buttons_show_hide_and_hold and view_control_button_requests authored; NOT RUN locally (nemi_tests not built here).",
       "evidence": [
         "docs/evidence/direct-control-action-buttons-2026-12-17.json"
       ]

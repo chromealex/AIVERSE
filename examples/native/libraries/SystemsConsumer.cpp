@@ -1,15 +1,15 @@
 #include "Workshop.h"
-#include <aiverselib/systems/EngineMechanics.h>
+#include <nemilib/systems/EngineMechanics.h>
 #include <array>
 #include <stdexcept>
 
 namespace workshop_demo {
-using namespace aiverse::lib::systems;
+using namespace nemi::lib::systems;
 void initialize(Workshop& w) {
     if (reserve(w.book, Quantities{{1,w.capacity}}, 1, 1, {{1,3}}) != ReserveResult::Ok)
         throw std::runtime_error("workshop initialization failed");
 }
-bool step(aiverse::Simulation& sim, Workshop& value) {
+bool step(nemi::Simulation& sim, Workshop& value) {
     Workshop next = value;
     Quantities stock{{1,next.capacity}};
     const std::array<ActionStage,1> plan{{{1,200,220}}};
@@ -33,7 +33,7 @@ bool step(aiverse::Simulation& sim, Workshop& value) {
     value = std::move(next);
     return true;
 }
-bool read(const aiverse::game::NativeState& in, Workshop& w) {
+bool read(const nemi::game::NativeState& in, Workshop& w) {
     auto book = loadReservations(in,"workshop.reservations");
     auto sequence = loadSequence(in,"workshop.sequence");
     auto loot = loadLoot(in,"workshop.loot");
@@ -43,7 +43,7 @@ bool read(const aiverse::game::NativeState& in, Workshop& w) {
     w = {std::move(*book),*sequence,*loot,capacity->second,reward->second};
     return true;
 }
-void write(aiverse::game::NativeState& out, const Workshop& w) {
+void write(nemi::game::NativeState& out, const Workshop& w) {
     if (!storeReservations(out,"workshop.reservations",w.book) ||
         !storeSequence(out,"workshop.sequence",w.sequence) || !storeLoot(out,"workshop.loot",w.loot))
         throw std::logic_error("library_demo: invalid workshop state");

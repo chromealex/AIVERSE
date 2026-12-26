@@ -2,7 +2,7 @@
 #include "engine/core/HashPrimitives.h"
 #include <algorithm>
 
-namespace aiverse::net::shard {
+namespace nemi::net::shard {
 namespace {
 constexpr int kTicksPerSecond = 20;
 uint64_t draw(EntityId id, uint64_t salt) { return splitMix64(fnvMix64(splitMix64(id), salt)); }
@@ -178,4 +178,4 @@ TrialResult shardTrial(const TrialOptions& o) {
     }
     return r;
 }
-} // namespace aiverse::net::shard
+} // namespace nemi::net::shard

@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <limits>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // GPU-TWIN: exempt — scalar host policy for one view, no new geometry computation.
 // Keep the same governor's slow-window, cooldown and recovery decisions.
@@ -44,4 +44,4 @@ struct TriangleBudget {
     }
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

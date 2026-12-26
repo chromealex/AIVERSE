@@ -1,4 +1,4 @@
-"""Build a trusted Forma-Pipe scene into an AIVERSE Modeling document and GLB."""
+"""Build a trusted Forma-Pipe scene into a Nemi Modeling document and GLB."""
 import argparse
 import json
 from pathlib import Path
@@ -131,10 +131,10 @@ def publish(project, name, document, modeling, revision=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="trusted Forma-Pipe file")
-    parser.add_argument("project", type=Path, help="existing AIVERSE project")
+    parser.add_argument("project", type=Path, help="existing Nemi project")
     parser.add_argument("--name", help="model name (default: file stem)")
     parser.add_argument("--forma", default="forma")
-    parser.add_argument("--modeling", default="aiverse_modeling")
+    parser.add_argument("--modeling", default="nemi_modeling")
     parser.add_argument("--replace-revision", type=int, help="replace the entire document at this revision")
     args = parser.parse_args()
     try:

@@ -86,7 +86,7 @@ if __name__ == '__main__':
     if args.materials is None:
         import sys
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pkg'))
-        from aiverse_pkg import package_dir
+        from nemi_pkg import package_dir
         args.materials = package_dir('terrain-pbr') / 'textures'
     result = build(args.root, args.materials, args.asset_root, args.metres, args.noise_transparency, args.sand_layer, args.secondary_sand, args.rock_layer, args.secondary_rock, args.height_normals)
     print(f"Shared 1K/{args.metres}m PBR: {len(result['materials'])} tiles, {len(result['layers'])} layers")

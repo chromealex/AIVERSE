@@ -7,7 +7,7 @@
 #include <algorithm>
 #include "Internal.h"
 
-namespace aiverse::game::script {
+namespace nemi::game::script {
 
 namespace {
 
@@ -285,4 +285,4 @@ void openFieldApi(Vm& vm) {
     lua_setglobal(L, "field");
 }
 
-} // namespace aiverse::game::script
+} // namespace nemi::game::script

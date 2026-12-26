@@ -4,7 +4,7 @@
 #include "LiquaNereid.h"
 #include "engine/world/nereid/NereidFloodRouting.h"
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 // Match a named direction and cell, never a transient port vector index.
 // A link retains less than one column of water in transit, in cubic mm.
@@ -138,4 +138,4 @@ inline void installLiquaFlood(Simulation& sim, LiquaFloodMask classify = {}) {
     });
 }
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

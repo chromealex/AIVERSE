@@ -9,13 +9,13 @@
 #include <cstdlib>
 #include <fstream>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace {
 void require(bool ok,const char* msg){if(!ok)throw std::runtime_error(msg);}
 }
-int aiverseMain(int,char**) {
-    const auto* path=std::getenv("AIVERSE_OPENARENA_BSP");
+int nemiMain(int,char**) {
+    const auto* path=std::getenv("NEMI_OPENARENA_BSP");
     if (!path)return 77;
     constexpr int w=800,h=500;
     Renderer3D renderer;
@@ -65,7 +65,7 @@ int aiverseMain(int,char**) {
                 }
                 std::printf("BSP changed pixels of %d: diffuse=%zu lightmap=%zu\n",w*h,diffuse,baked);
                 require(diffuse>w*h/100 && baked>w*h/100,"expected both diffuse textures and lightmaps to affect frame");
-                if(auto* out=std::getenv("AIVERSE_BSP_FRAME_PNG"))
+                if(auto* out=std::getenv("NEMI_BSP_FRAME_PNG"))
                     require(cameraWritePngRgba8(out,w,h,captures[0]),"could not write frame");
                 complete=true;platform::requestQuit();return;
             }

@@ -15,9 +15,9 @@
 #include <set>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::spatial;
-namespace alg=aiverse::lib::algorithms;
+using namespace nemi;
+using namespace nemi::spatial;
+namespace alg=nemi::lib::algorithms;
 
 static int failures=0;
 #define CHECK(cond) do{if(!(cond)){++failures;std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#cond);if(failures>20)std::exit(1);}}while(0)

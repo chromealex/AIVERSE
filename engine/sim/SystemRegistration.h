@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 class Simulation;
 class Hasher;
 class Archive;
@@ -171,4 +171,4 @@ public:
 
 using GameModule = SystemRegistration<false>;
 namespace game { using HostSystems = SystemRegistration<true>; }
-} // namespace aiverse
+} // namespace nemi

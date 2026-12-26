@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct TimeOfDayState {
     render::float3 sunDirection{0,1,0}, sunColor{1,1,1}, skyColor{}, groundColor{}, fogColor{}, clearColor{};
     float sunIntensity=1, nightGlow=0;

@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 struct NereidCascadeEcsOptions {
     lib::nereid::WaterSurfaceStyle style{};
     lib::nereid::WaterCascadeMeshOptions mesh{};
@@ -70,4 +70,4 @@ inline std::vector<NereidCascadeSource> snapshotNereidEcsCascades(
     });
     return out;
 }
-} // namespace aiverse::world
+} // namespace nemi::world

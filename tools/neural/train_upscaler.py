@@ -149,7 +149,7 @@ def export(params, path):
     ]
     g = helper.make_graph(nodes, "upscale_x2", [helper.make_tensor_value_info("image", TensorProto.FLOAT, [1, 3, "h", "w"])],
                           [helper.make_tensor_value_info("upscaled", TensorProto.FLOAT, [1, 3, "h2", "w2"])], inits)
-    model = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)], producer_name="aiverse-train-upscaler")
+    model = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)], producer_name="nemi-train-upscaler")
     model.ir_version = 8
     onnx.checker.check_model(model)
     onnx.save(model, path)

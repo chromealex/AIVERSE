@@ -4,7 +4,7 @@ video_info on a REEL-written clip (and an unsupported codec when ffmpeg is insta
 video_preview (base64 PNG for the Studio Video window), video_list, camera_list / camera_grab (a clip as a camera)
 and path containment errors.
 
-Usage: video_ops.py <aiversemcp> <aiverse_video_core_test>"""
+Usage: video_ops.py <nemimcp> <nemi_video_core_test>"""
 import json
 import shutil
 import struct

@@ -11,7 +11,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 struct PlanetSeaVolumeComponent {
     uint64_t targetCm3=0;
     uint64_t unresolvedCm3=0; // target minus volume represented by quantized level
@@ -181,4 +181,4 @@ inline bool reconcilePlanetSeaVolumes(World& world,const Surface& previous,const
     }
     return true;
 }
-} // namespace aiverse::game
+} // namespace nemi::game

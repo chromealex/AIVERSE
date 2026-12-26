@@ -13,7 +13,7 @@
 // virtual shadow map pages (Renderer3D::requestSunVsmLighting) and logs "[gi-web] vsm: admitted=.. ...";
 // ?shadows=high draws the same scene with the conventional high-quality shadow map (reference frame).
 // The page logs "[gi-web] ..." lines; when GI has converged (or with gi=off after 30 frames) it reads the frame
-// back and publishes Module.aiverseGiWeb = {backend, gi, frames, ms, rgb: [red wall, floor, green wall]}.
+// back and publishes Module.nemiGiWeb = {backend, gi, frames, ms, rgb: [red wall, floor, green wall]}.
 // Run: node tools/webgpu/record_misses.mjs --dir $WEB --corpus $C --page webgpu-gi.html --play 1 --query '&gi=gpu'
 //      --until 'gi-web\] captured' --show 'gi-web' --screenshot gi.png   (without --play: records pack misses)
 #include "engine/platform/Platform.h"
@@ -36,8 +36,8 @@
 #include <vector>
 #include <emscripten.h>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 const char* backendName(gfx::Backend b) {
@@ -167,7 +167,7 @@ void publish(gfx::Device& d, int w, int h, const std::vector<uint8_t>& px) {
                   "\"rgb\":[[%.2f,%.2f,%.2f],[%.2f,%.2f,%.2f],[%.2f,%.2f,%.2f]]}", backendName(d.info().backend),
                   g.mode.c_str(), (unsigned long long)g.frames, g.convergedMs ? g.convergedMs : ms,
                   l[0], l[1], l[2], c[0], c[1], c[2], r[0], r[1], r[2]);
-    EM_ASM({ Module.aiverseGiWeb = JSON.parse(UTF8ToString($0)); }, json);
+    EM_ASM({ Module.nemiGiWeb = JSON.parse(UTF8ToString($0)); }, json);
 }
 
 // GI sources are published inside a GPU frame (the bridge stamps them with the frame's fence).
@@ -315,16 +315,16 @@ void frame(gfx::Device& d) {
 }
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     // Before the renderer reads its policy (GpuDrawPolicy::current() is evaluated once).
     g.gpuDraws = query("gpudraws") == "1";
     g.usePrisma = query("prisma") == "1";
     g.hiZ = query("hiz") != "0";
     g.vsm = query("vsm") == "1";
     g.shadowsHigh = query("shadows") == "high";
-    if (g.gpuDraws) setenv("AIVERSE_GPU_AUTHORED_DRAWS", "1", 1);
+    if (g.gpuDraws) setenv("NEMI_GPU_AUTHORED_DRAWS", "1", 1);
     platform::AppConfig c;
-    c.title = "AIVERSE compute GI on WebGPU";
+    c.title = "Nemi compute GI on WebGPU";
     c.width = 960; c.height = 600;
     platform::AppCallbacks cb;
     cb.init = [](gfx::Device& d) { init(d); };

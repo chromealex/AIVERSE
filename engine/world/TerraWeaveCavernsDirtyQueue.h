@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveDirtyChunk {
     ChunkKey3 key{};
     uint64_t sourceRevision=0;
@@ -67,4 +67,4 @@ private:
     uint64_t serial_=0;
     std::map<ChunkKey3,CaveDirtyChunk,KeyLess> dirty_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

@@ -4,7 +4,7 @@
 In the deterministic build Real is Fixed, so this rename changes no generated code; it makes the code compile in the
 float build where Real is FloatReal. Only the type name changes, never identifiers that merely contain it
 (FixedMatrix, isFixed), never text inside comments or string literals, never enumerators (`Mode::Fixed`, lines
-declaring an enum) and never a qualified name other than `aiverse::Fixed`. Uses of the Q47.16 representation
+declaring an enum) and never a qualified name other than `nemi::Fixed`. Uses of the Q47.16 representation
 (.raw, fromRaw, kFracBits, kOne) are left for review: tools/numeric/check_numeric_mode.py counts them.
 
 Keep Fixed by name where a value must stay deterministic in every mode (network input quantization, data hashes):
@@ -32,7 +32,7 @@ def rewrite(text):
         before = text[max(0, start - 64):start]
         if re.search(r"\benum\b", line):
             continue
-        if before.endswith("::") and not before.endswith("aiverse::"):
+        if before.endswith("::") and not before.endswith("nemi::"):
             continue
         after = text[m.end():m.end() + 2]
         if re.match(r"\s*=", text[m.end():m.end() + 3]) and re.search(r"[{,]\s*$", before):

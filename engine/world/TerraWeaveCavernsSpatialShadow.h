@@ -9,7 +9,7 @@
 #include <optional>
 #include <stdexcept>
 #include <utility>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveSpatialShadow {
 public:
     bool prepared()const noexcept{return bool(staged_);}
@@ -135,4 +135,4 @@ private:
     uint64_t activeRevision_=0,stagedRevision_=0;
     std::optional<std::vector<world::Triangle>> staged_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

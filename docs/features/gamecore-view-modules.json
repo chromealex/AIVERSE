@@ -4,8 +4,8 @@
   "owner": "build",
   "changed_paths": [
     "CMakeLists.txt",
-    "tools/aiversebuild/main.cpp",
-    "tools/aiversebuild/SimModuleEvidence.h",
+    "tools/nemibuild/main.cpp",
+    "tools/nemibuild/SimModuleEvidence.h",
     "engine/game/disabled/RoadView.cpp",
     "engine/game/disabled/Rts2DView.cpp",
     "tests/build/progression_module_evidence.cpp",
@@ -24,14 +24,14 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "AIVERSE_GAME_WITH_ROADS gates RoadView.cpp, AIVERSE_GAME_WITH_2D_VIEW gates GameSprites.cpp and GameTileView.cpp; stubs in engine/game/disabled/; aiversebuild selects them from map roadNetwork, rules type sprite blocks, map tiles and generated maps.",
+      "note": "NEMI_GAME_WITH_ROADS gates RoadView.cpp, NEMI_GAME_WITH_2D_VIEW gates GameSprites.cpp and GameTileView.cpp; stubs in engine/game/disabled/; nemibuild selects them from map roadNetwork, rules type sprite blocks, map tiles and generated maps.",
       "evidence": [
         "docs/agent-handoffs/gamecore-view-modules-initial.md"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Same aiverse_game_module mechanism as the other #330 modules, with an optional TARGET for presentation libraries. No genre code; data decides.",
+      "note": "Same nemi_game_module mechanism as the other #330 modules, with an optional TARGET for presentation libraries. No genre code; data decides.",
       "evidence": [
         "docs/agent-handoffs/gamecore-view-modules-initial.md"
       ]
@@ -106,7 +106,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Evidence test PASS (MSVC /W4 /WX); aiverse_tests passed on Windows MSVC Debug; packaged client links with each module OFF and ON. No test report file is recorded.",
+      "note": "Evidence test PASS (MSVC /W4 /WX); nemi_tests passed on Windows MSVC Debug; packaged client links with each module OFF and ON. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/gamecore-view-modules-initial.md"
       ]

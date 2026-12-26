@@ -3,7 +3,7 @@
 #include "SpaceFillingCurve.h"
 #include <span>
 #include <limits>
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 template<std::size_t N,class Id>
 struct BvhEntry {Id id;typename SpatialGrid<N,Id>::Bounds bounds;};
 // Median: balanced object-median splits (legacy). Sah: 16-bin surface-area

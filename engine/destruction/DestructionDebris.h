@@ -18,7 +18,7 @@
 #include <map>
 #include <vector>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 
 // Numeric-mode independent core (testable in either build): one external body as plain data.
 struct DebrisBodyDesc {
@@ -92,7 +92,7 @@ public:
     }
     // Box3D poses -> SHATTER (after scene.step()).
     void writeBack(World& world, const Scene& scene) {
-#if !AIVERSE_NUMERIC_FLOAT
+#if !NEMI_NUMERIC_FLOAT
         (void)world;
         (void)scene;  // deterministic mode: no external bodies exist (externalDebrisAllowed() is false)
 #else
@@ -108,4 +108,4 @@ public:
     }
 };
 
-}  // namespace aiverse::physics
+}  // namespace nemi::physics

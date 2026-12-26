@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Compare two engine screenshots (PPM from AIVERSE_SCREENSHOT, or 8-bit PNG) and write a difference image.
+"""Compare two engine screenshots (PPM from NEMI_SCREENSHOT, or 8-bit PNG) and write a difference image.
 
   python3 tools/visual/compare.py before.ppm after.png [--diff diff.png] [--threshold 16] [--max-ratio 0.0]
 
 Reports size, changed pixel ratio (a pixel changed when any channel differs by more than --threshold), mean absolute
 channel error and the bounding box of the change. The diff image shows the 'after' frame dimmed with changed pixels
 in red. Exit 0 when the changed ratio <= --max-ratio, 1 otherwise, 2 on unreadable input. No third-party packages.
-Use it for before/after checks with the same camera, map, seed and frame count (skills/verification/aiverse-visual-qa).
+Use it for before/after checks with the same camera, map, seed and frame count (skills/verification/nemi-visual-qa).
 """
 import argparse
 import struct

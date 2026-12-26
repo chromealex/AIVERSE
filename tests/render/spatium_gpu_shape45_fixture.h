@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::spatial::test45 {
+namespace nemi::spatial::test45 {
 inline std::vector<GpuBounds> randomBoxes(Rng& r,uint32_t n,float world,float size){
     std::vector<GpuBounds> boxes(n);
     for(auto& b:boxes)for(int a=0;a<3;++a){
@@ -69,4 +69,4 @@ inline void runShapeCast(gfx::Device& d){
     cast.shutdown(d);
     std::cout<<"SPATIUM GPU shape cast parity PASS (sphere/box/rounded box, CPU packet == brute force)\n";
 }
-} // namespace aiverse::spatial::test45
+} // namespace nemi::spatial::test45

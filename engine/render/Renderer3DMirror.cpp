@@ -10,7 +10,7 @@
 #include <chrono>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 struct DrawUniformsM { float model[16]; float color[4]; float params[4]; float waterRipples[64]; float waterWakeShapes[64]; float waterWind[4]; float waterHydraulics[4]; float waterRapidColor[4]; float waterFlowRect[4]; };   // = DrawUniforms (Renderer3D.cpp)
@@ -275,4 +275,4 @@ void PlanarMirrorPass::drawSurface(Renderer3D& r) {
     r.bindShadowMap(0);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

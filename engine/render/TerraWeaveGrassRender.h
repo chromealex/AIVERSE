@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct GrassRenderOriginCm {
     int64_t x=0,y=0,z=0;
@@ -900,4 +900,4 @@ private:
     std::set<uint64_t> dirty_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

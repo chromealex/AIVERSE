@@ -1,6 +1,6 @@
 # Meta composition and compact agent context
 
-Reuse the C++20 `aiverse::meta` library (`engine/meta`) for economy, store offers,
+Reuse the C++20 `nemi::meta` library (`engine/meta`) for economy, store offers,
 progression, leaderboards, chat/moderation, friends/clans, items, tournaments and
 LiveOps. Existing algorithms remain the authoritative implementation. The composition
 tool selects definitions and dependencies; it does not generate another implementation.
@@ -12,7 +12,7 @@ cmake -S tests/meta -B build/.temp/meta -DCMAKE_BUILD_TYPE=Release
 cmake --build build/.temp/meta --parallel 4
 python3 tools/meta/kits.py plan --features economy,social,client,ui
 python3 tools/meta/kits.py apply --features economy,social,client,ui \
-  --project /path/to/game --validator build/.temp/meta/aiverse_meta_validate
+  --project /path/to/game --validator build/.temp/meta/nemi_meta_validate
 ```
 
 Use `--preset minimal|mobile|competitive|full` instead of features. All 24 catalog
@@ -43,14 +43,14 @@ only that output and the selected recipe. No full schema needs to enter agent co
 ```cpp
 #include "engine/meta/Client.h"
 // backend outlives client; both are used on one host/UI thread.
-aiverse::meta::Client client(backend, persistOutboxAtomically, restoredOutbox);
-client.begin(aiverse::meta::requests::buy("sword", uniquePlayerOperationId));
+nemi::meta::Client client(backend, persistOutboxAtomically, restoredOutbox);
+client.begin(nemi::meta::requests::buy("sword", uniquePlayerOperationId));
 client.pump();
 // After transport failure or restoring an unresolved outbox:
 if (client.pending() && !client.inFlight()) client.retry();
 ```
 
-Link `aiverse::meta`; native OBJECT modules use `aiverse_native_use_meta(target)`.
+Link `nemi::meta`; native OBJECT modules use `nemi_native_use_meta(target)`.
 Run this from the host, not NativeModule simulation callbacks. Persist and restore the
 outbox under the authenticated account; do not reuse it after an account switch.
 Transport authenticates the user and provides timeout completion as `transportFailure(detail)`.
@@ -75,8 +75,8 @@ Real-money purchases still use Store providers and server-validated receipts.
 ## Skill migration
 
 The 83 library recipes formerly under documentation now live in `skills/`. General
-recipes use `aiverse-*`; `aiverse-spatial-queries`, `aiverse-pathfinding`, `aiverse-map-generation` and
-`aiverse-bots-commander` retain their genre prefix. Catalog package IDs and implementations are
+recipes use `nemi-*`; `nemi-spatial-queries`, `nemi-pathfinding`, `nemi-map-generation` and
+`nemi-bots-commander` retain their genre prefix. Catalog package IDs and implementations are
 unchanged. Old foundation lock hashes are unaffected by a recipe-only move; meta 0.4.0
 adds the native Client and requires explicit pin review. Historical patch artifacts are
 unchanged archives, not active skill paths. Catalog validators check the current paths.

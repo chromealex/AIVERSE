@@ -1,6 +1,6 @@
 # VIVID Creator — Native digital human authoring
 
-VIVID Creator is a standalone, genre-neutral C++20 tool built on AIVERSE
+VIVID Creator is a standalone, genre-neutral C++20 tool built on Nemi
 Renderer3D, its existing ShaderGraph PBR materials and MotionWeave node poses.
 It does **not** bundle or decode Epic MetaHuman DNA or third-party scans.
 
@@ -26,12 +26,12 @@ pipeline test art, not a production digital human.
 ## Build and open on macOS
 
 ```bash
-cd ~/Projects/AIVERSE-vivid
+cd ~/Projects/Nemi-vivid
 git fetch origin feature/vivid-digital-humans
 git switch --detach origin/feature/vivid-digital-humans
-cmake -S . -B build/vivid-onepass -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/vivid-onepass --target aiverse_vivid_creator -j 4
-build/vivid-onepass/aiverse_vivid_creator
+cmake -S . -B build/vivid-onepass -DNEMI_BUILD_TESTS=ON
+cmake --build build/vivid-onepass --target nemi_vivid_creator -j 4
+build/vivid-onepass/nemi_vivid_creator
 ```
 
 The Creator opens a reference bust with layered sclera, iris, cornea and
@@ -49,7 +49,7 @@ From Creator, enter a package manifest path and click **Import
 glTF/FBX/OBJ + DNA + morphs**, or run:
 
 ```bash
-build/vivid-onepass/aiverse_vivid_creator \
+build/vivid-onepass/nemi_vivid_creator \
   --asset /absolute/path/to/human-package/manifest.json
 ```
 
@@ -77,7 +77,7 @@ The package manifest is an open JSON file, for example:
 ```
 
 The three referenced file paths must be **relative to the manifest's folder**
-and cannot contain `..`. The loader uses the AIVERSE model import pipeline;
+and cannot contain `..`. The loader uses the Nemi model import pipeline;
 GLB/glTF can include PBR textures and skeletons, FBX needs the optional
 `ufbx` build, OBJ supports a morph-only root/head reference without skinning.
 Imported image/albedo, normal, metallic-roughness, AO and emissive texture
@@ -163,8 +163,8 @@ Available cases:
 Example (after building on a Mac with a working graphics session):
 
 ```bash
-AIVERSE_VIVID_CREATOR_CAPTURE=/tmp/skin-low.ppm \
-  build/vivid-onepass/aiverse_vivid_creator --smoke \
+NEMI_VIVID_CREATOR_CAPTURE=/tmp/skin-low.ppm \
+  build/vivid-onepass/nemi_vivid_creator --smoke \
   --optical-case skin-scatter-low
 ```
 
@@ -208,14 +208,14 @@ appearance and C++ call signatures.
 Native C++ APIs (old overloads remain High by default):
 
 ```cpp
-auto skin = aiverse::vivid::humanMaterial(
-    aiverse::vivid::HumanSurface::Skin, dna,
-    aiverse::vivid::HumanMaterialQuality::Low);
-auto character = aiverse::vivid::generateHumanPreview(
-    dna, aiverse::vivid::GroomQuality::Medium,
-    aiverse::vivid::HumanMaterialQuality::Low);
-auto policy = aiverse::vivid::humanMaterialBudget(
-    aiverse::vivid::HumanMaterialQuality::Low);
+auto skin = nemi::vivid::humanMaterial(
+    nemi::vivid::HumanSurface::Skin, dna,
+    nemi::vivid::HumanMaterialQuality::Low);
+auto character = nemi::vivid::generateHumanPreview(
+    dna, nemi::vivid::GroomQuality::Medium,
+    nemi::vivid::HumanMaterialQuality::Low);
+auto policy = nemi::vivid::humanMaterialBudget(
+    nemi::vivid::HumanMaterialQuality::Low);
 ```
 
 The `humanMaterialFromSource` overload retains the imported PBR texture
@@ -223,8 +223,8 @@ slots while selecting the quality tier. To preview tiers in Creator, use
 the **Material Low / Medium / High** controls or run:
 
 ```bash
-AIVERSE_VIVID_CREATOR_CAPTURE=/tmp/vivid-mobile.ppm \
-  build/vivid-onepass/aiverse_vivid_creator --smoke --material-quality low
+NEMI_VIVID_CREATOR_CAPTURE=/tmp/vivid-mobile.ppm \
+  build/vivid-onepass/nemi_vivid_creator --smoke --material-quality low
 ```
 
 The source enforces a per-graph budget (Low: at most 24 nodes; Medium:
@@ -267,9 +267,9 @@ C++ host:
 ```cpp
 #include "engine/character/vivid/VividPresentationSettings.h"
 #include "engine/character/vivid/HumanPreview.h"
-auto visual = aiverse::vivid::VividPresentationSettings::loadFile(
+auto visual = nemi::vivid::VividPresentationSettings::loadFile(
     "content/vivid-presentation.json");
-auto head = aiverse::vivid::generateHumanPreview(dna, visual);
+auto head = nemi::vivid::generateHumanPreview(dna, visual);
 ```
 
 Creator GUI now has a **Presentation config** filename and
@@ -279,10 +279,10 @@ The selected profile is used when rebuilding both procedural preview
 and imported material/groom candidates. CLI flags:
 
 ```bash
-build/vivid-onepass/aiverse_vivid_creator --smoke \
+build/vivid-onepass/nemi_vivid_creator --smoke \
   --presentation-config tools/vivid-creator/vivid-presentation.mobile.json
 # Flags are applied in command-line order; later overrides take precedence:
-build/vivid-onepass/aiverse_vivid_creator --smoke \
+build/vivid-onepass/nemi_vivid_creator --smoke \
   --presentation-config tools/vivid-creator/vivid-presentation.mobile.json \
   --material-quality high --groom-quality medium
 ```
@@ -320,14 +320,14 @@ resolve a *snapshot* for each generated human asset:
 
 // Call after initializing a Renderer3D and deciding its quality.
 const auto rendererTier =
-    aiverse::render::Renderer3D::defaultMaterialQualityFor(device, mobile);
+    nemi::render::Renderer3D::defaultMaterialQualityFor(device, mobile);
 renderer.setMaterialQuality(rendererTier);
 const auto projectVisuals =
-    aiverse::vivid::VividPresentationSettings::loadFile(
+    nemi::vivid::VividPresentationSettings::loadFile(
         "content/vivid-presentation.json");
-const auto effective = aiverse::vivid::resolveVividPresentation(
+const auto effective = nemi::vivid::resolveVividPresentation(
     projectVisuals,renderer.materialQuality());
-auto character = aiverse::vivid::generateHumanPreview(dna,effective);
+auto character = nemi::vivid::generateHumanPreview(dna,effective);
 ```
 
 `resolveVividPresentation` never increases `materialQuality` beyond the
@@ -417,7 +417,7 @@ For a standalone tool:
 
 ```cpp
 #include "engine/character/vivid/DeformedSculptWorkspace.h"
-aiverse::vivid::DeformedSculptWorkspace picker;
+nemi::vivid::DeformedSculptWorkspace picker;
 auto result = picker.pick(model,meshId,nodeWorld,publishedMorphs,
                           faceBinding,faceFrame,rayOrigin,rayDirection,
                           originalVertexCount,authorIds);
@@ -474,10 +474,10 @@ A test-only, opt-in standalone benchmark is available; not part of CTest
 and not run automatically by the Creator:
 
 ```bash
-cmake -S . -B build/vivid-onepass -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_VIVID_SCULPT_BENCH=ON
-cmake --build build/vivid-onepass --target aiverse_vivid_sculpt_pick_bench -j 4
-build/vivid-onepass/aiverse_vivid_sculpt_pick_bench 3 \
+cmake -S . -B build/vivid-onepass -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_VIVID_SCULPT_BENCH=ON
+cmake --build build/vivid-onepass --target nemi_vivid_sculpt_pick_bench -j 4
+build/vivid-onepass/nemi_vivid_sculpt_pick_bench 3 \
   > build/vivid-onepass/sculpt-pick-benchmark.json
 ```
 
@@ -608,7 +608,7 @@ at different depths in an actual Metal offscreen pass, checks that the
 nearest triangle's ID survives hardware depth test, checks a zero
 background pixel, and verifies the owner-thread async readback
 and Metal colour-channel conversion. The CTest and focused build target
-`aiverse_vivid_metal_sculpt_id_tests` are included in the final
+`nemi_vivid_metal_sculpt_id_tests` are included in the final
 `tools/vivid-validate.sh` flow.
 
 ### Important limits — this is not yet full GPU picking
@@ -858,14 +858,14 @@ enabled. Normal Creator GPU ID checks remain OFF by default.
 The branch contains two new independent GPU tests:
 
 ```bash
-# Linux/Windows with AIVERSE_VULKAN=ON and available Vulkan driver.
-cmake -S . -B build/vivid-vk -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_VULKAN=ON
-cmake --build build/vivid-vk --target aiverse_vivid_vulkan_sculpt_id_tests -j 4
+# Linux/Windows with NEMI_VULKAN=ON and available Vulkan driver.
+cmake -S . -B build/vivid-vk -DNEMI_BUILD_TESTS=ON -DNEMI_VULKAN=ON
+cmake --build build/vivid-vk --target nemi_vivid_vulkan_sculpt_id_tests -j 4
 ctest --test-dir build/vivid-vk --output-on-failure -R '^vivid_vulkan_sculpt_id$'
 
 # Linux with libEGL/libGLESv2 dev packages and a GLES3 pbuffer driver.
-cmake -S . -B build/vivid-gles -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/vivid-gles --target aiverse_vivid_gles_sculpt_id_tests -j 4
+cmake -S . -B build/vivid-gles -DNEMI_BUILD_TESTS=ON
+cmake --build build/vivid-gles --target nemi_vivid_gles_sculpt_id_tests -j 4
 ctest --test-dir build/vivid-gles --output-on-failure -R '^vivid_gles_sculpt_id$'
 ```
 
@@ -944,7 +944,7 @@ To obtain frame-local renderer provenance in a host:
 renderer.beginScene(camera,framebufferWidth,framebufferHeight);
 renderer.drawModel(characterDraw);  // actor has attached vertexOverride
 auto sourceView=renderer.modelViewProvenance(*characterDraw.model);
-auto check=aiverse::vivid::validateSculptGpuRendererView(
+auto check=nemi::vivid::validateSculptGpuRendererView(
     sourceView,*characterDraw.model,pickedSourceMeshId,device.frameSerial());
 if(check.canRenderDiagnostic) {
     // VIVID can draw its opt-in ID/depth diagnostic this frame, using
@@ -1224,7 +1224,7 @@ performs its consolidated tests. See Stage 7AW handoff.
 
 ### Stage 7AX — actual Metal colour screenshot vs GPU ID coverage acceptance
 
-The normal one-actor `aiverse_vivid_renderer_preview` now verifies two
+The normal one-actor `nemi_vivid_renderer_preview` now verifies two
 same-frame, actual-RHI pixel pairs: (1) GPU-morphed human and
 (2) MotionWeave-animated human. For each pair the preview records the
 current Renderer3D accepted direct main-colour command, samples the
@@ -1313,8 +1313,8 @@ Blend/cornea/ShaderGraph/ICB/LOD parity remain unproven.
 
 ### Stage 7AZ — one true second GPU-produced alpha Mask actor in Renderer3D and ID
 
-Use the existing `aiverse_vivid_renderer_preview` with
-`AIVERSE_VIVID_MASK_PARITY=1` to enable an **additional native
+Use the existing `nemi_vivid_renderer_preview` with
+`NEMI_VIVID_MASK_PARITY=1` to enable an **additional native
 Metal two-model parity fixture**. It does not change Creator's
 normal GPU sculpt algorithm, the 12-actor crowd preview or
 the standalone human materials.
@@ -1406,7 +1406,7 @@ the collector requires exact equality with the independent
 GPU-ID source. The new entry point does not copy Materials
 across frames and never skips a visible unknown occluder.
 
-Native Metal preview mode `AIVERSE_VIVID_MASK_PARITY=2`
+Native Metal preview mode `NEMI_VIVID_MASK_PARITY=2`
 adds a *third* Model with its own GPU-compute-written 60B
 vertex stream. Together with the selected human and first
 Mask actor, both sampled Mask models draw through
@@ -1438,7 +1438,7 @@ The shared VIVID Appearance rigs can be captured without automating the locked
 Studio UI. Use `--studio-lighting ID` with one of `neutral`, `portrait`, `warm`,
 `cool`, `dramatic`, `rim`, `gel`, `catalog`. Combine with `--smoke --still` and
 an external `--asset` manifest. Add `--portrait` for close-up framing. Set
-`AIVERSE_VIVID_CREATOR_CAPTURE` to a PPM path on the designated build volume.
+`NEMI_VIVID_CREATOR_CAPTURE` to a PPM path on the designated build volume.
 All eight use four sources and the same smooth cyclorama geometry; camera,
 character pose and source materials remain unchanged between captures. These
 images demonstrate the native renderer, not the new HTML5 controls. Without

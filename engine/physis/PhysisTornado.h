@@ -38,7 +38,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 enum class TornadoPathMode : std::uint8_t { Drift = 0, Wander = 1, Waypoints = 2 };
 
@@ -811,4 +811,4 @@ inline TornadoTickStats advanceTornadoes(World& world, const TornadoHooks& hooks
     return stats;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

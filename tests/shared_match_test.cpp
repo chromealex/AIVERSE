@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 #define CHECK(x) do { if (!(x)) throw std::runtime_error(std::string(__FILE__) + ":" + std::to_string(__LINE__) + ": " #x); } while (false)
 
@@ -22,7 +22,7 @@ struct Content { Json rules, map; };
 
 // The grid fixture of tests/checksums (economy, army, every trigger kind) plus two characters in its open west field.
 Content content(const char* mode = "deathmatch") {
-    const std::string base = std::string(AIVERSE_SOURCE_DIR) + "/tests/checksums/games/triggerlab/";
+    const std::string base = std::string(NEMI_SOURCE_DIR) + "/tests/checksums/games/triggerlab/";
     Content c{Json::parseFile(base + "rules.json"), Json::parseFile(base + "maps/valley.json")};
     Json actor = Json::parse(R"({"tickRate":20,"snapshotRate":20,"maxPlayers":2,"worldLimit":128,"roundTicks":7200,
         "weapon":{"intervalTicks":3,"reloadTicks":40}})");
@@ -162,7 +162,7 @@ void checksumCoversBoth() {
 
 // rules actor.vehicleTypes with the first car of the vehicle example.
 Json oneCar() {
-    const Json types = Json::parseFile(std::string(AIVERSE_SOURCE_DIR) + "/examples/libraries/mechanics/vehicles-sports/vehicles.json");
+    const Json types = Json::parseFile(std::string(NEMI_SOURCE_DIR) + "/examples/libraries/mechanics/vehicles-sports/vehicles.json");
     Json list = Json::array(), only = Json::object();
     list.push(types["vehicles"][0]);
     only.set("vehicles", list);
@@ -200,7 +200,7 @@ void typedCar() {
 
 // The grid's cars (rules "driving") race on their own map while characters share the match: one vehicle owner.
 void gridCars() {
-    const std::string base = std::string(AIVERSE_TEMPLATES_DIR) + "/road_race/";
+    const std::string base = std::string(NEMI_TEMPLATES_DIR) + "/road_race/";
     const Json game = Json::parseFile(base + "game.json");
     Content c{readComposedJson(base + "rules.json", fileReader()), Json::parseFile(base + game["maps"][0]["file"].str())};
     const size_t n = c.map["players"].size();

@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::physis::remote::posix_journal {
+namespace nemi::physis::remote::posix_journal {
 
 // Match FileJournal::kMaxDiskBytes, including checksum and header.
 inline constexpr std::size_t kMaxJournalBytes=16u*1024u*1024u;
@@ -174,5 +174,5 @@ inline bool write(int directory,const std::string& name,
     return true;
 }
 
-} // namespace aiverse::physis::remote::posix_journal
+} // namespace nemi::physis::remote::posix_journal
 #endif

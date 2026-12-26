@@ -25,7 +25,7 @@ struct ElementMeta {
 	ElementEffects effects;
 	ElementScroll scroll;
 	Style::ComputedValues computed_values;
-	// AIVERSE: what the last `style` attribute set (a new value drops the ones it no longer lists)
+	// Nemi: what the last `style` attribute set (a new value drops the ones it no longer lists)
 	PropertyIdSet style_attribute_ids;
 	Vector<String> style_attribute_custom_properties;
 	Vector<ShorthandId> style_attribute_var_shorthands;

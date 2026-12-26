@@ -8,8 +8,8 @@
 #include <string>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::game;
+using namespace nemi;
+using namespace nemi::game;
 
 struct SelectionRules {
     struct State { int64_t marked = 0, plain = 0; };
@@ -41,4 +41,4 @@ struct SelectionRules {
 };
 } // namespace
 
-std::unique_ptr<aiverse::game::NativeModule> createSelectionRules() { return NativeSystem::ported<SelectionRules>(); }
+std::unique_ptr<nemi::game::NativeModule> createSelectionRules() { return NativeSystem::ported<SelectionRules>(); }

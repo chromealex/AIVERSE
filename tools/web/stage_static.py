@@ -63,7 +63,7 @@ def stage(player, output, part_mib=8, precompress=False, brotli=False):
     if count != 1:
         raise SystemExit("index.html: expected exactly one <script src=index.js> entry")
     # Raw preloads would fetch an absent archive and bypass the isolation guard.
-    html = re.sub(r'<link\b(?=[^>]*\sdata-aiverse-raw(?:\s|=|/?>))[^>]*>', '', html, flags=re.I)
+    html = re.sub(r'<link\b(?=[^>]*\sdata-nemi-raw(?:\s|=|/?>))[^>]*>', '', html, flags=re.I)
     old = output / "startup"
     if old.is_dir():
         shutil.rmtree(old)
@@ -72,7 +72,7 @@ def stage(player, output, part_mib=8, precompress=False, brotli=False):
     # same parts in the entry document, with no network round trip.
     encoded = json.dumps(manifest, separators=(",", ":")).replace("<", r"\u003c")
     (output / "startup.json").write_text(encoded)
-    tag = '<script id="aiverse-startup" type="application/json">' + encoded + '</script>'
+    tag = '<script id="nemi-startup" type="application/json">' + encoded + '</script>'
     html = re.sub(r'<script\b[^>]*\bsrc="start\.js"', lambda m: tag + m[0], html, count=1)
     (output / "index.html").write_text(html)
     (output / "_headers").write_text("/*\n  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Embedder-Policy: require-corp\n")

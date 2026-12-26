@@ -2,7 +2,7 @@
 #include "engine/data/Json.h"
 #include <charconv>
 
-namespace aiverse::gen {
+namespace nemi::gen {
 
 // Seed literals can exceed the game's fixed-point numeric range.
 inline int64_t integerSeed(const Json& value, int64_t fallback) {
@@ -14,4 +14,4 @@ inline int64_t integerSeed(const Json& value, int64_t fallback) {
     return value.integer(fallback); // Preserve the existing handling of decimal game data.
 }
 
-} // namespace aiverse::gen
+} // namespace nemi::gen

@@ -7,7 +7,7 @@
 #include "engine/game/Tiles.h"
 #include "engine/game/Script.h"
 
-namespace aiverse::netgame {
+namespace nemi::netgame {
 
 MatchData loadMatchData(const std::string& gameDir, const std::string& mapFile) {
     MatchData d;
@@ -70,4 +70,4 @@ net::Arbiter makeArbiter(std::map<std::string, std::string> gameDirs) {
     };
 }
 
-} // namespace aiverse::netgame
+} // namespace nemi::netgame

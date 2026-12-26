@@ -3,7 +3,7 @@
 #include "LumaWeaveHybridAoGeometryRing.h"
 #include <array>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Persistent permutation is 4 bytes per reserved triangle. The raw triangles
 // and 2 key arrays are build-only scratch, shared by ordered dispatches within
 // one submission. Independent slots for overlapping submissions; no waits.

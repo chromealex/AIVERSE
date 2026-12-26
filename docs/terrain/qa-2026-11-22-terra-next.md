@@ -1,7 +1,7 @@
 # TERRA next steps — Metal verification, automatic streaming, tree colliders, Studio generator (2026-11-22)
 
 Branch `agent-terra-next` (from `origin/main` d677f8a2f). Mac Studio, AppleClang, Unix Makefiles
-Release, `AIVERSE_ENABLE_PHYSICS=ON`.
+Release, `NEMI_ENABLE_PHYSICS=ON`.
 Only what is listed under "Verified" was actually executed.
 
 ## 1. GPU / editor / performance verification
@@ -18,9 +18,9 @@ Only what is listed under "Verified" was actually executed.
   `terraweave_preview`, `terraweave_forest_scene`, `terraweave_streaming` (new),
   `terraweave_streaming_physics` (new, real Box3D raycast against trunk capsules), `terraweave_horizon`: 7/7.
   Editor / Studio session results for the generator ops: see the end of this file.
-* `lighting_terrain_gi_gpu` / `lighting_terrain_gi_gl` (need `AIVERSE_BUILD_HDR_TESTS`) were NOT run.
+* `lighting_terrain_gi_gpu` / `lighting_terrain_gi_gl` (need `NEMI_BUILD_HDR_TESTS`) were NOT run.
 
-### Editor Metal frames (real `AiverseEditor`, agent link, `tools/editor/terra_perf_review.py`)
+### Editor Metal frames (real `NemiEditor`, agent link, `tools/editor/terra_perf_review.py`)
 Harness: `tools/editor/terra_perf_review.py` (launch: `build/claude/terra-next-perf*.command` pattern).
 Each row = median of 7 `geometry_stats` samples after two warm-up captures; range in brackets.
 `frameIntervalMs` = wall clock (ImGui 60-frame average, vsync/drawable waits included) — the editor
@@ -153,14 +153,14 @@ trunks (footprints exist, adapter not written), upper-crown/branch collision (tr
   native hosts do) — the panel says so; no macOS screenshot of the panel was taken.
 
 ### Final Mac run (after the Studio panel commit)
-`npm run build` (tsc + vite) PASS; `aiverse_editor`, `aiverse_studio` (AIVERSE_BUILD_STUDIO_HTML5=ON) and
+`npm run build` (tsc + vite) PASS; `nemi_editor`, `nemi_studio` (NEMI_BUILD_STUDIO_HTML5=ON) and
 tests built in 316 s; CTest 6/6 PASS: `terraweave_ops`, `terraweave_preview`, `terraweave_streaming`,
 `terraweave_streaming_physics`, `terraweave_editor` (forest recipe ops: defaults, merge, rejection without
 mutation, undo), `studio_session` (panel op group, read-only get, set is a History step, invalid rejected).
 
 ### After merging origin/main (4657a4744) — commit 5f95666d5
 Main removed `Project::isFps()` (no-genre rule); the forest op now uses `worldSpaceMaps()` like the
-other TerraWeave ops. Full rebuild of the TerraWeave tests, `aiverse_studio_session_tests` and
-`aiverse_editor` (677 s, no new warnings from this branch) and CTest **22/22 PASS**: the 19 TerraWeave
+other TerraWeave ops. Full rebuild of the TerraWeave tests, `nemi_studio_session_tests` and
+`nemi_editor` (677 s, no new warnings from this branch) and CTest **22/22 PASS**: the 19 TerraWeave
 tests listed above + `terraweave_streaming`, `terraweave_streaming_physics`, `studio_session`.
 The editor perf tables above were measured BEFORE this merge (on d677f8a2f + branch commits).

@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU twins of the smooth planet routes (SphereRoute.h), bit-identical with the CPU (Q47.16 as uvec2 with
 // SPATIUM's kGpuFixedFunctions, the same operations in the same order):
@@ -218,4 +218,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

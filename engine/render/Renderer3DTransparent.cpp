@@ -10,7 +10,7 @@
 #include <cstdio>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
     const gfx::PassDesc& mainPass=frame.mainPass;
@@ -167,4 +167,4 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
     water_.retireAtlas(); // slot fence protects immutable payload across views
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

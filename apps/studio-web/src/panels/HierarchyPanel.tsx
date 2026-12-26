@@ -15,7 +15,7 @@ import { useLuaMenu } from './useLuaMenu';
 import { useCollabSelection } from './useCollabSelection';
 import { ExtensionSlot, StudioPart } from '../components/ExtensionSlot';
 
-const DRAG_MIME = 'application/x-aiverse-entity';
+const DRAG_MIME = 'application/x-nemi-entity';
 const kindIcon = (node: StudioEntity) => node.kind === 'Light' ? Lightbulb
   : node.kind === 'Collider' ? Shield : node.kind === 'Spawn' ? User : Box;
 

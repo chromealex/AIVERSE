@@ -1,5 +1,5 @@
 #include "Lab.h"
-#include <aiverselib/mechanics/Parallax.h>
+#include <nemilib/mechanics/Parallax.h>
 
 namespace lab {
 namespace {

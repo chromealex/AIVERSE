@@ -4,7 +4,7 @@
 #include <limits>
 #include <optional>
 
-namespace aiverse::lib::gameplay {
+namespace nemi::lib::gameplay {
 struct Cell { std::int64_t x=0,z=0; };
 struct Placement { std::int64_t x=0,z=0,width=1,height=1,rotation=0,owner=0,maxSlope=0; bool requireTerritory=false; };
 struct CellInfo { bool passable=true; std::int64_t owner=0,slope=0,blocker=0; };

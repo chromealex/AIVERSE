@@ -1,12 +1,12 @@
 // Read-only Studio projection of explicit authored climate anchors. Never
 // use spherical position as a PHYSIS planar cell address.
 #pragma once
-#include "aiverselib/world/WorldProcessesPlanetForestPipeline.h"
+#include "nemilib/world/WorldProcessesPlanetForestPipeline.h"
 #include "engine/physis/PhysisWind.h"
 #include "engine/physis/PhysisClimate.h"
 #include "engine/physis/PhysisStorm.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline std::vector<evolve::PlanetWeatherMapping> studioForestWeatherMappings(
         const World& ecs,const game::Surface& surface,const Json& config,const Json& map){
     namespace wp=lib::worldprocess;
@@ -126,4 +126,4 @@ inline void studioForestWeatherSample(Json& row,const World& ecs,const game::Sur
         row.set("climateTick",Json::string(std::to_string(state->tick)));
     }
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -1,4 +1,4 @@
-#include <aiverselib/net/Admission.h>
+#include <nemilib/net/Admission.h>
 #include "engine/game/GameCore.h"
 #include "engine/net/authority/Session.h"
 #include "engine/actor/Project.h"
@@ -21,13 +21,13 @@
 #include "engine/fx/SpectraFxSceneHost.h"
 #include "engine/animation/MotionWeave.h"
 #include "engine/animation/TraversalPresentation.h"
-#include "libraries/include/aiverselib/animation/AnimationCrowdSystems.h"
+#include "libraries/include/nemilib/animation/AnimationCrowdSystems.h"
 #include "engine/animation/AnimationBudgetPolicy.h"
-#include "libraries/include/aiverselib/animation/AnimationBackendPolicy.h"
-#include "libraries/include/aiverselib/animation/AnimationEventDispatch.h"
-#include "libraries/include/aiverselib/animation/AnimationAssetLoader.h"
+#include "libraries/include/nemilib/animation/AnimationBackendPolicy.h"
+#include "libraries/include/nemilib/animation/AnimationEventDispatch.h"
+#include "libraries/include/nemilib/animation/AnimationAssetLoader.h"
 #include "engine/view/ActorAnimationEvents.h"
-#include "libraries/include/aiverselib/animation/AnimationPhaseTransfer.h"
+#include "libraries/include/nemilib/animation/AnimationPhaseTransfer.h"
 #include "engine/render/GeometryScene.h"
 #include "engine/view/View.h"
 #include "engine/view/game/CharacterScene.h"
@@ -56,8 +56,8 @@
 #include <cmath>
 #include <cstdio>
 
-using namespace aiverse;
-namespace ein = aiverse::lib::gameplay::inputflow;
+using namespace nemi;
+namespace ein = nemi::lib::gameplay::inputflow;
 namespace {
 render::float3 visual(Vec3 v){return {float(v.x.toDouble()),float(v.y.toDouble()),float(v.z.toDouble())};}
 struct App {
@@ -130,7 +130,7 @@ struct App {
                        {at(p.pos),render::length(velocity)>1e-4f?render::normalize(velocity):render::float3{0,0,1}});
         }
         fxe.endFrame();
-        static const bool debug=std::getenv("AIVERSE_FX_DEBUG")!=nullptr;
+        static const bool debug=std::getenv("NEMI_FX_DEBUG")!=nullptr;
         static int frames=0;
         if(debug && ++frames%60==0) {
             const auto& es=fxe.stats();
@@ -165,10 +165,10 @@ struct App {
     std::unique_ptr<render::RenderDeviceLifetime> gpuLifetime;
     // Universal engine View receives generic renderer packets from FPS.
     // Server/net/player semantics remain entirely in this host adapter.
-    ::aiverse::View genericSceneView;
+    ::nemi::View genericSceneView;
     void drawSceneMesh(const render::mat4& world,render::float4 color,
                        uint32_t flags=0) {
-        ::aiverse::view::MeshObject packet;
+        ::nemi::view::MeshObject packet;
         packet.mesh=&cube;
         packet.world=world;
         packet.color=color;
@@ -179,8 +179,8 @@ struct App {
     World characterPresentation;
     std::unique_ptr<render::Model> characterModel;
     std::shared_ptr<const render::AnimationGraph> characterGraph;
-    ::aiverse::view::AppearanceAssetRegistry characterAppearanceRegistry;
-    ::aiverse::view::AppearanceAssetRegistry::Snapshot characterAppearance;
+    ::nemi::view::AppearanceAssetRegistry characterAppearanceRegistry;
+    ::nemi::view::AppearanceAssetRegistry::Snapshot characterAppearance;
     std::map<uint8_t,Entity> characterEntities;
     using Traversal=lib::animation::TraversalPresentation;
     Traversal localTraversal;
@@ -431,8 +431,8 @@ struct App {
         if(map["world"].getBool("async"))streamedScene=std::make_unique<world::WorldScene>(map["world"],contentReader);
         else chunks.configure(map["world"]);
         audio::AudioConfig ac;
-        if(const char* mode=std::getenv("AIVERSE_AUDIO")){ac.openDevice=std::string(mode)!="off";ac.nullBackend=std::string(mode)=="null";}
-        if(const char* wav=std::getenv("AIVERSE_AUDIO_CAPTURE"))ac.capturePath=wav;
+        if(const char* mode=std::getenv("NEMI_AUDIO")){ac.openDevice=std::string(mode)!="off";ac.nullBackend=std::string(mode)=="null";}
+        if(const char* wav=std::getenv("NEMI_AUDIO_CAPTURE"))ac.capturePath=wav;
         audio.init(ac);std::string bank,error;
         if(platform::readContentFile(projectRoot+"/audio.json",bank)||platform::readContentFile("engine/actor_audio.json",bank))if(!audio.loadBank(Json::parse(bank),[](const auto& file,auto& out){return platform::readContentFile(file,out);},&error))std::fprintf(stderr,"FPS audio: %s\n",error.c_str());
     }
@@ -442,7 +442,7 @@ struct App {
     bool publishCharacterAppearance(const render::Model& model,
                                     const Json& fallbackGraph,
                                     std::string& error) {
-        ::aiverse::view::AppearanceAssetRegistry::Request request;
+        ::nemi::view::AppearanceAssetRegistry::Request request;
         request.model=&model;
         request.sourceId=1; // registry asset key; NOT an individual actor ID
         request.appearance=rules["actor"]["visual"];
@@ -1012,8 +1012,8 @@ struct App {
                 if(held("Grapple"))input.buttons|=actor::Grapple;
                 if(held("Glide"))input.buttons|=actor::Glide;
             }
-            // Testing (screenshots): AIVERSE_FPS_WATCH=1 turns the view to the nearest living remote character.
-            static const bool watchRemote=std::getenv("AIVERSE_FPS_WATCH")!=nullptr;
+            // Testing (screenshots): NEMI_FPS_WATCH=1 turns the view to the nearest living remote character.
+            static const bool watchRemote=std::getenv("NEMI_FPS_WATCH")!=nullptr;
             if(watchRemote) {
                 const auto& self=client->predicted();float best=1e9f;
                 for(const auto& other:client->snapshot().characters) {
@@ -1194,7 +1194,7 @@ struct App {
         // View must never evaluate those graphs a second time.
         // Maintain prepared-packet LOD state without duplicating ECS clocks.
         genericSceneView.beginPreparedFrame();
-        ::aiverse::view::ScenePacketBatch remotePackets;
+        ::nemi::view::ScenePacketBatch remotePackets;
         remotePackets.reserve(client->snapshot().characters.size());
         for(const auto& remote:client->snapshot().characters)
             if((remote.slot!=actor.slot || (showLocalBody && remote.life==actor.life)) &&
@@ -1230,7 +1230,7 @@ struct App {
                     }
                     draw.team=remote.team==actor.team?render::float3{.1f,.5f,.9f}:render::float3{.9f,.2f,.1f};
                     const auto submitCharacter=[&](const render::ModelDraw& packetDraw) {
-                        ::aiverse::view::Object packet;
+                        ::nemi::view::Object packet;
                         // The generic published Asset is the source of
                         // material, geometry and Model revision identity.
                         // The native host supplies only the current resolved
@@ -1280,7 +1280,7 @@ struct App {
             }
             if(!animated) {
                 auto transform=render::mat4::translate(position)*render::mat4::scale({0.6f,float(actor::stanceHeight(remote,config.motor).toDouble()),0.6f});
-                ::aiverse::view::MeshObject fallback;
+                ::nemi::view::MeshObject fallback;
                 fallback.mesh=&cube;
                 fallback.world=transform;
                 fallback.color=remote.team==actor.team
@@ -1296,7 +1296,7 @@ struct App {
         genericSceneView.submitPackets(renderer,remotePackets);
         // Generic ordered View packet stream: the host creates ordinary
         // geometry draws without exposing gameplay meaning to the renderer.
-        ::aiverse::view::ScenePacketBatch worldPackets;
+        ::nemi::view::ScenePacketBatch worldPackets;
         worldPackets.reserve(
             client->snapshot().loot.size()+client->snapshot().vehicles.size()+
             client->snapshot().projectiles.size()+
@@ -1313,7 +1313,7 @@ struct App {
         // primitive adapter can migrate later without moving this pass.
         actor::view::drawZoneWall(renderer,cube,client->snapshot().lastStanding,actor.pos,origin,visual);
         for(const auto& c:client->snapshot().lastStanding.crates){
-            ::aiverse::view::MeshObject crate;crate.mesh=&cube;crate.color={0.95f,0.6f,0.1f,1};
+            ::nemi::view::MeshObject crate;crate.mesh=&cube;crate.color={0.95f,0.6f,0.1f,1};
             crate.world=render::mat4::translate(toScene(c))*render::mat4::scale({1.2f,1.2f,1.2f});
             worldPackets.add(std::move(crate));
         }
@@ -1510,7 +1510,7 @@ std::unique_ptr<client::HostedActorClient> client::HostedActorClient::open(gfx::
 // Actor projects (game.json "module": "actor") in the one game client (apps/client/main.cpp dispatches here).
 int actorClientMain(int argc,char** argv) {
     try {
-        App app;auto engineRoot=platform::resolveEngineDir(AIVERSE_SOURCE_DIR,argv[0]);
+        App app;auto engineRoot=platform::resolveEngineDir(NEMI_SOURCE_DIR,argv[0]);
         size_t mapIndex=0;
         std::string sessionTokenFile,standby,worldId;
         uint32_t silenceMs=3000;
@@ -1522,7 +1522,7 @@ int actorClientMain(int argc,char** argv) {
                 if(n.empty()||n.size()>5||n.find_first_not_of("0123456789")!=std::string::npos)
                     throw std::runtime_error("invalid failover timeout");
                 silenceMs=uint32_t(std::stoul(n));
-            }else if(arg=="--map-index"&&i+1<argc){const std::string index=argv[++i];if(index.empty()||index.find_first_not_of("0123456789")!=std::string::npos)throw std::runtime_error("Invalid map index");mapIndex=std::stoull(index);}else if(arg=="--session-token-file"&&i+1<argc)sessionTokenFile=argv[++i];else if(arg=="--listen")app.listen=true;else throw std::runtime_error("usage: AiverseGame --project DIR [--map-index N] [--connect udp://host:27100 | --listen] [--session-token-file FILE] [--standby ADDRESS --world-id UUID [--failover-ms 500..60000]]");}
+            }else if(arg=="--map-index"&&i+1<argc){const std::string index=argv[++i];if(index.empty()||index.find_first_not_of("0123456789")!=std::string::npos)throw std::runtime_error("Invalid map index");mapIndex=std::stoull(index);}else if(arg=="--session-token-file"&&i+1<argc)sessionTokenFile=argv[++i];else if(arg=="--listen")app.listen=true;else throw std::runtime_error("usage: NemiGame --project DIR [--map-index N] [--connect udp://host:27100 | --listen] [--session-token-file FILE] [--standby ADDRESS --world-id UUID [--failover-ms 500..60000]]");}
         if(standby.empty()!=worldId.empty()||(!standby.empty()&&(connect.empty()||connect==standby))||
            (standby.empty()&&silenceMs!=3000))throw std::runtime_error("failover requires distinct --connect and --standby with --world-id");
         if(!sessionTokenFile.empty()&&(app.listen||connect.empty()))throw std::runtime_error("session token requires --connect");
@@ -1540,8 +1540,8 @@ int actorClientMain(int argc,char** argv) {
                 if(!conn||sessionTokenFile.empty())return conn;
                 std::ifstream tokenFile(sessionTokenFile);std::string token;
                 std::getline(tokenFile,token);
-                if(!tokenFile||!aiverse::lib::session::detail::tokenValid(token))return {};
-                return std::make_unique<aiverse::lib::session::ClientAdmission>(std::move(conn),std::move(token));
+                if(!tokenFile||!nemi::lib::session::detail::tokenValid(token))return {};
+                return std::make_unique<nemi::lib::session::ClientAdmission>(std::move(conn),std::move(token));
             };
             auto conn=dial(connect);
             if(!conn&&!standby.empty()){std::swap(connect,standby);conn=dial(connect);}
@@ -1553,7 +1553,7 @@ int actorClientMain(int argc,char** argv) {
                     std::swap(standby,connect);return next;
                 }))throw std::runtime_error("invalid world ID or failover timeout");
         }
-        platform::AppConfig cfg;cfg.title="AIVERSE FPS";cfg.width=1280;cfg.height=720;
+        platform::AppConfig cfg;cfg.title="Nemi FPS";cfg.width=1280;cfg.height=720;
         // The shared loading screen (game.json "splash"; apps/client/HostBoot.h) shows while the app loads.
         client::useEngineAssets(engineRoot,platform::hostExecutablePath(argv[0]));
         platform::AppCallbacks cb;client::HostBoot boot;boot.install(cb,app,data.manifest["splash"],project);

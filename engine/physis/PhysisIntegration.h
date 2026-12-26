@@ -18,7 +18,7 @@
 #include "PhysisFractureDelivery.h"
 #include "../sim/Simulation.h"
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 // Stable field-wise serialization for Simulation::PersistentEcsRegistry.
 inline void io(Archive& a, Cell& v) { a(v.x, v.z, v.elevation); }
@@ -479,4 +479,4 @@ inline void forEachPresentationCell(const World& world, Sink&& sink) {
     }
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

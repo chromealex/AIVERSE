@@ -6,8 +6,8 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-int aiverseMain(int argc,char** argv){
+using namespace nemi;
+int nemiMain(int argc,char** argv){
     try{
         if(argc!=2 && argc!=3)throw std::runtime_error("expected engine root and optional capture directory");
         using namespace lib::systems;
@@ -16,7 +16,7 @@ int aiverseMain(int argc,char** argv){
         if(built.mesh.vertices.empty())throw std::runtime_error("no underwater geometry");
         auto model=building::runtimeTexturedBuildingModel(built,{});
         if(!model)throw std::runtime_error("no textured model");
-#ifdef AIVERSE_TEST_PANEL_VULKAN
+#ifdef NEMI_TEST_PANEL_VULKAN
         std::string error;
         auto device=gfx::createVulkanDevice({},&error);
         if(!device){

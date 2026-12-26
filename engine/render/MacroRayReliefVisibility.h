@@ -7,7 +7,7 @@
 #include "MacroRayGrainVisibility.h"
 #include <memory>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 enum class RayReliefMode : uint8_t { Continuous, Composite };
 struct RayReliefSource {
     MaterialProfile material;
@@ -111,4 +111,4 @@ inline float rayReliefDistance(const GiGpuBvhTri& t,const std::array<float2,3>& 
     const float next=float(double(baseHit)-positive);
     return next>.001f&&next<=baseHit?next:baseHit;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

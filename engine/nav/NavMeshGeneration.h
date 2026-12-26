@@ -36,7 +36,7 @@
 #include "engine/core/Hash.h"
 #include "engine/nav/NavMesh.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 inline constexpr uint8_t kGenNullArea = 0;          // not walkable
 inline constexpr uint32_t kGenNone = 0xffffffffu;
@@ -850,4 +850,4 @@ private:
     GenWindows last_;
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

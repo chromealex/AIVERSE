@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Existing renderer instance ABI: nine float4 rows, first four are the
 // object-to-world matrix. The renderer owns the remaining fields.
@@ -28,4 +28,4 @@ inline bool repeatMetalIcbInstanceRow(const MetalIcbInstanceRow& row,
     }
     out.count=count;return true;
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

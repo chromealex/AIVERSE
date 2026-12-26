@@ -1,6 +1,6 @@
 // LIQUA in the standard GameCore host: a map "liqua" section installs the liquid systems and spawns the volumes;
 // maps without it keep their checksums; save/load mid-match continues identically. Skips (77) without the
-// installed sample templates (AIVERSE_TEMPLATES_DIR).
+// installed sample templates (NEMI_TEMPLATES_DIR).
 #include "engine/data/JsonCompose.h"
 #include "engine/fluid/LiquaData.h"
 #include "engine/game/GameCore.h"
@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
+using namespace nemi;
 
 static void check(bool ok, const std::string& why) { if (!ok) throw std::runtime_error(why); }
 
@@ -80,7 +80,7 @@ static void authoredFlood(const std::string& base) {
 }
 
 int main() {
-    const std::string base = std::string(AIVERSE_TEMPLATES_DIR) + "/mushrooms/";
+    const std::string base = std::string(NEMI_TEMPLATES_DIR) + "/mushrooms/";
     if (!std::filesystem::exists(base + "rules.json")) { std::printf("SKIP no mushrooms template\n"); return 77; }
     try {
         authoredFlood(base);

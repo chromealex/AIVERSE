@@ -3,7 +3,7 @@
 #pragma once
 #include "Workspace.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 void patchMapLighting(Json& document, const Json& patch);
 void registerLightOps(Workspace& ws);
@@ -12,4 +12,4 @@ void registerLightOps(Workspace& ws);
 void applyLightParams(Json& light, const Json& params);
 Json& mapLightsMut(MapDoc& doc);   // the map's "lights" array (created when missing)
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

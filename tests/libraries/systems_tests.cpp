@@ -1,15 +1,15 @@
 #include "engine/toolkit/Tags.h"
 #include <engine/toolkit/Reservations.h>
-#include <aiverselib/systems/Sequence.h>
+#include <nemilib/systems/Sequence.h>
 #include "engine/core/progression/Loot.h"
 #include "engine/toolkit/Curves.h"
-#include <aiverselib/systems/Perception.h>
-#include <aiverselib/systems/Decisions.h>
-#include <aiverselib/systems/Interactions.h>
+#include <nemilib/systems/Perception.h>
+#include <nemilib/systems/Decisions.h>
+#include <nemilib/systems/Interactions.h>
 #include <array>
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::lib::systems;
+using namespace nemi::lib::systems;
 #define CHECK(x) do{if(!(x)){std::cerr<<"failed line "<<__LINE__<<": "<<#x<<'\n';std::exit(1);}}while(false)
 int main(){
     CHECK(matches(7,{3,4,8}));CHECK(!matches(7,{8,0,0}));CHECK(!matches(7,{0,0,1}));
@@ -34,9 +34,9 @@ int main(){
     const std::array<CurvePoint,2> huge{{{0,0},{INT64_MAX,INT64_MAX}}};CHECK(!curve(huge,INT64_MAX-1));
     PerceptionMemory memory;MemoryConfig config{2,10};CHECK(observe(memory,config,{2,0,0,0,10,5}));CHECK(observe(memory,config,{1,0,0,0,10,5}));CHECK(highestThreat(memory,6,config)->entity==1);
     CHECK(!observe(memory,config,{1,0,0,0,9,4}));CHECK(observe(memory,config,{3,0,0,0,20,6}));CHECK(!memory.known.count(1));CHECK(!expire(memory,config,4));CHECK(expire(memory,config,15));CHECK(memory.known.size()==1);
-    using aiverse::lib::gameplay::Reason;const std::array<DecisionFact,3> facts{{{"range",1,10,5,Reason::Ok},{"gold",2,100,50,Reason::Resources},{"cooldown",3,20,10,Reason::Cooldown}}};
+    using nemi::lib::gameplay::Reason;const std::array<DecisionFact,3> facts{{{"range",1,10,5,Reason::Ok},{"gold",2,100,50,Reason::Resources},{"cooldown",3,20,10,Reason::Cooldown}}};
     auto report=explain(facts,1);CHECK(report.result.reason==Reason::Resources&&report.truncated&&report.facts.size()==1);
     const std::array<Interaction,3> opts{{{2,10,{1,0,0}},{1,10,{1,0,0}},{3,20,{2,0,0}}}};
-    auto menu=interactions(opts,1,[](auto id){return aiverse::lib::gameplay::Decision{id==1?Reason::Ok:Reason::Busy};});CHECK(menu.size()==2&&menu[0].id==1&&!menu[1].decision);
+    auto menu=interactions(opts,1,[](auto id){return nemi::lib::gameplay::Decision{id==1?Reason::Ok:Reason::Busy};});CHECK(menu.size()==2&&menu[0].id==1&&!menu[1].decision);
     std::cout<<"Gameplay systems checks passed\n";
 }

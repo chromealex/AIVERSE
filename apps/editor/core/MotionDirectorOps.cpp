@@ -1,4 +1,4 @@
-// Motion Director editor operations (release 4.1.0, built only with AIVERSE_MOTION_DIRECTOR).
+// Motion Director editor operations (release 4.1.0, built only with NEMI_MOTION_DIRECTOR).
 //
 // Sequences live in <project>/motion/<name>.motion.json as a versioned authoring state
 // {revision, document, undo, redo}, the same shape as models/source/*.model.json. Generated and retargeted clips are
@@ -10,10 +10,10 @@
 #include "engine/animation/director/ExternalMotionProvider.h"
 #include "engine/animation/director/NeuralLocomotionProvider.h"
 #include "engine/animation/director/StubMotionProvider.h"
-#include "libraries/include/aiverselib/animation/GenericRetarget.h"
-#include "libraries/include/aiverselib/animation/HumanoidProfile.h"
-#include "libraries/include/aiverselib/animation/HumanoidRetarget.h"
-#include <aiverselib/modeling/Modeling.h>
+#include "libraries/include/nemilib/animation/GenericRetarget.h"
+#include "libraries/include/nemilib/animation/HumanoidProfile.h"
+#include "libraries/include/nemilib/animation/HumanoidRetarget.h"
+#include <nemilib/modeling/Modeling.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -25,7 +25,7 @@
 #include <set>
 #include <thread>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 namespace md = animation::director;
@@ -140,19 +140,19 @@ std::map<std::string, std::string> rolesFrom(const Json& j) {
     return out;
 }
 // External providers: manifests (*.provider.json) only from the user's provider home, never from the project, so
-// opening a project cannot start a program. AIVERSE_STUDIO_SAFE_MODE=1 loads none.
+// opening a project cannot start a program. NEMI_STUDIO_SAFE_MODE=1 loads none.
 fs::path providerHome() {
 #ifdef _WIN32
-    if (auto path = _wgetenv(L"AIVERSE_MOTION_PROVIDER_HOME")) return fs::path(path);
-    if (auto path = _wgetenv(L"LOCALAPPDATA")) return fs::path(path) / "AIVERSE" / "MotionProviders";
+    if (auto path = _wgetenv(L"NEMI_MOTION_PROVIDER_HOME")) return fs::path(path);
+    if (auto path = _wgetenv(L"LOCALAPPDATA")) return fs::path(path) / "Nemi" / "MotionProviders";
 #else
-    if (auto path = std::getenv("AIVERSE_MOTION_PROVIDER_HOME")) return fs::path(path);
-    if (auto path = std::getenv("HOME")) return fs::path(path) / ".aiverse" / "MotionProviders";
+    if (auto path = std::getenv("NEMI_MOTION_PROVIDER_HOME")) return fs::path(path);
+    if (auto path = std::getenv("HOME")) return fs::path(path) / ".nemi" / "MotionProviders";
 #endif
     return {};
 }
 bool safeMode() {
-    const char* v = std::getenv("AIVERSE_STUDIO_SAFE_MODE");
+    const char* v = std::getenv("NEMI_STUDIO_SAFE_MODE");
     return v && std::string(v) == "1";
 }
 std::string quoteArg(const std::string& a) {
@@ -171,7 +171,7 @@ std::string quoteArg(const std::string& a) {
 bool runExternalProvider(const md::ExternalProviderManifest& m, const std::string& request, std::string& reply, std::string& error,
                          md::MotionProgress* progress) {
     std::random_device rd;
-    const fs::path tmp = fs::temp_directory_path() / ("aiverse-motion-" + std::to_string(rd()) + std::to_string(rd()) + ".json");
+    const fs::path tmp = fs::temp_directory_path() / ("nemi-motion-" + std::to_string(rd()) + std::to_string(rd()) + ".json");
     {
         std::ofstream f(tmp, std::ios::binary);
         f.write(request.data(), std::streamsize(request.size()));
@@ -416,7 +416,7 @@ void registerMotionDirectorOps(Workspace& ws) {
                 std::lock_guard lock(externalMutex);
                 r.set("externalErrors", externalErrors);
             }
-            r.set("externalHome", Json::string(safeMode() ? "safe mode: external providers off" : "user provider home (AIVERSE_MOTION_PROVIDER_HOME)"));
+            r.set("externalHome", Json::string(safeMode() ? "safe mode: external providers off" : "user provider home (NEMI_MOTION_PROVIDER_HOME)"));
             return r;
         }});
 
@@ -485,7 +485,7 @@ void registerMotionDirectorOps(Workspace& ws) {
             req.roles = rolesFrom(p.has("roles") ? p["roles"] : seq.providerParams["roles"]);
             req.suggestRoles = [](const render::Model& m) {
                 std::map<std::string, std::string> out;
-                for (const auto& [role, path] : aiverse::lib::animation::suggestHumanoidRoles(m)) out[aiverse::lib::animation::roleName(role)] = path;
+                for (const auto& [role, path] : nemi::lib::animation::suggestHumanoidRoles(m)) out[nemi::lib::animation::roleName(role)] = path;
                 return out;
             };
             auto result = md::generateMotion(req);
@@ -596,4 +596,4 @@ void registerMotionDirectorOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -4,7 +4,7 @@
 #pragma once
 #include "GeometryClipmapMacroGrainDetailShaders.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr size_t geometryClipmapMacroReceiverIndex(bool surface,bool transition,bool relief)noexcept{
     return size_t(transition)+2u*size_t(relief)+4u*size_t(surface);
 }
@@ -26,4 +26,4 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroReceiverShaderSource(
     return s;
 }
 } // namespace shaders
-} // namespace aiverse::render
+} // namespace nemi::render

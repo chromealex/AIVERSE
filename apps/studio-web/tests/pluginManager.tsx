@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { invoke } from '../src/bridge';
 import PluginManagerPanel from '../src/panels/generated/PluginManagerPanel';
 
-/** Run only in a disposable Studio profile (AIVERSE_STUDIO_PLUGIN_HOME). Each phase uses a fresh desktop process.
+/** Run only in a disposable Studio profile (NEMI_STUDIO_PLUGIN_HOME). Each phase uses a fresh desktop process.
  * `plugin` is a catalog id, for example vision-sdk (HTML window) or medical-sdk (native). */
 export async function exerciseManager(root: HTMLElement, phase: 'install' | 'update' | 'remove' | 'clean', plugin: string) {
   createRoot(root).render(<PluginManagerPanel/>);

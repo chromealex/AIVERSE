@@ -1,11 +1,11 @@
 // 2D view adapter for packaged clients built without the "2d-view" engine module
-// (packaging.engineModules, CMake AIVERSE_GAME_WITH_2D_VIEW=OFF). No type is a sprite and no map has
+// (packaging.engineModules, CMake NEMI_GAME_WITH_2D_VIEW=OFF). No type is a sprite and no map has
 // tiles: games without "sprite" blocks or a map "tiles" layer draw unchanged; data that has them reports
 // a readable error and is drawn without its 2D presentation. The simulation (map tiles, terrain) is unchanged.
 #include "../../view/game/Game2DView.h"
 #include <cstdio>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 void missingModule(const char* what) {
     std::fprintf(stderr, "[2d-view] %s: this client was built without the 2d-view module; "
@@ -36,4 +36,4 @@ void Rts2DView::setTiles(const Json& tiles) {
 void Rts2DView::buildTiles(gfx::Device&, const MapGrid&, float) {}
 void Rts2DView::refreshTiles(gfx::Device&, const MapGrid&, float) {}
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -38,9 +38,9 @@ TEST(fx_ribbon_trail_renderer_follows_the_effect) {
 
 TEST(fx_external_import_dir_loads) {
     // Checks a whole imported effect folder (Unity import dry runs kept outside the repo):
-    //   AIVERSE_FX_CHECK_DIR=<project> aiverse_tests fx_external_import_dir_loads
+    //   NEMI_FX_CHECK_DIR=<project> nemi_tests fx_external_import_dir_loads
     // Without the variable there is nothing to check.
-    const char* dir = std::getenv("AIVERSE_FX_CHECK_DIR");
+    const char* dir = std::getenv("NEMI_FX_CHECK_DIR");
     if (!dir || !*dir) return;
     const std::string root = dir;
     fx::ParticleSystem ps;

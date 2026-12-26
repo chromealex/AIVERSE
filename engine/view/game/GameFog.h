@@ -3,10 +3,10 @@
 #pragma once
 #include "engine/view/VisibilityField.h"
 
-namespace aiverse::game {
-using FogLook=::aiverse::view::VisibilityLook;
-using FogOfWar=::aiverse::view::VisibilityField;
+namespace nemi::game {
+using FogLook=::nemi::view::VisibilityLook;
+using FogOfWar=::nemi::view::VisibilityField;
 inline FogLook parseFogLook(const Json& rulesFog,const Json& gameFog) {
-    return ::aiverse::view::parseVisibilityLook(rulesFog,gameFog);
+    return ::nemi::view::parseVisibilityLook(rulesFog,gameFog);
 }
-} // namespace aiverse::game
+} // namespace nemi::game

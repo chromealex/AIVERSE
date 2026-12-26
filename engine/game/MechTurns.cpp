@@ -5,7 +5,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 uint8_t GameCore::turnPlayer(Simulation& sim) const { return sim.world().resource<GameState>()->mech.turnPlayer; }
@@ -99,4 +99,4 @@ void GameCore::mechTurnStat(Simulation& sim, Entity e, Stat s, Real& mul) const 
     if (tb && tb->turn == M.turnIndex && tb->move <= Real{}) mul = Real{};
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

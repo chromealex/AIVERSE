@@ -11,7 +11,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class GroomSelfCollision final {
     using Cell=GroomParticleWorkspace::Cell;
     using Particle=GroomParticleWorkspace::Particle;
@@ -148,4 +148,4 @@ public:
         return resolve(guides,cfg,stats,temporary);
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

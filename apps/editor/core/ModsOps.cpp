@@ -8,11 +8,11 @@
 #include "engine/mods/Mods.h"
 #include "engine/pack/Sha256.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 namespace fs = std::filesystem;
-using namespace aiverse::mods;
+using namespace nemi::mods;
 
 fs::path inProject(const Workspace& ws, const std::string& relative) {
     if (ws.project.dir.empty()) throw std::runtime_error("open a project first");
@@ -100,7 +100,7 @@ void registerModsOps(Workspace& ws) {
     ws.registerOp({"mods_policy_set",
         "Change the game's player-mod policy (game.json mods, through set_manifest, undoable). Fields left out keep their value. "
         "allow / sandbox: permission lists (assets, data, ui, logic); sandbox is always limited to allow. authors: "
-        "[{name, keys:[base64 Ed25519 public keys]}] (tools/mods/aiverse_mod.py keygen prints one). trust: content path of a "
+        "[{name, keys:[base64 Ed25519 public keys]}] (tools/mods/nemi_mod.py keygen prints one). trust: content path of a "
         "verified-authors.json style file. Invalid values are refused and nothing changes.",
         Json::parse(R"({"type":"object","properties":{"enabled":{"type":"boolean"},
             "allow":{"type":"array","items":{"type":"string","enum":["assets","data","ui","logic"]}},
@@ -204,7 +204,7 @@ void registerModsOps(Workspace& ws) {
         "Rewrite a mod's mod.json file list from the folder: every file under files/, patches/, logic/ and top-level extras "
         "(README, preview image) with its SHA-256, and the permissions those files need. Other fields are kept. Refuses files "
         "no mod may ship (game.json, native/, packs, gameplay Lua outside ui/). A mod.sig made for the old manifest no longer "
-        "matches: re-sign with tools/mods/aiverse_mod.py sign.",
+        "matches: re-sign with tools/mods/nemi_mod.py sign.",
         Json::parse(R"({"type":"object","properties":{"mod":{"type":"string"}},"required":["mod"]})"),
         [&ws](const Json& p) {
             const fs::path dir = inProject(ws, p.getStr("mod"));
@@ -251,4 +251,4 @@ void registerModsOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

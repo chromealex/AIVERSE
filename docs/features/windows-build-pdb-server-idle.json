@@ -3,7 +3,7 @@
   "id": "windows-build-pdb-server-idle",
   "owner": "build",
   "changed_paths": [
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tests/tests_services_build.inc",
     "docs/agents/feature-policy.json"
   ],

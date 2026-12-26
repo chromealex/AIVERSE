@@ -1,9 +1,9 @@
 // Batch 4 of policy_mechanics_tests.cpp: watercraft, secret-state (with engine/net transport and SHA-256 commitments),
 // lip-sync, touch-accessibility.
-#include <aiverselib/mechanics/Watercraft.h>
-#include <aiverselib/mechanics/SecretState.h>
-#include <aiverselib/animation/LipSync.h>
-#include <aiverselib/gameplay/TouchAccessibility.h>
+#include <nemilib/mechanics/Watercraft.h>
+#include <nemilib/mechanics/SecretState.h>
+#include <nemilib/animation/LipSync.h>
+#include <nemilib/gameplay/TouchAccessibility.h>
 #include <cmath>
 
 inline void watercraft(){
@@ -43,7 +43,7 @@ inline void secrets(){
 inline bool sameView(const SeatView& a,const SeatView& b){auto x=seatViewRecords(a),y=seatViewRecords(b);return x&&y&&*x==*y;}
 inline bool packetHasId(const std::string& packet,int64_t id){std::string le(8,'\0');for(int i=0;i<8;++i)le[size_t(i)]=char(uint8_t(uint64_t(id)>>(8*i)));return packet.find(le)!=std::string::npos;}
 inline void secretTransport(){
-    CHECK(aiverse::pack::toHex(aiverse::pack::sha256("abc",3).data(),32)=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    CHECK(nemi::pack::toHex(nemi::pack::sha256("abc",3).data(),32)=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     constexpr int64_t kCard=7000000;                                      // ids that cannot collide with counts or versions in the bytes
     constexpr int32_t P1=1,P2=2,OBS=99;const std::array<int32_t,3> seats{P1,P2,OBS};
     // Server state and a control copy that sees the same match without any transport or reconnect.
@@ -123,7 +123,7 @@ inline void secretTransport(){
     std::cout<<"secret-state transport: "<<packets<<" packets, "<<deltas<<" deltas\n";
 }
 inline void lipSync(){
-    using namespace aiverse::lib::animation;const int rate=16000;std::vector<float> pcm;
+    using namespace nemi::lib::animation;const int rate=16000;std::vector<float> pcm;
     auto tone=[&](float seconds,float freq,float amp){for(int i=0;i<int(seconds*rate);++i)pcm.push_back(amp*std::sin(6.2831853f*freq*float(i)/rate));};
     auto noise=[&](float seconds,float amp){uint32_t x=1;for(int i=0;i<int(seconds*rate);++i){x=x*1664525u+1013904223u;pcm.push_back(amp*(float(x>>8)/float(1<<24)*2-1));}};
     tone(0.2f,0,0);tone(0.3f,180,0.5f);tone(0.04f,0,0);tone(0.3f,150,0.5f);noise(0.2f,0.3f);tone(0.2f,0,0);
@@ -135,7 +135,7 @@ inline void lipSync(){
     float sum=0;for(float x:sampleVisemes(txt,0.7f))sum+=x;CHECK(std::abs(sum-1)<1e-3f);
 }
 inline void touchAccess(){
-    namespace t=aiverse::lib::gameplay::touch;namespace a=aiverse::lib::gameplay::accessibility;
+    namespace t=nemi::lib::gameplay::touch;namespace a=nemi::lib::gameplay::accessibility;
     t::Layout l;l.sticks.push_back({"move",100,500,80,0.15f,true,0,300,400,700});l.buttons.push_back({"jump",900,600,50,false});l.buttons.push_back({"crouch",800,600,40,true});
     t::TouchState s;std::vector<t::Touch> f1{{1,150,520},{2,900,600}};auto fr=t::updateTouch(l,s,f1,0.016f);
     CHECK(fr.sticks[0].active&&std::abs(fr.sticks[0].x)<0.01f&&fr.buttons[0].pressed&&fr.buttons[0].held);

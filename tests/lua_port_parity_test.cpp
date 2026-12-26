@@ -6,7 +6,7 @@
 // type / hp / flags / owner / position / buffs / hero level), not the script or native module storage: the Lua
 // version kept its state in ScriptStore, the C++ version in typed ECS resources, so Simulation::checksum differs by
 // design. Usage:
-//   aiverse_lua_port_parity_test <projects root> [--expect FILE]
+//   nemi_lua_port_parity_test <projects root> [--expect FILE]
 // <projects root> holds examples/genres/rts/... and demos/... . Run it on a tree of the Lua version (before
 // the port) to record the baseline (tests/lua_port/baseline.txt), and on the repository with --expect to
 // check that the C++ modules reproduce it. Every project with native modules is also saved, restored into a
@@ -28,20 +28,20 @@
 #include <string>
 #include <vector>
 
-std::unique_ptr<aiverse::game::NativeModule> createActionRpgRules();
-std::unique_ptr<aiverse::game::NativeModule> createSurvivorsRules();
-std::unique_ptr<aiverse::game::NativeModule> createTowerDefenseRules();
-std::unique_ptr<aiverse::game::NativeModule> createMobaRules();
-std::unique_ptr<aiverse::game::NativeModule> createIdleRules();
-std::unique_ptr<aiverse::game::NativeModule> createCityBuilderRules();
-std::unique_ptr<aiverse::game::NativeModule> createColonyRules();
-std::unique_ptr<aiverse::game::NativeModule> createSurvivalRules();
-std::unique_ptr<aiverse::game::NativeModule> createCourtyardRules();
-std::unique_ptr<aiverse::game::NativeModule> createEncounterRules();
-std::unique_ptr<aiverse::game::NativeModule> createSelectionRules();
+std::unique_ptr<nemi::game::NativeModule> createActionRpgRules();
+std::unique_ptr<nemi::game::NativeModule> createSurvivorsRules();
+std::unique_ptr<nemi::game::NativeModule> createTowerDefenseRules();
+std::unique_ptr<nemi::game::NativeModule> createMobaRules();
+std::unique_ptr<nemi::game::NativeModule> createIdleRules();
+std::unique_ptr<nemi::game::NativeModule> createCityBuilderRules();
+std::unique_ptr<nemi::game::NativeModule> createColonyRules();
+std::unique_ptr<nemi::game::NativeModule> createSurvivalRules();
+std::unique_ptr<nemi::game::NativeModule> createCourtyardRules();
+std::unique_ptr<nemi::game::NativeModule> createEncounterRules();
+std::unique_ptr<nemi::game::NativeModule> createSelectionRules();
 
-using namespace aiverse;
-namespace g = aiverse::game;
+using namespace nemi;
+namespace g = nemi::game;
 
 namespace {
 int failures = 0;

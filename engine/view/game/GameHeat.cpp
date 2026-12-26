@@ -1,7 +1,7 @@
 #include "engine/view/game/GameHeat.h"
 #include "engine/world/heat/HeatEcs.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 void heatFromWorld(const World& world, uint64_t tick, HeatSceneFrame& out) {
     size_t n = 0;
@@ -32,4 +32,4 @@ void GameHeatView::shutdown() {
     skins_.clear();
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

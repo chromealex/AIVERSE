@@ -5,7 +5,7 @@
 #include <utility>
 #include <string>
 
-namespace aiverse::world {
+namespace nemi::world {
 // CPU preparation owns no GPU or live collision objects. Publication/retirement run on caller thread.
 class AsyncChunkStream {
 public:

@@ -5,7 +5,7 @@
 #include <cmath>
 #include <initializer_list>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct ViewportRect {
     double x=0, y=0, width=0, height=0, dpr=1;
     bool visible=false;

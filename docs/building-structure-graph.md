@@ -2,7 +2,7 @@
 
 ## Goal
 
-AIVERSE building functionality is compositional and genre-neutral. A recipe
+Nemi building functionality is compositional and genre-neutral. A recipe
 describes large gates, small gates, personnel doors and an optional retractable
 roof; style selects *only* visual materials. This stage adds deterministic
 exact placement without breaking automatically packed old recipes.
@@ -89,7 +89,7 @@ checks round-trip persistence of exact position/spacing.
 To run locally on Mac:
 
 ```sh
-cd ~/Projects/AIVERSE-buildings-qa
+cd ~/Projects/Nemi-buildings-qa
 git fetch origin feature/aiv20261123_building-grammar
 git status --short
 git switch --detach origin/feature/aiv20261123_building-grammar

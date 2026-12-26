@@ -3,7 +3,7 @@
 #include "HierarchicalSpatial.h"
 #include <variant>
 
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 
 // CPU snapshot facade. The automatic policy is deterministic, not a measured
 // performance guarantee. This index owns only derived bounds and IDs.
@@ -273,4 +273,4 @@ public:
 template<class Id = uint64_t> using AdaptiveSpatial2D = AdaptiveSpatial<2, Id>;
 template<class Id = uint64_t> using AdaptiveSpatial3D = AdaptiveSpatial<3, Id>;
 
-} // namespace aiverse::lib::algorithms
+} // namespace nemi::lib::algorithms

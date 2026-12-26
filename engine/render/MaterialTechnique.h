@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 enum MaterialTechniqueCapability : unsigned {
     TechniqueCompute = 1u,
     TechniqueHdr = 2u,
@@ -32,4 +32,4 @@ struct MaterialTechniques {
         return source;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

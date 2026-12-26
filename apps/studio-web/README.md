@@ -1,4 +1,4 @@
-# AIVERSE Studio Web
+# Nemi Studio Web
 
 **Status:** experimental HTML5 editor with native macOS WKWebView, a working Metal Renderer3D Scene surface and partial authoring panels. This is the **editor**, not the engine's in-game UI. Keep the existing ImGui editor available until full feature parity.
 
@@ -13,8 +13,8 @@ npm run dev
 
 On macOS, run `bash tools/studio/verify_mac.sh` from the repository root.
 For custom build directories, pass the built frontend directory with
-`-DAIVERSE_STUDIO_WEB_DIST=/absolute/path/to/web/dist` to CMake.
-Assets use **relative** paths and are refreshed on every `aiverse_studio` build,
+`-DNEMI_STUDIO_WEB_DIST=/absolute/path/to/web/dist` to CMake.
+Assets use **relative** paths and are refreshed on every `nemi_studio` build,
 including when native sources have not changed.
 
 Full migration status and remaining workflows: [parity matrix](../../docs/studio-html5-parity.md).
@@ -30,9 +30,9 @@ Full migration status and remaining workflows: [parity matrix](../../docs/studio
 - Keep UI data in TypeScript DTOs; engine state/undo belongs to native Workspace.
 
 ## IPC v1
-WKWebView handler: `window.webkit.messageHandlers.aiverse.postMessage({id, method, params})`.
-Native replies via `window.__aiverseReceive({id, result})` or `{id,error}`.
-Events via `window.__aiverseReceive({event:'workspace.changed',payload:{...}})`.
+WKWebView handler: `window.webkit.messageHandlers.nemi.postMessage({id, method, params})`.
+Native replies via `window.__nemiReceive({id, result})` or `{id,error}`.
+Events via `window.__nemiReceive({event:'workspace.changed',payload:{...}})`.
 
 The current browser preview uses a **DEMO-only** in-memory adapter. Do not treat its edits as project edits.
 
@@ -45,7 +45,7 @@ The current browser preview uses a **DEMO-only** in-memory adapter. Do not treat
 6. Each stage must add a handoff markdown in `docs/handoff/studio-html5/`.
 
 ## Create a new screen with AI
-From the AIVERSE repository root:
+From the Nemi repository root:
 
 ```bash
 python3 tools/studio/new_panel.py --id world_stats --title "World Statistics" --area right

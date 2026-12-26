@@ -10,7 +10,7 @@
 #include <set>
 #include <utility>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 bool fail(std::string* error,const char* reason) {
     if(error)*error=reason;
@@ -1425,4 +1425,4 @@ void PortableSource::shutdown(gfx::Device& dev){
     stats_={};
     std::vector<SelectedCluster>().swap(debugSelection_);
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

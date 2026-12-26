@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 class AuthoredWaterQuery {
 public:
@@ -79,4 +79,4 @@ private:
     std::uint64_t revision_ = 1469598103934665603ull;
 };
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

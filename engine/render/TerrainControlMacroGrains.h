@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Stable cell identity is modulo 2^32, exactly as the canonical MACRO
 // unsigned lattice hash. The local phase is in CELL units, never metres.
 struct alignas(16) TerrainMacroGrainChart {
@@ -115,4 +115,4 @@ inline uint32_t terrainControlMacroTileRate(const TerrainControlMacroGrainGpuUni
     }
     return rate;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

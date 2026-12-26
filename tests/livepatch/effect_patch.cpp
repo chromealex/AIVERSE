@@ -10,9 +10,9 @@
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse;
-using namespace aiverse::livepatch;
-using namespace aiverse::fx;
+using namespace nemi;
+using namespace nemi::livepatch;
+using namespace nemi::fx;
 static void check(bool b){if(!b)std::abort();}
 static bool sameParticle(const FxParticleInfo& a,const FxParticleInfo& b) {
     return a.pos.x==b.pos.x&&a.pos.y==b.pos.y&&a.pos.z==b.pos.z&&
@@ -39,20 +39,20 @@ int main() {
     check(!parseVolumeParticleEffectAddress("volume-particle-effect:0"));
     check(!parseVolumeParticleEffectAddress("volume-particle-effect:01"));
     check(!parseVolumeParticleEffectAddress("volume-effect:123"));
-    check(aiverse::spectra::graphDrawVertexStride(false)==40&&aiverse::spectra::graphDrawVertexStride(true)==56);
-    check(aiverse::spectra::graphExpandedSourceBytes(65536,true)==4194304&&aiverse::spectra::graphExpandedSourceBytes(65536,false)==0);
-    const auto packedOwners=aiverse::spectra::packHostGraphSourceTokens({0,0xfedcba9876543210ull,0x100000001ull});
+    check(nemi::spectra::graphDrawVertexStride(false)==40&&nemi::spectra::graphDrawVertexStride(true)==56);
+    check(nemi::spectra::graphExpandedSourceBytes(65536,true)==4194304&&nemi::spectra::graphExpandedSourceBytes(65536,false)==0);
+    const auto packedOwners=nemi::spectra::packHostGraphSourceTokens({0,0xfedcba9876543210ull,0x100000001ull});
     check(packedOwners.size()==6&&packedOwners[0]==0&&packedOwners[1]==0&&
           packedOwners[2]==0x76543210u&&packedOwners[3]==0xfedcba98u&&
           packedOwners[4]==1&&packedOwners[5]==1);
-    check(aiverse::spectra::hostGraphTokenWordOffset(65536)==65536&&
-          aiverse::spectra::hostGraphSlotWordCount(65536)==196608);
+    check(nemi::spectra::hostGraphTokenWordOffset(65536)==65536&&
+          nemi::spectra::hostGraphSlotWordCount(65536)==196608);
     // Last token word is inside the tail, first capacity words remain spawn indices.
-    check(aiverse::spectra::hostGraphTokenWordOffset(3)+packedOwners.size()==
-          aiverse::spectra::hostGraphSlotWordCount(3));
-    const auto key=aiverse::spectra::graphLiveSourceKey(0xfedcba9876543210ull);
+    check(nemi::spectra::hostGraphTokenWordOffset(3)+packedOwners.size()==
+          nemi::spectra::hostGraphSlotWordCount(3));
+    const auto key=nemi::spectra::graphLiveSourceKey(0xfedcba9876543210ull);
     check(key.x==0x3210&&key.y==0x7654&&key.z==0xba98&&key.w==0xfedc);
-    aiverse::spectra::GraphLiveAppearanceTable table;
+    nemi::spectra::GraphLiveAppearanceTable table;
     check(!table.add(0,{}));
     check(!table.add(1,{{1,1,1,1},2.f}));
     check(table.add(0x100000001ull,{{.5f,.2f,1.f,.4f},1.f}));
@@ -60,10 +60,10 @@ int main() {
     check(table.add(1,{}));
     check(table.keys[0].z==1&&table.keys[1].z==0&&table.tints[0].w==.4f);
     for(uint64_t i=2;i<=15;++i)check(table.add(i,{}));
-    check(table.count==aiverse::spectra::kGraphLiveAppearanceLimit&&!table.add(16,{}));
+    check(table.count==nemi::spectra::kGraphLiveAppearanceLimit&&!table.add(16,{}));
     // The pair is one revision: an omitted or rejected HDR pass may not
     // certify a preview even if the inline particles were drawn.
-    aiverse::spectra::volume::LiveVolumeAppearanceDrawGate gate;
+    nemi::spectra::volume::LiveVolumeAppearanceDrawGate gate;
     check(gate.ready());gate.begin(true);check(!gate.ready());
     gate.particlesDrawn(true);check(!gate.ready());
     gate.gasDrawn(false);check(!gate.ready());
@@ -80,7 +80,7 @@ int main() {
     // One source spans original, current and prior group slots. Require
     // all successes in the same frame; neither duplicates nor omissions
     // can certify a partial preview.
-    aiverse::spectra::LiveProgramGroupSet generations;
+    nemi::spectra::LiveProgramGroupSet generations;
     check(!generations.all([](size_t){return true;}));
     check(generations.add(2)&&generations.add(9)&&generations.add(4));
     check(!generations.add(9)&&!generations.contains(3));
@@ -94,24 +94,24 @@ int main() {
     // A new draw invocation must not inherit previous-frame success.
     accepted.fill(0);accepted[1]=1;
     check(!generations.all([&](size_t i){return i<accepted.size()&&accepted[i]!=0;}));
-    check(aiverse::spectra::kLivePrivateProgramLimit==4);
-    check(aiverse::spectra::canAddLiveProgramGeneration(0,false));
-    check(aiverse::spectra::canAddLiveProgramGeneration(2,true));
-    check(!aiverse::spectra::canAddLiveProgramGeneration(3,true));
-    check(!aiverse::spectra::canAddLiveProgramGeneration(4,false));
-    check(!aiverse::spectra::canAddLiveProgramGeneration(SIZE_MAX,true));
-    aiverse::spectra::InstanceParameterTable oldSchema,newSchema;
+    check(nemi::spectra::kLivePrivateProgramLimit==4);
+    check(nemi::spectra::canAddLiveProgramGeneration(0,false));
+    check(nemi::spectra::canAddLiveProgramGeneration(2,true));
+    check(!nemi::spectra::canAddLiveProgramGeneration(3,true));
+    check(!nemi::spectra::canAddLiveProgramGeneration(4,false));
+    check(!nemi::spectra::canAddLiveProgramGeneration(SIZE_MAX,true));
+    nemi::spectra::InstanceParameterTable oldSchema,newSchema;
     oldSchema["rate"]={0,1,0,10};newSchema=oldSchema;
     newSchema["rate"].maximum=20;newSchema["wind"]={3,4,-10,10};
     std::array<float,8> priorValues{7,0,0,0,0,0,0,0},migrated{};
-    check(aiverse::spectra::migrateLiveInstanceParameters(oldSchema,newSchema,priorValues,migrated));
+    check(nemi::spectra::migrateLiveInstanceParameters(oldSchema,newSchema,priorValues,migrated));
     check(migrated[0]==7&&migrated[3]==4&&priorValues[3]==0);
     auto badSchema=newSchema;badSchema["rate"].slot=2;
-    check(!aiverse::spectra::migrateLiveInstanceParameters(oldSchema,badSchema,priorValues,migrated));
+    check(!nemi::spectra::migrateLiveInstanceParameters(oldSchema,badSchema,priorValues,migrated));
     badSchema=newSchema;badSchema["rate"].maximum=8;
-    check(!aiverse::spectra::migrateLiveInstanceParameters(oldSchema,badSchema,priorValues,migrated));
+    check(!nemi::spectra::migrateLiveInstanceParameters(oldSchema,badSchema,priorValues,migrated));
     badSchema=newSchema;badSchema.erase("rate");
-    check(!aiverse::spectra::migrateLiveInstanceParameters(oldSchema,badSchema,priorValues,migrated));
+    check(!nemi::spectra::migrateLiveInstanceParameters(oldSchema,badSchema,priorValues,migrated));
     check(migrated[0]==7&&migrated[3]==4);
     check(parseGraphEffectAddress("graph-effect:19")==19&&!parseGraphEffectAddress("graph-effect:019"));
     const std::string graphEnvelope=R"({"publication":"19","version":"2","graph":{"version":2,"nodes":[],"links":[],"outputs":[]},"overrides":{}})";
@@ -119,19 +119,19 @@ int main() {
     check(graphCandidate&&graphCandidate->publication==19&&graphCandidate->version==2);
     // Legacy GPU curve payload preserves material selectors and CPU LUT samples.
     std::vector<uint32_t> legacyWords{1,2,3,4};
-    check(aiverse::spectra::appendLegacyCurvePayload(legacyWords,{{0,1},{1,2}},
+    check(nemi::spectra::appendLegacyCurvePayload(legacyWords,{{0,1},{1,2}},
         {{0,{1,0,0,1}},{1,{0,1,0,0}}},{{0,0},{1,5}}));
     check(legacyWords.size()==169&&legacyWords[0]==1&&legacyWords[3]==4&&legacyWords[164]==2);
-    check(legacyWords[4]==aiverse::spectra::legacyCurveWord(1)&&legacyWords[159]==aiverse::spectra::legacyCurveWord(2));
-    check(legacyWords[160]==aiverse::spectra::legacyCurveWord(0)&&legacyWords[161]==aiverse::spectra::legacyCurveWord(1));
-    check(legacyWords[168]==aiverse::spectra::legacyCurveWord(5));
-    check(aiverse::spectra::legacyCurveTailBytes(true,2)==660);
+    check(legacyWords[4]==nemi::spectra::legacyCurveWord(1)&&legacyWords[159]==nemi::spectra::legacyCurveWord(2));
+    check(legacyWords[160]==nemi::spectra::legacyCurveWord(0)&&legacyWords[161]==nemi::spectra::legacyCurveWord(1));
+    check(legacyWords[168]==nemi::spectra::legacyCurveWord(5));
+    check(nemi::spectra::legacyCurveTailBytes(true,2)==660);
     std::vector<uint32_t> badLegacy{0,0,0,0};
-    check(!aiverse::spectra::appendLegacyCurvePayload(badLegacy,{{0,1},{0,2}},{},{}));
+    check(!nemi::spectra::appendLegacyCurvePayload(badLegacy,{{0,1},{0,2}},{},{}));
     check(badLegacy.size()==4);
     // Curves compile to the same fixed-size VM instructions on CPU and GPU.
-    namespace pp=aiverse::spectra::program;
-    namespace gp=aiverse::spectra::gpu_program;
+    namespace pp=nemi::spectra::program;
+    namespace gp=nemi::spectra::gpu_program;
     const auto curveProgram=Json::parse(R"({"version":1,"update":[{"target":"size","value":{"curve":[[0,2],[0.25,4],[0.5,1],[1,3]]}},{"target":"velocity.y","value":{"curve":[[0,0],[1,10]],"t":{"var":"ageNormalized"}}},{"target":"tint.a","value":{"curve":[[0,1],[1,0]]}}]})");
     pp::Program cpuCurve;std::vector<std::string> curveErrors;
     check(pp::compile(curveProgram,cpuCurve,curveErrors));
@@ -165,9 +165,9 @@ int main() {
     const auto newLane=Json::parse(R"({"version":1,"spawn":[{"target":"velocity.y","value":{"var":"param1"}}]})");
     const auto unsupported=Json::parse(R"({"version":1,"death":[{"target":"size","value":2}]})");
     std::string migrationReason;
-    check(aiverse::spectra::gpu_program::compatibleLiveProgram(oldProgram,nextProgram,migrationReason));
-    check(!aiverse::spectra::gpu_program::compatibleLiveProgram(oldProgram,newLane,migrationReason));
-    check(!aiverse::spectra::gpu_program::compatibleLiveProgram(oldProgram,unsupported,migrationReason));
+    check(nemi::spectra::gpu_program::compatibleLiveProgram(oldProgram,nextProgram,migrationReason));
+    check(!nemi::spectra::gpu_program::compatibleLiveProgram(oldProgram,newLane,migrationReason));
+    check(!nemi::spectra::gpu_program::compatibleLiveProgram(oldProgram,unsupported,migrationReason));
     const std::string programJson=R"({"publication":"19","version":"2","program":{"version":1,"spawn":[{"target":"velocity.y","value":2}]}})";
     auto programCandidate=parseProgramCandidate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(programJson.data()),programJson.size()));
     check(programCandidate&&programCandidate->publication==19&&programCandidate->version==2);
@@ -213,11 +213,11 @@ int main() {
     check(!(LiveGraphEmission{121,1,1}).valid());
     check(!(LiveGraphEmission{10,0,1}).valid());
     check(!(LiveGraphEmission{10,1,501}).valid());
-    check(aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({}));
-    check(aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({{.5f,.2f,1.f,0.f},1.f}));
-    check(!aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({{1,1,1,1},2.f}));
-    check(!aiverse::spectra::ComputeParticles::validLiveVolumeAppearance({{1,1,1,2.f},1.f}));
-    using namespace aiverse::spectra::volume;
+    check(nemi::spectra::ComputeParticles::validLiveVolumeAppearance({}));
+    check(nemi::spectra::ComputeParticles::validLiveVolumeAppearance({{.5f,.2f,1.f,0.f},1.f}));
+    check(!nemi::spectra::ComputeParticles::validLiveVolumeAppearance({{1,1,1,1},2.f}));
+    check(!nemi::spectra::ComputeParticles::validLiveVolumeAppearance({{1,1,1,2.f},1.f}));
+    using namespace nemi::spectra::volume;
     Material authored,composed;
     authored.emberIntensity=2.f;
     LiveFxAppearance optical{{.5f,.25f,1.f,.5f},1.f};

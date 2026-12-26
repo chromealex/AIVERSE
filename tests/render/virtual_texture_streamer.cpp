@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 class Mock final : public Device {

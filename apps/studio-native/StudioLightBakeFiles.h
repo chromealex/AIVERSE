@@ -6,7 +6,7 @@
 #include <chrono>
 #include <map>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioLightBakeFiles {
     using Path = std::filesystem::path;
 public:

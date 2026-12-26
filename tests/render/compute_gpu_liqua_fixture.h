@@ -10,9 +10,9 @@
 #include <algorithm>
 
 // LIQUA solver twin: deterministic (Fixed) substeps bit for bit over a whole run; float substep within tolerance.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace liqua {
-using namespace aiverse::fluid;
+using namespace nemi::fluid;
 
 template <class S>
 struct Device {
@@ -382,7 +382,7 @@ inline void runLiqua5(gfx::Device& d) {
 
 inline void runLiqua(gfx::Device& d) {
     runLiqua5(d);
-    using namespace aiverse::fluid;
+    using namespace nemi::fluid;
     if (!GpuLiquaSolver::supported(d)) { std::cout << "COMPUTE GPU liqua SKIP\n"; return; }
     {
         GpuLiquaSolver gpu;
@@ -402,4 +402,4 @@ inline void runLiqua(gfx::Device& d) {
     }
     std::cout << "COMPUTE GPU liqua PASS\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

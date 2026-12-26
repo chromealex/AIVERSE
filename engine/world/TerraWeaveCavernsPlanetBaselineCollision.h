@@ -7,7 +7,7 @@
 #include <map>
 #include <set>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CavePlanetBaselineCollision {
     struct Entry {
         CaveCollisionPrepared original;
@@ -229,4 +229,4 @@ private:
     std::map<CavePlanetSurfaceSlotKey,Entry> entries_;
     Phase phase_=Phase::Empty;int body_=-1;uint64_t surfaceRevision_=0;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

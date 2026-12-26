@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct RegionColdBlob {
     uint32_t version=1;
@@ -245,7 +245,7 @@ public:
         template<class T,class ReadTick,class Advance>
         bool addAdvance(std::string name,ReadTick readTick,Advance advance) {
             return insert(std::move(name),Entry{
-                aiverse::detail::componentTypeId<T>(),
+                nemi::detail::componentTypeId<T>(),
                 [readTick=std::move(readTick)](const std::any& v)->uint64_t {
                     return readTick(std::any_cast<const T&>(v));
                 },
@@ -275,7 +275,7 @@ public:
 
         template<class T>
         bool addPaused(std::string name) {
-            return insert(std::move(name),Entry{aiverse::detail::componentTypeId<T>(),{},{}});
+            return insert(std::move(name),Entry{nemi::detail::componentTypeId<T>(),{},{}});
         }
     };
 
@@ -835,4 +835,4 @@ public:
     }
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

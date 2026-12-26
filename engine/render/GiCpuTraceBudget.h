@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class GiCpuTraceBudget {
 public:
@@ -60,4 +60,4 @@ private:
     double costPerProbeMs_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

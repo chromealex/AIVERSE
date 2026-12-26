@@ -24,13 +24,13 @@
 #include "engine/game/GameData.h"
 #include "engine/data/JsonCompose.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 struct GameInfo { std::string id, dir, name; int maps = 0; };
 
 struct Project {
     std::string dir;              // folder with game.json
-    std::string file;             // <dir>/<Title>.aiverse (ProjectFile.h); "" for engine templates without one
+    std::string file;             // <dir>/<Title>.nemi (ProjectFile.h); "" for engine templates without one
     Json manifest = Json::object();
     Json rulesJson = Json::object();   // rules.json with its includes merged; "extends" kept as written
     JsonOrigin rulesOrigin;            // which file each part came from (saveRules writes it back there)
@@ -95,8 +95,8 @@ public:
     std::shared_ptr<StrategicCampaignSession> strategicCampaign; // project-lifetime scoped owner
     Workspace();
     ~Workspace();
-    std::string engineDir;        // engine checkout (templates/, docs/, aiversebuild)
-    std::string buildTool;        // aiversebuild executable
+    std::string engineDir;        // engine checkout (templates/, docs/, nemibuild)
+    std::string buildTool;        // nemibuild executable
     std::string gameExe;          // game client (ui_preview renders screens with it)
     Project project;
     uint64_t projectLifetime() const noexcept { return projectLifetime_; }
@@ -132,7 +132,7 @@ public:
     void registerOp(Op op);       // GUI adds view/play/screenshot ops
     Json toolList() const;        // MCP tools/list payload
     // Presentation-only native VFX device bridge. Set by a running Studio
-    // after its Scene render thread is available. Headless aiversemcp still
+    // after its Scene render thread is available. Headless nemimcp still
     // advertises fx_graph_preview but returns an explicit unavailability
     // error; the graph/asset CRUD tools remain usable without a GPU.
     void setSpectraAssetCheckHandler(OpFn handler) { spectraAssetCheckHandler_=std::move(handler); }
@@ -153,22 +153,22 @@ public:
     bool openGame(const std::string& idOrDir, std::string* err, DescriptorPolicy policy);
     bool isTemplateProject() const;
     std::vector<GameInfo> listGames() const;
-    bool openGame(const std::string& idOrDir, std::string* err);   // folder, .aiverse, game.json or template id
-    std::string gamesDir() const { return aiverse::platform::templatesDir(engineDir); }   // project templates (catalog packages)
+    bool openGame(const std::string& idOrDir, std::string* err);   // folder, .nemi, game.json or template id
+    std::string gamesDir() const { return nemi::platform::templatesDir(engineDir); }   // project templates (catalog packages)
     std::string mapsDir() const { return project.dir + "/maps"; }
     std::string relative(const std::string& file) const;
     void note(Change c) { changes.push_back(std::move(c)); }
     void log(const std::string& source, const std::string& text, bool error = false);
 
-    // background build (aiversebuild)
+    // background build (nemibuild)
     bool building() const { return building_; }
     std::string logsDir() const;   // <engine>/logs, created on demand
     Json buildLogChunk(int64_t from, int64_t expectedRun = -1);
     std::string buildLog() { std::lock_guard<std::mutex> lk(buildMutex_); return buildLog_; }
-    // extraArgs: more aiversebuild flags (Build window: --estimate --out ..., --audio, --no-atlas, ...)
+    // extraArgs: more nemibuild flags (Build window: --estimate --out ..., --audio, --no-atlas, ...)
     void startBuild(const std::string& target, const std::string& config, const std::string& extraArgs = "", const std::string& outputDir = "");
     int buildResult() { std::lock_guard<std::mutex> lk(buildMutex_); return buildRc_; }
-    // Any aiversebuild run streamed into the same log (Build window / MCP): args after the executable;
+    // Any nemibuild run streamed into the same log (Build window / MCP): args after the executable;
     // `label` names the log file (logs/<label>-<time>.log); withProject adds --project / --engine.
     void startTool(const std::string& args, const std::string& label, bool withProject);
     // Any shell command streamed the same way (per-project editor build, NativeBuild.h): `shown` is
@@ -185,7 +185,7 @@ public:
     std::string runLabel() { std::lock_guard<std::mutex> lk(buildMutex_); return runLabel_; }   // "build-web", "estimate", "toolchain-web"
     std::string lastLogFile() { std::lock_guard<std::mutex> lk(buildMutex_); return logFile_; }
     int runCount() const { return runCount_; }   // increments when a run finishes
-    // aiversebuild --check-toolchain <target> --json (blocking: probes tools, about a second).
+    // nemibuild --check-toolchain <target> --json (blocking: probes tools, about a second).
     Json toolchainCheck(const std::string& target) const;
 
 private:
@@ -210,4 +210,4 @@ private:
 Json* jsonPath(Json& j, const std::string& path, bool create);
 const Json* jsonPath(const Json& j, const std::string& path);
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

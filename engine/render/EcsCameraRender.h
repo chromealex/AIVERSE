@@ -10,10 +10,10 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct EcsCameraView {
-    aiverse::Entity entity{};
+    nemi::Entity entity{};
     render::Camera camera{};
     CameraOutputComponent output{};
     CameraUpdateComponent update{};
@@ -37,8 +37,8 @@ inline bool validCameraComponent(const CameraComponent& c) {
 
 // Conversion from authoritative fixed-point ECS state to transient rendering
 // state. Neither CameraComponent nor WorldTransform contains GPU resources.
-inline bool resolveEcsCamera(const aiverse::World& world, aiverse::Entity entity,
-                             EcsCameraView& out, aiverse::Vec3 renderOrigin = {}) {
+inline bool resolveEcsCamera(const nemi::World& world, nemi::Entity entity,
+                             EcsCameraView& out, nemi::Vec3 renderOrigin = {}) {
     const auto* settings = world.tryGetConst<CameraComponent>(entity);
     const auto* transform = world.tryGetConst<WorldTransform>(entity);
     if (!settings || !transform || !settings->enabled || !validCameraComponent(*settings))
@@ -70,11 +70,11 @@ inline bool resolveEcsCamera(const aiverse::World& world, aiverse::Entity entity
 }
 
 template<class Submit>
-size_t visitEcsCameras(const aiverse::World& world, Submit&& submit,
-                       aiverse::Vec3 renderOrigin = {}) {
+size_t visitEcsCameras(const nemi::World& world, Submit&& submit,
+                       nemi::Vec3 renderOrigin = {}) {
     size_t count = 0;
     world.eachExistingConst<CameraComponent>(
-        [&](aiverse::Entity entity, const CameraComponent&) {
+        [&](nemi::Entity entity, const CameraComponent&) {
             EcsCameraView view;
             if (!resolveEcsCamera(world, entity, view, renderOrigin)) return;
             submit(view);
@@ -83,4 +83,4 @@ size_t visitEcsCameras(const aiverse::World& world, Submit&& submit,
     return count;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

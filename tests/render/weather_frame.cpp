@@ -1,5 +1,5 @@
 // Weather volumes through the production Renderer3D and PRISMA on real devices: Linux GLES3 (EGL llvmpipe) and
-// Vulkan (lavapipe): `aiverse_weather_frame gles3|vulkan`. Exit 77 = no such device here.
+// Vulkan (lavapipe): `nemi_weather_frame gles3|vulkan`. Exit 77 = no such device here.
 //
 //   * no weather, and weather with nothing in it, give the same frame byte for byte;
 //   * a funnel darkens the sky where it stands, turns with time, and a wall in front of it hides it;
@@ -7,7 +7,7 @@
 //   * a hurricane seen from above has a clear eye inside a white wall;
 //   * a PHYSIS world goes to the picture through PhysisWeatherPresentation.
 //
-// AIVERSE_WEATHER_DIR=<dir> also writes every frame as PPM; AIVERSE_WEATHER_SIZE=<width> makes them larger.
+// NEMI_WEATHER_DIR=<dir> also writes every frame as PPM; NEMI_WEATHER_SIZE=<width> makes them larger.
 #include "engine/gfx/Gfx.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/data/Json.h"
@@ -32,8 +32,8 @@
 #include <vector>
 
 namespace {
-namespace gfx = aiverse::gfx;
-using namespace aiverse::render;
+namespace gfx = nemi::gfx;
+using namespace nemi::render;
 int kWide = 192, kHigh = 108;
 int g_checks = 0, g_failures = 0;
 std::string g_dir, g_backend;
@@ -137,7 +137,7 @@ struct Host {
         if (!r.init(*dev) || !post.init(*dev)) return false;
         r.setShadowQuality(ShadowQuality::Off); r.setTraceEnabled(false); r.setModelReflectionsEnabled(false);
         r.setMaterialQuality(MaterialQuality::High); r.lights.setQuality(LightQuality::Off);
-        PrismaSettings ps = parsePrisma(aiverse::Json::parse(R"({"effects":[{"type":"bloom","threshold":1.2,"intensity":0.12}]})"), aiverse::Json());
+        PrismaSettings ps = parsePrisma(nemi::Json::parse(R"({"effects":[{"type":"bloom","threshold":1.2,"intensity":0.12}]})"), nemi::Json());
         ps.hdr = HdrMode::On;
         post.setFixedSamplingSeed(true);
         post.setSettings(ps);
@@ -199,14 +199,14 @@ WeatherView falling(float amount, float snow) {
 }
 } // namespace
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     if (argc < 2 || (std::string(argv[1]) != "gles3" && std::string(argv[1]) != "vulkan")) {
-        std::fputs("Usage: aiverse_weather_frame {gles3|vulkan}\n", stderr);
+        std::fputs("Usage: nemi_weather_frame {gles3|vulkan}\n", stderr);
         return 2;
     }
     g_backend = argv[1];
-    if (const char* d = std::getenv("AIVERSE_WEATHER_DIR")) g_dir = d;
-    if (const char* d = std::getenv("AIVERSE_WEATHER_SIZE")) { kWide = std::clamp(std::atoi(d), 64, 3840) & ~1; kHigh = kWide * 9 / 16; }
+    if (const char* d = std::getenv("NEMI_WEATHER_DIR")) g_dir = d;
+    if (const char* d = std::getenv("NEMI_WEATHER_SIZE")) { kWide = std::clamp(std::atoi(d), 64, 3840) & ~1; kHigh = kWide * 9 / 16; }
     EglOwner egl;
     std::unique_ptr<gfx::Device> dev;
     if (g_backend == "vulkan") {
@@ -258,14 +258,14 @@ int aiverseMain(int argc, char** argv) {
 
     // ---- lightning
     { Shot night; night.sun = {.2f, .3f, 1}; night.sunIntensity = .05f; night.sky = {.03f, .035f, .05f}; night.target = {0, 420, -2500};
-      aiverse::physis::LightningStrike s; s.id = 1; s.kind = aiverse::physis::LightningKind::Ground; s.seed = 77;
-      using aiverse::Real;
+      nemi::physis::LightningStrike s; s.id = 1; s.kind = nemi::physis::LightningKind::Ground; s.seed = 77;
+      using nemi::Real;
       s.from = {Real::fromInt(-150), Real::fromInt(1100), Real::fromInt(-2600)}; s.to = {Real::fromInt(120), Real{}, Real::fromInt(-2500)};
-      WeatherView v; v.enabled = true; v.flash = .8f; v.fall.extinction = .00015f; v.bolts.push_back(aiverse::world::weatherBolt(s, 1));
+      WeatherView v; v.enabled = true; v.flash = .8f; v.fall.extinction = .00015f; v.bolts.push_back(nemi::world::weatherBolt(s, 1));
       const Frame dark = host.shot("night", {}, night), bolt = host.shot("lightning", v, night);
       int bright = 0; for (size_t i = 0; i < bolt.size(); i += 4) bright += bolt[i + 2] > 200 && dark[i + 2] < 100;
       check(bright > kHigh / 3, "a stroke is a bright line from the cloud to the ground");
-      check(aiverse::world::lightningGlow(3, 3, 1) == 0 && aiverse::world::lightningGlow(0, 3, 1) == 1, "a stroke lasts a moment"); }
+      check(nemi::world::lightningGlow(3, 3, 1) == 0 && nemi::world::lightningGlow(0, 3, 1) == 1, "a stroke lasts a moment"); }
 
     // ---- a hurricane from above and from its eye
     { WeatherView v; v.enabled = true; auto& h = v.hurricane; h.enabled = true; h.center = {0, 900, -30000}; h.eyeRadius = 6000; h.outerRadius = 34000; h.height = 9000; h.turned = 2;
@@ -301,7 +301,7 @@ int aiverseMain(int argc, char** argv) {
 
     // ---- from a PHYSIS world to the picture
     {
-        using namespace aiverse;
+        using namespace nemi;
         World w; physis::Settings g; g.width = g.height = 8; g.cellSizeMeters = 500; g.seed = 11; g.originX = g.originZ = -4;
         physis::initialize(w, g);
         w.setResource<physis::WeatherAir>(physis::weatherAirPreset(physis::WeatherAirKind::Water));

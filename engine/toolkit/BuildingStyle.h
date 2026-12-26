@@ -19,7 +19,7 @@
 #include <map>
 #include <string>
 #include <vector>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 using StyleRgb=std::array<float,3>;
 struct StyleTextureGuidSlots {
     std::string baseColor,metallicRoughness,normal,occlusion,emissive;

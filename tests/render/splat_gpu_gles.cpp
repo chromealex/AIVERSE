@@ -35,7 +35,7 @@ int main() {
     GLint major=0,minor=0;
     glGetIntegerv(GL_MAJOR_VERSION,&major);glGetIntegerv(GL_MINOR_VERSION,&minor);
     if(major<3||(major==3&&minor<1))return 77;
-    auto d=aiverse::gfx::createGLDevice(aiverse::gfx::Backend::GLES3);
+    auto d=nemi::gfx::createGLDevice(nemi::gfx::Backend::GLES3);
     if(!d)return 1;
-    return aiverse::render::splat::test::run(*d);
+    return nemi::render::splat::test::run(*d);
 }

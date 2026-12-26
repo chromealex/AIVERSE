@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct TexturePreviewGrid {
     int width = 0, height = 0, columns = 0, rows = 0;
@@ -81,4 +81,4 @@ inline TexturePreviewGrid texturePreviewGrid(const gfx::TextureReadbackResult& i
     }
     return grid;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

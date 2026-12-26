@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct SchismContactHit {
     render::float3 point{};
@@ -255,4 +255,4 @@ private:
     std::vector<SchismContactHit> contactHits_;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

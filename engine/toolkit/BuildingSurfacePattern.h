@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 enum class BuildingSurfaceChannel : uint8_t {
     BaseColor, MetallicRoughness, Normal, Occlusion
 };
@@ -418,4 +418,4 @@ inline BuildingSurfacePixels generateBuildingSignSurface(
     }
     return result;
 }
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

@@ -1,11 +1,11 @@
-// aiverse_city: the city server and its load tools (docs/city-server.md).
-//   aiverse_city load  --project DIR [--map FILE] [--players N] [--seconds S] [--radius R] [--rate HZ]
+// nemi_city: the city server and its load tools (docs/city-server.md).
+//   nemi_city load  --project DIR [--map FILE] [--players N] [--seconds S] [--radius R] [--rate HZ]
 //                      [--replicate all|involved] [--rules-patch JSON]      one process, virtual time, as fast as it goes
-//   aiverse_city serve --project DIR [--map FILE] --port P [--seats N] [--seconds S] [--accounts FILE] ...   real UDP, real time
+//   nemi_city serve --project DIR [--map FILE] --port P [--seats N] [--seconds S] [--accounts FILE] ...   real UDP, real time
 //                      accounts: --accounts FILE (a JSON file) or --meta-config FILE --meta-state FILE (the meta service);
 //                      --absent-seconds N (default a week): who was away longer is sold out, checked every --sweep-seconds
-//                      --key HEX64: only players with a ticket get in (aiverse_city ticket --key HEX64 --player ID [--seconds S])
-//   aiverse_city bots  --project DIR [--map FILE] --connect HOST:PORT [--seats N] --players N [--seconds S]
+//                      --key HEX64: only players with a ticket get in (nemi_city ticket --key HEX64 --player ID [--seconds S])
+//   nemi_city bots  --project DIR [--map FILE] --connect HOST:PORT [--seats N] --players N [--seconds S]
 #include <algorithm>
 #include "engine/data/JsonCompose.h"
 #include <chrono>
@@ -26,8 +26,8 @@
 #include "engine/game/DirectControl.h"
 #include "engine/game/Traffic.h"
 
-using namespace aiverse;
-namespace city = aiverse::net::city;
+using namespace nemi;
+namespace city = nemi::net::city;
 
 namespace {
 struct Args {
@@ -359,10 +359,10 @@ int main(int argc, char** argv) {
         if (a.cmd == "load") return runLoad(a);
         if (a.cmd == "serve") return runServe(a);
         if (a.cmd == "bots") return runBots(a);
-        std::fprintf(stderr, "usage: aiverse_city load|serve|bots --project DIR ... (docs/city-server.md)\n");
+        std::fprintf(stderr, "usage: nemi_city load|serve|bots --project DIR ... (docs/city-server.md)\n");
         return 1;
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "aiverse_city: %s\n", e.what());
+        std::fprintf(stderr, "nemi_city: %s\n", e.what());
         return 1;
     }
 }

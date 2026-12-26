@@ -2,7 +2,7 @@
 #include "engine/ui/UiLanguage.h"
 #include "engine/ui/UiScreenReader.h"
 #include "engine/platform/SystemSpeech.h"
-#if defined(AIVERSE_NEURAL_VOICES)
+#if defined(NEMI_NEURAL_VOICES)
 #include "engine/audio/NeuralSpeechBackend.h"
 #endif
 #include "engine/video/VideoSystem.h"   // Indirect<VideoSystem> member
@@ -14,7 +14,7 @@
 #include "engine/render/PrismaDlss.h"
 #include "engine/view/VisibilityVolume.h"
 #include "engine/game/InitialVars.h"
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "engine/livepatch/NativeParity.h"
 #include "engine/pack/Sha256.h"
 #endif
@@ -41,7 +41,7 @@
 #include <array>
 #include <cmath>
 #include <chrono>
-#if defined(AIVERSE_WITH_VULKAN) && !defined(__APPLE__)
+#if defined(NEMI_WITH_VULKAN) && !defined(__APPLE__)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
 #include <cstdio>
@@ -61,7 +61,7 @@
 #include "engine/platform/DeviceVitals.h"
 #include "NoticeEvents.h"
 #include "GameClientMembers.h"
-#if AIVERSE_NATIVE_HOT_RELOAD
+#if NEMI_NATIVE_HOT_RELOAD
 #include "engine/game/NativeHotReload.h"
 #endif
 #include "engine/render/HybridAoSceneHost.h"
@@ -80,13 +80,13 @@
 #include "engine/world/TerraWeaveCavernsClientVisualHost.h"
 #include "engine/world/TerraWeaveCavernsArchive.h"
 
-using namespace aiverse;
+using namespace nemi;
 using platform::Event;
 using platform::EventType;
 using platform::Key;
 using i18n::Args;
 
-namespace aiverse::client {
+namespace nemi::client {
 
 GameClient::GameClient() = default;
 GameClient::~GameClient() = default;   // online_ (OnlineHost) is complete here
@@ -115,7 +115,7 @@ std::string GameClient::lensHybridAoStatus(uint64_t cameraEntity)const{
 bool GameClient::bindLensColorTarget(int slot,uint64_t key) const {
     return lensCamerasActive_&&dev_&&lensCameras_->bindColorTarget(*dev_,slot,key);
 }
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 markup::OpaqueMetadataReadback::Ptr GameClient::takeMarkupOpaqueCapture() { return std::exchange(markupOpaqueCapture_,{}); }
 markup::PerfFrame GameClient::markupPerfSnapshot() const {
     markup::PerfFrame p;std::vector<markup::PerfEntry> cpu;
@@ -138,7 +138,7 @@ Json GameClient::hostAnimationGraphProfile(uint64_t entityKey,uint64_t epoch,con
     return view_->sharedAnimationProfile(entityKey,epoch,action);
 }
 Json GameClient::hostParticleStats() const {
-#ifdef AIVERSE_CLIENT_NO_FX
+#ifdef NEMI_CLIENT_NO_FX
     Json result = Json::object();
     for (const char* key : {"particles", "instances", "dropped", "culled", "drawCalls"})
         result.set(key, Json::number(int64_t{0}));
@@ -192,10 +192,10 @@ void GameClient::initStep(gfx::Device& dev, int step) {
             gpuDeviceLease_=ownedGpuLifetime_->lease();
         }
         dev_ = &dev;
-        const char* route = std::getenv("AIVERSE_PULSE_ROUTE");
+        const char* route = std::getenv("NEMI_PULSE_ROUTE");
         const bool replayRoute = route && *route;
-        if (const char* path = std::getenv("AIVERSE_PULSE_CAPTURE"); path && *path && !platform::hostedView()) {
-            const char* gpu = std::getenv("AIVERSE_PULSE_GPU");
+        if (const char* path = std::getenv("NEMI_PULSE_CAPTURE"); path && *path && !platform::hostedView()) {
+            const char* gpu = std::getenv("NEMI_PULSE_GPU");
             const auto backend = dev.info().backend;
             const bool shared = backend == gfx::Backend::Metal || backend == gfx::Backend::Vulkan;
             // GL elapsed queries are exclusive. Only a deliberately isolated run can opt in.
@@ -203,14 +203,14 @@ void GameClient::initStep(gfx::Device& dev, int step) {
             const bool isolated = gl && gpu && std::strcmp(gpu, "isolated") == 0;
             const char* gameplayFrames = nullptr;
 #if defined(__EMSCRIPTEN__)
-            if (!replayRoute) gameplayFrames = std::getenv("AIVERSE_PULSE_WEB_FRAMES");
+            if (!replayRoute) gameplayFrames = std::getenv("NEMI_PULSE_WEB_FRAMES");
 #endif
-            pulse_ = ClientPulse::start(dev, path, replayRoute ? "0" : std::getenv("AIVERSE_PULSE_THRESHOLD_MS"),
+            pulse_ = ClientPulse::start(dev, path, replayRoute ? "0" : std::getenv("NEMI_PULSE_THRESHOLD_MS"),
                 (shared && gpu && std::strcmp(gpu, "1") == 0) || isolated, isolated, gameplayFrames);
-            if (pulse_) pulse_->enableRecovery(std::getenv("AIVERSE_PULSE_RECOVERY"));
+            if (pulse_) pulse_->enableRecovery(std::getenv("NEMI_PULSE_RECOVERY"));
         }
         if (replayRoute && !platform::hostedView() &&
-            (!pulse_ || !pulse_->route.load(route, std::getenv("AIVERSE_CAM_FLY")))) {
+            (!pulse_ || !pulse_->route.load(route, std::getenv("NEMI_CAM_FLY")))) {
             std::fprintf(stderr, "[pulse] route refused; use a compatible trace, fresh capture and no camera fly-through\n");
             platform::requestQuit();
         }
@@ -256,7 +256,7 @@ void GameClient::initStep(gfx::Device& dev, int step) {
         break;
     }
     case 1:     // renderer
-        view_->setDeferredLoading(std::getenv("AIVERSE_EAGER_LOADING") == nullptr);
+        view_->setDeferredLoading(std::getenv("NEMI_EAGER_LOADING") == nullptr);
         view_->setStreamingTypes(initialAssetRadius_ > 0);
 #ifndef __EMSCRIPTEN__
         { // Model URIs may contain ../ for shared textures. Normalize before the checked reader.
@@ -271,34 +271,34 @@ void GameClient::initStep(gfx::Device& dev, int step) {
         { // GLSL defines of this host, set before any lit pipeline exists
         std::string glslPrelude;
         // GLES / WebGL: the client never sets a static light grid, so its GLSL stays out of every lit program
-        // (LightShaders.h AIVERSE_NO_LIGHT_GRID). Galaxy S7 (Mali-T880): first map frame 66 s with it, 15 s
-        // without; Galaxy J5 2017 lost the WebGL context during those builds. AIVERSE_LIGHT_GRID=1 keeps it.
+        // (LightShaders.h NEMI_NO_LIGHT_GRID). Galaxy S7 (Mali-T880): first map frame 66 s with it, 15 s
+        // without; Galaxy J5 2017 lost the WebGL context during those builds. NEMI_LIGHT_GRID=1 keeps it.
         // Vulkan on a mobile GPU takes the same mobile GLSL path (Renderer3D::mobileGlslBackend): the Vulkan
         // backend applies this prelude too. Galaxy A05s Vulkan ran at a quarter of the GLES rate without it.
         const bool mobileGlsl = render::Renderer3D::mobileGlslBackend(dev);
-        if (mobileGlsl && std::getenv("AIVERSE_LIGHT_GRID") == nullptr) {
-            glslPrelude += "#define AIVERSE_NO_LIGHT_GRID 1\n";
+        if (mobileGlsl && std::getenv("NEMI_LIGHT_GRID") == nullptr) {
+            glslPrelude += "#define NEMI_NO_LIGHT_GRID 1\n";
             r3d_->lights.setStaticLightGridShaders(false);
         }
-        // Touch devices on GLES: hardware PCF for the sun shadow (Shaders.h AIVERSE_HW_SHADOW), set before any
+        // Touch devices on GLES: hardware PCF for the sun shadow (Shaders.h NEMI_HW_SHADOW), set before any
         // lit pipeline exists. Adreno 610: the manual bilinear filter cost ~6 ms a frame at 540p.
         if (platform::isTouchDevice() && mobileGlsl) {
-            const char* e = std::getenv("AIVERSE_HW_SHADOW");
+            const char* e = std::getenv("NEMI_HW_SHADOW");
 #if defined(__EMSCRIPTEN__)
-            // WebGL: only with AIVERSE_HW_SHADOW=1. Chrome on ANGLE D3D11 draws no sun shadow with it, and
+            // WebGL: only with NEMI_HW_SHADOW=1. Chrome on ANGLE D3D11 draws no sun shadow with it, and
             // Chrome on Mali-G77 gets slower (8.2 against 11.2 fps in skirmish).
             const bool hw = e && *e == '1';
 #else
             const bool hw = !(e && *e == '0');
 #endif
-            if (hw) { glslPrelude += "#define AIVERSE_HW_SHADOW 1\n"; r3d_->setHardwareShadowCompare(true); }
+            if (hw) { glslPrelude += "#define NEMI_HW_SHADOW 1\n"; r3d_->setHardwareShadowCompare(true); }
         }
         if (!glslPrelude.empty()) dev.setGlslPrelude(glslPrelude);
         }
         // GLES / WebGL: build each GL program when it is first drawn or warmed. Eager builds linked every
-        // pipeline twice at a battle start (base + HDR variant) and waited on each link. AIVERSE_EAGER_SHADERS=1
+        // pipeline twice at a battle start (base + HDR variant) and waited on each link. NEMI_EAGER_SHADERS=1
         // restores eager builds (compile errors at creation).
-        if (dev.info().backend == gfx::Backend::GLES3 && std::getenv("AIVERSE_EAGER_SHADERS") == nullptr)
+        if (dev.info().backend == gfx::Backend::GLES3 && std::getenv("NEMI_EAGER_SHADERS") == nullptr)
             dev.setDeferredShaderBuild(true);
         if (!r3d_->init(dev)) error_ = "renderer: " + dev.lastError();
         view_->setAppearancePipelineValidator(
@@ -310,11 +310,11 @@ void GameClient::initStep(gfx::Device& dev, int step) {
         r3d_->setMobileShadowFilter(platform::isTouchDevice());
         r3d_->setMaterialQuality(Renderer3D::defaultMaterialQualityFor(dev, platform::isTouchDevice()));
         r3d_->setBakedQuality(Renderer3D::defaultBakedQualityFor(dev, platform::isTouchDevice()));
-        r3d_->lights.setQuality(aiverse::render::LightSystem::defaultQualityFor(dev, platform::isTouchDevice()));
+        r3d_->lights.setQuality(nemi::render::LightSystem::defaultQualityFor(dev, platform::isTouchDevice()));
         prisma_->setGpuDeviceLease(gpuDeviceLease_);
         prisma_->init(dev);
         // PRISMA "dlss" effect: NVIDIA NGX provider when this build has the DLSS SDK
-        // (AIVERSE_DLSS_SDK_DIR) and runs on Vulkan; otherwise the effect reports why.
+        // (NEMI_DLSS_SDK_DIR) and runs on Vulkan; otherwise the effect reports why.
         if (render::prismaDlssCompiled() && dev.info().backend == gfx::Backend::Vulkan)
             prisma_->setExternalUpscaler(render::makePrismaDlss());
         prismaBase_ = render::Prisma::defaultQualityFor(dev, platform::isTouchDevice());
@@ -356,11 +356,11 @@ void GameClient::initStep(gfx::Device& dev, int step) {
 void GameClient::initAudio() {
     audio::AudioConfig ac;
     ac.maxVoices = platform::isTouchDevice() ? 24 : 32;
-    if (const char* mode = std::getenv("AIVERSE_AUDIO")) { // off | null (audio thread without hardware, CI)
+    if (const char* mode = std::getenv("NEMI_AUDIO")) { // off | null (audio thread without hardware, CI)
         ac.openDevice = std::string(mode) != "off";
         ac.nullBackend = std::string(mode) == "null";
     }
-    if (const char* wav = std::getenv("AIVERSE_AUDIO_CAPTURE")) ac.capturePath = wav;
+    if (const char* wav = std::getenv("NEMI_AUDIO_CAPTURE")) ac.capturePath = wav;
     audio_.init(ac);
     std::ifstream settings(platform::userDataDir() + "/audio.cfg");
     if (settings) audio_.loadSettings(std::string(std::istreambuf_iterator<char>(settings), {}));
@@ -384,7 +384,7 @@ void GameClient::initAudio() {
             else {
                 scriptSoundImpl_.speech().setReader(platform::readContentFile);   // "baked" voices read <dir>/<key>.wav
                 if (!scriptSoundImpl_.speech().load(bank, &err)) error_ = err;   // "speech" voices (VOCE)
-#if defined(AIVERSE_NEURAL_VOICES)
+#if defined(NEMI_NEURAL_VOICES)
                 // "neural" voices (Piper / VITS through SYNAPSE): one render thread, started only when a voice uses it.
                 if (scriptSoundImpl_.speech().usesNeural() && !scriptSoundImpl_.speech().hasNeural())
                     scriptSoundImpl_.speech().setNeural(audio::makeNeuralSpeechBackend(platform::readContentFile));
@@ -428,9 +428,9 @@ void GameClient::loadHaptics() {
             std::fprintf(stderr, "haptics.cfg: %s\n", e.what());
         }
     }
-    // Device acceptance (AIVERSE_HAPTICS_PROBE=1; Android: setprop debug.aiverse.env0): list the devices the
+    // Device acceptance (NEMI_HAPTICS_PROBE=1; Android: setprop debug.nemi.env0): list the devices the
     // backend sees and play the built-in explosion on all of them once.
-    if (const char* probe = std::getenv("AIVERSE_HAPTICS_PROBE"); probe && *probe && std::string(probe) != "0") {
+    if (const char* probe = std::getenv("NEMI_HAPTICS_PROBE"); probe && *probe && std::string(probe) != "0") {
         auto& h = hp::system();
         const auto devices = h.devices();
         std::fprintf(stderr, "haptics: probe backend=%s devices=%zu enabled=%d strength=%.2f\n", hp::detail::backend().name,
@@ -463,7 +463,7 @@ void GameClient::hapticSimEvent(const SimEvent& ev) {
 
 // Screen reader (VOCE S5): lines go to the "narrator" voice (default voice when audio.json defines none) as one
 // speaker, so a new focus cuts the previous line. Setting: <userData>/accessibility.cfg, game.json
-// "accessibility": {"screenReader": true} as the default, AIVERSE_SCREEN_READER=1 to force it on.
+// "accessibility": {"screenReader": true} as the default, NEMI_SCREEN_READER=1 to force it on.
 static constexpr uint64_t kScreenReaderSpeaker = 0x5C2EE9EADE2ull;
 void GameClient::setupScreenReader() {
     ui::ScreenReader& sr = ui_.screenReader();
@@ -493,7 +493,7 @@ void GameClient::setupScreenReader() {
         else if (k == "screenReaderSystemVoice") rs.systemVoice = v != 0;
     }
     if (!saved && platform::systemScreenReaderActive()) rs.enabled = true;   // VoiceOver / Narrator runs: start reading
-    if (const char* env = std::getenv("AIVERSE_SCREEN_READER")) rs.enabled = std::string(env) != "0";
+    if (const char* env = std::getenv("NEMI_SCREEN_READER")) rs.enabled = std::string(env) != "0";
     sr.setSettings(rs);
     screenReader_ = boundScreenReader_ = rs.enabled ? 1 : 0;
     screenReaderVoice_ = boundScreenReaderVoice_ = rs.systemVoice ? 1 : 0;
@@ -605,7 +605,7 @@ void GameClient::applyLanguage(const std::string& tag, bool save) {
     if (save) i18n::saveLanguage(platform::userDataDir(), loc_.language());
     langNames_.clear();
     for (auto& l : langs_.available) langNames_.push_back(i18n::languageSelfName(reader, l));
-    gameName_ = loc_.trOr("game.name", manifest_.getStr("name", "AIVERSE"));
+    gameName_ = loc_.trOr("game.name", manifest_.getStr("name", "Nemi"));
     if (ui_.context()) { auto rs = ui_.screenReader().settings(); rs.lang = loc_.language(); ui_.screenReader().setSettings(rs); }
     if (!platform::hostedView()) platform::setTitle(gameName_);   // hosted: the editor keeps its title
     rules_ = loadRules(rulesJson_);
@@ -623,7 +623,7 @@ void GameClient::applyLanguage(const std::string& tag, bool save) {
 
 Json GameClient::startRuntimeTextureMaterial(size_t type,size_t choice,size_t material,
         const Json& graph,const Json& overrides,const render::texture_graph::ResidentMaterialOptions& options){
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(livePatchAppearanceActive_)throw std::runtime_error("LivePatch owns the appearance slot");
 #endif
     if(!dev_||!gpuDeviceLease_.validFor(*dev_)||!inMatch()||runtimeTextureTask_)
@@ -799,7 +799,7 @@ void GameClient::shutdown() {
         } else cavernsVisual_.reset();
     }
     if (worldScene_) { worldScene_->shutdown(*dev_); worldScene_.reset(); }
-#if !defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
     if (characters_) { characters_->shutdown(*dev_); characters_.reset(); }
 #endif
     if(dev_&&!runtimeTextureRequest_.empty()){
@@ -840,7 +840,7 @@ void GameClient::shutdown() {
 
 auto GameClient::natureTargets() {
     world::PhysisNatureRuntime::Targets t;
-#ifndef AIVERSE_CLIENT_NO_FX
+#ifndef NEMI_CLIENT_NO_FX
     t.particles = &fx_->particles();
 #endif
     t.files = [](const std::string& p, std::string& o) { return platform::readContentFile(p, o); };
@@ -865,7 +865,7 @@ void GameClient::natureUpdate(float dt) {
     v.secondsPerTick = 1.0 / double(std::max<uint32_t>(1, sim_->tickRate()));
     v.sourceToken = uint64_t(uintptr_t(sim_.get()));
     const auto stats = nature_->update(sim_->world(), v, natureTargets());
-    static const bool dbg = std::getenv("AIVERSE_PHYSIS_DEBUG") != nullptr;
+    static const bool dbg = std::getenv("NEMI_PHYSIS_DEBUG") != nullptr;
     static int frames = 0;
     if (dbg && stats.active && ++frames % 60 == 0)
         std::fprintf(stderr, "[physis] tick %llu flames %zu smoke %zu voices %zu wind %.1f,%.1f tornadoes %zu debris %zu"
@@ -1100,7 +1100,7 @@ void GameClient::runViewScripts(float dt) {
                 selection_.push_back(e);
         cardPage_.clear();
     }
-    if (static const char* pf = std::getenv("AIVERSE_VIEW_PROFILE"); pf && *pf) {   // testing: view script cost per frame
+    if (static const char* pf = std::getenv("NEMI_VIEW_PROFILE"); pf && *pf) {   // testing: view script cost per frame
         static FILE* out = std::fopen(pf, "w");
         static size_t named = 0;
         if (out) {
@@ -1153,7 +1153,7 @@ bool GameClient::hostPaused() const {
         (markupNetMatch() && net_->pauseReached());   // a network match held at MARKUP's stop tick (Stage 47)
 }
 bool GameClient::hostCanStep() const {
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_||studioObjectAuthority_.locked())return false;
 #endif
     return hostCanControl() && hostPaused_ && screen_ == Screen::Playing && !directControlPaused();
@@ -1172,18 +1172,18 @@ bool GameClient::hostCheckpoint(bool restore) {
     return true;
 }
 double GameClient::simulationSpeed() const {
-    static const double defaultSimSpeed = [] { const char* v = std::getenv("AIVERSE_SIM_SPEED"); return v ? std::clamp(std::atof(v), 0.1, 16.0) : 1.0; }();
+    static const double defaultSimSpeed = [] { const char* v = std::getenv("NEMI_SIM_SPEED"); return v ? std::clamp(std::atof(v), 0.1, 16.0) : 1.0; }();
     return hostCanControl()&&hostSpeed_>0?hostSpeed_:defaultSimSpeed;
 }
 bool GameClient::setHostSpeed(double speed) {
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(studioObjectAuthority_.locked())return false;
 #endif
     if(!hostCanControl()||!(speed>=0.25&&speed<=100))return false;
     hostSpeed_=speed;return true;
 }
 bool GameClient::setHostPaused(bool paused) {
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(!paused&&(pausedPresentation_||pausedPresentationFault_||livePatchAppearanceActive_||studioObjectAuthority_.locked()))return false;
 #endif
     if (!hostCanControl()) return false;
@@ -1199,7 +1199,7 @@ bool GameClient::requestHostStep() {
 }
 
 namespace {
-// AIVERSE_CLIENT_PROFILE=1: average time of the client frame stages, printed every 120 frames
+// NEMI_CLIENT_PROFILE=1: average time of the client frame stages, printed every 120 frames
 // ("[client-stages] ..."): sim, scene, ui (update), view (GameView::draw), fx, render (scene + PRISMA),
 // hud (overlays, RmlUi), other. Used for the Android benchmarks (tools/perf/android-bench.sh).
 struct ClientStageProfile {
@@ -1210,7 +1210,7 @@ struct ClientStageProfile {
     bool on = false, checked = false;   // read on the first frame: Android sets the env from adb after load
     std::chrono::steady_clock::time_point last;
     void start(bool capture) {
-        if (!checked) { checked = true; const char* e = std::getenv("AIVERSE_CLIENT_PROFILE"); on = e && *e == '1'; }
+        if (!checked) { checked = true; const char* e = std::getenv("NEMI_CLIENT_PROFILE"); on = e && *e == '1'; }
         if (on || capture) last = std::chrono::steady_clock::now();
     }
     void lap(int stage, pulse::Frame* sample) {
@@ -1230,7 +1230,7 @@ struct ClientStageProfile {
         for (int i = 0; i < kStages; ++i) { n += std::snprintf(line + n, sizeof line - size_t(n), " %s=%.2f", names[i], total[i] / frames); sum += total[i]; total[i] = 0; }
         std::snprintf(line + n, sizeof line - size_t(n), " total=%.2f ms", sum / frames);
 #if defined(__ANDROID__)
-        __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "%s", line);
+        __android_log_print(ANDROID_LOG_INFO, "Nemi", "%s", line);
 #else
         std::fprintf(stderr, "%s\n", line);
 #endif
@@ -1281,13 +1281,13 @@ std::string GameClient::cursorState() {
     }
     return "normal";
 }
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 bool GameClient::canRenderPausedPresentation() const {
     // Use only an already published local scene, never a replay/network
     // session, map-load or hosted target transition.
     return !pausedPresentation_&&!pausedPresentationFault_&&hostPaused()&&
         sim_&&!playback_&&!mapJustLoaded_&&!hostColor_.valid()&&pendingHostSteps_==0&&
-        scene_->tick==sim_->tick()&&!std::getenv("AIVERSE_CAM_FLY");
+        scene_->tick==sim_->tick()&&!std::getenv("NEMI_CAM_FLY");
 }
 bool GameClient::renderPausedPresentation(gfx::Device& dev) {
     if(!canRenderPausedPresentation()||!dev.gpuHealthy()) {
@@ -1337,20 +1337,20 @@ bool GameClient::renderPausedPresentation(gfx::Device& dev) {
 
 // Runtime compute selection: a headless device of the render backend's kind (Vulkan / Metal) runs GPU twins next to
 // the render device; GL backends get none (no second context), so their algorithms stay on the CPU.
-// AIVERSE_COMPUTE=auto|cpu|gpu sets the starting mode of every algorithm (default auto: by device load).
+// NEMI_COMPUTE=auto|cpu|gpu sets the starting mode of every algorithm (default auto: by device load).
 void GameClient::computeFrame(gfx::Device& dev, double cpuFrameMs) {
     if (!sim_) return;
     auto* core = sim_->module().getIf<GameCore>();
     if (!core) return;
     if (!computeRuntime_) {
-        const char* env = std::getenv("AIVERSE_COMPUTE");
+        const char* env = std::getenv("NEMI_COMPUTE");
         const compute::ComputeMode mode = compute::parseComputeMode(env ? env : "auto");
         const gfx::Backend backend = dev.info().backend;
         compute::ComputeRuntime::DeviceFactory factory;
         if (mode != compute::ComputeMode::Cpu) {
 #if defined(__APPLE__)
             if (backend == gfx::Backend::Metal) factory = [] { return gfx::createMetalDevice(nullptr); };
-#elif defined(AIVERSE_WITH_VULKAN)
+#elif defined(NEMI_WITH_VULKAN)
             if (backend == gfx::Backend::Vulkan) factory = [] { std::string e; return gfx::createVulkanDevice(gfx::VulkanWindow{}, &e); };
 #endif
         }
@@ -1363,9 +1363,9 @@ void GameClient::computeFrame(gfx::Device& dev, double cpuFrameMs) {
             std::printf("[compute] runtime CPU/GPU selection: compute device %s\n", device ? device->info().name.c_str() : "none (CPU only)");
         core->setCompute(computeRuntime_->context(), device);
         // Asynchronous twins on the window's own device (rules movement.avoidanceTiming "pipelined"; WebGPU in the web
-        // game has no blocking reads, so its twins can only run this way). Opt-in with AIVERSE_ASYNC_COMPUTE=1 until
+        // game has no blocking reads, so its twins can only run this way). Opt-in with NEMI_ASYNC_COMPUTE=1 until
         // the ORCA kernel is checked on real browser GPUs: on SwiftShader it hangs the GPU process (docs/webgpu.md W6d).
-        const char* async = std::getenv("AIVERSE_ASYNC_COMPUTE");
+        const char* async = std::getenv("NEMI_ASYNC_COMPUTE");
         const bool asyncOn = async && std::string(async) == "1";
         core->setAsyncCompute(asyncOn && dev.supportsResidentCompute() ? &dev : nullptr);   // the policy still picks the path
     }
@@ -1373,7 +1373,7 @@ void GameClient::computeFrame(gfx::Device& dev, double cpuFrameMs) {
     computeRuntime_->frame(cpuFrameMs, dev.gpuFrameMs(), telemetry_.thermalThrottled());
 }
 
-#if defined(AIVERSE_AR_PROBE)
+#if defined(NEMI_AR_PROBE)
 void clientArProbeFrame(double dt);   // ClientArProbe.cpp
 void clientArProbeDraw(gfx::Device& dev, render::Renderer3D& r);
 #endif
@@ -1404,8 +1404,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     if (pulse_ && (pulse_->route.complete() || pulse_->route.failed())) {
         // A matched screenshot may still be in the GPU queue. The platform
         // quits after readback. Ordinary replays keep the immediate exit.
-        const char* capture = std::getenv("AIVERSE_SCREENSHOT");
-        if (pulse_->route.failed() || !capture || !*capture || !std::getenv("AIVERSE_EXIT_AFTER_FRAMES"))
+        const char* capture = std::getenv("NEMI_SCREENSHOT");
+        if (pulse_->route.failed() || !capture || !*capture || !std::getenv("NEMI_EXIT_AFTER_FRAMES"))
             platform::requestQuit();
     }
     std::optional<pulse::SourceScopes> sources;
@@ -1431,21 +1431,21 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             luaEmit("video_ended", e);
         });
     } catch (const std::exception& e) { std::fprintf(stderr, "[video] %s\n", e.what()); }
-#if defined(AIVERSE_AR_PROBE)
-    try { clientArProbeFrame(dt); } catch (...) {}      // AR device check (CMake AIVERSE_AR_PROBE, ClientArProbe.cpp)
+#if defined(NEMI_AR_PROBE)
+    try { clientArProbeFrame(dt); } catch (...) {}      // AR device check (CMake NEMI_AR_PROBE, ClientArProbe.cpp)
 #endif
     // Retry an exceptional previous-view CPU detachment before live reload
     // or a new primary submission. Empty ticket list is a no-op.
     const bool residentReplayReady=view_->finishSunVsmCheckedResidentReplay(*r3d_);
     if(!residentReplayReady)
         std::fprintf(stderr,"[lens vsm] previous resident packet detachment pending; original replay only\n");
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     const bool presentationOnly=pausedPresentation_;
     if(studioObjectAuthority_.locked()&&!presentationOnly)return;
 #else
     constexpr bool presentationOnly=false;
 #endif
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     const bool markupContextRequested=markupContextRequested_;
     const auto markupContextEpoch=markupContextEpoch_;
     const auto markupOpaqueEpoch=markupContextRequested?markupContextEpoch:markupOpaqueOnlyEpoch_;
@@ -1481,7 +1481,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     if(view_->pendingModelRetirements()!=0 ||
        view_->pendingRolledBackImages()!=0)
         view_->collectRetiredModels();
-#if !defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
     if (characters_) characters_->collectRetired(dev);
 #endif
     if(view_->pendingPaintGpuRetirements()!=0)
@@ -1496,7 +1496,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         r3d_->pollPendingModelPipelineJobs();
     framePostLoadWarm(dev); // budgeted: one program link per frame
     if(inMatch()&&view_->automaticGraphImageCollectionEnabled()&&!runtimeTextureTask_
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
        &&!livePatchAppearanceActive_
 #endif
        ){
@@ -1589,7 +1589,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         cam_.target.x = std::clamp(cam_.target.x, 0.0f, float(g.w));
         cam_.target.z = std::clamp(cam_.target.z, 0.0f, float(g.h));
         }
-        if (aiverse::Vec3 sc{}; !planet() && mod().screenView(*sim_, sc, screenSize_)) {
+        if (nemi::Vec3 sc{}; !planet() && mod().screenView(*sim_, sc, screenSize_)) {
             // map "screen" / map scroller: the camera follows the centre and frames the screen
             const game::ScreenDef& screenDef = game::routesData(sim_->world()).screen;
             const float smooth = screenDef.enabled ? float(screenDef.smooth.toDouble()) : 10.0f;
@@ -1611,7 +1611,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     if (sim_ && (screen_ == Screen::Playing || screen_ == Screen::Over)) {
         if (quality_.update(dt)) { // too slow for these tiers: step down (keeps the pause menu in sync)
             r3d_->setShadowQuality(ShadowQuality(quality_.shadows()));
-            r3d_->lights.setQuality(aiverse::render::LightQuality(quality_.lights()));
+            r3d_->lights.setQuality(nemi::render::LightQuality(quality_.lights()));
             shadowQuality_ = boundShadowQuality_ = quality_.shadows();
             if (quality_.materials() >= 0) {   // material tier (also the terrain shader tier) is part of the ladder
                 r3d_->setMaterialQuality(render::MaterialQuality(quality_.materials()));
@@ -1682,7 +1682,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     }
     }
     g_stages.lap(0, pulseFrame);   // sim (and everything before it)
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if (presentationOnly && sim_ && livePatchObjectSceneDirty_) {
         // Stage 31: re-extract the scene read model once after an object edit; derived view inputs are kept.
         auto layers = scene_->paintLayers; auto entityFx = scene_->entityFx; auto markers = scene_->moveMarkers;
@@ -1748,7 +1748,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     pass.colorTarget = hostColor_;
     pass.depthTarget = hostDepth_;
     pass.clearColor[0] = 0.55f; pass.clearColor[1] = 0.66f; pass.clearColor[2] = 0.78f;
-    if (static const bool flat = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }(); flat) {
+    if (static const bool flat = [] { const char* e = std::getenv("NEMI_GEOMETRY_ONLY"); return e && *e && *e != '0'; }(); flat) {
         pass.clearColor[0] = 0.18f; pass.clearColor[1] = 0.19f; pass.clearColor[2] = 0.21f;   // geometry-only benchmark background
     }
     render::LightSystem::PreparedFrame lensLightingSnapshot;
@@ -1779,7 +1779,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             if (pulseFrame) pulseFrame->addScope("stream.world", worldMs);
         }
         prisma_->setViewId(3ULL);
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         prisma_->enableLiveTuning(3ULL);
 #endif
         prisma_->applyCameraVolumes(*prismaVolumes_, cam_.eye());
@@ -1819,11 +1819,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         // Presentation-only Halton jitter: gameplay aiming, viewport picking,
         // UI and input continue to use the original unjittered cam_.
         const auto [renderW,renderH]=prisma_->renderSizeForOutput(fbW(),fbH());
-        // AIVERSE_CAM_FLY="x,z,dist,pitch,yaw>x,z,dist,pitch,yaw@frames":
+        // NEMI_CAM_FLY="x,z,dist,pitch,yaw>x,z,dist,pitch,yaw@frames":
         // benchmark fly-through. The camera moves linearly from the first
         // pose to the second over the given number of rendered frames (by
         // frame count, so every device sees the same path), then holds.
-        if (static const char* fly = std::getenv("AIVERSE_CAM_FLY"); fly && *fly) {
+        if (static const char* fly = std::getenv("NEMI_CAM_FLY"); fly && *fly) {
             static float a[5], b[5]; static int frames = 0, frame = 0;
             static const bool ok = std::sscanf(fly, "%f,%f,%f,%f,%f>%f,%f,%f,%f,%f@%d",
                 &a[0], &a[1], &a[2], &a[3], &a[4], &b[0], &b[1], &b[2], &b[3], &b[4], &frames) == 11 && frames > 0;
@@ -1927,25 +1927,25 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
         // Resolve existing benchmark mode before source preflight. This
         // does not change ordinary game mode or suppress any extra draws.
-        // AIVERSE_GEOMETRY_ONLY=1: clean geometry benchmark (STRATA/LOD): only
+        // NEMI_GEOMETRY_ONLY=1: clean geometry benchmark (STRATA/LOD): only
         // the static geometry scene on a flat grey background; no terrain,
         // water, sky gradient, fog, HUD; sun shadows only with
-        // AIVERSE_GEOMETRY_SHADOWS=1.
-        static const bool geometryOnly = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
-        static const bool geometryShadows = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_SHADOWS"); return e && *e && *e != '0'; }();
+        // NEMI_GEOMETRY_SHADOWS=1.
+        static const bool geometryOnly = [] { const char* e = std::getenv("NEMI_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
+        static const bool geometryShadows = [] { const char* e = std::getenv("NEMI_GEOMETRY_SHADOWS"); return e && *e && *e != '0'; }();
         // Deliberate opt-in extension of the existing benchmark. No
         // ordinary gameplay surface or visibility policy is changed.
         static const bool geometryTerrain=[]{
-            const char* e=std::getenv("AIVERSE_GEOMETRY_TERRAIN");return e&&*e&&*e!='0';
+            const char* e=std::getenv("NEMI_GEOMETRY_TERRAIN");return e&&*e&&*e!='0';
         }();
         static const bool geometrySurfaces=[]{
-            const char* e=std::getenv("AIVERSE_GEOMETRY_SURFACES");return e&&*e&&*e!='0';
+            const char* e=std::getenv("NEMI_GEOMETRY_SURFACES");return e&&*e&&*e!='0';
         }();
         static const bool geometryGround=[]{
-            const char* e=std::getenv("AIVERSE_GEOMETRY_GROUNDFX");return e&&*e&&*e!='0';
+            const char* e=std::getenv("NEMI_GEOMETRY_GROUNDFX");return e&&*e&&*e!='0';
         }();
         static const bool geometryActors=[]{
-            const char* e=std::getenv("AIVERSE_GEOMETRY_ACTORS");return e&&*e&&*e!='0';
+            const char* e=std::getenv("NEMI_GEOMETRY_ACTORS");return e&&*e&&*e!='0';
         }();
         view_->setGeometryActorBenchmark(geometryOnly&&geometryTerrain&&geometryActors);
         view_->setGeometryGroundBenchmark(geometryOnly&&geometryTerrain&&geometryGround);
@@ -1962,7 +1962,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             view_->setAdaptiveStrataTriangleBudget(render::strata::adaptiveTriangleTarget(
                 quality_, int(renderW), int(renderH)));
         r3d_->beginScene(renderCam,renderW,renderH);
-#if defined(AIVERSE_AR_PROBE)
+#if defined(NEMI_AR_PROBE)
         try { clientArProbeDraw(dev, *r3d_); } catch (...) {}   // AR device check: camera picture behind the scene
 #endif
         auto& gs = mod().state(*sim_);
@@ -1995,7 +1995,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             // overrides. Full visibility remains required. Keep benchmark
             // behavior unchanged on the dedicated no-FX build.
             const bool production=!geometryOnly&&!lensCamerasActive_;
-#if defined(AIVERSE_CLIENT_NO_FX)
+#if defined(NEMI_CLIENT_NO_FX)
             const bool benchmark=geometryOnly&&geometryShadows;
 #else
             const bool benchmark=false;
@@ -2009,13 +2009,13 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                r3d_->shadowQuality()==render::ShadowQuality::High&&
                dev.supportsPersistentDepthAtlas()&&
                (dev.info().backend==gfx::Backend::Metal||dev.info().backend==gfx::Backend::Vulkan)
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
                &&!markupContextRequested
 #endif
                ){
                 // Explicit native deferred-terrain benchmark only.
                 // Keep default production LOD and caster admission unchanged.
-                const char* fixedTerrain=std::getenv("AIVERSE_VSM_FIXED_TERRAIN");
+                const char* fixedTerrain=std::getenv("NEMI_VSM_FIXED_TERRAIN");
                 fixedTerrainRequested=benchmark&&geometryTerrain&&lensCamerasActive_&&
                     fixedTerrain&&std::strcmp(fixedTerrain,"1")==0&&r3d_->setSunVsmFixedTerrainBase(true);
                 render::SunVsmEnvelopeBuilder proof;
@@ -2111,7 +2111,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             view_->setCameraPreparedCapture(lensModelSnapshot_.get());
         }
         g_stages.lap(7, pulseFrame);
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         const bool markupOpaqueRequested=markupOpaqueEpoch&&hostPaused()&&sim_;
         if(markupOpaqueRequested)r3d_->requestMarkupOpaqueCapture(markupOpaqueEpoch,1,fbW(),fbH());
         if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_) {
@@ -2122,7 +2122,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         // REEL: decode/upload this frame's pictures and bind entity screens before the view records its draws.
         if(!presentationOnly)videoUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         view_->draw(*r3d_, *scene_, time_, spectator_ ? nullptr : &game::sideOf<game::SideVision>(sim_->world(), human_).cells, gs.grid);
-#if !defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
         if (characters_) characters_->draw(*r3d_, *sim_, alpha, spectator_ ? 0 : human_,
                                            [&](float x, float z) { return view_->heightAt(gs.grid, x, z); });
 #endif
@@ -2137,7 +2137,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             } else if (fogGround_->valid()) fogGround_->shutdown(dev);
             view::applyFogVolume(*prisma_, view_->fogField(), fog3d, 0, fogGround_.get());
         }
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         if(markupContextRequested)
             captureMarkupContext(renderCam,dev.frameSerial(),float(renderW),float(renderH));
 #endif
@@ -2182,7 +2182,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             r3d_->lighting.fogDensity = 0;
         }
         fx_->contributeVolumes(*prisma_);
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         const auto markupPostView=prisma_->viewId();
         std::uint64_t markupPriorPostSequence=0;
         if(markupContextRequested)
@@ -2198,7 +2198,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             pulseFrame->postfx = unsigned(prisma_->quality());
         }
         ClientPulse::measure(pulseFrame, "render.scene", [&] { r3d_->render(pass, mainPost); });
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         // Retain the primary result before secondary views can alter renderer state.
         if(markupOpaqueRequested)markupOpaqueCapture_=r3d_->takeMarkupOpaqueCapture();
 #endif
@@ -2211,7 +2211,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 lensSunVsmBounds.reset();
             else if(lensSunVsmFixedTerrain&&!worldScene_&&!cavernsVisual_&&
                 r3d_->sunVsmLightingStats().admitted){
-                const char* checked=std::getenv("AIVERSE_VSM_CHECKED_LENS");
+                const char* checked=std::getenv("NEMI_VSM_CHECKED_LENS");
                 const auto epoch=view_->publishedVisualFrame().id;
                 if(checked&&std::strcmp(checked,"1")==0&&
                    view_->sunVsmCheckedReplayEligible(*scene_,gs.grid,time_,epoch,sunVsmViewRevision_)&&
@@ -2240,7 +2240,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             });
         r3d_->lighting.fogDensity = fogBase;
         ClientPulse::measure(pulseFrame, "render.post", [&] { r3d_->resolvePrisma(); });
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         // Consume before any secondary camera can reset its own renderer state.
         if(markupContextRequested)markupReactiveCoverage_=r3d_->takeMarkupReactiveCapture();
         if(markupContextRequested&&markupContextEpoch&&hostPaused()&&sim_&&fbW()>0&&fbH()>0) {
@@ -2273,7 +2273,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             view_->drawOverlays(shakenCam, *scene_, platform::windowWidth(), platform::windowHeight());
             view_->drawCanvas(canvas_);
         }
-        if (static const bool hud = geometryOnly || std::getenv("AIVERSE_STRATA_DEBUG"); hud)
+        if (static const bool hud = geometryOnly || std::getenv("NEMI_STRATA_DEBUG"); hud)
             view_->drawStrataHud(platform::windowWidth(), platform::windowHeight());
         directControlDraw();
         // races (rules "race" + map "race", docs/races.md): the same HUD as every other client
@@ -2285,9 +2285,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     }
     overlay_.render();
     ui_.setTarget(hostColor_, hostDepth_);   // linear UI blending reopens this pass
-    static const bool hideUi = [] { const char* e = std::getenv("AIVERSE_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
+    static const bool hideUi = [] { const char* e = std::getenv("NEMI_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();
     if (!hideUi || !sim_) {
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         if(markupOpaqueEpoch&&hostPaused()&&sim_&&fbW()>0&&fbH()>0)
             markupUiCoverage_=ui_.renderMarkupCoverage({markupOpaqueEpoch,dev.frameSerial(),std::uint32_t(fbW()),std::uint32_t(fbH())});
         else
@@ -2323,18 +2323,18 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         const auto env=[](const char* key)->std::string_view{
             const char* value=std::getenv(key);return value?std::string_view(value):std::string_view{};
         };
-        bool residentReplay=residentReplayReady&&env("AIVERSE_VSM_CHECKED_LENS_STRATA")=="1";
+        bool residentReplay=residentReplayReady&&env("NEMI_VSM_CHECKED_LENS_STRATA")=="1";
         // Unverified native diagnostic only, never a production switch.
         // The extra experiment flag is required even with all existing
         // checked fixed-terrain benchmark flags set.
         const auto residentBenchmark=render::sunVsmResidentBenchmarkPolicy(
-            lensSunVsmFixedTerrain&&env("AIVERSE_VSM_FIXED_TERRAIN")=="1",
-            env("AIVERSE_VSM_CHECKED_LENS")=="1",residentReplay,
-            env("AIVERSE_VSM_CHECKED_LENS_COARSE_EXPERIMENT")=="1",
-            env("AIVERSE_VSM_CHECKED_LENS_COARSE"),env("AIVERSE_VSM_CHECKED_LENS_COARSE_PIXELS"));
+            lensSunVsmFixedTerrain&&env("NEMI_VSM_FIXED_TERRAIN")=="1",
+            env("NEMI_VSM_CHECKED_LENS")=="1",residentReplay,
+            env("NEMI_VSM_CHECKED_LENS_COARSE_EXPERIMENT")=="1",
+            env("NEMI_VSM_CHECKED_LENS_COARSE"),env("NEMI_VSM_CHECKED_LENS_COARSE_PIXELS"));
         auto* timingPipeline=lensCameras_->host().pipeline();
-        const bool timingEnabled=env("AIVERSE_VSM_CHECKED_LENS_TIMING")=="1"&&
-            env("AIVERSE_VSM_CHECKED_LENS")=="1";
+        const bool timingEnabled=env("NEMI_VSM_CHECKED_LENS_TIMING")=="1"&&
+            env("NEMI_VSM_CHECKED_LENS")=="1";
         if(timingPipeline){
             timingPipeline->setViewTimingEnabled(timingEnabled);
             if(timingEnabled)for(const auto& timing:timingPipeline->takeViewTimings()){
@@ -2434,7 +2434,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             };
         auto afterLens=[&](const render::EcsCameraView& camera,
                      render::Renderer3D& renderer,int width,int height) {
-                if(checkedLensAttempted&&std::getenv("AIVERSE_LENS_LOG")){
+                if(checkedLensAttempted&&std::getenv("NEMI_LENS_LOG")){
                     const auto& st=renderer.sunVsmLightingStats();
                     std::fprintf(stderr,"[lens vsm] view=%llu replaced=%d matched=%d admitted=%d result=%u records=%zu excluded=%zu compare_us=%.2f cpu_record_bytes=%zu model_triangles=%llu cached_models=%u resident_strata_draws=%llu\n",
                         static_cast<unsigned long long>(camera.entity.packed()),int(checkedLensReplaced),
@@ -2539,7 +2539,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 lensSunVsmPrimary,*lensSunVsmBounds,lensSunVsmEpoch,submitLens,{},afterLens,secondaryAoCoverage,completedLens):
             lensCameras_->renderPrepared(*lensModelSnapshot_,visualId,float(dt),
                 submitLens,{},afterLens,secondaryAoCoverage,completedLens);
-        if(std::getenv("AIVERSE_LENS_LOG") && !result.diagnostics.empty())
+        if(std::getenv("NEMI_LENS_LOG") && !result.diagnostics.empty())
             std::fprintf(stderr,"[lens] submitted=%zu skipped=%zu diagnostics=%zu\n",
                 result.submitted,result.skipped,result.diagnostics.size());
     }else if(lensCamerasActive_)lensCameras_->invalidateSunVsmFeedback();
@@ -2553,7 +2553,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     // CPU includes full client callback work (not clamped simulation dt);
     // GPU completion is matched later through the tagged gfx query.
     if(!presentationOnly)horizonFrameTiming_->finish(worldScene_.get(),frameStarted);
-    if (std::getenv("AIVERSE_STREAM_TRACE") && sim_ && !mapLoading_) {
+    if (std::getenv("NEMI_STREAM_TRACE") && sim_ && !mapLoading_) {
         static auto previous = frameStarted;
         const double interval = std::chrono::duration<double,std::milli>(frameStarted-previous).count(); previous=frameStarted;
         const double cpu = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-frameStarted).count();
@@ -2565,8 +2565,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         startupReported_ = true;
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - startupStarted_).count();
         std::printf("[loading] first %s frame in %.1f ms\n", sim_ ? "map" : "menu", ms);
-        if (std::getenv("AIVERSE_BENCH_STARTUP")) platform::requestQuit();
+        if (std::getenv("NEMI_BENCH_STARTUP")) platform::requestQuit();
     }
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

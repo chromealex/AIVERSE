@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 // World resource of a match where the grid systems and a HostSystems share one Simulation (GameCore::setup). Setup
 // data only: never hashed or saved. A host reads it to leave to the grid what the grid already owns.
 struct SharedMatch {

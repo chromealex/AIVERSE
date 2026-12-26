@@ -31,30 +31,30 @@ jobs:
       - uses: actions/checkout@v4
       - name: Configure
         run: |
-          cmake -S . -B build/vivid-ci -DAIVERSE_BUILD_TESTS=ON \
-            -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF \
-            -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF \
-            -DAIVERSE_BUILD_TOOLS=OFF
+          cmake -S . -B build/vivid-ci -DNEMI_BUILD_TESTS=ON \
+            -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_EDITOR=OFF \
+            -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_SERVER=OFF \
+            -DNEMI_BUILD_TOOLS=OFF
       - name: Build VIVID / MotionWeave native tests
         run: |
           cmake --build build/vivid-ci -j 4 --target \
-            aiverse_vivid_face_tests \
-            aiverse_vivid_sparse_tests \
-            aiverse_vivid_shape_tests \
-            aiverse_vivid_morph_tests \
-            aiverse_vivid_gpu_contract_tests \
-            aiverse_vivid_metal_gpu_tests \
-            aiverse_vivid_metal_rhi_tests \
-            aiverse_vivid_vertex_override_tests \
-            aiverse_vivid_actor_retirement_tests \
-            aiverse_vivid_human_dna_tests \
-            aiverse_vivid_human_rig_tests \
-            aiverse_vivid_human_appearance_tests \
-            aiverse_vivid_human_import_tests \
-            aiverse_vivid_human_creator_tests \
-            aiverse_vivid_creator \
-            aiverse_vivid_motionweave_tests \
-            aiverse_motionweave_api_tests
+            nemi_vivid_face_tests \
+            nemi_vivid_sparse_tests \
+            nemi_vivid_shape_tests \
+            nemi_vivid_morph_tests \
+            nemi_vivid_gpu_contract_tests \
+            nemi_vivid_metal_gpu_tests \
+            nemi_vivid_metal_rhi_tests \
+            nemi_vivid_vertex_override_tests \
+            nemi_vivid_actor_retirement_tests \
+            nemi_vivid_human_dna_tests \
+            nemi_vivid_human_rig_tests \
+            nemi_vivid_human_appearance_tests \
+            nemi_vivid_human_import_tests \
+            nemi_vivid_human_creator_tests \
+            nemi_vivid_creator \
+            nemi_vivid_motionweave_tests \
+            nemi_motionweave_api_tests
       - name: CTest (Metal may skip without physical GPU)
         run: |
           ctest --test-dir build/vivid-ci -R '^(vivid_|motionweave_api$)' \

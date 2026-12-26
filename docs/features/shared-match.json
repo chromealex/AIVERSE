@@ -90,8 +90,8 @@
     "engine/view/game/GridSceneView.h",
     "games/voxel-sandbox/native/VoxelGame.h",
     "games/voxel-sandbox/tests/game_tests.cpp",
-    "libraries/include/aiverselib/BehaviorGameAlliance.h",
-    "libraries/include/aiverselib/BehaviorGameOrders.h",
+    "libraries/include/nemilib/BehaviorGameAlliance.h",
+    "libraries/include/nemilib/BehaviorGameOrders.h",
     "tests/shared_match_test.cpp"
   ],
   "traits": {
@@ -189,7 +189,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "aiverse_headless runs all template projects with unchanged results.",
+      "note": "nemi_headless runs all template projects with unchanged results.",
       "evidence": [
         "apps/headless/main.cpp",
         "docs/agent-handoffs/shared-match.md"

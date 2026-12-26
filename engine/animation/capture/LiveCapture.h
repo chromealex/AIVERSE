@@ -18,7 +18,7 @@
 
 #include <optional>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 struct LiveMocapSettings {
     OneEuroSettings oneEuro{};
@@ -141,4 +141,4 @@ inline bool pumpCamera(video::CameraCapture& cam, LiveMocap& live, std::string* 
     return live.push(f, error);
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

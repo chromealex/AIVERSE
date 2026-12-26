@@ -9,7 +9,7 @@ shafts, FXAA, film grain and a few stylistic ones. They are data (`game.json`, o
 edited in the editor window **Постэффекты** or over MCP (`postfx_*`). HUD, overlays and the game UI
 are drawn after the effects and are never post-processed.
 
-Public C++ class: `aiverse::render::Prisma` (`engine/render/Prisma.h`); the `PostFx` type alias, `postfx` JSON block and `postfx_*` editor commands remain compatible.
+Public C++ class: `nemi::render::Prisma` (`engine/render/Prisma.h`); the `PostFx` type alias, `postfx` JSON block and `postfx_*` editor commands remain compatible.
 
 Canonical PRISMA source: `engine/render/PrismaData.{h,cpp}` (format/catalog/presets/cost), `engine/render/Prisma.{h,cpp}` + `PrismaShaders.h` (GPU renderer), `engine/render/PrismaScreenLighting.{h,cpp}` (TAA and screen lighting); editor `apps/editor/core/PrismaOps.{h,cpp}`, `apps/editor/windows/PrismaWindow.cpp`. Legacy `PostFx*` and `ScreenLighting*` source names are forwarding compatibility shims. See `docs/prisma.md` for SpectraFX ownership boundary.
 
@@ -64,7 +64,7 @@ nightVision, clean.
 
 `PostFxQuality` off / low / medium / high: weak Android GPUs (Mali-4xx/T, Adreno 3xx/4xx/50x,
 PowerVR SGX/GE) and software GL get **low**, other phones **medium**, desktops **high**;
-`AIVERSE_POSTFX=off|low|medium|high` overrides. When the adaptive governor (`QualityGovernor`) steps
+`NEMI_POSTFX=off|low|medium|high` overrides. When the adaptive governor (`QualityGovernor`) steps
 shadows / lights / materials down, post effects go down one tier per applied step (never below low) and come
 back up with the steps it gives back. Heavy effects run
 cheaper plans on lower tiers (`bloomPlan`, `tiltBlurPlan`, `shaftsPlan`: smaller targets, fewer

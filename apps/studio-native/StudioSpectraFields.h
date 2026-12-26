@@ -8,7 +8,7 @@
 #include "engine/world/nereid/NereidWaterSystems.h"
 #include <memory>
 #include <vector>
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioSpectraTerrainSnapshot {
     int width_=0,height_=0,step_=1,columns_=0,rows_=0;
     std::vector<float> values_;

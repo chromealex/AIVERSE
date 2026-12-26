@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace fs=std::filesystem;
 // Consume the existing installed StudioPlugins layout. No install/update,
 // catalog networking, native module loading, or arbitrary entry paths here.
@@ -18,11 +18,11 @@ struct StudioInstalledPreviewPackage {
 };
 inline fs::path studioInstalledPluginRoot(){
 #ifdef _WIN32
-    if(auto p=_wgetenv(L"AIVERSE_STUDIO_PLUGIN_HOME"))return fs::path(p);
-    if(auto p=_wgetenv(L"LOCALAPPDATA"))return fs::path(p)/"AIVERSE"/"StudioPlugins";
+    if(auto p=_wgetenv(L"NEMI_STUDIO_PLUGIN_HOME"))return fs::path(p);
+    if(auto p=_wgetenv(L"LOCALAPPDATA"))return fs::path(p)/"Nemi"/"StudioPlugins";
 #else
-    if(auto p=std::getenv("AIVERSE_STUDIO_PLUGIN_HOME"))return fs::path(p);
-    if(auto p=std::getenv("HOME"))return fs::path(p)/".aiverse"/"StudioPlugins";
+    if(auto p=std::getenv("NEMI_STUDIO_PLUGIN_HOME"))return fs::path(p);
+    if(auto p=std::getenv("HOME"))return fs::path(p)/".nemi"/"StudioPlugins";
 #endif
     return {};
 }

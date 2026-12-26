@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE generic world collision publication for authored SDF volumes.
+// Nemi generic world collision publication for authored SDF volumes.
 // No actor, character, game or navigation algorithm dependencies.
 // Prepares one private full SpatialWorld snapshot. All live change occurs
 // under a real owner-held exclusive barrier, after optional other owners
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveSpatialChunk {
     ChunkKey3 key{};
     CaveMesh mesh{};
@@ -186,4 +186,4 @@ private:
     uint64_t revision_=0;
     bool recovery_=false;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

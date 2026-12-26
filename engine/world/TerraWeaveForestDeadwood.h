@@ -16,7 +16,7 @@
 #include <tuple>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ForestDeadwoodRecord {
     AnchoredPlantId id{};
@@ -506,4 +506,4 @@ inline bool deadwoodLedgerBalanced(
     }
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

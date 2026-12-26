@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr float kSunVsmFiniteWorldLimit = 8192.f;
 
 inline bool sunVsmFinitePoint(float3 p) {
@@ -185,4 +185,4 @@ inline SunVsmSelection sunVsmReceiverSelection(const SunVsmProjection& p,
                                     sunVsmLightPlaneDistance(q,p.project(wy)));
     return sunVsmSelect(f,q.x,q.y,length(w-eye),footprint);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

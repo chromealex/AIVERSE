@@ -13,15 +13,15 @@ The project migrator updates source data. It cannot convert match files. A 5.0 s
 Run the new CLI from the project directory. Review the engine version, API version and project format before applying any changes.
 
 ```sh
-aiversebuild --version --json
-aiversebuild --project . --migrate --dry-run --json
+nemibuild --version --json
+nemibuild --project . --migrate --dry-run --json
 ```
 
 Check every affected map, included rule file, input profile and build script. If both `royale` and `lastStanding` occur in the same scope, decide which settings to keep, remove the duplicate and preview again. Resolve duplicate input contexts and binding IDs before applying.
 
 ```sh
-aiversebuild --project . --migrate
-aiversebuild --project . --migrate --dry-run --json
+nemibuild --project . --migrate
+nemibuild --project . --migrate --dry-run --json
 ```
 
 The second preview should propose no more file edits. Warnings about retired source hooks may persist. In Studio, save edits and stop Play and builds. Choose **File → Migrate Project…**, inspect the preview, confirm the backup and select **Apply and reopen**. A linked MCP client can request a preview using `project_migrate`. Confirm in Studio. Standalone MCP applies changes only with the JSON boolean `dryRun: false`.
@@ -35,7 +35,7 @@ The loader rejects ABI 1 and 2 before calling the factory. The entry name
 In C++ projects and SDKs, replace the `engine/systems/` prefix in includes and
 build scripts with `engine/toolkit/`. For example, use
 `#include "engine/toolkit/Reservations.h"`. The subfolders and C++ namespaces
-are unchanged. Keep `aiverselib/systems/` includes as they are. If a project
+are unchanged. Keep `nemilib/systems/` includes as they are. If a project
 also builds against an older engine, select the available header with `__has_include`.
 
 Remove inheritance from `GameModule` and the corresponding `override` specifiers.
@@ -48,12 +48,12 @@ See [native modules](native-modules.md#api-and-execution-order).
 
 ## Edit in HTML5 Studio
 
-The ImGui editor (`aiverse_editor`, `AiverseEditor.app`) is removed. Open projects in HTML5 Studio
-(`aiverse_studio`; `studio_mac.command`, `studio_windows.cmd`). Remove `-DAIVERSE_BUILD_EDITOR=ON` from build
-scripts: configure stops with an error and points to `-DAIVERSE_BUILD_STUDIO_HTML5=ON`. `OFF` is still accepted.
-Studio keeps the same `.aiverse` files, maps and layouts; the old window IDs open the matching Studio panels.
-Agents connect with `aiversemcp` as before; a running Studio is the live host. The shared editor core
-(`aiverse_editor_core`, `apps/editor/core`) is unchanged, so native tools that link it keep building.
+The ImGui editor (`nemi_editor`, `NemiEditor.app`) is removed. Open projects in HTML5 Studio
+(`nemi_studio`; `studio_mac.command`, `studio_windows.cmd`). Remove `-DNEMI_BUILD_EDITOR=ON` from build
+scripts: configure stops with an error and points to `-DNEMI_BUILD_STUDIO_HTML5=ON`. `OFF` is still accepted.
+Studio keeps the same `.nemi` files, maps and layouts; the old window IDs open the matching Studio panels.
+Agents connect with `nemimcp` as before; a running Studio is the live host. The shared editor core
+(`nemi_editor_core`, `apps/editor/core`) is unchanged, so native tools that link it keep building.
 
 ## Review code and verify
 

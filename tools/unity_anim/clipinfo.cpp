@@ -1,8 +1,8 @@
-// aiverse_clipinfo: loads a model the way the game does (loader + "<model>.clips.json") and prints
+// nemi_clipinfo: loads a model the way the game does (loader + "<model>.clips.json") and prints
 // JSON for importers and agents: node paths / bind TRS, clips, a sampled clip pose, and a dry run of
 // an animation graph (e.g. an imported Unity controller) with parameters. Host tool, no GPU.
 //
-//   aiverse_clipinfo models/hero.fbx [--nodes] [--sample CLIP TIME]
+//   nemi_clipinfo models/hero.fbx [--nodes] [--sample CLIP TIME]
 //                    [--graph animations/hero.json [--set Speed=0.5 ...] [--run 1.5] [--dt 0.0333]]
 #include "engine/render/AnimationController.h"
 #include "engine/render/AnimationGraph.h"
@@ -11,9 +11,9 @@
 #include <cstdio>
 #include <fstream>
 #include <sstream>
-using namespace aiverse;
-using namespace aiverse::render;
-namespace aiverse::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
+using namespace nemi;
+using namespace nemi::render;
+namespace nemi::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
 
 static bool readFile(const std::string& path, std::string& out) {
     std::ifstream f(path, std::ios::binary);
@@ -41,7 +41,7 @@ static Json poseJson(const Model& m, const Pose& p) {
 }
 
 int main(int argc, char** argv) {
-    if (argc < 2) { std::fprintf(stderr, "usage: aiverse_clipinfo MODEL [--nodes] [--sample CLIP TIME] [--graph FILE [--set k=v] [--run S] [--dt S]]\n"); return 2; }
+    if (argc < 2) { std::fprintf(stderr, "usage: nemi_clipinfo MODEL [--nodes] [--sample CLIP TIME] [--graph FILE [--set k=v] [--run S] [--dt S]]\n"); return 2; }
     std::string modelPath = argv[1], sampleClipName, graphPath;
     float sampleTime = 0, run = 0, dt = 1.f / 30;
     bool nodes = false;

@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 enum class GpuDiagnosticError : uint8_t {
     None, TruncatedHeader, TooLarge, BadMagic, UnsupportedVersion,
@@ -186,4 +186,4 @@ inline GpuDiagnosticInspection inspectGpuCheckpointDiagnostic(
     return inspectGpuCheckpointDiagnostic(data.data(),data.size());
 }
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

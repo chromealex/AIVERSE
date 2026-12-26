@@ -5,7 +5,7 @@
 #include "engine/sim/Simulation.h"
 #include <algorithm>
 
-namespace aiverse::net::authority {
+namespace nemi::net::authority {
 using namespace wire;
 namespace {
 void io(Archive& a,MatchHeader& h){a(h.seed,h.tickRate,h.snapshotRate,h.tick,h.bytes,h.slot);}

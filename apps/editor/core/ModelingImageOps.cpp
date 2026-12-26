@@ -2,15 +2,15 @@
 //   modeling_view       headless render of a model from a named view, optionally compared with a picture
 //   modeling_reference  silhouette of a picture: proportions, width profile, ready outline contours and lathe profile
 //   modeling_outline    size / regions / bevel / warnings of a text, svg or outline geometry, and the built-in fonts
-// All three run without a graphics device (aiversemcp, CLI, Studio).
+// All three run without a graphics device (nemimcp, CLI, Studio).
 #include "ModelingImageOps.h"
 #include "BrandingOps.h"
-#include <aiverselib/modeling/ImageMatch.h>
-#include <aiverselib/modeling/Modeling.h>
-#include <aiverselib/modeling/Outline.h>
+#include <nemilib/modeling/ImageMatch.h>
+#include <nemilib/modeling/Modeling.h>
+#include <nemilib/modeling/Outline.h>
 #include <filesystem>
 #include <fstream>
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 using modeling::require;
@@ -169,4 +169,4 @@ void registerModelingImageOps(Workspace& ws) {
                        return r;
                    }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

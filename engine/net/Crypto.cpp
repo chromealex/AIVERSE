@@ -16,7 +16,7 @@
 #include <sys/random.h>
 #endif
 
-namespace aiverse::net {
+namespace nemi::net {
 
 void secureRandom(void* out, size_t n) {
     auto* p = static_cast<uint8_t*>(out);
@@ -115,4 +115,4 @@ std::optional<Key> keyFromHex(const std::string& hex) {
     return k;
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net

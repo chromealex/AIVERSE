@@ -13,7 +13,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 constexpr const char* kScript = "tools/cloudbuild/cloud_build.py";
@@ -32,7 +32,7 @@ std::string quoteArg(const std::string& s) {
 }
 
 std::string python() {
-    const char* env = std::getenv("AIVERSE_PYTHON");
+    const char* env = std::getenv("NEMI_PYTHON");
     if (env && *env) return env;
 #if defined(_WIN32)
     return "python";
@@ -50,7 +50,7 @@ std::string projectDir(Workspace& ws) {
 std::string privateTempFile(const std::string& value) {
     static std::atomic<unsigned> counter{0};
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    fs::path p = fs::temp_directory_path() / ("aiverse-cloud-" + std::to_string(stamp) + "-" + std::to_string(counter++) + ".txt");
+    fs::path p = fs::temp_directory_path() / ("nemi-cloud-" + std::to_string(stamp) + "-" + std::to_string(counter++) + ".txt");
     {
         std::ofstream f(p, std::ios::binary | std::ios::trunc);
         if (!f) throw std::runtime_error("cannot write a temp file");
@@ -118,14 +118,14 @@ void registerCloudBuildOps(Workspace& ws) {
         ws.registerOp({name, desc, Json::parse(schema), std::move(fn), false});
     };
     add("cloud_build_check",
-        "Cloud build readiness of the open game (GitHub Actions in the game's own repository; their minutes, no AIVERSE servers): "
+        "Cloud build readiness of the open game (GitHub Actions in the game's own repository; their minutes, no Nemi servers): "
         "GitHub CLI and sign-in, Git repository (owner/repo, branch, unpushed commits, uncommitted files), whether "
-        ".github/workflows/aiverse-build.yml is on the default branch, public/private (minutes), signing secrets per platform "
+        ".github/workflows/nemi-build.yml is on the default branch, public/private (minutes), signing secrets per platform "
         "(names only) and problems to fix. Start here; see docs/cloud-build.md.",
         R"({"properties": {}})",
         [w](const Json&) { return cloudBuildTool(w->engineDir, {"check", "--project", projectDir(*w)}); });
     add("cloud_build_setup",
-        "Write .github/workflows/aiverse-build.yml (calls the engine's reusable game-build.yml) into the game's Git repository and "
+        "Write .github/workflows/nemi-build.yml (calls the engine's reusable game-build.yml) into the game's Git repository and "
         "add Builds/ to .gitignore. Does not commit: cloud_build_push does, after the user agrees. engineRef pins the engine "
         "workflow version (default v<engine version> when that tag has it, else main); runners maps a platform to runs-on of "
         "the user's own runner, e.g. {\"macos\": [\"self-hosted\", \"macOS\"]}.",
@@ -138,7 +138,7 @@ void registerCloudBuildOps(Workspace& ws) {
             return cloudBuildTool(w->engineDir, a);
         });
     add("cloud_build_push",
-        "Commit ONLY .github/workflows/aiverse-build.yml and .gitignore and push the current branch (refused when other files "
+        "Commit ONLY .github/workflows/nemi-build.yml and .gitignore and push the current branch (refused when other files "
         "are staged). Pushes to the user's repository: ask first.",
         R"({"properties": {"message": {"type": "string"}}})",
         [w](const Json& p) {
@@ -149,7 +149,7 @@ void registerCloudBuildOps(Workspace& ws) {
     add("cloud_build_start",
         "Start a cloud build of the pushed state of the current branch (or ref) on GitHub Actions: platforms (array or "
         "comma list of windows, linux, android, macos, ios, web; default all), config Release|Debug, engineRef (engine tag/"
-        "commit; default the project's .aiverse version), protect (Release-only protected build, game.json protection), "
+        "commit; default the project's .nemi version), protect (Release-only protected build, game.json protection), "
         "testflight (upload the signed iOS build). Refused while local commits are unpushed. Returns runId and url; then poll "
         "cloud_build_status. macOS/iOS minutes count x10 on private repositories.",
         R"({"properties": {"platforms": {"type": ["array", "string"], "items": {"type": "string"}}, "config": {"type": "string", "enum": ["Release", "Debug"]}, "ref": {"type": "string"}, "engineRef": {"type": "string"}, "protect": {"type": "boolean"}, "testflight": {"type": "boolean"}}})",
@@ -204,7 +204,7 @@ void registerCloudBuildOps(Workspace& ws) {
             return cloudBuildTool(w->engineDir, a);
         });
     add("cloud_build_android_keystore",
-        "Create a new Android release keystore (RSA 2048, kept in ~/.aiverse/keystores; back it up: Google Play needs the same key "
+        "Create a new Android release keystore (RSA 2048, kept in ~/.nemi/keystores; back it up: Google Play needs the same key "
         "for every update) and set the four ANDROID_* secrets. password at least 6 characters; dname optional (CN=..., O=...).",
         R"({"properties": {"alias": {"type": "string"}, "password": {"type": "string"}, "dname": {"type": "string"}}, "required": ["alias", "password"]})",
         [w](const Json& p) {
@@ -222,7 +222,7 @@ void registerCloudBuildOps(Workspace& ws) {
             background(*w, {"login"}, "GitHub sign-in: enter the code below at https://github.com/login/device", "cloud-login");
             return ok("Вход в GitHub: код в журнале сборки (build_status)");
         });
-    add("cloud_build_install_gh", "Download the GitHub CLI into ~/.aiverse/toolchains/gh in the background (build_status).",
+    add("cloud_build_install_gh", "Download the GitHub CLI into ~/.nemi/toolchains/gh in the background (build_status).",
         R"({"properties": {}})",
         [w](const Json&) {
             background(*w, {"install-gh"}, "Installing the GitHub CLI", "cloud-install-gh");
@@ -230,4 +230,4 @@ void registerCloudBuildOps(Workspace& ws) {
         });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

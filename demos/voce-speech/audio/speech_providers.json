@@ -2,7 +2,7 @@
   "voices": {
     "neural_ru": {
       "command": [
-        "aiverse_speech_say",
+        "nemi_speech_say",
         "--model",
         "voices/kokoro-ru.onnx",
         "--style",
@@ -18,7 +18,7 @@
     },
     "neural_en": {
       "command": [
-        "aiverse_speech_say",
+        "nemi_speech_say",
         "--model",
         "voices/kokoro-en.onnx",
         "--style",
@@ -34,7 +34,7 @@
     },
     "neural_ru_m": {
       "command": [
-        "aiverse_speech_say",
+        "nemi_speech_say",
         "--model",
         "voices/kokoro-ru-dima.onnx",
         "--style",
@@ -50,7 +50,7 @@
     },
     "neural_en_m": {
       "command": [
-        "aiverse_speech_say",
+        "nemi_speech_say",
         "--model",
         "voices/kokoro-en.onnx",
         "--style",

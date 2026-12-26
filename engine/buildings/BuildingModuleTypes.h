@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 enum class BuildingModuleAction : uint8_t { Close = 0, Open = 1, Toggle = 2 };
 inline const char* buildingModuleActionName(BuildingModuleAction a) {
@@ -142,4 +142,4 @@ inline Json buildingModuleEventJson(const BuildingModuleEvent& e) {
     return row;
 }
 
-} // namespace aiverse::building
+} // namespace nemi::building

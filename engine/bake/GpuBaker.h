@@ -23,7 +23,7 @@
 #include <cstring>
 #include <memory>
 
-namespace aiverse::bake {
+namespace nemi::bake {
 
 namespace gpu_bake_detail {
 struct alignas(16) GTri {   // BVH order
@@ -504,4 +504,4 @@ inline bool bakeLightingGpu(const BakeScene& scene, const BakeSettings& settings
     return ok;
 }
 
-} // namespace aiverse::bake
+} // namespace nemi::bake

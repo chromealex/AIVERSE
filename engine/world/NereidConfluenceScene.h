@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 // ECS snapshots use packed generation-safe Entity + 1; static JSON scenes
 // instead use explicit stable water source IDs (never fabricated ECS handles).
@@ -109,4 +109,4 @@ public:
 private:
     std::map<uint64_t,NereidConfluenceSource> sources_;
 };
-} // namespace aiverse::world
+} // namespace nemi::world

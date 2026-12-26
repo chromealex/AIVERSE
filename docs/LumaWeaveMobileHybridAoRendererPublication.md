@@ -25,7 +25,7 @@ Base: 45f47416. This stage adds a bounded renderer-time software AO geometry pub
 
 Source-level review and GitHub diff verification only; repository checkout/build, CPU test execution and real Metal/Vulkan GPU execution are not available in this session. Added CTest lumaweave_hybrid_ao_geometry_cooker (indexed admission, failed append atomicity, packet reuse, topology/origin conflicts, revision changes, refit immutability, coverage rejection, rebuild and budget). It is registered but NOT RUN. Example after configuring an existing build:
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_lumaweave_hybrid_ao_geometry_cooker_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_lumaweave_hybrid_ao_geometry_cooker_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^lumaweave_hybrid_ao_geometry_cooker$'
 ```
 

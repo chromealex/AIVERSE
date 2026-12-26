@@ -12,7 +12,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -284,11 +284,11 @@ void GameCore::hashSkillObjects(Simulation& sim, Hasher& h) {
     w.each<Statuses>([&](Entity e, Statuses& st) { for (auto& in : st.list) if (in.spent || in.group) { h.u64(e.packed()); h.u32(in.def); h.i32(in.spent); h.u32(in.group); } });
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game
 
 // ================================================================= stage 2: behaviours as generic keys
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -660,4 +660,4 @@ void GameCore::payDeathGain(Simulation& sim, Entity unit, uint8_t owner) {
     for (auto& in : st->list)
         for (auto& a : rules_->statuses[in.def].deathGain) addResource(sim, owner, a.res, a.value);
 }
-} // namespace aiverse::game
+} // namespace nemi::game

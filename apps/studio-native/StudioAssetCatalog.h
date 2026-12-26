@@ -1,4 +1,4 @@
-// Asset identities and project-local SQLite lookup for AIVERSE Studio.
+// Asset identities and project-local SQLite lookup for Nemi Studio.
 // Sidecar .meta files are authoritative. SQLite is a disposable index.
 // Never store compiled GPU artifacts or editor selection state in a .meta.
 #pragma once
@@ -10,7 +10,7 @@
 #include "engine/data/Json.h"
 #include "apps/editor/core/ProjectHistory.h"
 struct sqlite3;
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioAssetEntry {
     std::string guid;       // 32 lower-case hex chars, persistent across rename/move
     std::string path;       // content-relative, normalized '/'

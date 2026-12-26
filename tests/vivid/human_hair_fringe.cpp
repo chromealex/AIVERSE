@@ -13,8 +13,8 @@
 #include <cstdio>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::vivid;
 namespace {
 void req(bool ok, const char* what) { if (!ok) throw std::runtime_error(what); }
 

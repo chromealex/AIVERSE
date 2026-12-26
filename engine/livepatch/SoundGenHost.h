@@ -7,7 +7,7 @@
 #include "engine/audio/Synth.h"
 #include "engine/audio/gen/ProceduralSound.h"
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 
 inline SoundGenHost makeSoundGenHost(audio::AudioEngine& engine) {
     SoundGenHost h;
@@ -53,4 +53,4 @@ inline SoundGenHost makeSoundGenHost(audio::AudioEngine& engine) {
     return h;
 }
 
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

@@ -32,15 +32,15 @@ python3 tools/renderbench/install_material_library.py --project /path/to/game
 
 ## Проверка галереи
 
-Соберите `aiverse_hdr_gl` и `aiverse_hdr_scene` с включёнными HDR tests.
+Соберите `nemi_hdr_gl` и `nemi_hdr_scene` с включёнными HDR tests.
 Запускайте исполняемый файл с переменными:
 
 ```sh
-AIVERSE_MATERIAL_LIBRARY="$PWD/examples/shader_graph/material_library/materials.json" \
-AIVERSE_HDR_CAPTURE=/tmp/material-gallery.ppm /path/to/aiverse_hdr_scene
+NEMI_MATERIAL_LIBRARY="$PWD/examples/shader_graph/material_library/materials.json" \
+NEMI_HDR_CAPTURE=/tmp/material-gallery.ppm /path/to/nemi_hdr_scene
 ```
 
-`aiverse_hdr_scene` использует нативный backend (Metal на macOS),
-`aiverse_hdr_gl` — GL. Слева направо, сверху вниз: известняк, базальт,
+`nemi_hdr_scene` использует нативный backend (Metal на macOS),
+`nemi_hdr_gl` — GL. Слева направо, сверху вниз: известняк, базальт,
 красная ткань; синяя ткань, сталь, латунь; медь, воск, свечение.
 Галерея проверяет реальные скомпилированные графы в HDR с bloom.

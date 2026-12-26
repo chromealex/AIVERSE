@@ -154,7 +154,7 @@
     "docs/handoff/studio-html5/clinical-workspace.md",
     "docs/handoff/studio-html5/model-inspector.md",
     "docs/model-inspector.md",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "tests/modeling/inspector.cpp",
     "tests/modeling/inspector_mcp.py",
     "tools/mcp/audit_registry.py",
@@ -201,7 +201,7 @@
       "status": "pass",
       "note": "Modeling workflow, demo and persistence instructions. Catalog verified.",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md",
+        "skills/visuals/nemi-modeling/SKILL.md",
         "docs/evidence/inspector-mac.log.txt"
       ]
     },
@@ -384,7 +384,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [
       "modeling_inspector_preview",

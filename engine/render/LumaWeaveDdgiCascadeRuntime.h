@@ -2,7 +2,7 @@
 #include "LumaWeaveDdgiVolumeRuntime.h"
 #include "LumaWeaveDdgiCascadeCompose.h"
 #include <memory>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class DdgiCascadeRuntime {
  gfx::Device* device_{};
  std::vector<std::unique_ptr<DdgiVolumeRuntime>> volumes_;

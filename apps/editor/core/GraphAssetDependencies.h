@@ -6,7 +6,7 @@
 #include <map>
 #include <set>
 
-namespace aiverse::editor::graph_dependencies {
+namespace nemi::editor::graph_dependencies {
 inline Json resolve(const std::string& family,const Json& source,const std::string& project){
     namespace fs=std::filesystem;
     Json refs=Json::array(),issues=Json::array();
@@ -123,4 +123,4 @@ inline Json resolve(const std::string& family,const Json& source,const std::stri
     result.set("scope",Json::string("literal owner-schema references and embedded animation recursion; file existence only; not importer, dynamic parameter or transitive external asset validation"));
     return result;
 }
-} // namespace aiverse::editor::graph_dependencies
+} // namespace nemi::editor::graph_dependencies

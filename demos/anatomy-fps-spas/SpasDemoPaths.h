@@ -6,7 +6,7 @@
 #include <filesystem>
 #include <string>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 inline std::string resolveRelativeDir(int argc,
                                       char** argv,
@@ -96,4 +96,4 @@ inline std::string resolveUiFont(int argc, char** argv) {
     return {};
 }
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

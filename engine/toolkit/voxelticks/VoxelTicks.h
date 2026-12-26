@@ -7,7 +7,7 @@
 #include "engine/toolkit/voxel/VoxelWorld.h"
 #include "engine/core/Random.h"
 #include <tuple>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 struct VoxelFluidReaction{std::uint8_t fluid=0,touching=0;BlockId fromSource=kAir,fromFlowing=kAir;};
 struct VoxelTickRules{std::uint32_t randomTicksPerChunk=3,maxUpdatesPerStep=4096,fallTicks=2;std::vector<VoxelFluidReaction> reactions;};
 struct VoxelTickState{

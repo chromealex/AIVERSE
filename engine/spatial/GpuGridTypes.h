@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 inline constexpr uint32_t kGridBlockSize=64;
 struct alignas(16) GpuGridEntry {
@@ -109,4 +109,4 @@ inline bool gridBlockVisible(const GpuGridBlock& b,const GpuQueryParams& p) {
     return true;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

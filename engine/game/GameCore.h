@@ -44,11 +44,11 @@
 #include "engine/compute/ComputePolicy.h"
 #include <memory>
 
-namespace aiverse::gfx { class Device; }
-namespace aiverse::nav { class OrcaGpuBatch; }
-namespace aiverse::fluid { class LiquaGpuStepper; }
+namespace nemi::gfx { class Device; }
+namespace nemi::nav { class OrcaGpuBatch; }
+namespace nemi::fluid { class LiquaGpuStepper; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // ---------------------------------------------------------------- module
 struct VisionCache;   // Vision.cpp
@@ -260,7 +260,7 @@ public:
     bool canAfford(Simulation& sim, uint8_t player, const std::vector<Amount>& cost, Real supply = {}, int* missing = nullptr) const;
     bool isVisible(Simulation& sim, uint8_t player, Vec3 p) const;
     // Tests / tools: run the brute-force reference vision instead of the cached one (results are identical;
-    // AIVERSE_VISION=ref does the same, AIVERSE_VISION=check runs both and aborts on a difference).
+    // NEMI_VISION=ref does the same, NEMI_VISION=check runs both and aborts on a difference).
     void setVisionReference(bool on);
     bool visionReference() const { return visionRef_; }
     bool hostile(Simulation& sim, uint8_t a, uint8_t b) const;
@@ -725,4 +725,4 @@ public:
 // Shared by script queries and systems installed on a GameCore simulation.
 inline GameCore& hostOf(Simulation& sim) { return sim.module().as<GameCore>(); }
 
-} // namespace aiverse::game
+} // namespace nemi::game

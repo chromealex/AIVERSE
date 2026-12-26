@@ -22,7 +22,7 @@
 #include "AudioEmitter.h"
 #include "../sim/Simulation.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 struct Rules;
 class GameAcoustics;   // engine/view/game/GameAcoustics.h
 
@@ -120,4 +120,4 @@ private:
     int played_ = 0;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

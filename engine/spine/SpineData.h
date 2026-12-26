@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spine {
+namespace nemi::spine {
 
 enum class TransformMode : uint8_t { Normal, OnlyTranslation, NoRotationOrReflection, NoScale, NoScaleOrReflection };
 enum class BlendMode : uint8_t { Normal, Additive, Multiply, Screen };
@@ -220,4 +220,4 @@ struct SkeletonData {
 // `scale` multiplies every length (as the runtimes' SkeletonJson.scale). Throws std::runtime_error.
 std::shared_ptr<SkeletonData> parseSkeleton(const std::string& json, std::shared_ptr<Atlas> atlas, float scale = 1);
 
-} // namespace aiverse::spine
+} // namespace nemi::spine

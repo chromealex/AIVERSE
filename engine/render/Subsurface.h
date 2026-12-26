@@ -27,7 +27,7 @@
 #include "SubsurfacePresetsData.h"
 #include "SubsurfaceBlock.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // ------------------------------------------------------------------ parameter catalog
 // The one list of keys, types and ranges: material JSON parsing, MCP validation, Studio panels and docs read it.
@@ -303,4 +303,4 @@ inline SubsurfaceGpuRows gpuPackSubsurface(const Subsurface& s, int thicknessSou
     return r;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

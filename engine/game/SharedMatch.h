@@ -7,8 +7,8 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse { class Simulation; }
-namespace aiverse::game {
+namespace nemi { class Simulation; }
+namespace nemi::game {
 // A copy of one unit, building or projectile at a tick. Never simulation state.
 struct GridObject {
     enum Flags : uint8_t { kProjectile = 1, kMoving = 2, kAttacking = 4, kSolid = 8, kAllFlags = 15 };

@@ -4,7 +4,7 @@
 #include <cstring>
 #include <utility>
 
-namespace aiverse::volume {
+namespace nemi::volume {
 namespace {
 std::string verified(pack::Pack& pack,std::string_view path,uint64_t limit) {
     const auto* entry=pack.find(path);
@@ -159,4 +159,4 @@ Field Reader::frame(uint32_t index,uint32_t level,size_t maxBytes) {
             }
     return result;
 }
-} // namespace aiverse::volume
+} // namespace nemi::volume

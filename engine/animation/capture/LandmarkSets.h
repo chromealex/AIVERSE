@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <initializer_list>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 struct LandmarkSource {
     std::array<int16_t, 4> index{-1, -1, -1, -1};
@@ -145,4 +145,4 @@ inline CaptureFrame toCaptureFrame(const LandmarkSet& set, const LandmarkFrame& 
     return f;
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

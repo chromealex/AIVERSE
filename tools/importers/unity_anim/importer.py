@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Unity character animation -> AIVERSE (clips, clip sidecars, controller graphs).
+"""Unity character animation -> Nemi (clips, clip sidecars, controller graphs).
 
     python3 tools/importers/unity_anim/importer.py SOURCE --out DIR [--assets ASSETS_DIR]
-            [--clipinfo build/<cfg>/aiverse_clipinfo] [--scripts DIR ...] [--json]
+            [--clipinfo build/<cfg>/nemi_clipinfo] [--scripts DIR ...] [--json]
 
 SOURCE is a Unity folder (any subfolder of Assets; GUIDs resolve against the enclosing Assets folder).
 For every Animator in the prefabs and every .controller / .overrideController under SOURCE it writes

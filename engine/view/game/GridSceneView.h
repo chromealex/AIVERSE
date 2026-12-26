@@ -7,7 +7,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 class GridSceneView {
 public:
     // `content` is a set-up match with a grid (GameCore::hasGrid): its rules and map grid are what remote matches draw

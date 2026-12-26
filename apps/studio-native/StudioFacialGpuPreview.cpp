@@ -11,7 +11,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 namespace fs=std::filesystem;
 
 static render::mat4 portraitTransform(const render::Model& model) {
@@ -526,4 +526,4 @@ Json StudioFacialGpuPreview::alignMakeup(const StudioFacialPreviewBinding& bindi
     set("makeup.stubbleV",(chin[1]+chinTop[1])*.5f,0,1);set("makeup.stubbleSize",std::fabs(chinTop[1]-chin[1])*.8f,.01f,.4f);
     return r;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

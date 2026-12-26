@@ -23,17 +23,17 @@
 #include <dlfcn.h>
 #endif
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 fs::path pluginRoot() {
     // Never resolve a native module relative to the project or current directory.
 #ifdef _WIN32
-    if (auto path=_wgetenv(L"AIVERSE_STUDIO_PLUGIN_HOME")) return fs::path(path);
-    if (auto path=_wgetenv(L"LOCALAPPDATA")) return fs::path(path)/"AIVERSE"/"StudioPlugins";
+    if (auto path=_wgetenv(L"NEMI_STUDIO_PLUGIN_HOME")) return fs::path(path);
+    if (auto path=_wgetenv(L"LOCALAPPDATA")) return fs::path(path)/"Nemi"/"StudioPlugins";
 #else
-    if (auto path=std::getenv("AIVERSE_STUDIO_PLUGIN_HOME")) return fs::path(path);
-    if (auto path=std::getenv("HOME")) return fs::path(path)/".aiverse"/"StudioPlugins";
+    if (auto path=std::getenv("NEMI_STUDIO_PLUGIN_HOME")) return fs::path(path);
+    if (auto path=std::getenv("HOME")) return fs::path(path)/".nemi"/"StudioPlugins";
 #endif
     return {};
 }
@@ -53,9 +53,9 @@ std::string verifiedFile(const fs::path& dir, const Json& info, const std::strin
         throw std::runtime_error("Damaged package file: "+name+". Reinstall it in Plugin Manager.");
     return bytes;
 }
-// AIVERSE_STUDIO_SAFE_MODE=1: no plugin code runs this session (native modules and trusted UI modules).
+// NEMI_STUDIO_SAFE_MODE=1: no plugin code runs this session (native modules and trusted UI modules).
 bool safeMode() {
-    const char* v=std::getenv("AIVERSE_STUDIO_SAFE_MODE");
+    const char* v=std::getenv("NEMI_STUDIO_SAFE_MODE");
     return v && std::string(v)=="1";
 }
 Json call(PluginRequest invoke, const std::string& op, const std::string& project, const std::string& params) {

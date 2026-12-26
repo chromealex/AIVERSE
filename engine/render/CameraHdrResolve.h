@@ -1,4 +1,4 @@
-// AIVERSE LENS: explicitly resolve linear HDR RGBA16F to display-ready
+// Nemi LENS: explicitly resolve linear HDR RGBA16F to display-ready
 // RGBA8 UNORM via GPU. The caller provides the source/output formats.
 // No implicit reinterpretation of half-float readback bytes.
 #pragma once
@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct CameraHdrResolveSettings {
     float exposureEV=0.f; // exposure multiplier = 2^EV
@@ -67,7 +67,7 @@ void main() {
     outColor=vec4(clamp(toSrgb(mapped),0.,1.),clamp(hdr.a,0.,1.));
 }
 )";
-        shader.msl=AIVERSE_MSL_SOURCE(R"(
+        shader.msl=NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct In{float2 p [[attribute(0)]];};
@@ -129,4 +129,4 @@ fragment float4 fs_main(Out v [[stage_in]],constant float4& params [[buffer(1)]]
         pipeline_={};shader_={};vertex_={};device_=nullptr;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

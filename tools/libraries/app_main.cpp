@@ -1,17 +1,17 @@
 // Host CLI over the same public C++ APIs used by native games.
 #include "engine/data/Json.h"
-#include <aiverselib/app/Balance.h>
+#include <nemilib/app/Balance.h>
 #include "engine/toolkit/Curves.h"
-#include <aiverselib/app/Performance.h>
-#include <aiverselib/app/Planner.h>
-#include <aiverselib/app/Scenario.h>
-#include <aiverselib/app/Screens.h>
-#include <aiverselib/app/Theme.h>
+#include <nemilib/app/Performance.h>
+#include <nemilib/app/Planner.h>
+#include <nemilib/app/Scenario.h>
+#include <nemilib/app/Screens.h>
+#include <nemilib/app/Theme.h>
 #include <charconv>
 #include <iostream>
 #include <set>
-using aiverse::Json;
-using namespace aiverse::lib::app;
+using nemi::Json;
+using namespace nemi::lib::app;
 namespace {
 void object(const Json& j,std::initializer_list<std::string> keys){
     if(!j.isObject())throw std::runtime_error("expected object");
@@ -33,7 +33,7 @@ std::vector<std::uint64_t> samples(const Json& j){std::vector<std::uint64_t> out
 std::uint32_t version(const Json& j){auto v=positive(j);if(v>UINT32_MAX)throw std::runtime_error("version out of range");return static_cast<std::uint32_t>(v);}
 }
 int main(int argc,char** argv){
-    if(argc!=3){std::cerr<<"usage: aiverse_app_tools balance|performance|plan|content|scenario|screens|curve input.json\n";return 2;}
+    if(argc!=3){std::cerr<<"usage: nemi_app_tools balance|performance|plan|content|scenario|screens|curve input.json\n";return 2;}
     try {
         auto input=Json::parseFile(argv[2]);std::string command=argv[1];auto out=Json::object();bool ok=true;
         if(command=="balance"){
@@ -75,12 +75,12 @@ int main(int argc,char** argv){
             if(!validScenario(s))throw std::runtime_error("invalid scenario ordering/range");
             out.set("validated",Json::fromBool(true));
         }else if(command=="curve"){
-            object(input,{"points","samples","mode"});std::vector<aiverse::lib::systems::CurvePoint> points;
+            object(input,{"points","samples","mode"});std::vector<nemi::lib::systems::CurvePoint> points;
             for(const auto& p:array(input["points"])){object(p,{"x","y"});points.push_back({integer(p["x"]),integer(p["y"])});}
             auto mode=input.has("mode")?string(input["mode"]):"linear";if(mode!="linear"&&mode!="step")throw std::runtime_error("unknown curve mode");
-            if(!aiverse::lib::systems::curve(points,0))throw std::runtime_error("invalid curve definition");
+            if(!nemi::lib::systems::curve(points,0))throw std::runtime_error("invalid curve definition");
             auto values=Json::array();for(const auto& x:array(input["samples"])){
-                auto y=aiverse::lib::systems::curve(points,integer(x),mode=="step"?aiverse::lib::systems::CurveMode::Step:aiverse::lib::systems::CurveMode::Linear);
+                auto y=nemi::lib::systems::curve(points,integer(x),mode=="step"?nemi::lib::systems::CurveMode::Step:nemi::lib::systems::CurveMode::Linear);
                 if(!y)throw std::runtime_error("invalid curve/domain or intermediate overflow");
                 values.push(Json::number(*y));
             }

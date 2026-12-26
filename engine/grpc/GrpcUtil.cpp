@@ -4,9 +4,9 @@
 #include <cctype>
 #include <cstdlib>
 
-namespace aiverse::grpc {
+namespace nemi::grpc {
 
-#if !defined(__ANDROID__) && !defined(AIVERSE_GRPC_JNI_TLS)
+#if !defined(__ANDROID__) && !defined(NEMI_GRPC_JNI_TLS)
 void setAndroidJavaVM(void *) {}
 #endif
 
@@ -217,4 +217,4 @@ bool isReservedHeader(std::string_view k) {
 }
 
 } // namespace detail
-} // namespace aiverse::grpc
+} // namespace nemi::grpc

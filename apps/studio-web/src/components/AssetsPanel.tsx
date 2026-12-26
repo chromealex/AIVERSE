@@ -32,7 +32,7 @@ import AssetTrashDialog from './AssetTrashDialog';
 import { StudioContextMenu, type StudioMenuItem } from '../ui';
 import { ExtensionSlot } from './ExtensionSlot';
 
-const ASSET_DRAG_MIME='application/x-aiverse-content-path';
+const ASSET_DRAG_MIME='application/x-nemi-content-path';
 const EMPTY:StudioAssetList={root:'content',files:[],folders:[]};
 const ACTIONS: Array<{value:StudioAssetConflictAction;label:string}> = [
   {value:'skip',label:'Skip'},
@@ -696,7 +696,7 @@ export default function AssetsPanel({projectPath}:{projectPath:string}){
             <div className="studio-assets-empty">
               <Folder size={26}/>
               <strong>{!projectPath?'Open a project':filtering?'No matching assets':folder?'This folder is empty':'content/ is empty'}</strong>
-              {!projectPath ? <p>Assets appear here when an AIVERSE project is open.</p>
+              {!projectPath ? <p>Assets appear here when a Nemi project is open.</p>
                 : filtering ? <button type="button" className="studio-assets-empty-action"
                     onClick={clearAssetFilters}>Clear filters</button>
                 : multiple ? <p>Select one folder to import assets.</p> : native ? <div className="studio-assets-empty-actions">

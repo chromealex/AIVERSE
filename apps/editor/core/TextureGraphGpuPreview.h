@@ -3,7 +3,7 @@
 #include "engine/view/TextureGraphGpuOwner.h"
 #include "MaterialOps.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 class TextureGraphGpuPreview final : public render::texture_graph::TextureGraphGpuOwner {
 public:
     void invalidateProjectLifetime(){checkProject({});}
@@ -26,4 +26,4 @@ public:
             });
     }
 };
-} // namespace aiverse::editor
+} // namespace nemi::editor

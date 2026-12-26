@@ -12,7 +12,7 @@
 #include "engine/net/Smoothing.h"
 #include "engine/physics/Scene.h"
 
-namespace aiverse::place {
+namespace nemi::place {
 
 struct PlaceClientStats {
     uint64_t reconciles = 0, corrections = 0;   // corrections: reconciles that moved the prediction > 1 cm

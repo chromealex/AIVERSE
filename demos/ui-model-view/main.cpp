@@ -6,7 +6,7 @@
 #include <iostream>
 #include <memory>
 
-using namespace aiverse;
+using namespace nemi;
 namespace {
 ui::UiLayer layer;
 ui::UiModelView portrait;
@@ -39,12 +39,12 @@ extern "C" EMSCRIPTEN_KEEPALIVE void control(int action) {
     if (action == 3) restart();
 }
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     platform::AppConfig cfg;
     cfg.highDpi = false;
     cfg.width = 512;
     cfg.height = 384;
-    cfg.title = "AIVERSE · Model view";
+    cfg.title = "Nemi · Model view";
     platform::AppCallbacks cb;
     cb.init = [](gfx::Device& dev) {
         device = &dev;

@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Static 2D AABB broad phase partitioned by an integer key: entries are
 // sorted by (key, minX, index) and carry a running maximum of maxX within
@@ -59,4 +59,4 @@ public:
     std::size_t size()const noexcept{return entries_.size();}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

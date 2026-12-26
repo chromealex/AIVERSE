@@ -1,11 +1,11 @@
 // 32-bit integer loops for every instruction set, written once. In a .cpp, inside its namespace:
 //
-//   #define AIVERSE_KERNELS "engine/world/heat/HeatKernels.inl"
+//   #define NEMI_KERNELS "engine/world/heat/HeatKernels.inl"
 //   #include "engine/core/simd/Int32Kernels.inl"
 //
 // gives the kernels of that file in the namespaces sse2, avx2 and wide (NEON or WebAssembly). The file writes `KERNEL void name(...)`
 // with V, kLanes and LOAD STORE SET ADD SUB MUL SRA AND GREATER PICK MIN MAX. Pick one with simd::simdResolve.
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
 namespace sse2 {
 constexpr int kLanes = 4;
 using V = __m128i;
@@ -27,7 +27,7 @@ inline V pick(V mask, V a, V b) { return _mm_or_si128(_mm_and_si128(mask, a), _m
 #define PICK pick
 #define MIN(a, b) pick(_mm_cmpgt_epi32(a, b), b, a)
 #define MAX(a, b) pick(_mm_cmpgt_epi32(a, b), a, b)
-#include AIVERSE_KERNELS
+#include NEMI_KERNELS
 #undef KERNEL
 #undef LOAD
 #undef STORE
@@ -43,11 +43,11 @@ inline V pick(V mask, V a, V b) { return _mm_or_si128(_mm_and_si128(mask, a), _m
 #undef MAX
 }
 #endif
-#if defined(AIVERSE_SIMD_AVX2)
+#if defined(NEMI_SIMD_AVX2)
 namespace avx2 {
 constexpr int kLanes = 8;
 using V = __m256i;
-#define KERNEL AIVERSE_SIMD_TARGET_AVX2 static
+#define KERNEL NEMI_SIMD_TARGET_AVX2 static
 #define LOAD(p) _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p))
 #define STORE(p, v) _mm256_storeu_si256(reinterpret_cast<__m256i*>(p), v)
 #define SET(v) _mm256_set1_epi32(v)
@@ -60,7 +60,7 @@ using V = __m256i;
 #define PICK(m, a, b) _mm256_blendv_epi8(b, a, m)
 #define MIN _mm256_min_epi32
 #define MAX _mm256_max_epi32
-#include AIVERSE_KERNELS
+#include NEMI_KERNELS
 #undef KERNEL
 #undef LOAD
 #undef STORE
@@ -76,11 +76,11 @@ using V = __m256i;
 #undef MAX
 }
 #endif
-#if defined(AIVERSE_SIMD_NEON) || defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_NEON) || defined(NEMI_SIMD_WASM128)
 namespace wide {
 constexpr int kLanes = 4;
 #define KERNEL static
-#if defined(AIVERSE_SIMD_NEON)
+#if defined(NEMI_SIMD_NEON)
 using V = int32x4_t;
 #define LOAD vld1q_s32
 #define STORE vst1q_s32
@@ -109,7 +109,7 @@ using V = v128_t;
 #define MIN wasm_i32x4_min
 #define MAX wasm_i32x4_max
 #endif
-#include AIVERSE_KERNELS
+#include NEMI_KERNELS
 #undef KERNEL
 #undef LOAD
 #undef STORE
@@ -125,4 +125,4 @@ using V = v128_t;
 #undef MAX
 }
 #endif
-#undef AIVERSE_KERNELS
+#undef NEMI_KERNELS

@@ -13,7 +13,7 @@
 #include <optional>
 #include <span>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr std::size_t kMobMaxCandidates=4096,kMobMaxNeighbours=256;
 enum class MobMode:uint8_t {Idle,Wander,Hunt,Flee,Return};
 struct MobBehaviourConfig {

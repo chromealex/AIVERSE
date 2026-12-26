@@ -2,7 +2,7 @@
 #include "Modules.h"
 #include "Rating.h"
 #include <cmath>
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 namespace {
 Rating readRating(const Json &value, const Json &cfg) {
     return {value.has("milli") ? double(value.getInt("milli")) / 1000 : double(cfg.getInt("initial")),
@@ -98,11 +98,11 @@ Json ratings(Call &c) {
     c.shared.set(c.id, row({{"period", number(period)}}));
     return result;
 }
-} // namespace aiverse::meta::live
+} // namespace nemi::meta::live
 
-namespace aiverse::meta {
+namespace nemi::meta {
 void modules::ratings(Modules &m) {
     m.features.insert("ratings");
     m.live["ratings"] = live::ratings;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

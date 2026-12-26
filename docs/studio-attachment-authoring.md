@@ -1,4 +1,4 @@
-# AIVERSE Studio — MotionWeave attachment authoring (Stage 155)
+# Nemi Studio — MotionWeave attachment authoring (Stage 155)
 
 ## HTML5 Studio
 

@@ -3,9 +3,9 @@
 `engine/game/gen/GenCity.cpp` lays out a city for top-down games: a street network with a hierarchy, a river
 with bridges, roundabouts, zoned blocks with buildings, parks, car parks, street trees, lamps and furniture,
 parked cars, people and the hero. It is one of the map generator presets (docs/game-format.md "Map generation"),
-so it runs at match start (`"generate": {"preset": "city", "seed": "match"}`), in `aiverse_headless --generate city
+so it runs at match start (`"generate": {"preset": "city", "seed": "match"}`), in `nemi_headless --generate city
 --gen-out map.json` (bake to a static map), in the editor and over MCP (`map_generate`). Integer maths only: the same
-request gives the same map on every platform. Tests: `aiverse_tests city_plan`, `city_streets`, `city_tiles`.
+request gives the same map on every platform. Tests: `nemi_tests city_plan`, `city_streets`, `city_tiles`.
 
 ## What it builds
 

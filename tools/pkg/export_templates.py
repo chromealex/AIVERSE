@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Engine templates -> template packages of the catalog (AIVERSE-PACKAGES).
 
-The editor's start screen takes its templates from the catalog: official ones (made by the AIVERSE
+The editor's start screen takes its templates from the catalog: official ones (made by the Nemi
 authors, marked "official" in the package) are listed first, the rest are found by search. This tool
 turns templates/<id>/ of the engine into templates/<package-id>/ of a catalog checkout:
 
   aiverse.package.json   English title / summary with -ru translations, provides.engineTemplate = <id>
   README.md              what it is, how to start a project from it, licences
   preview.jpg            --previews <dir>/<id>.jpg (a real engine frame), else the template's branding art
-  files/                 the template folder without its <Title>.aiverse (a new project writes its own)
+  files/                 the template folder without its <Title>.nemi (a new project writes its own)
 
   export_templates.py --catalog ../AIVERSE-PACKAGES [--previews shots/] [--only skirmish,mushrooms]
                       [--version 1.0.0]
@@ -32,11 +32,11 @@ from pathlib import Path
 ENGINE = Path(__file__).resolve().parents[2]
 SOURCE = ENGINE / 'templates'   # set by --source
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aiverse_pkg import strip_comments  # noqa: E402
+from nemi_pkg import strip_comments  # noqa: E402
 
 MIN_ENGINE = '3.1.0'
 SKIP_TEMPLATES = {'_tools', '_wizard', 'lua_lab'}   # build scripts, wizard kit, a Lua test lab
-SKIP_TOP = ('.aiverse', '.rtsproj')                 # project files: a new project writes its own
+SKIP_TOP = ('.nemi', '.rtsproj')                 # project files: a new project writes its own
 SKIP_DIRS = {'Builds', '.temp', '__pycache__'}
 
 # English text first; -ru from the template's own description where it had one.
@@ -193,7 +193,7 @@ def export(tid: str, out_root: Path, shots: Path | None, version: str) -> str:
         'schema': 2, 'id': pid, 'version': version, 'kind': 'template', 'category': 'templates',
         'title': title, 'summary': en, 'summary-ru': ru,
         'license': 'MIT', 'minEngine': MIN_ENGINE, 'official': True,
-        'authors': ['AIVERSE'], 'homepage': 'https://github.com/chromealex/AIVERSE',
+        'authors': ['Nemi'], 'homepage': 'https://github.com/chromealex/AIVERSE',
         'tags': ['template', *tags],
         'provides': {'engineTemplate': tid, 'module': game.get('module', 'game'), 'maps': maps},
     }
@@ -205,10 +205,10 @@ def export(tid: str, out_root: Path, shots: Path | None, version: str) -> str:
                                                encoding='utf-8')
     fonts = font_notes(src)
     readme = [f'# {title}', '', en, '', ru, '',
-              f'Official AIVERSE project template (engine folder `templates/{tid}`).', '',
+              f'Official Nemi project template (engine folder `templates/{tid}`).', '',
               '## Start a project from it', '',
-              'In AIVERSE Studio: the start screen lists the official templates; pick it and press **Create**.',
-              'From a shell:', '', '```sh', f'python3 tools/pkg/aiverse_pkg.py create {pid} ~/AiverseProjects/MyGame',
+              'In Nemi Studio: the start screen lists the official templates; pick it and press **Create**.',
+              'From a shell:', '', '```sh', f'python3 tools/pkg/nemi_pkg.py create {pid} ~/NemiProjects/MyGame',
               '```', '', '## Maps', '', *[f'- {m}' for m in maps], '',
               '## Licence', '', 'MIT, like the engine (Copyright (c) 2026 Alex Silaev).']
     if fonts:

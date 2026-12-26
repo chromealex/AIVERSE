@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 class WorldSceneEarthworksBinding {
 public:
@@ -96,4 +96,4 @@ private:
     bool published_=false;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -3,8 +3,8 @@
 #include <limits>
 #include <stdexcept>
 
-using namespace aiverse;
-using namespace aiverse::lib::mechanics;
+using namespace nemi;
+using namespace nemi::lib::mechanics;
 
 static void check(bool result,const char* message) {
     if(!result)throw std::runtime_error(message);

@@ -10,7 +10,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct SolidBox {
     render::float3 minPt{};
@@ -233,4 +233,4 @@ private:
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

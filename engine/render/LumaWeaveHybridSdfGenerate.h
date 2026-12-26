@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSdfBvh.h"
 #include "LumaWeaveHybridSdfBrickPool.h"
 #include <vector>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfGeneratedBrick {
  std::vector<float> samples;
  float scale{},error{};

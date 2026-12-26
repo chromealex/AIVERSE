@@ -37,7 +37,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "aiverse-input skill update pending with the CTest stage.",
+      "note": "nemi-input skill update pending with the CTest stage.",
       "evidence": []
     },
     "mcp": {
@@ -117,7 +117,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input"
+      "nemi-input"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 struct SceneVolumetricParticleSource {
     std::string identity, effect;
@@ -213,4 +213,4 @@ private:
     bool appearanceFrameReady_=true;
     std::string error_;
 };
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

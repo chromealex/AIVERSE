@@ -17,10 +17,10 @@ def main():
     p.add_argument('--repeats', type=int, default=2)
     p.add_argument('--objects', type=int, default=512)
     a = p.parse_args()
-    env = dict(os.environ, AIVERSE_ADAPTIVE='off')
+    env = dict(os.environ, NEMI_ADAPTIVE='off')
     env.pop('MTL_DEBUG_LAYER', None)
     rows = []
-    with tempfile.TemporaryDirectory(prefix='aiverse-cloth-gpu-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='nemi-cloth-gpu-') as tmp:
         report = Path(tmp) / 'report.json'
         for scenario, share, groups, lod in [('independent', 0, a.objects, 0), ('shared16', 1, 16, 0), ('far16', 1, 16, 1)]:
             for repeat in range(a.repeats):

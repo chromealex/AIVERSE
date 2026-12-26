@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 #include "GameClient.h"
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "ClientFx.h"
 #include "engine/livepatch/NativeParity.h"
 #include "engine/livepatch/UiPatch.h"
@@ -25,20 +25,20 @@
 #include "engine/view/game/GameView.h"
 #include "engine/view/game/GameTerrainDetail.h"
 #include "engine/platform/ContentReader.h"
-#if AIVERSE_NATIVE_HOT_RELOAD
+#if NEMI_NATIVE_HOT_RELOAD
 #include "engine/game/NativeHotReload.h"
 #endif
 #endif
 
-using namespace aiverse;
+using namespace nemi;
 using platform::Event;
 using platform::EventType;
 using platform::Key;
 using i18n::Args;
 
-namespace aiverse::client {
+namespace nemi::client {
 
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 
 void GameClient::captureMarkupContext(const render::Camera& camera,std::uint64_t serial,
                                       float width,float height) {
@@ -87,7 +87,7 @@ std::optional<std::string> GameClient::livePatchRelaunchBundle(const livepatch::
     // Preview parity trace from this snapshot: the data equivalent runs N ticks on the authoritative simulation,
     // then the snapshot is restored (the recorded reload is dropped, so the preview is never persisted).
     int ticks=60;
-    if(const char* t=std::getenv("AIVERSE_LIVEPATCH_PARITY_TICKS");t&&*t)
+    if(const char* t=std::getenv("NEMI_LIVEPATCH_PARITY_TICKS");t&&*t)
         ticks=std::clamp(std::atoi(t),1,int(livepatch::kParityMaxTicks));
     std::string previewWhy;
     const std::string body(payload.begin(),payload.end());
@@ -140,7 +140,7 @@ void GameClient::livePatchRelaunchStep() {
     if(!livePatchRelaunchChecked_) {
         if(screen_!=Screen::Menu||mapLoading_||sim_||maps_.empty()||netMatch_||remote_)return;
         livePatchRelaunchChecked_=true;
-        const char* env=std::getenv("AIVERSE_LIVEPATCH_RELAUNCH");
+        const char* env=std::getenv("NEMI_LIVEPATCH_RELAUNCH");
         livePatchRelaunchPath_=env&&*env?std::string(env):platform::userDataDir()+"/livepatch/relaunch.lprl";
         std::error_code ec;
         const auto size=std::filesystem::file_size(livePatchRelaunchPath_,ec);
@@ -253,9 +253,9 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
                     game::copyRulesTuning(owner->module().as<GameCore>().rules(),rules_);
             },
             [this,owner](const std::string& target){
-#if AIVERSE_NATIVE_HOT_RELOAD
+#if NEMI_NATIVE_HOT_RELOAD
                 // Stage 35: offer the module libraries the developer's build placed in the host-chosen folder
-                // (AIVERSE_LIVEPATCH_MODULES, default livepatch-modules under the working folder). Packets name a hash only.
+                // (NEMI_LIVEPATCH_MODULES, default livepatch-modules under the working folder). Packets name a hash only.
                 if(target.rfind("code:",0)!=0||sim_.get()!=owner)return;
                 // Web dynamic flavour: MARKUP staged the side module fetched from the bridge by hash into the same folder.
                 std::string why;
@@ -342,7 +342,7 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
             [this](livepatch::MaterialAddress a,const livepatch::ShaderCandidate& candidate){
                 return prepareLivePatchShader(a,candidate);
             });
-#if !defined(AIVERSE_CLIENT_NO_FX)
+#if !defined(NEMI_CLIENT_NO_FX)
     if(kind==livepatch::Kind::Effect)
         return std::make_unique<livepatch::EitherAdapter>(
             std::make_unique<livepatch::EntityEffectsAdapter>([this](const livepatch::EntityEffectsCandidate& candidate){
@@ -457,7 +457,7 @@ std::unique_ptr<livepatch::Adapter> GameClient::makeLivePatchMaterialAdapter(liv
 }
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEffect(
         uint64_t id,const livepatch::EffectCandidate& candidate,livepatch::EffectOwner kind) {
-#if defined(AIVERSE_CLIENT_NO_FX)
+#if defined(NEMI_CLIENT_NO_FX)
     (void)id;(void)candidate;(void)kind;return {};
 #else
     using namespace livepatch;
@@ -503,7 +503,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEffect(
 
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEmission(
         uint64_t publication,const livepatch::EmissionCandidate& candidate){
-#if defined(AIVERSE_CLIENT_NO_FX)
+#if defined(NEMI_CLIENT_NO_FX)
     (void)publication;(void)candidate;return {};
 #else
     using namespace livepatch;
@@ -535,7 +535,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEmission(
 
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchSpawn(
         uint64_t publication,const livepatch::SpawnCandidate& candidate){
-#if defined(AIVERSE_CLIENT_NO_FX)
+#if defined(NEMI_CLIENT_NO_FX)
     (void)publication;(void)candidate;return {};
 #else
     using namespace livepatch;
@@ -567,7 +567,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchSpawn(
 
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchProgram(
         uint64_t publication,const livepatch::ProgramCandidate& candidate){
-#if defined(AIVERSE_CLIENT_NO_FX)
+#if defined(NEMI_CLIENT_NO_FX)
     (void)publication;(void)candidate;return {};
 #else
     using namespace livepatch;
@@ -601,7 +601,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchProgram(
 
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchGraphEffect(
         uint64_t publication,const livepatch::GraphEffectCandidate& candidate){
-#if defined(AIVERSE_CLIENT_NO_FX)
+#if defined(NEMI_CLIENT_NO_FX)
     (void)publication;(void)candidate;return {};
 #else
     using namespace livepatch;
@@ -635,7 +635,7 @@ std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchGraphEffec
 // the simulation, its hash and every saved value stay as they were; rollback restores the previous layer.
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchEntityEffects(
         const livepatch::EntityEffectsCandidate& candidate){
-#if defined(AIVERSE_CLIENT_NO_FX)
+#if defined(NEMI_CLIENT_NO_FX)
     (void)candidate;return {};
 #else
     using namespace livepatch;
@@ -770,7 +770,7 @@ bool GameClient::reopenPausedWithRules(const Json& rules,const MatchFile& paused
     rules_=loadRules(rulesJson_);
     localizeRules(rules_,loc_);
     view_->init(*dev_,rules_);
-#if !defined(AIVERSE_CLIENT_NO_FX)
+#if !defined(NEMI_CLIENT_NO_FX)
     fx_->init(*dev_,rules_);
 #endif
     livePatchRelaunchRestoring_=true;
@@ -1261,7 +1261,7 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
                 " "+payload.dump(-1)+"\n";
             ++count;
         }
-#if !defined(AIVERSE_CLIENT_NO_FX)
+#if !defined(NEMI_CLIENT_NO_FX)
     const auto effects=fx_->particles().liveAppearanceTargets();
     const auto gpuEffects=fx_->gpuLiveAppearanceTargets();
     const auto volumeEffects=fx_->volumeLiveAppearanceTargets();
@@ -1409,17 +1409,17 @@ std::string GameClient::livePatchMaterialContext(const markup::Annotation& a,con
 }
 #endif
 
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)   // declared with the other MARKUP hooks (GameClient.h)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)   // declared with the other MARKUP hooks (GameClient.h)
 std::string GameClient::livePatchLogicContext() const {
     if(!sim_)return {};
     auto* core=sim_->module().getIf<game::GameCore>();
     if(!core)return {};
     const auto ids=core->native().ids();
-#if AIVERSE_NATIVE_HOT_RELOAD && defined(__EMSCRIPTEN__)
+#if NEMI_NATIVE_HOT_RELOAD && defined(__EMSCRIPTEN__)
     std::string out="This web Debug build loads code (WebAssembly side modules): code:ID is available. Build the module "
-                    "with the same emsdk (target aiverse_native_ID_hot -> livepatch-modules/ID.wasm), upload it with "
+                    "with the same emsdk (target nemi_native_ID_hot -> livepatch-modules/ID.wasm), upload it with "
                     "livepatch_upload_module, then propose Logic code:ID {\"code\":\"<sha256>\"}.";
-#elif AIVERSE_NATIVE_HOT_RELOAD
+#elif NEMI_NATIVE_HOT_RELOAD
     std::string out="This build loads code (desktop Debug hot reload): code:ID is available.";
 #else
     std::string out="This build cannot load code: logic edits use rules, native:ID or lua:ID.";
@@ -1457,4 +1457,4 @@ std::string GameClient::livePatchLogicContext() const {
 }
 #endif
 
-} // namespace aiverse::client
+} // namespace nemi::client

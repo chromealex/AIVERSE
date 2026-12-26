@@ -1,7 +1,7 @@
 // Compiler-only reproducer for the portable compactor, independent of
 // the large production shader macros and all graphics headers.
 #include "engine/render/WebShaderSource.h"
-using namespace aiverse::render::web_shader;
+using namespace nemi::render::web_shader;
 constexpr char kPlain[]="x/*separator*/y // remove\r\nz";
 constexpr auto kPlainOut=compact<compactSize(kPlain)>(kPlain);
 static_assert(std::string_view(kPlainOut.data())=="x y \r\nz");

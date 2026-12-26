@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 [[noreturn]] void fail(const std::string& s){throw std::runtime_error("animation rig: "+s);}
 float num(const Json& j,float fallback){if(j.isNull())return fallback;double n=j.toDouble();if(!j.isNumber()||!std::isfinite(n)||std::abs(n)>1000000)fail("invalid number");return float(n);}

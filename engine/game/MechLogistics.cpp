@@ -6,7 +6,7 @@
 #include "GateLock.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -207,4 +207,4 @@ void GameCore::hashLogistics(Simulation& sim, Hasher& h) {
         if (M.beltRes[c] >= 0) { h.u32(uint32_t(c)); h.i32(M.beltRes[c]); h.fx(M.beltAmt[c]); h.fx(M.beltProg[c]); }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

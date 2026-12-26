@@ -30,9 +30,9 @@ test('installed plugin windows register titles and open in the center dock', () 
 });
 
 test('locale protocol messages and catalog texts', () => {
-  assert.deepEqual(localeMessage('ru'), { type: 'aiverse:locale', locale: 'ru' });
-  assert.ok(isLocaleRequest({ type: 'aiverse:get-locale' }));
-  assert.ok(!isLocaleRequest('aiverse:get-locale') && !isLocaleRequest(null) && !isLocaleRequest({ type: 'other' }));
+  assert.deepEqual(localeMessage('ru'), { type: 'nemi:locale', locale: 'ru' });
+  assert.ok(isLocaleRequest({ type: 'nemi:get-locale' }));
+  assert.ok(!isLocaleRequest('nemi:get-locale') && !isLocaleRequest(null) && !isLocaleRequest({ type: 'other' }));
   assert.equal(pickText({ en: 'Hello', ru: 'Привет' }, 'ru'), 'Привет');
   assert.equal(pickText({ en: 'Hello' }, 'ru'), 'Hello');
   assert.equal(pickText(undefined, 'en', '—'), '—');

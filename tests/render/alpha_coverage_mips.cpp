@@ -2,7 +2,7 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 static void check(bool value,const char* message) {if(!value)throw std::runtime_error(message);}
 int main() {try {
     std::vector<uint8_t> source(32*32*4);

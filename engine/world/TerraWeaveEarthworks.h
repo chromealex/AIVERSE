@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct EarthVertex {
     int64_t x=0,z=0; // integer grid index, NOT world centimetres
@@ -307,4 +307,4 @@ private:
     std::map<EarthVertex,int32_t> heights_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

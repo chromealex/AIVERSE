@@ -1,6 +1,6 @@
 #include "engine/gfx/GpuPresentationWorkBudget.h"
 #include <cstdlib>
-using B=aiverse::gfx::GpuPresentationWorkBudget;
+using B=nemi::gfx::GpuPresentationWorkBudget;
 static void check(bool v){if(!v)std::abort();}
 int main(){
     using R=B::Result;

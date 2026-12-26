@@ -8,9 +8,9 @@
 #include "engine/world/NereidWaterManifest.h"
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
-using namespace aiverse::fluid;
+using namespace nemi::fluid;
 
 Json okJson() { Json r = Json::object(); r.set("ok", Json::fromBool(true)); return r; }
 
@@ -377,4 +377,4 @@ void registerLiquaOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

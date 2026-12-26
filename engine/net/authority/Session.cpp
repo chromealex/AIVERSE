@@ -8,7 +8,7 @@
 #include <utility>
 #include <charconv>
 
-namespace aiverse::net::authority {
+namespace nemi::net::authority {
 bool parseWorldId(const std::string& text,std::array<uint8_t,16>& out){
     if(text.size()!=32)return false;
     std::array<uint8_t,16> staged{};

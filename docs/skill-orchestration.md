@@ -20,28 +20,28 @@ python3 tools/skills/catalog.py plan --skills meta-economy,meta-social --side cl
 Все десять механик регистрируются через **существующий**
 `tools/skills/catalog.py` в едином `skills/catalog.json`.
 Отдельного ручного индекса нет. Общий скилл
-`aiverse-world-processes` используется для композиции нескольких
+`nemi-world-processes` используется для композиции нескольких
 механик, специализированный — для работы с одной системой.
 
 | Система | ID скилла | Назначение |
 |---|---|---|
-| ECHO | `aiverse-echo` | Зоны, порталы и игровая слышимость |
-| FRACTURE | `aiverse-fracture` | Опоры, связи, обрушения |
-| AETHER | `aiverse-aether` | Газ, дым, кислород, вентиляция |
-| MORPH | `aiverse-morph` | Деформации, пружины, импульсы |
-| CROWD | `aiverse-crowd` | Толпы, слоты, NavMesh |
-| IMPRINT | `aiverse-imprint` | Следы, запах, перенос и затухание |
-| CIRCUIT | `aiverse-circuit` | Электросети и устройства |
-| GRANULAR | `aiverse-granular` | Сыпучий материал, сетки, TerraWeave |
-| EVOLVE | `aiverse-evolve` | Экологические регионы, PHYSIS |
-| SOCIETY | `aiverse-society` | Знания, слухи и события NPC |
+| ECHO | `nemi-echo` | Зоны, порталы и игровая слышимость |
+| FRACTURE | `nemi-fracture` | Опоры, связи, обрушения |
+| AETHER | `nemi-aether` | Газ, дым, кислород, вентиляция |
+| MORPH | `nemi-morph` | Деформации, пружины, импульсы |
+| CROWD | `nemi-crowd` | Толпы, слоты, NavMesh |
+| IMPRINT | `nemi-imprint` | Следы, запах, перенос и затухание |
+| CIRCUIT | `nemi-circuit` | Электросети и устройства |
+| GRANULAR | `nemi-granular` | Сыпучий материал, сетки, TerraWeave |
+| EVOLVE | `nemi-evolve` | Экологические регионы, PHYSIS |
+| SOCIETY | `nemi-society` | Знания, слухи и события NPC |
 
 Примеры маршрутизации:
 
 ```sh
 python3 tools/skills/catalog.py search "деформации пружина"
 python3 tools/skills/catalog.py search "npc rumors trust"
-python3 tools/skills/catalog.py plan --skills aiverse-circuit,aiverse-evolve --side both
+python3 tools/skills/catalog.py plan --skills nemi-circuit,nemi-evolve --side both
 python3 tools/skills/catalog.py check
 ```
 
@@ -63,7 +63,7 @@ TerraWeave, Renderer3D), не автоматически весь движок.
 
 ```cmake
 add_subdirectory(path/to/engine/meta meta)
-aiverse_add_meta_server(game_meta MODULES economy social)
+nemi_add_meta_server(game_meta MODULES economy social)
 add_executable(server main.cpp)
 target_link_libraries(server PRIVATE game_meta)
 ```
@@ -71,25 +71,25 @@ target_link_libraries(server PRIVATE game_meta)
 ```cpp
 #include "game_meta.h"
 // config содержит только выбранные подсистемы; Commit атомарно сохраняет весь агрегат.
-aiverse::meta::Service service(aiverse::meta::kits::game_meta(), config, state, commit, draw);
+nemi::meta::Service service(nemi::meta::kits::game_meta(), config, state, commit, draw);
 ```
 
-Каждая политика имеет отдельный статический архив `AIVERSE::meta_<policy>`.
+Каждая политика имеет отдельный статический архив `NEMI::meta_<policy>`.
 Фабрика явно регистрирует выбранные политики и их зависимости. Никаких глобальных
 авторегистраторов нет. Невыбранные архивы не компилируются и не передаются линкеру.
 Общие JSON/схемы, кошелёк и транзакционный core — необходимые зависимости сервера.
 Валидаторы схем могут знать все форматы; это не подключает реализации политик.
 Конфигурация невыбранной политики отклоняется при создании Service.
 
-`AIVERSE::meta_server` предоставляет core без полного набора обработчиков.
+`NEMI::meta_server` предоставляет core без полного набора обработчиков.
 Для ручной композиции можно передать `Modules`, заполнив его через `modules::<policy>`
 и связав соответствующие архивы. Рекомендуется фабрика: она разрешает зависимости.
-`aiverse::meta` и старый конструктор Service сохраняют полное поведение для совместимости;
+`nemi::meta` и старый конструктор Service сохраняют полное поведение для совместимости;
 они намеренно подключают все политики и не используются в минимальных проектах.
 
 ## Клиент и данные БД
 
-Клиент подключает только `AIVERSE::meta_client`: протокол, транспорт, сохраняемая очередь
+Клиент подключает только `NEMI::meta_client`: протокол, транспорт, сохраняемая очередь
 операций и повтор запросов. Серверные правила, доверенная выдача наград, SQL, сессии и
 приватные JSON остаются на сервере. JS-экраны — отдельная выбираемая библиотека ресурсов
 `examples/meta/ui`. SQL-скилл — инструкция для хоста, а не фиктивная C++-библиотека.
@@ -107,15 +107,15 @@ python3 tools/meta/kits.py apply --features economy,social,database --side serve
 ## Native-модули и gameplay
 
 ```cmake
-aiverse_native_use_libraries(aiverse_native_GAME card-runtime turn-scheduler)
-aiverse_native_use_meta(aiverse_native_GAME CLIENT)
+nemi_native_use_libraries(nemi_native_GAME card-runtime turn-scheduler)
+nemi_native_use_meta(nemi_native_GAME CLIENT)
 # Серверный native host вместо CLIENT использует ранее созданный game_meta.
 ```
 
-Каждый C++ gameplay-скилл имеет свой `AIVERSE::lib_<id_with_underscores>` INTERFACE-target.
+Каждый C++ gameplay-скилл имеет свой `NEMI::lib_<id_with_underscores>` INTERFACE-target.
 Он подключает заголовки и явные зависимости, не общий пакет всех backend-реализаций.
 Header-only алгоритмы не создают объектов без использования. Существующие RTS API
-требуют хозяина `aiverse_game`; эта базовая часть движка не становится опциональной
+требуют хозяина `nemi_game`; эта базовая часть движка не становится опциональной
 только из-за выбора скилла. Справочные скиллы и генераторы имеют `runtime: none`.
 
 Проверки: `tools/skills/catalog.py check`, `tests/skills/catalog_test.py`,

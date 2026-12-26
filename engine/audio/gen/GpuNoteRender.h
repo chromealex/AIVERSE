@@ -13,7 +13,7 @@
 #include <array>
 #include <vector>
 
-namespace aiverse::audio::gen {
+namespace nemi::audio::gen {
 
 struct alignas(16) GpuNote {
     std::array<uint32_t, 4> a{};   // start, gate, instrument, seed
@@ -168,4 +168,4 @@ public:
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
 };
 
-} // namespace aiverse::audio::gen
+} // namespace nemi::audio::gen

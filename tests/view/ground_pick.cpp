@@ -4,8 +4,8 @@
 #include <cstdio>
 #include "engine/view/game/GroundPick.h"
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 constexpr float w = 1280, h = 720;

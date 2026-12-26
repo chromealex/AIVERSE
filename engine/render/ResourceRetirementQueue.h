@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 template<class Resource>
 class ResourceRetirementQueue final {
@@ -28,4 +28,4 @@ private:
     std::vector<Resource> pending_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

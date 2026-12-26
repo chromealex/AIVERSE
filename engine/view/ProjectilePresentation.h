@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::view {
+namespace nemi::view {
 // Host adapters supply an explicit segment transition. Simulation owns collision,
 // segment identity and origin; this object owns only visual convergence.
 using FlightOrigin = projectile::FlightOrigin;
@@ -62,4 +62,4 @@ private:
     float elapsed_ = 0;
     bool initialized_ = false;
 };
-} // namespace aiverse::view
+} // namespace nemi::view

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Runs a bot match on every sample game and writes "<game> <seed> <checksum> <winner>" lines.
-# Usage: headless-checksums.sh <aiverse_headless binary (or "wine path.exe")> <out file>
+# Usage: headless-checksums.sh <nemi_headless binary (or "wine path.exe")> <out file>
 # The CI "determinism" job compares these files across platforms: they must be byte-identical.
 set -euo pipefail
 bin="$1"; out="$2"; : > "$out"
 # the sample games are the official template packages of the catalog (tools/pkg/fetch_templates.py)
-tpl=${AIVERSE_TEMPLATES_DIR:-$(python3 tools/pkg/fetch_templates.py)}
+tpl=${NEMI_TEMPLATES_DIR:-$(python3 tools/pkg/fetch_templates.py)}
 for dir in "$tpl"/*/; do
   game=$(basename "$dir")
   [ -f "$dir/game.json" ] || continue

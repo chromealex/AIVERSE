@@ -3,7 +3,7 @@
 #include "CityNet.h"
 #include "engine/meta/Service.h"
 
-namespace aiverse::net::city {
+namespace nemi::net::city {
 class MetaAccounts final : public AccountStore {
 public:
     // The service must have been built with meta::modules::world. `clock`: trusted unix seconds.

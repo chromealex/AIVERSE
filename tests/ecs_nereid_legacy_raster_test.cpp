@@ -5,9 +5,9 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-namespace nw=aiverse::lib::nereid;
-namespace oldwater=aiverse::game::water;
+using namespace nemi;
+namespace nw=nemi::lib::nereid;
+namespace oldwater=nemi::game::water;
 static void check(bool ok,const char* why) {
     if(!ok)throw std::runtime_error(why);
 }

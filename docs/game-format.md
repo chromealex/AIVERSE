@@ -30,8 +30,8 @@ is optional — the blocks present on a type decide what it can do.
 
 `"module"`: the game module — `"rts"`, `"fps"`, `"voxel"`, or `"scene"`. A `"scene"` project has no game
 module: it needs only `game.json` (`name`, `id`, `version`, `build`, `"module": "scene"`, optional
-`"background": "#rrggbb"`). `aiversebuild` packages it with the minimal scene client
-(`apps/client/SceneMain.cpp`, CMake `AIVERSE_SCENE_CLIENT`): window or canvas, content pack and an empty
+`"background": "#rrggbb"`). `nemibuild` packages it with the minimal scene client
+(`apps/client/SceneMain.cpp`, CMake `NEMI_SCENE_CLIENT`): window or canvas, content pack and an empty
 scene cleared to the background colour — no simulation, renderer, UI, scripting or audio, and no
 `engine/assets` in the pack. Web Release with the default `-Oz` + LTO, 2026-11-21: about 150 KB to
 download (brotli: `index.wasm` 108 KB, `index.js` 40 KB). Projects without `"module"` remain RTS projects.
@@ -41,11 +41,11 @@ splash" below (the old single `"icon"` still works as the master icon).
 
 Optional `"graphics"`: the RHI backend on Windows, Linux and Android — `"gl"` (default) or `"vulkan"`,
 or per platform `{"windows": "vulkan", "android": "gl"}`. Vulkan falls back to GL when the machine has no
-driver; `--gfx` and `AIVERSE_GFX` override it (docs/vulkan.md). macOS / iOS use Metal, the web WebGL2.
+driver; `--gfx` and `NEMI_GFX` override it (docs/vulkan.md). macOS / iOS use Metal, the web WebGL2.
 
 Optional `"gpu"`: which GPU the game asks for on computers with two, such as laptops: `"high-performance"` (default),
 `"low-power"` or `"system"`, or per platform `{"macos": "low-power"}` (`windows`, `linux`, `macos`, `web`). `--gpu` and
-`AIVERSE_GPU` override it. See docs/gpu-choice.md.
+`NEMI_GPU` override it. See docs/gpu-choice.md.
 
 Optional `"window"` block: how the game window opens on desktops (macOS, Windows, Linux; phones and
 tablets are always fullscreen, the web build fills the page). Editor: **Сборка → Окно игры** (window «Сборка»).
@@ -65,14 +65,14 @@ tablets are always fullscreen, the web build fills the page). Editor: **Сбор
 | `allowFullscreen` | F11 (Windows, Linux), Alt+Enter (Windows) and the green button (macOS) switch fullscreen (true) |
 | `macos`, `windows`, `linux` | objects with any of the keys above that override them on that platform |
 
-Runs with `AIVERSE_EXIT_AFTER_FRAMES` (screenshots, CI) and `--size WxH` stay windowed at the asked size.
-`AIVERSE_NO_FOCUS=1` (macOS, Windows, Linux) opens the window without taking keyboard focus from the person at the
+Runs with `NEMI_EXIT_AFTER_FRAMES` (screenshots, CI) and `--size WxH` stay windowed at the asked size.
+`NEMI_NO_FOCUS=1` (macOS, Windows, Linux) opens the window without taking keyboard focus from the person at the
 computer: the window is visible, but the app never activates itself (macOS: no Dock icon, `orderFrontRegardless`;
 Windows: `SW_SHOWNOACTIVATE`; Linux: `_NET_WM_USER_TIME` 0) and window modes are not applied; a click on the window
-activates it as usual. Agent and test runs use it by default (ctest, `run-tests.sh`, Studio started by `aiversemcp`;
+activates it as usual. Agent and test runs use it by default (ctest, `run-tests.sh`, Studio started by `nemimcp`;
 Studio `--no-focus`; any run from an agent or CI shell, detected by `CLAUDECODE`, `CODEX_SANDBOX`, `CI`, `GITHUB_ACTIONS`
-or `AIVERSE_AGENT`, unless `AIVERSE_NO_FOCUS=0`; macOS `open` does not pass the environment, start the bundle's
-executable or use `open -g --env AIVERSE_NO_FOCUS=1`). `AIVERSE_BACKGROUND=1` is stricter: the window never activates, not even on a click, and on macOS
+or `NEMI_AGENT`, unless `NEMI_NO_FOCUS=0`; macOS `open` does not pass the environment, start the bundle's
+executable or use `open -g --env NEMI_NO_FOCUS=1`). `NEMI_BACKGROUND=1` is stricter: the window never activates, not even on a click, and on macOS
 it is placed off every screen without a Dock icon (it still renders and captures); it gets no input.
 Code: `engine/platform/WindowSettings.h` (parser, checks), `engine/platform/WindowPresence.h` (focus modes),
 `AppConfig` window fields, `AppCallbacks::configure`.
@@ -121,7 +121,7 @@ keys `owner`, `type`, `kind`, `category`, `origin`, `region`, `parent`, `tag`, `
 editor reads it. Details: docs/editor-world-tree.md § Game hooks.
 
 Optional `"voice": true` or `"voice": {"enabled": true, "microphoneReason": "..."}`: the game uses multiplayer voice chat
-(docs/voice-chat.md). aiversebuild then adds the microphone permission: `NSMicrophoneUsageDescription` (the reason text,
+(docs/voice-chat.md). nemibuild then adds the microphone permission: `NSMicrophoneUsageDescription` (the reason text,
 default "Talk to other players with voice chat.") on iOS and macOS, `RECORD_AUDIO` + `MODIFY_AUDIO_SETTINGS` on Android
 (asked at run time through `engine/platform/Microphone.h`). The web build needs no key: the browser asks on the first
 capture (HTTPS only). Without the key no permission is requested and the microphone never opens.
@@ -237,7 +237,7 @@ document either way: same results, same checksums, old single-file games load un
   types between files in another order is a different game for replays and network matches.
 - A key or an array entry `"id"` defined in two files is an error naming both (`rules/b.json: 'types.knight' is
   already defined in rules/a.json`); so are an include cycle, a missing file and a path outside the game folder.
-- Everything reads the assembled rules: client, network host, headless, replays, `aiversebuild`, the editor.
+- Everything reads the assembled rules: client, network host, headless, replays, `nemibuild`, the editor.
   Network and replay data hashes cover every included file. Packs ship the included files like any other data.
 - The editor and MCP edit the rules as one document (`rules_get` / `rules_set` / `rules_merge`); saving writes each
   entry back into the file it came from and leaves unchanged files untouched. A new entry goes into the file that
@@ -335,7 +335,7 @@ any tag in `deficitDisables`).
   with a region per 16x16 HPA* cluster (at any map size) - navmesh rectangles in open clusters, grid A* in maze clusters (more than
   `movement.hybrid.mazeRatio` rectangles per cell, default 0.15: `"hybrid": {"mazeRatio": 0.15}`). Routes follow
   the cluster graph, legs use their cluster's solver, the result is string-pulled; flow fields use the same cluster graph.
-  For big or mixed maps (cities, caves, mazes next to open land); measure a map with `aiverse_headless --bench-nav N`
+  For big or mixed maps (cities, caves, mazes next to open land); measure a map with `nemi_headless --bench-nav N`
   (docs/nav.md "Mesh, grid or composite on game maps").
 - `movement.pathRequests: "async"` (rules, default `"sync"`): unit path searches (orders and re-paths) go through the
   NAV path request scheduler (`PathRequestQueue`, docs/nav.md) instead of running when asked. A unit that asked waits
@@ -346,7 +346,7 @@ any tag in `deficitDisables`).
   ticks later under load, so it is opt-in.
 - `movement.avoidanceTiming: "pipelined"` (rules, default `"sync"`): the ORCA velocities solved from a tick's state
   are applied on the next tick (kept on the unit as `Mobile::plan`, save version 17), so the solve can run between
-  ticks as an asynchronous GPU twin on the window's device (`AIVERSE_ASYNC_COMPUTE=1`; the way twins can run in the
+  ticks as an asynchronous GPU twin on the window's device (`NEMI_ASYNC_COMPUTE=1`; the way twins can run in the
   web game on WebGPU, where blocking GPU reads do not exist; docs/webgpu.md W6d). A batch whose result has not come back by the next
   tick is solved on the CPU; both give the same velocities, so checksums, saves and replays do not depend on the GPU.
   Units react to neighbours one tick later than with `"sync"`, so it is opt-in.
@@ -529,7 +529,7 @@ the voxel world run in the same match: one simulation, one checksum, one save, r
 - Not supported: planets (map `world.bodies`), and actor together with voxel systems.
 - Studio edits such a map as a character map.
 - Both clients draw both sides of a match with characters (not voxel worlds). `module` in game.json names the default
-  one: `actor` is the view from the character, `game` the view from above. `AiverseGame --module actor|game` picks the
+  one: `actor` is the view from the character, `game` the view from above. `NemiGame --module actor|game` picks the
   other one for a run. Each client controls its own side: the first one a character, the second one units and buildings.
   Over a server the second one needs rules `actor.commanders` ([fps.md](fps.md), "Commanders").
 - The view from the character draws terrain, tiles, units, buildings and shots by the same `types.*.view` data as the
@@ -812,10 +812,10 @@ generated sound or playlist live (LivePatch targets `sound-gen:<name>` and `musi
 
 ### Compression at build time
 
-`aiversebuild` re-encodes the referenced sound and music files for each target before packing; the
+`nemibuild` re-encodes the referenced sound and music files for each target before packing; the
 project folder is never changed. Profiles: `desktop` (macOS, Windows, Linux), `mobile` (iOS,
 Android), `web`. `--audio mobile` forces a profile, `--audio off` ships the files as they are;
-`aiverse_audiopack --project <game> --profile mobile` shows what a profile would do.
+`nemi_audiopack --project <game> --profile mobile` shows what a profile would do.
 
 ```json
 "build": {
@@ -1090,7 +1090,7 @@ the texture is mapped in world space every `textureScale` units and mixed by `te
 | `roads` | road cells (map `+`, `roadNetwork` building) as road surfaces with edges, joins, crossings, rounded corners and dead ends; cobbles on high quality | `color`, `edge`, `width` 0.2..1, `alpha`, `cobbles`, `texture*` |
 
 What the viewer sees follows fog of war: territory, rooms, rock and roads are updated only where the cell is visible
-(remembered elsewhere). Weak GPUs (`MaterialQuality::Low`; testing: `AIVERSE_GROUNDFX=low`) get no border pulse, no
+(remembered elsewhere). Weak GPUs (`MaterialQuality::Low`; testing: `NEMI_GROUNDFX=low`) get no border pulse, no
 vein/gem geometry (a tint instead), no rock bevels, no road edges, cobbles or lane tracks. 2D tile maps are not
 overlaid.
 
@@ -1706,7 +1706,7 @@ Types can be assembled from a chassis and parts (Master of Orion, Galactic Civil
 
 ## Field battles, big armies, logistics
 
-Tested in `tests/tests_mech.inc` (`mech_battle`, `mech_flow_fields`, `mech_logistics`; `AIVERSE_BENCH_ARMY=1500` runs a
+Tested in `tests/tests_mech.inc` (`mech_battle`, `mech_flow_fields`, `mech_logistics`; `NEMI_BENCH_ARMY=1500` runs a
 3000-unit benchmark).
 
 ### Morale, rout, fatigue, charge (Total War, Close Combat)
@@ -1904,7 +1904,7 @@ commands (replays continue), the entity allocator, every component pool in dense
 `GameState` (per-cell layers run-length encoded). Not saved: rules, triggers, the planet surface (from setup) and derived
 caches (clearance, HPA*, rebuilt on demand). The computer players keep their own memory, so bots resume from the loaded
 state with fresh plans. Module side: `GameCore::serializeState` (`engine/game/Save.cpp`); a component type missing from
-its list makes saving fail. `aiverse_headless --save F --save-at S` / `--load F`; MCP `match_run` with `saveCheck` (seconds).
+its list makes saving fail. `nemi_headless --save F --save-at S` / `--load F`; MCP `match_run` with `saveCheck` (seconds).
 A skirmish match at 90 s is ~150 KB. Since save version 9 the frozen match outcome (`MatchOutcome`) is saved too: a
 state from before the end, loaded into a simulation that had already finished, no longer keeps the old result (the
 computer players stopped and `--verify-restore-at` windows across the match end desynced on the serialized pass);
@@ -1998,7 +1998,7 @@ player = triggering slot) — presentation/tools only, not hashed. `rules_lint` 
 `native_status` compares rules.json `nativeModules` with what the running editor binary has compiled in
 (`required`, `compiled`, `missing`) and describes the per-project editor build in `<project>/Builds/.temp/editor-<host>`
 (`editor`, `headless`, `built`, `buildModules`, `upToDate`, `ready`, `why`). `native_build` configures and builds
-`aiverse_studio`, `aiverse_headless` and `aiverse_client` there with `-DAIVERSE_CONTENT_DIR=<project>` (Release), streaming into the build log
+`nemi_studio`, `nemi_headless` and `nemi_client` there with `-DNEMI_CONTENT_DIR=<project>` (Release), streaming into the build log
 (`build_status`); `wait: true` blocks until it ends and returns the binary paths. See docs/native-modules.md.
 
 ## Texture atlases (game.json `atlas`, optional)
@@ -2012,7 +2012,7 @@ are ignored during packaging to preserve their frame coordinates. Other exclusio
 noAtlas, decode failures, a lone image in a group) require manual decisions. Recalculate a stale
 report before applying fixes; the button is disabled while settings differ from the report.
 
-When a game is packaged (`aiversebuild`, `assetpipe pack --atlas <profile>`), small 2D images are
+When a game is packaged (`nemibuild`, `assetpipe pack --atlas <profile>`), small 2D images are
 packed into atlas pages: fewer texture switches/draw calls, trimmed transparent borders, identical
 images stored once, and pages compressed by the pack's zstd. Game code keeps using the original
 paths (`units/orc/grunt/walk_0.png`); the lookup is transparent at runtime. Loose-folder builds
@@ -2020,7 +2020,7 @@ paths (`units/orc/grunt/walk_0.png`); the lookup is transparent at runtime. Loos
 
 ```json
 "atlas": {
-  "enable": true,                                   // false (or aiversebuild --no-atlas): ship images as is
+  "enable": true,                                   // false (or nemibuild --no-atlas): ship images as is
   "maxPage": { "web": 2048, "android": 2048, "default": 4096 },  // or a single number
   "pageSize": "mul4",          // page sides: multiples of 4 (default) or "pow2"
   "padding": 2,                // empty texels between images
@@ -2039,7 +2039,7 @@ paths (`units/orc/grunt/walk_0.png`); the lookup is transparent at runtime. Loos
 }
 ```
 
-Profiles are aiversebuild targets (`macos`, `ios`, `android`, `web`, `windows`, `linux`); built-in
+Profiles are nemibuild targets (`macos`, `ios`, `android`, `web`, `windows`, `linux`); built-in
 page limits: 2048 for `web`/`android`, 4096 otherwise. Targets with equal settings share one pack.
 
 **What goes together.** An image's group key is *usage group* + *kind* (+ opaque/alpha when the
@@ -2118,7 +2118,7 @@ pivots given in original-image pixels stay valid. `.rtex`: 24-byte header (`RTEX
 width, height, flags: 1 alpha, 2 mips, 4 left-delta filtered rows) + RGBA8 rows top to bottom,
 straight alpha. Output is byte-identical for the same input.
 
-**Runtime API** (`engine/atlas/TextureLibrary.h`, link `aiverse_atlas`):
+**Runtime API** (`engine/atlas/TextureLibrary.h`, link `nemi_atlas`):
 
 ```cpp
 atlas::TextureLibrary lib(dev, [](const std::string& p, std::string& o) { return platform::readContentFile(p, o); });
@@ -2144,7 +2144,7 @@ Plain (non-atlased) images come back the same way (own texture, full UVs, no tri
 an original image: `lib.loadImage(path, img)` or `atlas::ImageSource` (the UI uses it, so RmlUi
 `<img src>` and decorators keep working with atlased files).
 
-**Build report.** `aiversebuild` prints atlas statistics and writes `size-report.json` next to
+**Build report.** `nemibuild` prints atlas statistics and writes `size-report.json` next to
 `size-report.txt` (`<out>/<target>/`): `pack` {rawBytes, packBytes, entries, duplicates, top[]} and
 `atlas` {enabled, profile, maxPage, candidates, atlased (frames of framed sheets count one by one), framedSheets, duplicates, pages, occupancyPercent,
 sourceBytes, atlasBytes, storedBytes, bytesSaved, gpuBytesBefore, gpuBytesAfter,
@@ -2154,7 +2154,7 @@ occupancyPercent}, excluded[] {path, reason}}. Preview: `assetpipe atlas --profi
 
 ## Icons and splash (game.json `icons`, `splash`, optional)
 
-Both blocks are read by `aiversebuild` (every size each platform needs, generated on the host without
+Both blocks are read by `nemibuild` (every size each platform needs, generated on the host without
 sips/iconutil — works from Linux), by the client (the splash) and by the editor window
 **Иконки и заставка** (opened from **Сборка**) / MCP `branding_get`, `branding_set`,
 `icons_preview`, `splash_preview`. Paths are relative to the game folder. Code: `tools/branding`
@@ -2185,10 +2185,10 @@ icon body), `margin` (transparent space around the body), `cornerRadius` (fracti
 `circle`. Warnings (build log, `branding_get`): master missing, smaller than 1024, not square, iOS
 image with transparency (it is flattened on `background`).
 
-| Platform | Generated (aiversebuild) |
+| Platform | Generated (nemibuild) |
 |---|---|
 | iOS | `gen/Assets.xcassets/AppIcon.appiconset`: iPhone 40..180, iPad 20..167, App Store 1024 + `Contents.json` (opaque) |
-| macOS | `gen/AppIcon.iconset` (16..512@2x) and `gen/AppIcon.icns` (written by aiversebuild; `iconutil` re-packs it on a Mac) |
+| macOS | `gen/AppIcon.iconset` (16..512@2x) and `gen/AppIcon.icns` (written by nemibuild; `iconutil` re-packs it on a Mac) |
 | Android | `res/mipmap-{mdpi..xxxhdpi}/ic_launcher.png`, `ic_launcher_round.png`, `ic_launcher_foreground.png` (+ `_background`, `_monochrome`), `mipmap-anydpi-v26/ic_launcher(_round).xml`, `values/ic_launcher_background.xml`, `app/src/main/ic_launcher-playstore.png` (512); manifest gets `android:roundIcon` |
 | Windows | `gen/app.ico` (16, 20, 24, 32, 40, 48, 64 BMP + 256 PNG) and `gen/app.rc` (icon resource 1, also the window icon), compiled into the .exe |
 | Web | `favicon.ico` (16/32/48), `favicon-32.png`, `apple-touch-icon.png` (180, opaque), `icons/icon-{192,512}.png`, `icons/maskable-{192,512}.png`, `manifest.webmanifest` (PWA); links injected into `index.html` |
@@ -2249,13 +2249,13 @@ project folder, from the engine's `engine/assets` (`platform::setEngineAssetsDir
   download of every pack chunk (`platform::contentProgress`).
 - **In-engine splash**: drawn through the RHI from the first frame (`engine/splash`, one textured
   quad pipeline, GLSL + MSL; images decoded one per frame and capped at 2048 px), so it runs on
-  any GPU. `AIVERSE_SPLASH=off` loads the old way; with `--map` the splash only covers loading
-  (`AIVERSE_SPLASH=full` plays it all).
+  any GPU. `NEMI_SPLASH=off` loads the old way; with `--map` the splash only covers loading
+  (`NEMI_SPLASH=full` plays it all).
 - **Native launch screen** (shown by the OS before the engine starts; a static image on a colour —
   `native`, else the first logo on `background`): iOS `LaunchScreen.storyboard` + `LaunchImage` /
   `LaunchBackground` in the asset catalog; Android 12+ splash theme (`windowSplashScreenBackground`,
   `windowSplashScreenAnimatedIcon`: the logo, or your animated vector drawable `androidIcon`) and a
-  pre-12 `windowBackground` drawable, activity theme `@style/AiverseLaunchTheme`; web: HTML/CSS splash
+  pre-12 `windowBackground` drawable, activity theme `@style/NemiLaunchTheme`; web: HTML/CSS splash
   in `platform/web/shell.html` with the `.data` download progress until the wasm starts; macOS and
   Windows: the window background colour.
 - Split builds always keep the splash images in the base pack.
@@ -2323,7 +2323,7 @@ colours per cell kind, plateaus with sharp cliff walls, ramps, soft colour trans
 kind. Painted with the editor's **Рельеф** window or `terrain_material`.
 
 **Quality tiers** (pause menu *Ground textures*, `Renderer3D::materialQuality()`, capped by the device default;
-`AIVERSE_TERRAIN=low|medium|high` overrides for testing): Low = vertex colours (weak Mali / Adreno / PowerVR, also every
+`NEMI_TERRAIN=low|medium|high` overrides for testing): Low = vertex colours (weak Mali / Adreno / PowerVR, also every
 game without `layers`), Medium = splat textures + cliff texture, High = + normal maps and triplanar cliffs. Shaders:
 `engine/view/game/GameTerrainShaders.h` (GLSL + MSL, sun + soft shadows + point lights + clouds as the lit shader).
 
@@ -2469,7 +2469,7 @@ bits 0..6 amount or threshold, bit 7 water); no extra sampler. Shadow casters ke
 
 **Performance**: the terrain is cut into 32x32-cell chunks, frustum-culled; the editor rebuilds only chunks whose cells
 changed; during a match nothing is rebuilt: resource fields, creep and (heightfield maps) fog of war are read by the
-shader from small per-cell textures. `AIVERSE_TERRAIN_STATS=1` prints chunks / triangles / frame time. Sample:
+shader from small per-cell textures. `NEMI_TERRAIN_STATS=1` prints chunks / triangles / frame time. Sample:
 `templates/frostcrown` (generated CC0 textures, `tools/terrain/make_textures.py`).
 
 **Editor / MCP** (heightfield maps, `apps/editor/core/TerrainOps.cpp`, window **Рельеф**):
@@ -2513,7 +2513,7 @@ Everything is integer / fixed point and deterministic.
 - **Checksums**: corners and the model are part of the state hash only for heightfield games.
 - **Big maps** (256x256 cells and more): long paths use hierarchical pathfinding (16x16 clusters with border
   entrances, refined with A*), built at match start and rebuilt only around structures that block cells.
-  `aiverse_headless --project DIR --bench-paths N` times path queries; `python3 tools/templates/mapgen.py --big 1024
+  `nemi_headless --project DIR --bench-paths N` times path queries; `python3 tools/templates/mapgen.py --big 1024
   <scratch>/maps/big.json` writes a 1024x1024 test map (keep it out of `templates/`).
 
 MCP: `map_info.heightfield` (`corners`, `min`, `max`, `storage`, `model`), `map_heightfield {"enabled"}` adds a flat
@@ -2657,7 +2657,7 @@ gets per-face `rows`, `corners`, `material`; players get `start: {body, face, x,
   rival, per mille).
 - One body only: `world.bodies[].generate` (terrain + reported start sites, no objects), as before.
 
-`aiverse_headless --project templates/planets --generate rocky --seed N --players 3 [--gen-params '{"layout": "separate"}']`.
+`nemi_headless --project templates/planets --generate rocky --seed N --players 3 [--gen-params '{"layout": "separate"}']`.
 
 All params (any preset): `shape`, `size` [w, h] (16..1024; the map's own size wins unless `params.size` is given), `water`
 (share of corners below sea level), `rivers` (0..1: flow accumulation carved into rivers), `lakes` (pit depth that stays a lake),
@@ -2672,7 +2672,7 @@ count, garrison}], `objects` [{type, near, far, centre, owner, garrison, amount}
 
 Games add presets in rules.json: `"mapgen": {"presets": {"my_valley": {"title": "Долина", "base": "classic", "params": {"water": 0.2}}}}`.
 
-**Tools**: `aiverse_headless --project DIR --generate PRESET [--seed N] [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]
+**Tools**: `nemi_headless --project DIR --generate PRESET [--seed N] [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]
 [--max-seconds 0]` (the open map is the template; `--record` writes `<replay>.map.json` next to the replay so `--replay` regenerates).
 Editor: window **Генерация** (preset, seed, players, symmetry, params; *Сгенерировать* bakes, *При старте матча* writes
 `"seed": "match"`). MCP: `gen_presets`, `map_generate {preset, seed, players, symmetry, params, mode: bake | match | fixed,
@@ -2912,7 +2912,7 @@ standing at its foot, facing the camera's yaw (turned towards the sun when the s
 along it), current animation frame and facing; the shadow then falls on the terrain, 3D models
 and other lit sprites with the sun direction, softness and PCF tiers of the 3D games.
 
-| `AIVERSE_SHADOWS` / shadow tier | sprites with `"shadow": "cast"` |
+| `NEMI_SHADOWS` / shadow tier | sprites with `"shadow": "cast"` |
 |---|---|
 | Off | blobs only (the classic look, no shadow pass) |
 | Low | buildings cast, units keep blobs; sprites don't sample the shadow map |
@@ -3233,7 +3233,7 @@ For actual kill rewards, `event.on: "bounty"` emits a popup per resource credite
 
 Simulation and view scripts expose `critical` on damage events and `bounty` events with `amount`, `resource`, `unit_type` and `victim_owner`.
 
-**Quality tiers** (renderer material quality; `AIVERSE_OVERLAYS=low|medium|high` for testing): game
+**Quality tiers** (renderer material quality; `NEMI_OVERLAYS=low|medium|high` for testing): game
 overlays are capped per overlay (48 / 192 / 1024 elements), per grid / cells shape (600 / 3000 /
 12000 cells) and in live popups (24 / 96 / 256); low halves ring segments. Built-in overlays are
 never capped.

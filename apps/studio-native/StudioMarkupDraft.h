@@ -6,7 +6,7 @@
 #include "engine/data/Json.h"
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioMarkupDraft {
     markup::Annotation annotation;
     markup::Redactions redactions;
@@ -66,4 +66,4 @@ inline StudioMarkupDraft studioMarkupDraft(const StudioMarkupFrame& frame,const 
         throw std::runtime_error("Invalid redaction terms");
     return draft;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -14,7 +14,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "The MinGW toolchain file sets CMAKE_FIND_ROOT_PATH to the MinGW sysroot next to the compiler, so the ONLY find modes no longer fall back to the host /usr/include and /usr/lib. Before, find_package(SQLite3) for aiversemcp found the host Linux SQLite and its -isystem /usr/include broke the MinGW compile.",
+      "note": "The MinGW toolchain file sets CMAKE_FIND_ROOT_PATH to the MinGW sysroot next to the compiler, so the ONLY find modes no longer fall back to the host /usr/include and /usr/lib. Before, find_package(SQLite3) for nemimcp found the host Linux SQLite and its -isystem /usr/include broke the MinGW compile.",
       "evidence": [
         "docs/agent-handoffs/mingw-find-root-path-initial.md"
       ]

@@ -2,8 +2,8 @@
 #include "engine/world/TerraWeaveCavernsVolumePhysicsStage.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::terraweave::caverns;
+using namespace nemi;
+using namespace nemi::terraweave::caverns;
 static void need(bool yes,const char* message) {
     if(!yes)throw std::runtime_error(message);
 }

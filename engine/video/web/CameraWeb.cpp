@@ -12,8 +12,8 @@
 
 #include <cstring>
 
-EM_JS(int, aiverse_reel_camera_open, (int width, int height, int fps, const char* device, int deviceLen), {
-    var R = Module.aiverseReelCameras || (Module.aiverseReelCameras = { next: 1, cams: {} });
+EM_JS(int, nemi_reel_camera_open, (int width, int height, int fps, const char* device, int deviceLen), {
+    var R = Module.nemiReelCameras || (Module.nemiReelCameras = { next: 1, cams: {} });
     var id = R.next++;
     var cam = { video: null, stream: null, frames: 0, taken: -1, lastTime: -1, error: 0, canvas: null, ctx: null };
     R.cams[id] = cam;
@@ -40,8 +40,8 @@ EM_JS(int, aiverse_reel_camera_open, (int width, int height, int fps, const char
 });
 
 // (width << 16) | height of the playing stream, 0 while it starts, -code on error.
-EM_JS(int, aiverse_reel_camera_size, (int id), {
-    var R = Module.aiverseReelCameras, cam = R && R.cams[id];
+EM_JS(int, nemi_reel_camera_size, (int id), {
+    var R = Module.nemiReelCameras, cam = R && R.cams[id];
     if (!cam) return -3;
     if (cam.error) return -cam.error;
     var v = cam.video;
@@ -50,8 +50,8 @@ EM_JS(int, aiverse_reel_camera_size, (int id), {
 });
 
 // Copies the newest picture (RGBA, width*height*4 bytes) to dst; 1 copied, 0 nothing new.
-EM_JS(int, aiverse_reel_camera_grab, (int id, uint8_t* dst, int width, int height), {
-    var R = Module.aiverseReelCameras, cam = R && R.cams[id];
+EM_JS(int, nemi_reel_camera_grab, (int id, uint8_t* dst, int width, int height), {
+    var R = Module.nemiReelCameras, cam = R && R.cams[id];
     if (!cam || !cam.video) return 0;
     var v = cam.video;
     var fresh = ('requestVideoFrameCallback' in v) ? cam.frames !== cam.taken : v.currentTime !== cam.lastTime;
@@ -68,8 +68,8 @@ EM_JS(int, aiverse_reel_camera_grab, (int id, uint8_t* dst, int width, int heigh
     return 1;
 });
 
-EM_JS(void, aiverse_reel_camera_close, (int id), {
-    var R = Module.aiverseReelCameras, cam = R && R.cams[id];
+EM_JS(void, nemi_reel_camera_close, (int id), {
+    var R = Module.nemiReelCameras, cam = R && R.cams[id];
     if (!cam) return;
     if (cam.stream) cam.stream.getTracks().forEach(function (t) { t.stop(); });
     if (cam.video) cam.video.srcObject = null;
@@ -77,9 +77,9 @@ EM_JS(void, aiverse_reel_camera_close, (int id), {
 });
 
 // Device list: starts enumerateDevices and answers from the last result. Returns the count; entry i is written as
-// "deviceId\tlabel\tfacing" into dst (at most cap bytes, 0-terminated) by aiverse_reel_camera_entry.
-EM_JS(int, aiverse_reel_camera_count, (), {
-    var R = Module.aiverseReelCameras || (Module.aiverseReelCameras = { next: 1, cams: {} });
+// "deviceId\tlabel\tfacing" into dst (at most cap bytes, 0-terminated) by nemi_reel_camera_entry.
+EM_JS(int, nemi_reel_camera_count, (), {
+    var R = Module.nemiReelCameras || (Module.nemiReelCameras = { next: 1, cams: {} });
     if (typeof navigator !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices && !R.listing) {
         R.listing = true;
         navigator.mediaDevices.enumerateDevices().then(function (list) {
@@ -89,8 +89,8 @@ EM_JS(int, aiverse_reel_camera_count, (), {
     }
     return R.devices ? R.devices.length : 0;
 });
-EM_JS(int, aiverse_reel_camera_entry, (int i, char* dst, int cap), {
-    var R = Module.aiverseReelCameras, d = R && R.devices && R.devices[i];
+EM_JS(int, nemi_reel_camera_entry, (int i, char* dst, int cap), {
+    var R = Module.nemiReelCameras, d = R && R.devices && R.devices[i];
     if (!d || cap < 1) return 0;
     var facing = "";
     try { var c = d.getCapabilities && d.getCapabilities(); if (c && c.facingMode && c.facingMode.length) facing = c.facingMode[0]; } catch (e) {}
@@ -101,16 +101,16 @@ EM_JS(int, aiverse_reel_camera_entry, (int i, char* dst, int cap), {
     return n;
 });
 
-namespace aiverse::video {
+namespace nemi::video {
 namespace {
 
 class WebCamera final : public CameraStream {
 public:
-    ~WebCamera() override { if (id_) aiverse_reel_camera_close(id_); }
+    ~WebCamera() override { if (id_) nemi_reel_camera_close(id_); }
 
     bool open(std::string_view device, const CameraConfig& cfg, CameraFrameSink& sink) {
         sink_ = &sink;
-        id_ = aiverse_reel_camera_open(cfg.width, cfg.height, cfg.fps, device.data(), int(device.size()));
+        id_ = nemi_reel_camera_open(cfg.width, cfg.height, cfg.fps, device.data(), int(device.size()));
         fps_ = cfg.fps;
         return id_ > 0;
     }
@@ -120,7 +120,7 @@ public:
     int fps() const override { return fps_; }
 
     void poll() override {
-        const int size = aiverse_reel_camera_size(id_);
+        const int size = nemi_reel_camera_size(id_);
         if (size < 0) {
             if (!failed_) sink_->fail(size == -1 ? "camera permission not granted" : size == -2 ? "no camera matches" : "camera unavailable");
             failed_ = true;
@@ -133,7 +133,7 @@ public:
         f.width = w_; f.height = h_;
         f.layout = PixelLayout::Rgba8;
         f.rgba.resize(size_t(w_) * size_t(h_));
-        if (!aiverse_reel_camera_grab(id_, reinterpret_cast<uint8_t*>(f.rgba.data()), w_, h_)) return;
+        if (!nemi_reel_camera_grab(id_, reinterpret_cast<uint8_t*>(f.rgba.data()), w_, h_)) return;
         f.ptsUs = int64_t(emscripten_get_now() * 1000.0);
         sink_->push(std::move(f));
     }
@@ -148,10 +148,10 @@ private:
 
 std::vector<CameraDevice> webCameraList() {
     std::vector<CameraDevice> out;
-    const int n = aiverse_reel_camera_count();
+    const int n = nemi_reel_camera_count();
     char buf[512];
     for (int i = 0; i < n; ++i) {
-        if (aiverse_reel_camera_entry(i, buf, int(sizeof(buf))) <= 0) continue;
+        if (nemi_reel_camera_entry(i, buf, int(sizeof(buf))) <= 0) continue;
         const std::string e(buf);
         const size_t a = e.find('\t'), b = a == std::string::npos ? a : e.find('\t', a + 1);
         if (b == std::string::npos) continue;
@@ -172,4 +172,4 @@ std::unique_ptr<CameraStream> webCameraOpen(std::string_view localId, const Came
     return cam;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

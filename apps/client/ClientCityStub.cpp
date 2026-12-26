@@ -3,12 +3,12 @@
 #include <cstdlib>
 #include <stdexcept>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 std::shared_ptr<RemoteMatch> GameClient::joinCity(Json&, Json&) {
-    if (const char* address = std::getenv("AIVERSE_CITY"); address && *address)
-        throw std::runtime_error("AIVERSE_CITY requires the city-client engine module");
+    if (const char* address = std::getenv("NEMI_CITY"); address && *address)
+        throw std::runtime_error("NEMI_CITY requires the city-client engine module");
     return {};
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

@@ -2,7 +2,7 @@
 #include "engine/render/GeometryClipmapVirtualShaders.h"
 #include "engine/render/MacroAppearanceShaders.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 // Specialize only the planar-to-cell conversion. Pigment, footprint,
 // sediment orientation and filtering continue to use the MACRO kernel.
 inline std::string terrainAppearanceChartKernel(bool metal) {

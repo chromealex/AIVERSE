@@ -1,4 +1,4 @@
-// AIVERSE LENS: thin-lens exposure and depth-of-field maths for physical cameras.
+// Nemi LENS: thin-lens exposure and depth-of-field maths for physical cameras.
 // Pure CPU functions, no GPU, no ECS writes, no game-specific types. World units are
 // treated as metres (focusDistance); lens lengths are millimetres.
 #pragma once
@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct CameraLensValues {
     double focalMm=50, sensorHeightMm=24, fNumber=2.8;
@@ -34,7 +34,7 @@ inline double cameraLensReferenceEV100() {
     return cameraLensEV100(cameraLensValues(CameraLensComponent{}));
 }
 // Exposure multiplier in stops (scene colour *= 2^stops). A wider aperture,
-// longer shutter or higher ISO brightens; AIVERSE scenes are not photometric,
+// longer shutter or higher ISO brightens; Nemi scenes are not photometric,
 // so the result is relative to the default lens, not absolute luminance.
 inline double cameraLensExposureStops(const CameraLensValues& v,double compensation=0) {
     if(!cameraLensValuesValid(v)||!std::isfinite(compensation))return 0;
@@ -92,4 +92,4 @@ inline CameraDofPassValues cameraLensDofPass(const CameraDepthOfFieldPlan& p,
     out.valid=std::isfinite(out.focusDistance)&&std::isfinite(out.focusRange);
     return out;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

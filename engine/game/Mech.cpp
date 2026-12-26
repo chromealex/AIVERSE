@@ -8,7 +8,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -478,4 +478,4 @@ void GameCore::hashMech(Simulation& sim, Hasher& h, Entity e) {
     if (auto* mo = w.tryGet<Morale>(e)) { h.u32(0x303A); h.fx(mo->value); h.fx(mo->fatigue); h.fx(mo->run); h.u32(mo->state); h.u32(mo->outOfSupply); h.u32(mo->lastCharge); }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

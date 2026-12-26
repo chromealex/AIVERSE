@@ -3,9 +3,9 @@
 #include <array>
 #include <set>
 
-namespace aiverse::studio {
-namespace nav_profile = aiverse::platform::enhanced_config;
-namespace nav_control = aiverse::lib::gameplay::inputflow;
+namespace nemi::studio {
+namespace nav_profile = nemi::platform::enhanced_config;
+namespace nav_control = nemi::lib::gameplay::inputflow;
 
 // Shared editor navigation preferences. Persisted in the existing InputFlow
 // version-1 profile; these are validated groups of compatible physical controls.

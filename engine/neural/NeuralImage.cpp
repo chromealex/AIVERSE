@@ -9,7 +9,7 @@
 #include <cstdlib>
 #include <cmath>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 bool NeuralImageFilter::loadFile(const std::string& path, const ImageFilterOptions& options, std::string& error) {
     NeuralModel m;
@@ -149,4 +149,4 @@ std::vector<uint8_t> writePpm(const ImageRGBA8& im) {
     return out;
 }
 
-} // namespace aiverse::neural
+} // namespace nemi::neural

@@ -6,7 +6,7 @@
 #include <limits>
 #include <string_view>
 #include <vector>
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 struct Vec4 {float x,y,z,w;};
 struct alignas(16) Case {
     std::array<float,16> matrix{};

@@ -9,10 +9,10 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace detail;
-namespace lg = aiverse::lib::mechanics;
+namespace lg = nemi::lib::mechanics;
 
 namespace {
 inline int64_t toMilli(Real v) { return (q16(v) * 1000 + (v >= Real{} ? 32768 : -32768)) / 65536; }
@@ -844,4 +844,4 @@ void ioProgression(Simulation& sim, Archive& a) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

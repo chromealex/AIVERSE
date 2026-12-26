@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU presentation bounds in caller-selected local coordinates. Padding lanes
 // are ignored. IDs are input indices; the owning scene retains stable IDs.
@@ -72,4 +72,4 @@ inline bool gpuQueryVisible(const GpuBounds& b,const GpuQueryParams& p) {
     return true;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

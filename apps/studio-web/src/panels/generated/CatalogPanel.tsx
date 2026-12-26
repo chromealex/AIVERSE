@@ -53,7 +53,7 @@ function text(info: CatalogInfo, key: string, locale: string): string {
 
 /** Package catalog (AIVERSE-PACKAGES): search, a page per package, install into the open project in one click, and the
  *  items of installed asset packs (VIVID characters, scenes) with copy / add-to-project actions.
- *  Every action runs Workspace ops (package_*, pack_*: tools/pkg/aiverse_pkg.py); React never writes files. */
+ *  Every action runs Workspace ops (package_*, pack_*: tools/pkg/nemi_pkg.py); React never writes files. */
 export default function CatalogPanel({ snapshot }: { snapshot: StudioSnapshot | null }) {
   const locale = useLocale();
   const t = (s: string) => tr(locale, s);

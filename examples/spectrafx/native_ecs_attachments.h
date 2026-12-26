@@ -4,12 +4,12 @@
 // No GPU handle or renderer state is stored in the authoritative ECS World.
 #pragma once
 
-#include <aiverselib/mechanics/SpectraFX.h>
+#include <nemilib/mechanics/SpectraFX.h>
 #include <string>
 #include <utility>
 #include <vector>
 
-namespace aiverse::examples::spectrafx {
+namespace nemi::examples::spectrafx {
 
 // Example-authoritative pose: only fixed-point game state is in ECS.
 // Real native projects may resolve poses from animation/interpolation instead.
@@ -318,4 +318,4 @@ private:
 //   // Host must keep the OLD Device alive through pool shutdown above.
 //   // Re-resolve committed ECS sources via prepare() only after recovery.
 
-} // namespace aiverse::examples::spectrafx
+} // namespace nemi::examples::spectrafx

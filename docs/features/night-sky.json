@@ -47,7 +47,7 @@
     "engine/render/PhysicalSkyShaders.h",
     "examples/render/physical-sky-night.json",
     "site/manifest.json",
-    "skills/visuals/aiverse-physical-sky/SKILL.md",
+    "skills/visuals/nemi-physical-sky/SKILL.md",
     "tests/render/HdrScene.h",
     "tests/render/hdr_scene.cpp",
     "tests/render/physical_sky.cpp",
@@ -91,9 +91,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-physical-sky now covers night: preset, sun-driven motion, moon phase, moon key light, no second star dome.",
+      "note": "nemi-physical-sky now covers night: preset, sun-driven motion, moon phase, moon key light, no second star dome.",
       "evidence": [
-        "skills/visuals/aiverse-physical-sky/SKILL.md"
+        "skills/visuals/nemi-physical-sky/SKILL.md"
       ]
     },
     "mcp": {
@@ -209,7 +209,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-physical-sky"
+      "nemi-physical-sky"
     ],
     "mcp_tools": [
       "postfx_physical_sky_get",

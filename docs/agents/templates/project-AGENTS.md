@@ -1,10 +1,10 @@
-# AGENTS.md — <project name> (uses the AIVERSE engine)
+# AGENTS.md — <project name> (uses the Nemi engine)
 
 <!-- Merge this into the project's existing AGENTS.md / CLAUDE.md; keep the project's own rules above it. -->
 
 ## Engine
 
-- Location: `<engine path relative to this project, e.g. third_party/aiverse>` (or the `AIVERSE_ROOT` variable).
+- Location: `<engine path relative to this project, e.g. third_party/nemi>` (or the `NEMI_ROOT` variable).
 - Pinned revision: `<release tag or commit>`. Do not move it without being asked.
 - Before the first edit of a session, run
   `python3 <engine path>/tools/agents/consumer_check.py --engine <engine path> --rev <pinned revision> --target <target>`
@@ -12,7 +12,7 @@
 
 ## Before writing code
 
-1. Read `<engine path>/docs/agents/using-aiverse.md` completely. It says which engine rules apply to this project.
+1. Read `<engine path>/docs/agents/using-nemi.md` completely. It says which engine rules apply to this project.
 2. For each feature in the request, run `python3 <engine path>/tools/skills/catalog.py intent "<feature in the
    user's words>"` (or `search`). Use the engine feature it names before writing a shader, pass or system. Read only
    the skills and docs it links.
@@ -29,5 +29,5 @@
 
 ## Build and verify
 
-- `<engine path>/build/.../aiversebuild --check-toolchain <target>` before the first build.
+- `<engine path>/build/.../nemibuild --check-toolchain <target>` before the first build.
 - Verify on a captured frame; check active effects and their inactive reasons instead of assuming them.

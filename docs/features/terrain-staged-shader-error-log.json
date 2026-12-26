@@ -71,7 +71,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC (aiverse_tests). Not run: Linux, web, Android, macOS.",
+      "note": "Windows MSVC (nemi_tests). Not run: Linux, web, Android, macOS.",
       "evidence": []
     },
     "dependencies": {
@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "New test terrain_staged_compile_rejection_with_log_is_not_rebuilt_each_frame (fake GLES3 device). Windows MSVC: aiverse_tests passes at e140e84d3a (851 tests, 275841 checks, 0 failed); the new test fails with the code of main. No test report file is recorded.",
+      "note": "New test terrain_staged_compile_rejection_with_log_is_not_rebuilt_each_frame (fake GLES3 device). Windows MSVC: nemi_tests passes at e140e84d3a (851 tests, 275841 checks, 0 failed); the new test fails with the code of main. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/terrain-staged-shader-error-log-initial.md"
       ]

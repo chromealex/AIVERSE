@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct LocalShadowProjectionSet {
     LocalShadowFrame frame{};
     std::array<LocalShadowProjection,kLocalShadowLayers> projections{};
@@ -128,4 +128,4 @@ private:
     bool historyValid_=false;
     LocalShadowRasterStats stats_{};
 };
-} // namespace aiverse::render
+} // namespace nemi::render

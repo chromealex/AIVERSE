@@ -11,9 +11,9 @@
 #include <cstdlib>
 #include <memory>
 
-using namespace aiverse;
-using namespace aiverse::platform;
-using aiverse::platform::detail::state;
+using namespace nemi;
+using namespace nemi::platform;
+using nemi::platform::detail::state;
 
 static int g_argc = 0;
 static char** g_argv = nullptr;
@@ -22,7 +22,7 @@ static std::chrono::steady_clock::time_point g_last;
 
 // The Metal view doubles as the text input client: becoming first responder shows the keyboard,
 // UIKeyInput delivers typed text (any language) and Backspace.
-@interface AiverseMetalView : UIView <UIKeyInput>
+@interface NemiMetalView : UIView <UIKeyInput>
 @property(nonatomic) UITextAutocorrectionType autocorrectionType;
 @property(nonatomic) UITextAutocapitalizationType autocapitalizationType;
 @property(nonatomic) UITextSpellCheckingType spellCheckingType;
@@ -31,7 +31,7 @@ static std::chrono::steady_clock::time_point g_last;
 @property(nonatomic) UIReturnKeyType returnKeyType;
 @property(nonatomic) UIKeyboardType keyboardType;
 @end
-static __weak AiverseMetalView* g_view = nil;
+static __weak NemiMetalView* g_view = nil;
 static int g_pointerButton = 0;
 
 static uint8_t modsOf(UIKeyModifierFlags f) {
@@ -85,7 +85,7 @@ static Key keyFromHID(UIKeyboardHIDUsage u) {
 }
 static bool g_closingKeyboard = false; // resignFirstResponder initiated by stopTextInput()
 
-@implementation AiverseMetalView
+@implementation NemiMetalView
 + (Class)layerClass { return [CAMetalLayer class]; }
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
@@ -124,7 +124,7 @@ static bool g_closingKeyboard = false; // resignFirstResponder initiated by stop
     [super layoutSubviews];
     auto& S = state();
     CGFloat scale = self.window ? self.window.screen.nativeScale : UIScreen.mainScreen.nativeScale;
-    if(const char* setting=std::getenv("AIVERSE_RENDER_SCALE")) {
+    if(const char* setting=std::getenv("NEMI_RENDER_SCALE")) {
         char* end=nullptr;
         const double requested=std::strtod(setting,&end);
         if(end!=setting&&*end=='\0'&&requested>0)scale*=std::clamp(requested,0.25,1.0);
@@ -182,12 +182,12 @@ static bool g_closingKeyboard = false; // resignFirstResponder initiated by stop
 }
 @end
 
-@interface AiverseViewController : UIViewController
+@interface NemiViewController : UIViewController
 @property(strong) CADisplayLink* link;
 @end
-@implementation AiverseViewController
+@implementation NemiViewController
 - (void)loadView {
-    AiverseMetalView* v = [[AiverseMetalView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    NemiMetalView* v = [[NemiMetalView alloc] initWithFrame:UIScreen.mainScreen.bounds];
     v.multipleTouchEnabled = YES;
     UIHoverGestureRecognizer* hover = [[UIHoverGestureRecognizer alloc] initWithTarget:v action:@selector(hover:)];
     [v addGestureRecognizer:hover];
@@ -209,7 +209,7 @@ static bool g_closingKeyboard = false; // resignFirstResponder initiated by stop
         Event e; e.type = down ? EventType::KeyDown : EventType::KeyUp;
         e.key = keyFromHID(k.keyCode); e.mods = modsOf(k.modifierFlags);
         if (state().textInput) {
-            // the text field (AiverseMetalView/UIKeyInput) already received text, Backspace and Return
+            // the text field (NemiMetalView/UIKeyInput) already received text, Backspace and Return
             if (e.key == Key::Backspace || e.key == Key::Enter || (e.key >= Key::A && e.key <= Key::Num9) || e.key == Key::Space) continue;
         }
         if (e.key != Key::Unknown) detail::dispatch(e);
@@ -246,46 +246,46 @@ static bool g_closingKeyboard = false; // resignFirstResponder initiated by stop
     @autoreleasepool {
         auto now = std::chrono::steady_clock::now();
         double dt = std::chrono::duration<double>(now - g_last).count();
-        if (dt > aiverse::platform::detail::FrameClock::kMaxDt) dt = aiverse::platform::detail::FrameClock::kMaxDt; // after sleep/background
-        aiverse::pulse::timed(aiverse::pulse::Phase::Content, [&] { aiverse::platform::pollContent(); }); // pack chunk downloads
-        aiverse::pulse::timed(aiverse::pulse::Phase::Plugins, [&] { aiverse::platform::detail::pluginFrame(); }); // plugin replies and events
+        if (dt > nemi::platform::detail::FrameClock::kMaxDt) dt = nemi::platform::detail::FrameClock::kMaxDt; // after sleep/background
+        nemi::pulse::timed(nemi::pulse::Phase::Content, [&] { nemi::platform::pollContent(); }); // pack chunk downloads
+        nemi::pulse::timed(nemi::pulse::Phase::Plugins, [&] { nemi::platform::detail::pluginFrame(); }); // plugin replies and events
         g_last = now;
-        aiverse::pulse::timed(aiverse::pulse::Phase::Begin, [&] { g_device->beginFrame(S.fbW, S.fbH); });
+        nemi::pulse::timed(nemi::pulse::Phase::Begin, [&] { g_device->beginFrame(S.fbW, S.fbH); });
         if (S.cb.frame) S.cb.frame(*g_device, dt);
-        aiverse::pulse::timed(aiverse::pulse::Phase::End, [&] { g_device->endFrame(); });
+        nemi::pulse::timed(nemi::pulse::Phase::End, [&] { g_device->endFrame(); });
         if (S.cb.afterFrame) S.cb.afterFrame(*g_device);
     }
 }
 @end
 
-@interface AiverseAppDelegate : UIResponder <UIApplicationDelegate>
+@interface NemiAppDelegate : UIResponder <UIApplicationDelegate>
 @property(strong) UIWindow* window;
 @end
-@implementation AiverseAppDelegate
+@implementation NemiAppDelegate
 - (BOOL)application:(UIApplication*)app didFinishLaunchingWithOptions:(NSDictionary*)opts {
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    self.window.rootViewController = [AiverseViewController new];
+    self.window.rootViewController = [NemiViewController new];
     [self.window makeKeyAndVisible];
     return YES;
 }
 // iOS kills apps that submit GPU work in the background, so the display link stops while inactive.
 - (void)applicationWillResignActive:(UIApplication*)a {
-    ((AiverseViewController*)self.window.rootViewController).link.paused = YES;
+    ((NemiViewController*)self.window.rootViewController).link.paused = YES;
     Event e; e.type = EventType::FocusLost; detail::dispatch(e);
 }
 - (void)applicationDidBecomeActive:(UIApplication*)a {
     g_last = std::chrono::steady_clock::now(); // no catch-up for the time spent in background
-    ((AiverseViewController*)self.window.rootViewController).link.paused = NO;
+    ((NemiViewController*)self.window.rootViewController).link.paused = NO;
     Event e; e.type = EventType::FocusGained; detail::dispatch(e);
 }
 - (void)applicationWillTerminate:(UIApplication*)a { if (state().cb.shutdown) state().cb.shutdown(); g_device.reset(); }
 @end
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 namespace detail {
 void showSoftKeyboard(bool show, const TextInputArea&) {
-    AiverseMetalView* v = g_view;
+    NemiMetalView* v = g_view;
     if (!v) return;
     if (show) {
         if (!v.isFirstResponder) [v becomeFirstResponder];
@@ -305,7 +305,7 @@ std::string clipboardText() {
     return s ? std::string(s.UTF8String) : std::string();
 }
 void setClipboardText(const std::string& s) { UIPasteboard.generalPasteboard.string = [NSString stringWithUTF8String:s.c_str()]; }
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 bool setClipboardPng(const std::vector<uint8_t>& png) {
     if (png.empty() || png.size()>32u*1024u*1024u) return false;
     NSData* data=[NSData dataWithBytes:png.data() length:png.size()];
@@ -329,10 +329,10 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         S.contentRoot = std::string([[NSBundle mainBundle] resourcePath].UTF8String) + "/content";
         NSArray* docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
         if (docs.count) S.userDir = [docs[0] UTF8String];
-        return UIApplicationMain(g_argc, g_argv, nil, NSStringFromClass([AiverseAppDelegate class]));
+        return UIApplicationMain(g_argc, g_argv, nil, NSStringFromClass([NemiAppDelegate class]));
     }
 }
 
-} // namespace aiverse::platform
+} // namespace nemi::platform
 
-int main(int argc, char** argv) { g_argc = argc; g_argv = argv; return aiverseMain(argc, argv); }
+int main(int argc, char** argv) { g_argc = argc; g_argv = argv; return nemiMain(argc, argv); }

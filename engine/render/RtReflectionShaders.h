@@ -36,7 +36,7 @@
 
 #include <string>
 
-namespace aiverse::render::rtrefl {
+namespace nemi::render::rtrefl {
 
 // std140, mirrored by the GLSL / MSL block `RtrU` (mat4 + 15 vec4 = 304 bytes).
 struct Uniforms {
@@ -108,7 +108,7 @@ inline std::string glslKernelCommon(uint32_t) { return {}; }
 inline std::string glslKernel(uint32_t) { return {}; }
 #else
 inline std::string rtLumaGlsl() {
-    const std::string lights = AIVERSE_GLSL_LUMA_VK_LIGHTS, body = AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    const std::string lights = NEMI_GLSL_LUMA_VK_LIGHTS, body = NEMI_GLSL_LUMA_VK_DIRECT_BODY;
     const std::string light = rtBetween(lights, "struct LumaLight {", "struct Tri");
     const std::string fns = rtBetween(lights, "// Kinds 0 point", "float importance(");
     const std::string pbr = rtBetween(body, "vec3 lumaPbrReflected(", "#endif\nvoid main()");
@@ -116,10 +116,10 @@ inline std::string rtLumaGlsl() {
     return "#define RT_LUMA 1\n" + light + fns + pbr;
 }
 inline std::string rtHitLightingGlsl() {
-    std::string lights = rtReplaceOnce(AIVERSE_GLSL_LIGHTS_AT("RtLightBlock", "rtLightTex"),
+    std::string lights = rtReplaceOnce(NEMI_GLSL_LIGHTS_AT("RtLightBlock", "rtLightTex"),
         "layout(std140) uniform RtLightBlock {", "layout(set = 0, binding = 14, std430) readonly buffer RtLightBlock {");
     lights = rtReplaceOnce(lights, "uniform highp sampler2D rtLightTex;", "layout(set = 0, binding = 10) uniform highp sampler2D rtLightTex;");
-    std::string gi = rtReplaceOnce(AIVERSE_GLSL_DYNAMIC_GI_AT("rtGiTex"),
+    std::string gi = rtReplaceOnce(NEMI_GLSL_DYNAMIC_GI_AT("rtGiTex"),
         "layout(std140) uniform U6 {", "layout(set = 0, binding = 15, std430) readonly buffer RtGiBlock {");
     gi = rtReplaceOnce(gi, "uniform highp sampler2D rtGiTex;", "layout(set = 0, binding = 11) uniform highp sampler2D rtGiTex;");
     // Box reflection probes (museum/probes): their constants follow the dynamic GI block in the same storage
@@ -128,7 +128,7 @@ inline std::string rtHitLightingGlsl() {
     gi = rtReplaceOnce(gi, "vec4 u_dynamicGiCascades[6]; };",
                        "vec4 u_dynamicGiCascades[6]; vec4 u_reflectionProbe[25]; uvec4 rtLumaData[]; };");
     const std::string probes = std::string("layout(set = 0, binding = 4) uniform highp sampler2D rtProbeAtlas;\n"
-                                           "#define REFLECTION_PROBE_ATLAS rtProbeAtlas\n") + AIVERSE_GLSL_REFLECTION_PROBES;
+                                           "#define REFLECTION_PROBE_ATLAS rtProbeAtlas\n") + NEMI_GLSL_REFLECTION_PROBES;
     if (lights.empty() || gi.empty()) return {};
     return lights + gi + probes + rtLumaGlsl();   // empty light / GI pieces make the kernel fail to compile (reported)
 }
@@ -140,7 +140,7 @@ inline std::string glslKernelCommon(uint32_t textureCapacity) {
     s += "#extension GL_EXT_nonuniform_qualifier : require\n"
          "#extension GL_EXT_buffer_reference : require\n"
          "#extension GL_EXT_buffer_reference_uvec2 : require\n";
-    s += "#define AIVERSE_TEXTURE_TABLE_CAPACITY " + std::to_string(textureCapacity) + "\n";
+    s += "#define NEMI_TEXTURE_TABLE_CAPACITY " + std::to_string(textureCapacity) + "\n";
     s += R"(
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D outReflection;
@@ -155,22 +155,22 @@ layout(set = 0, binding = 16, std140) uniform RtrU {
     vec4 glass; vec4 ao; vec4 luma; vec4 lumaOrigin; vec4 lumaCell; vec4 lumaDims;
 } cb;
 layout(set = 0, binding = 17) uniform accelerationStructureEXT scene;
-layout(set = 1, binding = 0) uniform sampler2D aiverseTextureTable[AIVERSE_TEXTURE_TABLE_CAPACITY];
-#define RT_TEXTURE_LOD(i, uv, l) textureLod(aiverseTextureTable[nonuniformEXT(i)], uv, l)
+layout(set = 1, binding = 0) uniform sampler2D nemiTextureTable[NEMI_TEXTURE_TABLE_CAPACITY];
+#define RT_TEXTURE_LOD(i, uv, l) textureLod(nemiTextureTable[nonuniformEXT(i)], uv, l)
 #define tex13 rtEnvironment
 #define u_environment vec4(cb.groundColor.w, cb.skyColor.w, 0.0, 0.0)
 #define RT_HIT_ENVIRONMENT 1
 // Point / spot lights, static light grid (baked shadows + indirect), light map: the raster dynLight
 // (LightShaders.h), its block read from a storage buffer (all vec4: std430 == std140). Optional shadow
-// ray for the per-pixel lights through the TLAS (shadowRays), hooked by AIVERSE_LIGHT_SHADOW.
+// ray for the per-pixel lights through the TLAS (shadowRays), hooked by NEMI_LIGHT_SHADOW.
 float rtrLightShadow(vec3 p, vec3 l, float d);
-#define AIVERSE_LIGHT_SHADOW(p, l, d) rtrLightShadow(p, l, d)
+#define NEMI_LIGHT_SHADOW(p, l, d) rtrLightShadow(p, l, d)
 #define DYNAMIC_GI 1
-#define AIVERSE_REFLECTION_PROBES 1
+#define NEMI_REFLECTION_PROBES 1
 )";
     s += rtHitLightingGlsl();
     s += rt::kRtHitGlsl;
-    s += AIVERSE_GLSL_SUBSURFACE_LOCAL;   // subsurface lamps behind the hit (shared with the model shader)
+    s += NEMI_GLSL_SUBSURFACE_LOCAL;   // subsurface lamps behind the hit (shared with the model shader)
     s += R"(
 )" ;
     s += kRtGeometryGlsl;
@@ -286,8 +286,8 @@ vec3 rtrLocalLights(RtSurface s, vec3 P, vec3 V, out float ambientVisibility) {
         dynLight(P, s.normal, V, s.roughness, dd, ds, ambientVisibility, s.occlusion);
         vec3 F0 = mix(vec3(0.04), s.base, s.metallic);
         col += diff * dd + (F0 + 0.15 * (1.0 - s.roughness) * (1.0 - s.metallic)) * ds;
-        if (aiverseSssActive(s.sss) && mod(s.sss.c4.w, 2.0) >= 1.0)
-            col += diff * aiverseSssLocal(s.sss, P, s.normal, V, aiverseSssThin(s.sss, s.metallic), s.sss.c2.w * 0.5, s.sss.c0.rgb);
+        if (nemiSssActive(s.sss) && mod(s.sss.c4.w, 2.0) >= 1.0)
+            col += diff * nemiSssLocal(s.sss, P, s.normal, V, nemiSssThin(s.sss, s.metallic), s.sss.c2.w * 0.5, s.sss.c0.rgb);
     }
     if (cb.pad1.y > 0.5) col += diff * dynamicGiAt(P, s.normal) * s.occlusion;
 #ifdef RT_LUMA
@@ -383,7 +383,7 @@ vec3 rtrSubsurface(RtSurface s, vec3 P, vec3 V, vec3 L, vec3 sun, float vis, boo
     float visBack = 1.0;
     if (shadowRay && dot(n, L) < 0.0) visBack = rtShadowVisibility(P - n * 0.02, L);
     vec3 ambBack = envOn ? environmentBand(-n, 4.0) * cb.sunColor.w * ambVis : mix(groundC, skyC, -n.y * 0.5 + 0.5) * cb.sunColor.w;
-    return aiverseSssSunAmbient(s.sss, s.base * (1.0 - s.metallic), s.metallic, n, V, L, sun, vis, visBack, amb, ambBack, s.occlusion);
+    return nemiSssSunAmbient(s.sss, s.base * (1.0 - s.metallic), s.metallic, n, V, L, sun, vis, visBack, amb, ambBack, s.occlusion);
 }
 // Radiance towards the ray origin: the PBR model shader's terms without shadow maps, point lights
 // and baked GI (one bounce, no recursion). V points from the hit to the ray origin.
@@ -429,7 +429,7 @@ vec3 rtrShadeHit(RtSurface s, vec3 P, vec3 V, bool shadowRay) {
     }
     vec3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis + env * (F0 * AB.x + AB.y) * s.occlusion;
     col += amb * s.occlusion * s.base * pow(1.0 - ndv, 3.0) * 0.25;   // the model shader's rim term
-    if (aiverseSssActive(s.sss)) col += rtrSubsurface(s, P, V, L, sun, vis, shadowRay, envOn, amb, skyC, groundC, ambVis);
+    if (nemiSssActive(s.sss)) col += rtrSubsurface(s, P, V, L, sun, vis, shadowRay, envOn, amb, skyC, groundC, ambVis);
     return col + local + s.emissive;
 }
 
@@ -481,7 +481,7 @@ vec3 rtrShadeHitParts(RtSurface s, vec3 P, vec3 V, bool shadowRay, out vec3 envS
     envSpec = env * Ws;
     vec3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis;
     col += amb * s.occlusion * s.base * pow(1.0 - ndv, 3.0) * 0.25;
-    if (aiverseSssActive(s.sss)) col += rtrSubsurface(s, P, V, L, sun, vis, shadowRay, envOn, amb, skyC, groundC, ambVis);
+    if (nemiSssActive(s.sss)) col += rtrSubsurface(s, P, V, L, sun, vis, shadowRay, envOn, amb, skyC, groundC, ambVis);
     return col + local + s.emissive;
 }
 
@@ -716,4 +716,4 @@ void main() {
 
 #endif
 
-} // namespace aiverse::render::rtrefl
+} // namespace nemi::render::rtrefl

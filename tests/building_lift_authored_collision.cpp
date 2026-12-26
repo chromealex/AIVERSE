@@ -1,9 +1,9 @@
 #include "engine/buildings/BuildingLiftAuthoredCollision.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::building;
-using namespace aiverse::lib::systems;
+using namespace nemi;
+using namespace nemi::building;
+using namespace nemi::lib::systems;
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 int main(int argc,char** argv){
     check(argc==2,"collision fixture path");

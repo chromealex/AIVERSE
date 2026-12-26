@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 class SculptSkinningPlan final {
     struct Influence {
@@ -193,4 +193,4 @@ public:
     }
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

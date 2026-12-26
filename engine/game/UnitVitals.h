@@ -1,7 +1,7 @@
 #pragma once
 #include "GameCore.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 // Shared domain setters used by scripts and trusted local tooling.
 // Gameplay death processing remains owned by the next simulation tick.
 inline bool setUnitHp(GameCore& core,Simulation& sim,Entity e,Real value){

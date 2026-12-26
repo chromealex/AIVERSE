@@ -13,7 +13,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 template<class Component,class Policy>
 size_t eachEcsMechanic(World& world,Policy&& policy) {
@@ -43,4 +43,4 @@ void addEcsMechanicSystem(Simulation& sim,std::string name,Policy policy, System
                 });
         });
 }
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

@@ -8,12 +8,12 @@
 #include <cmath>
 #include <cstdio>
 
-namespace aiverse::actor::view {
+namespace nemi::actor::view {
 using render::float3;
 using render::float4;
 using render::mat4;
-using ::aiverse::view::MeshObject;
-using ::aiverse::view::ScenePacketBatch;
+using ::nemi::view::MeshObject;
+using ::nemi::view::ScenePacketBatch;
 namespace {
 constexpr float kTurn = 6.28318530718f;
 float number(Real v) { return float(v.toDouble()); }
@@ -60,7 +60,7 @@ void addItems(ScenePacketBatch& out, const render::Mesh& cube, const Items& item
         // V1 suspension (VehicleBodyPresentation.h): where the match runs here the typed vehicle's body pitches, rolls
         // and drops, and each wheel follows its spring (kerbs included via the step telemetry). A remote client's
         // snapshot carries no body state: the body stays level there (docs/fps.md).
-        ::aiverse::view::VehicleBodyPose body;
+        ::nemi::view::VehicleBodyPose body;
         const vehicles::VehicleType* type = nullptr;
         if (items.match) {
             const Simulation& sim = *items.match;
@@ -69,10 +69,10 @@ void addItems(ScenePacketBatch& out, const render::Mesh& cube, const Items& item
             if (const auto* drive = e.valid() ? vehicles::driveOf(sim.world(), e) : nullptr)
                 if ((type = game.vehicleType(drive->type))) {
                     const auto* t = game.vehicleTelemetry(e);
-                    body = t ? ::aiverse::view::vehicleBodyPose(type->def, drive->controller, *t) : ::aiverse::view::vehicleBodyPose(type->def, drive->controller);
+                    body = t ? ::nemi::view::vehicleBodyPose(type->def, drive->controller, *t) : ::nemi::view::vehicleBodyPose(type->def, drive->controller);
                 }
         }
-        const mat4 frame = ::aiverse::view::vehicleBodyFrame(body, ground, forward, 1);
+        const mat4 frame = ::nemi::view::vehicleBodyFrame(body, ground, forward, 1);
         // suspended types: a narrower body above the wheels so the wheels show beside it; others keep the plain box
         add(out, cube, body.active ? frame * mat4::translate(ground) * mat4::rotateY(yaw) * mat4::translate({0, 0.45f, 0}) * mat4::scale({1.5f, 0.95f, 4})
                                    : mat4::translate(ground) * mat4::rotateY(yaw) * mat4::scale({2, 1.4f, 4}), color);
@@ -80,7 +80,7 @@ void addItems(ScenePacketBatch& out, const render::Mesh& cube, const Items& item
             // wheel: a dark box at its hub (radius above the ground, rest place + spring lift), oriented with the body
             const auto& wd = type->def.wheeled.wheels[i];
             const float r = number(wd.radius);
-            const auto hub = ::aiverse::view::vehicleWheelHub(body, i, ground, forward, 1, {number(wd.offset.x), r, number(wd.offset.z)});
+            const auto hub = ::nemi::view::vehicleWheelHub(body, i, ground, forward, 1, {number(wd.offset.x), r, number(wd.offset.z)});
             const mat4 tilt = frame * mat4::rotateY(yaw);
             add(out, cube, mat4::translate(hub) * mat4::translate(-tilt.transformPoint({0, 0, 0})) * tilt * mat4::translate({0, -r, 0}) * mat4::scale({0.3f, 2 * r, 2 * r}),
                 {0.08f, 0.08f, 0.09f, 1});
@@ -161,6 +161,6 @@ void CharacterSceneView::draw(render::Renderer3D& r, Simulation& sim, float alph
     const auto cars = visible(game->vehicles(sim));
     const auto shots = visible(game->projectiles(sim));
     addItems(out, cube_, {loot, cars, shots, game->state(std::as_const(sim)).match, game->config().systems.smokeRadius, game->racing(), viewer, &sim}, at);
-    for (const auto& packet : out.packets()) ::aiverse::View::submitMesh(r, std::get<MeshObject>(packet));
+    for (const auto& packet : out.packets()) ::nemi::View::submitMesh(r, std::get<MeshObject>(packet));
 }
 }

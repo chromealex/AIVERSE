@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::examples::terraweave_native {
+namespace nemi::examples::terraweave_native {
 
 struct SlopePhysicsEvents {
     uint32_t debrisBodiesCreated=0;
@@ -118,4 +118,4 @@ inline auto stepPlanetCaveTick(terraweave::caverns::CavePlanetNativeHost<Target>
         const std::set<uint64_t>& extraPins={}){
     return host.stepNativeTick(extraPins);
 }
-} // namespace aiverse::examples::terraweave_native
+} // namespace nemi::examples::terraweave_native

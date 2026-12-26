@@ -5,7 +5,7 @@
 #include <cmath>
 #include <limits>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline bool isTerrainTile(const DocEntity& entity) {
     return entity.type.rfind("TerraTerrain",0)==0 || entity.extra["components"].has("TerraTerrain");
 }

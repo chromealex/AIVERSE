@@ -1,8 +1,8 @@
-// aiverse_speech_say: renders one line with a VOCE neural voice (Piper / VITS or Kokoro through SYNAPSE) into a WAV,
+// nemi_speech_say: renders one line with a VOCE neural voice (Piper / VITS or Kokoro through SYNAPSE) into a WAV,
 // the same path the game uses for "neural" voices (front end, stress, numbers, markup). Editor-time tool: a provider
 // for tools/speech/bake_lines.py, so baked lines sound exactly like the on-device voice.
 //
-//   aiverse_speech_say --model voices/kokoro-ru.onnx [--style voices/sveta.bin] [--preset female] [--lang ru|en|auto]
+//   nemi_speech_say --model voices/kokoro-ru.onnx [--style voices/sveta.bin] [--preset female] [--lang ru|en|auto]
 //                      [--rate 1] [--speaker 0] --out line.wav [text]       (text from stdin when not given)
 //
 // The model's config sits next to it as <model>.json. Prints seconds of speech and render time.
@@ -20,7 +20,7 @@
 #include <sstream>
 #include <string>
 
-using namespace aiverse::audio;
+using namespace nemi::audio;
 
 static bool slurp(const std::string& p, std::string& out) {
     std::ifstream f(p, std::ios::binary);
@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
         else if (a == "--speaker") r.speaker = std::stoi(next());
         else if (a == "--out") out = next();
         else if (a == "--help" || a == "-h") {
-            std::printf("usage: aiverse_speech_say --model M.onnx [--style S.bin] [--preset P] [--lang ru|en|auto] [--rate R] "
+            std::printf("usage: nemi_speech_say --model M.onnx [--style S.bin] [--preset P] [--lang ru|en|auto] [--rate R] "
                         "[--speaker N] --out OUT.wav [text]\n");
             return 0;
         } else r.text += (r.text.empty() ? "" : " ") + a;
@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
         r.text = s.str();
     }
     if (r.model.empty() || out.empty() || r.text.empty()) {
-        std::fprintf(stderr, "aiverse_speech_say: --model, --out and a text are required (--help)\n");
+        std::fprintf(stderr, "nemi_speech_say: --model, --out and a text are required (--help)\n");
         return 2;
     }
     if (!speech::voicePreset(preset, r.voice)) { std::fprintf(stderr, "unknown preset %s\n", preset.c_str()); return 2; }
@@ -76,9 +76,9 @@ int main(int argc, char** argv) {
     speech::SpeechAudio a;
     std::string err;
     const auto t0 = std::chrono::steady_clock::now();
-    if (!backend->render(r, a, err)) { std::fprintf(stderr, "aiverse_speech_say: %s\n", err.c_str()); return 1; }
+    if (!backend->render(r, a, err)) { std::fprintf(stderr, "nemi_speech_say: %s\n", err.c_str()); return 1; }
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    if (!writeWav(out, a.pcm, a.sampleRate)) { std::fprintf(stderr, "aiverse_speech_say: cannot write the WAV\n"); return 1; }
+    if (!writeWav(out, a.pcm, a.sampleRate)) { std::fprintf(stderr, "nemi_speech_say: cannot write the WAV\n"); return 1; }
     std::printf("%.2f s of speech, rendered in %.2f s\n", a.seconds(), secs);
     return 0;
 }

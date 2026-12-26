@@ -3,7 +3,7 @@
 // "postfx" remains the serialized game/map key and editor MCP prefix.
 #include "PrismaData.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 using PostFxQuality = PrismaQuality;
 using PostFxCostClass = PrismaCostClass;
 using PostFxType = PrismaType;
@@ -43,4 +43,4 @@ inline PostFxWork postFxBaseWork() { return prismaBaseWork(); }
 inline float postFxMs(const PostFxWork& w,const PostFxDeviceProfile& p) { return prismaMs(w,p); }
 inline Json postFxCostReport(const PostFxSettings& s) { return prismaCostReport(s); }
 inline std::vector<std::string> postFxEffectWarnings(const PostFxEffect& e) { return prismaEffectWarnings(e); }
-} // namespace aiverse::render
+} // namespace nemi::render

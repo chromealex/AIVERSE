@@ -5,7 +5,7 @@
 // Velocity RG is signed current-minus-previous normalized screen UV; B=1 valid.
 // Opaque rigid primitives only. Occlusion comes from sampled scene depth,
 // not from writing to the original depth attachment.
-namespace aiverse::render::motion_shaders {
+namespace nemi::render::motion_shaders {
 inline const char* kVS = R"(
 layout(location=0) in vec3 a_pos;
 layout(std140) uniform U0 {
@@ -39,7 +39,7 @@ void main() {
     o_color = vec4(s-prior,1.0,1.0);
 }
 )";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kMSL = "";
 #else
 inline const char* kMSL = R"(
@@ -114,7 +114,7 @@ void main() {
     o_color = vec4(s-prior,1.0,1.0);
 }
 )";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kInstancedMSL = "";
 #else
 inline const char* kInstancedMSL = R"(
@@ -210,7 +210,7 @@ void main(){
     v_prevClip=previousMvp*deformPoint(local,true);
 }
 )";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kDeformedMSL = "";
 #else
 inline const char* kDeformedMSL = R"(
@@ -347,7 +347,7 @@ void main() {
     v_prevClip=previousMvp*bakedPoint(local,previousAnim,true);
 }
 )";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kBakedMSL = "";
 #else
 inline const char* kBakedMSL = R"(
@@ -476,7 +476,7 @@ void main() {
     o_color=vec4(s-prior,1.0,1.0);
 }
 )";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kMaskedMSL = "";
 #else
 inline const char* kMaskedMSL = R"(
@@ -521,4 +521,4 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],
 }
 )";
 #endif
-} // namespace aiverse::render::motion_shaders
+} // namespace nemi::render::motion_shaders

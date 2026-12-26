@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 inline void destructionRequire(bool ok, const char* why, const gfx::Device& d) {
     if (!ok) throw std::runtime_error(std::string(why) + ": " + d.lastError());
 }
@@ -351,4 +351,4 @@ inline void runDestruction(gfx::Device& d) {
     split.shutdown(d);
     std::cout << "SHATTER GPU destruction twins parity PASS (area damage, load paths, debris tick with rotation, contacts and toppling, runtime split: bit-exact)\n";
 }
-}  // namespace aiverse::computegpu::test
+}  // namespace nemi::computegpu::test

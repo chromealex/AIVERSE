@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 Json n3(double v) { return Json::number(v, 3); }
@@ -182,4 +182,4 @@ void registerLightOps(Workspace& ws) {
         [](const Json&) -> Json { throw std::runtime_error("Requires an authenticated HTML5 Studio agent link"); }, false, true});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

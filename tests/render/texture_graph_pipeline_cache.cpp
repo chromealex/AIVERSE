@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <vector>
-using namespace aiverse::render::texture_graph::gpu;
+using namespace nemi::render::texture_graph::gpu;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     IdlePipelineCache<int,2> cache;

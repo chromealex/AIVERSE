@@ -4,7 +4,7 @@
 #include "Encounters.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 
@@ -151,4 +151,4 @@ void sysNeutrals(Simulation& sim) {
 // waves: engine/game/lua/waves.lua (standard Lua library, std.waves)
 // victory: engine/game/lua/victory.lua (standard Lua library, std.victory)
 
-} // namespace aiverse::game
+} // namespace nemi::game

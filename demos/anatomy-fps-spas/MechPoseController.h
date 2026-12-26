@@ -6,14 +6,14 @@
 #include "ArticulatedRagdoll.h"
 #include "VividEnemyPose.h"
 #include "engine/render/Animation.h"
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct MechRigHandles {
     int root = -1;
@@ -413,4 +413,4 @@ private:
     int32_t locomotionMilli_ = 1000;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

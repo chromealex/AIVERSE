@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <string>
-namespace aiverse::ui {
+namespace nemi::ui {
 inline void drawRaceHud(const i18n::Localization& lang,const lib::mechanics::RaceView& v,uint32_t tick,uint32_t tickRate){
     if(!v.enabled)return;
     auto* draw=ImGui::GetForegroundDrawList();auto size=ImGui::GetIO().DisplaySize;float w=size.x,h=size.y;

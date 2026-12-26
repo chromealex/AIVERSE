@@ -15,7 +15,7 @@
 #include <vulkan/vulkan_xlib.h>
 #endif
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 
 const char* surfaceExtension(VulkanWindow::Kind kind) {
     switch (kind) {
@@ -63,4 +63,4 @@ VkResult createPlatformSurface(VkInstance instance, const VulkanWindow& w, VkSur
     }
 }
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

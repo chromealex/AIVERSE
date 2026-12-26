@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 class SpasArmoryController final {
 public:
@@ -531,4 +531,4 @@ private:
     float bobAmp_ = 0.0f;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

@@ -10,7 +10,7 @@
 #include "engine/game/Tiles.h"
 #include "engine/game/DirectControl.h"
 
-namespace aiverse::battle {
+namespace nemi::battle {
 
 namespace {
 using game::GameCore;
@@ -108,4 +108,4 @@ private:
 
 std::unique_ptr<BattleGame> unitBattleGame(const UnitBattleOptions& options) { return std::make_unique<RtsBattleGame>(options); }
 
-} // namespace aiverse::battle
+} // namespace nemi::battle

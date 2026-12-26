@@ -8,7 +8,7 @@
 #include <functional>
 #include <iterator>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 using CavePlanetRegionId = uint64_t;
 enum class CavePlanetSlotKind:uint8_t { Surface,Volume };
 struct CavePlanetSlotId {
@@ -313,4 +313,4 @@ private:
     gfx::Device* device_=nullptr;const world::SpatialWorld* spatial_=nullptr;
     physics::Scene* box_=nullptr;game::PlanetRenderer* planet_=nullptr;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

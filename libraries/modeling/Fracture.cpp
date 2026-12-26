@@ -5,14 +5,14 @@
 // original geometry re-cuts every piece). Cells are the node's box clipped by the bisector planes of seeded sites
 // (deterministic for a seed). Pieces whose cells share a face get a bond with the shared cell-face area, the input a
 // FRACTURE author needs for Member / Bond. Authoring-time and rare, so out of the GPU twin rule's scope.
-#include <aiverselib/modeling/Modeling.h>
-#include <aiverselib/algorithms/Random.h>
+#include <nemilib/modeling/Modeling.h>
+#include <nemilib/algorithms/Random.h>
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <set>
 #include <tuple>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 struct D3 {
     double x = 0, y = 0, z = 0;
@@ -244,4 +244,4 @@ Json fractureDocument(const Json &document, const std::string &nodeId, int piece
     out.set("bonds", bonds);
     return out;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

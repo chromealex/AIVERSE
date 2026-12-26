@@ -1,4 +1,4 @@
-// Narrow, bounds-checked OpenEXR scanline importer for native AIVERSE games.
+// Narrow, bounds-checked OpenEXR scanline importer for native Nemi games.
 // Supports single-part, untiled, uncompressed scanlines with HALF/FLOAT
 // R/G/B[/A] channels; rejects unsupported EXR compression and multipart data.
 // Other channels are retained only for scanline offset calculation and ignored.
@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace exr_detail {
 inline bool u32(std::string_view s, size_t at, uint32_t& out) {
@@ -230,4 +230,4 @@ inline gfx::TextureHandle loadOpenExr(gfx::Device& device,
     return uploadRadianceHdr(device,image,error);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

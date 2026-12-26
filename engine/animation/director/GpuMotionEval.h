@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::animation::director {
+namespace nemi::animation::director {
 
 using GpuMotionVec4 = std::array<float, 4>;
 using GpuMotionUVec4 = std::array<uint32_t, 4>;
@@ -382,4 +382,4 @@ public:
     }
 };
 
-} // namespace aiverse::animation::director
+} // namespace nemi::animation::director

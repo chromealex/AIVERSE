@@ -1,7 +1,7 @@
 #include "engine/physis/PhysisWind.h"
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 namespace {
 int failures = 0;
 #define CHECK(x) do { if (!(x)) { std::printf("PHYSIS WIND FAIL %s:%d %s\n", __FILE__, __LINE__, #x); ++failures; } } while (0)

@@ -2,7 +2,7 @@
 #include "Service.h"
 #include <charconv>
 #include <stdexcept>
-namespace aiverse::meta::detail {
+namespace nemi::meta::detail {
 inline void require(bool ok, const std::string &why) {
     if (!ok)
         throw std::runtime_error("meta service: " + why);
@@ -78,4 +78,4 @@ inline Json canonical(const Json &j) {
 inline ServiceReply fail(Code c, const std::string &s) {
     return {{c, s}, Json::object()};
 }
-} // namespace aiverse::meta::detail
+} // namespace nemi::meta::detail

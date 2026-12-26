@@ -1,12 +1,12 @@
 # VIVID local portrait comparison
 
-Run the native Studio Debug host from a disposable project named fixture/Fixture.aiverse with VividActors installed. Use a separate Studio profile. Keep all project .meta files. From a matching Studio web checkout with dependencies installed, run
+Run the native Studio Debug host from a disposable project named fixture/Fixture.nemi with VividActors installed. Use a separate Studio profile. Keep all project .meta files. From a matching Studio web checkout with dependencies installed, run
 
 ```sh
 node tests/vividReference.mjs "$STUDIO" "$FIXTURE" > "$LOG" 2>&1
 ```
 
-Optionally pass a third argument naming a local look for a licensed MedicalAda/model.glb in that project. Keep the reference, frames and videos local. The Vite test host uses loopback port 4173. It opens only the named fixture, changes the preview and saves a run JSON and full native PNGs under .aiverse/agent-snapshots. Run one host at a time.
+Optionally pass a third argument naming a local look for a licensed MedicalAda/model.glb in that project. Keep the reference, frames and videos local. The Vite test host uses loopback port 4173. It opens only the named fixture, changes the preview and saves a run JSON and full native PNGs under .nemi/agent-snapshots. Run one host at a time.
 
 Pass `--hair` as the third argument for 15 stills of the five actor hairstyles at three angles. This run skips the licensed reference and timing windows. Inspect the temple, ear and nape in profile and the part and silhouette in front view.
 
@@ -74,5 +74,5 @@ check the mesh loops and their attachment across all identity and expression tar
 ## Full-frame comparison
 
 With both runs from the same Studio build and fixture, run
-`python3 -B tests/vivid/portrait_comparison.py "$FIXTURE_DIR/.aiverse/agent-snapshots" "$PROFILES_RUN" "$MATCH_RUN" "$PRIVATE_DIR/portraits.html"`.
+`python3 -B tests/vivid/portrait_comparison.py "$FIXTURE_DIR/.nemi/agent-snapshots" "$PROFILES_RUN" "$MATCH_RUN" "$PRIVATE_DIR/portraits.html"`.
 The viewer embeds 48 original PNGs locally. It rejects duplicate poses, missing frames and inconsistent viewport sizes. Do not commit or distribute this file with the reference model. Inspect all three silhouettes and eye alignment visually.

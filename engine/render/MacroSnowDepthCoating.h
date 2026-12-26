@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 struct SnowCoatingPolicy {
     float fullCoverageDepthMetres=.02f;
     float patchScaleMetres=.05f;
@@ -43,4 +43,4 @@ inline bool applySnowDepthCoating(const MaterialProfile& base,float depth,
     if(!validMaterialProfile(next))return false;
     out=next;return true;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

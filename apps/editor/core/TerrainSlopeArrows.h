@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 template<class Height,class Arrow>
 void terrainSlopeArrows(float x,float z,float radius,float step,Height height,Arrow arrow) {
     if(!std::isfinite(x)||!std::isfinite(z)||!std::isfinite(radius)||!std::isfinite(step))return;

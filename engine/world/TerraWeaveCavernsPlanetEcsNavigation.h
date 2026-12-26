@@ -5,7 +5,7 @@
 #include "CaveEcsSteering.h"
 #include "engine/world/TerraWeaveCavernsGraphSolvers.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 // Config is deterministic gameplay configuration, not observer demand.
 // Capture once per simulation boundary and reuse the immutable providers.
 inline std::shared_ptr<const CaveNavigationDataProvider> captureCavePlanetAuthorityNavigation(
@@ -60,4 +60,4 @@ inline nav::CaveScopedRouteSearch cavePlanetRouteSearch(std::shared_ptr<const Ca
         return router->queryWithProvider(algorithm,query,std::move(source));
     };
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

@@ -110,7 +110,7 @@ def twin_payload(payload):
 
 
 def twin_parity_ok(report, module):
-    """The aiverse_headless --lua-twin-parity report proves the ported C++ equals the accepted twin."""
+    """The nemi_headless --lua-twin-parity report proves the ported C++ equals the accepted twin."""
     return (isinstance(report, dict) and report.get("ok") is True and type(report.get("ticks")) is int
             and report["ticks"] >= MIN_TWIN_PARITY_TICKS and isinstance(report.get("twinned"), list)
             and module in report["twinned"] and module not in (report.get("refused") or [])
@@ -177,7 +177,7 @@ def proposal_auth_message(feedback_id, envelope, expires, options=()):
     """Canonical ASCII fields. Device bearer is a session-scoped MAC key.
     Stage 36: owner options (if any) are covered by the MAC as a last line "options:a,b"."""
     s = envelope["scope"]
-    fields = ["AIVERSE-BRIDGE-PROPOSAL-1", feedback_id, s["buildSha"],
+    fields = ["Nemi-BRIDGE-PROPOSAL-1", feedback_id, s["buildSha"],
               s["projectHash"], s["sessionId"], str(s["runtimeEpoch"]),
               envelope["patchId"], envelope["payloadSha256"],
               str(envelope["baseRevision"]), str(envelope["tick"]),
@@ -837,7 +837,7 @@ class Store:
             stored = ""
             if status=="carried_over" and module and twin_payload(row["payload"]) is not None:
                 require(twin_parity_ok(parity,module),
-                        f"lua:{module}: carried_over needs a passing aiverse_headless --lua-twin-parity report of this "
+                        f"lua:{module}: carried_over needs a passing nemi_headless --lua-twin-parity report of this "
                         f"build (ok, >= {MIN_TWIN_PARITY_TICKS} ticks, {module} twinned, no divergence)")
                 stored = json.dumps({k:parity[k] for k in ("ok","ticks","twinned","seed") if k in parity},
                                     sort_keys=True,separators=(",",":"))

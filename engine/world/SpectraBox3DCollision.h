@@ -1,8 +1,8 @@
-// Optional Box3D adapter; include only in a host linked to AIVERSE::physics.
+// Optional Box3D adapter; include only in a host linked to NEMI::physics.
 #pragma once
 #include "engine/fx/SpectraSceneCollision.h"
 #include "engine/physics/Scene.h"
-namespace aiverse::fx {
+namespace nemi::fx {
 // Host owns a stable read phase and Scene lifetime through each FX update.
 // This adapter is a point ray only. Nonzero particle radii need a real
 // shape-sweep provider; do not silently approximate them with point rays.

@@ -7,7 +7,7 @@
 #include <thread>
 #include <utility>
 
-namespace aiverse::world {
+namespace nemi::world {
 // Single-flight bounded IO mailbox. One producer/consumer owner, one disk
 // worker. Capacity includes the running request and its unconsumed receipt.
 // The owner must keep every referenced IO object alive until stop() returns.

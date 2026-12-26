@@ -23,9 +23,9 @@ try {
   await page.evaluate(()=>{
     window.writes=[];
     window.refreshed=0;
-    window.__aiverseLinux={postMessage({id,method,params}){
+    window.__nemiLinux={postMessage({id,method,params}){
       window.writes.push({method,params});
-      window.__aiverseReceive({id,result:{result:window.writes.length===1 ? {error:'Stale project'} : {ok:true}}});
+      window.__nemiReceive({id,result:{result:window.writes.length===1 ? {error:'Stale project'} : {ok:true}}});
     }};
   });
   await page.addScriptTag({content:outputFiles[0].text});

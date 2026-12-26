@@ -2,7 +2,7 @@
 #include "engine/render/GiChunkedGeometry.h"
 #include <cstdio>
 #include <stdexcept>
-using namespace aiverse::render;
+using namespace nemi::render;
 static void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 static void near(float a,float b){require(std::abs(a-b)<1e-5f,"position mismatch");}
 int main() {

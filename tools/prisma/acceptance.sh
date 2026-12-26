@@ -10,16 +10,16 @@ ARG="${1:-build/prisma-main-acceptance}"
 if [[ "$ARG" == /* ]]; then BUILD="$ARG"; else BUILD="$ROOT/$ARG"; fi
 LOG="$BUILD/prisma-acceptance"
 mkdir -p "$LOG"
-JOBS="${AIVERSE_PRISMA_JOBS:-4}"
+JOBS="${NEMI_PRISMA_JOBS:-4}"
 if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || (( JOBS > 64 )); then
-  echo "AIVERSE_PRISMA_JOBS must be 1..64" >&2
+  echo "NEMI_PRISMA_JOBS must be 1..64" >&2
   exit 2
 fi
 OS="$(uname -s)"
 REV="$(git -C "$ROOT" rev-parse HEAD)"
 BRANCH="$(git -C "$ROOT" symbolic-ref -q --short HEAD || echo detached)"
-if [[ -n "${AIVERSE_PRISMA_EXPECT_SHA:-}" && "$REV" != "$AIVERSE_PRISMA_EXPECT_SHA" ]]; then
-  echo "Wrong SHA: expected $AIVERSE_PRISMA_EXPECT_SHA, actual $REV" >&2
+if [[ -n "${NEMI_PRISMA_EXPECT_SHA:-}" && "$REV" != "$NEMI_PRISMA_EXPECT_SHA" ]]; then
+  echo "Wrong SHA: expected $NEMI_PRISMA_EXPECT_SHA, actual $REV" >&2
   exit 2
 fi
 SUMMARY="$LOG/summary.md"
@@ -49,7 +49,7 @@ stage() {
 }
 skip_gpu() {
   record "$1" SKIP "$2"
-  if [[ "${AIVERSE_PRISMA_REQUIRE_GPU:-0}" == 1 ]]; then
+  if [[ "${NEMI_PRISMA_REQUIRE_GPU:-0}" == 1 ]]; then
     record "$1-required" FAIL "mandatory GPU evidence missing"
   fi
 }
@@ -61,8 +61,8 @@ scene_variant() {
   local name="$1" backend="$2" flag="$3" variant="$4" executable="$5"
   local capture="$LOG/$name.ppm"
   rm -f "$capture" # reject a stale image from a previous run
-  if stage "$name" env AIVERSE_AUDIO=off "$flag=$variant" \
-      "AIVERSE_HDR_CAPTURE=$capture" "$executable"; then
+  if stage "$name" env NEMI_AUDIO=off "$flag=$variant" \
+      "NEMI_HDR_CAPTURE=$capture" "$executable"; then
     if grep -q "^GPU: $backend " "$LOG/$name.log" \
         && grep -Fq "capture: $capture" "$LOG/$name.log" \
         && [[ -s "$capture" ]] \
@@ -77,8 +77,8 @@ scene_variant() {
 bash "$ROOT/tools/studio/build-validation-web.sh"
 
 if ! stage configure cmake -S "$ROOT" -B "$BUILD" \
-     -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=ON \
-     -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_BUILD_HDR_TESTS=ON; then
+     -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_TESTS=ON \
+     -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=ON -DNEMI_BUILD_HDR_TESTS=ON; then
   record build SKIP "configure failed"
   record ctest_full SKIP "configure failed"
   exit 1
@@ -97,9 +97,9 @@ if stage registration ctest --test-dir "$BUILD" -N; then
     record count_guard FAIL "expected >=100, found ${count:-unknown}"
   fi
 fi
-TEST_TIMEOUT="${AIVERSE_PRISMA_CTEST_TIMEOUT:-1800}"
+TEST_TIMEOUT="${NEMI_PRISMA_CTEST_TIMEOUT:-1800}"
 if ! [[ "$TEST_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || (( TEST_TIMEOUT > 7200 )); then
-  echo "AIVERSE_PRISMA_CTEST_TIMEOUT must be 1..7200 seconds" >&2
+  echo "NEMI_PRISMA_CTEST_TIMEOUT must be 1..7200 seconds" >&2
   exit 2
 fi
 stage ctest_full ctest --test-dir "$BUILD" --output-on-failure \
@@ -107,26 +107,26 @@ stage ctest_full ctest --test-dir "$BUILD" --output-on-failure \
 grep -E 'tests passed|tests failed|Total Test time|\*\*\*Skipped' \
   "$LOG/ctest_full.log" > "$LOG/ctest-summary.txt" || true
 
-RUN_GPU="${AIVERSE_PRISMA_RUN_GPU:-auto}"
+RUN_GPU="${NEMI_PRISMA_RUN_GPU:-auto}"
 if [[ "$RUN_GPU" == auto ]]; then
   if [[ "$OS" == Darwin ]]; then RUN_GPU=1; else RUN_GPU=0; fi
 fi
 if [[ "$RUN_GPU" != 0 && "$RUN_GPU" != 1 ]]; then
-  echo "AIVERSE_PRISMA_RUN_GPU must be 0, 1 or auto" >&2
+  echo "NEMI_PRISMA_RUN_GPU must be 0, 1 or auto" >&2
   exit 2
 fi
 
-# Important: AIVERSE_HDR_VERIFY exercises GPU probes and deliberately DOES
-# NOT write AIVERSE_HDR_CAPTURE. A separate normal-scene pass writes a PPM.
+# Important: NEMI_HDR_VERIFY exercises GPU probes and deliberately DOES
+# NOT write NEMI_HDR_CAPTURE. A separate normal-scene pass writes a PPM.
 if [[ "$OS" != Darwin || "$RUN_GPU" == 0 ]]; then
   for name in metal_hdr metal_capture metal_taa metal_multiview metal_stress metal_ghost gl33_hdr gl33_capture gl33_multiview gl33_stress gl33_ghost metal_sky_fog_matrix gl33_sky_fog_matrix; do
     skip_gpu "$name" "not run: requires macOS and RUN_GPU=1"
   done
 else
-  metal="$BUILD/aiverse_hdr_scene"
-  gl="$BUILD/aiverse_hdr_gl"
+  metal="$BUILD/nemi_hdr_scene"
+  gl="$BUILD/nemi_hdr_gl"
   if [[ -x "$metal" ]]; then
-    if stage metal_hdr env AIVERSE_HDR_VERIFY=1 "$metal"; then
+    if stage metal_hdr env NEMI_HDR_VERIFY=1 "$metal"; then
       probes="$(grep -Ec '^HDR GPU probe [0-9]+:.* PASS$' "$LOG/metal_hdr.log" || true)"
       if grep -q '^GPU: Metal ' "$LOG/metal_hdr.log" \
           && grep -Eq '^Scene shaders:.*PASS' "$LOG/metal_hdr.log" \
@@ -136,7 +136,7 @@ else
         record metal_hdr_evidence FAIL "missing Metal, shader PASS or 54 probes"
       fi
     fi
-    if stage metal_capture env AIVERSE_HDR_CAPTURE="$LOG/metal-hdr.ppm" "$metal"; then
+    if stage metal_capture env NEMI_HDR_CAPTURE="$LOG/metal-hdr.ppm" "$metal"; then
       if grep -q '^GPU: Metal ' "$LOG/metal_capture.log" \
           && [[ -s "$LOG/metal-hdr.ppm" ]] \
           && [[ "$(head -c 2 "$LOG/metal-hdr.ppm")" == P6 ]]; then
@@ -145,7 +145,7 @@ else
         record metal_capture_evidence FAIL "missing backend or P6 capture"
       fi
     fi
-    if stage metal_taa env AIVERSE_TAA_VERIFY=1 "$metal"; then
+    if stage metal_taa env NEMI_TAA_VERIFY=1 "$metal"; then
       if grep -q '^GPU: Metal ' "$LOG/metal_taa.log" \
           && grep -Eq '^TAA stationary centroid drift:.*PASS' "$LOG/metal_taa.log"; then
         record metal_taa_evidence PASS "real Metal stationary temporal probe"
@@ -156,8 +156,8 @@ else
     # Stage 97: real Renderer3D + canonical PRISMA dual-view temporal,
     # cut, resize and deferred GPU-retirement submission. It does not
     # assert GPU fence completion before the backend reports that fence.
-    if stage metal_multiview env AIVERSE_PRISMA_MULTIVIEW_VERIFY=1 \
-        AIVERSE_PRISMA_TEMPORAL=1 AIVERSE_PRISMA_JITTER=1 "$metal"; then
+    if stage metal_multiview env NEMI_PRISMA_MULTIVIEW_VERIFY=1 \
+        NEMI_PRISMA_TEMPORAL=1 NEMI_PRISMA_JITTER=1 "$metal"; then
       if grep -q '^GPU: Metal ' "$LOG/metal_multiview.log" \
           && grep -q '^PRISMA multiview: PASS cameras=2' "$LOG/metal_multiview.log"; then
         record metal_multiview_evidence PASS "Metal two-camera lifecycle encoded"
@@ -167,8 +167,8 @@ else
     fi
     # Stage 98 hardware: churn camera histories and verify real completed
     # backend GPU fences before approving zero pending retirement counters.
-    if stage metal_stress env AIVERSE_PRISMA_STRESS_VERIFY=1 \
-        AIVERSE_PRISMA_TEMPORAL=1 AIVERSE_PRISMA_JITTER=1 "$metal"; then
+    if stage metal_stress env NEMI_PRISMA_STRESS_VERIFY=1 \
+        NEMI_PRISMA_TEMPORAL=1 NEMI_PRISMA_JITTER=1 "$metal"; then
       if grep -q '^GPU: Metal ' "$LOG/metal_stress.log" \
           && grep -q '^PRISMA stress: PASS cycles=2 gpuFenceDrained=2' "$LOG/metal_stress.log"; then
         record metal_stress_evidence PASS "Metal GPU fence drained; no pending resources"
@@ -177,8 +177,8 @@ else
       fi
     fi
     # Stage 98: real framebuffer pixels for moved actor after camera cut.
-    if stage metal_ghost env AIVERSE_PRISMA_GHOST_VERIFY=1 \
-        AIVERSE_PRISMA_TEMPORAL=1 AIVERSE_PRISMA_JITTER=1 "$metal"; then
+    if stage metal_ghost env NEMI_PRISMA_GHOST_VERIFY=1 \
+        NEMI_PRISMA_TEMPORAL=1 NEMI_PRISMA_JITTER=1 "$metal"; then
       if grep -q '^GPU: Metal ' "$LOG/metal_ghost.log" \
           && grep -q 'PRISMA ghost:.*PASS' "$LOG/metal_ghost.log"; then
         record metal_ghost_evidence PASS "Metal moving-actor ghost-pixel readback"
@@ -189,18 +189,18 @@ else
     # All authored sky/fog variant switches from main's GPU fixture.
     # This stays inside ONE acceptance invocation, not 44 manual commands.
     for variant in clouds clear medium ortho night no-rays sunset inside above physis-dry physis-storm; do
-      scene_variant "metal_sky_$variant" "Metal" AIVERSE_PHYSICAL_SKY_TEST "$variant" "$metal"
+      scene_variant "metal_sky_$variant" "Metal" NEMI_PHYSICAL_SKY_TEST "$variant" "$metal"
     done
     for variant in off sphere reveal move obb obb-reveal behind inside medium ortho combined; do
-      scene_variant "metal_fog_$variant" "Metal" AIVERSE_LOCAL_FOG_TEST "$variant" "$metal"
+      scene_variant "metal_fog_$variant" "Metal" NEMI_LOCAL_FOG_TEST "$variant" "$metal"
     done
   else
     for name in metal_hdr metal_capture metal_taa metal_multiview metal_stress metal_ghost metal_sky_fog_matrix; do
-      skip_gpu "$name" "aiverse_hdr_scene missing"
+      skip_gpu "$name" "nemi_hdr_scene missing"
     done
   fi
   if [[ -x "$gl" ]]; then
-    if stage gl33_hdr env AIVERSE_HDR_VERIFY=1 "$gl"; then
+    if stage gl33_hdr env NEMI_HDR_VERIFY=1 "$gl"; then
       probes="$(grep -Ec '^HDR GPU probe [0-9]+:.* PASS$' "$LOG/gl33_hdr.log" || true)"
       if grep -q '^GPU: GL33 ' "$LOG/gl33_hdr.log" \
           && grep -Eq '^Scene shaders:.*PASS' "$LOG/gl33_hdr.log" \
@@ -210,7 +210,7 @@ else
         record gl33_hdr_evidence FAIL "missing GL33, shader PASS or 54 probes"
       fi
     fi
-    if stage gl33_capture env AIVERSE_HDR_CAPTURE="$LOG/gl33-hdr.ppm" "$gl"; then
+    if stage gl33_capture env NEMI_HDR_CAPTURE="$LOG/gl33-hdr.ppm" "$gl"; then
       if grep -q '^GPU: GL33 ' "$LOG/gl33_capture.log" \
           && [[ -s "$LOG/gl33-hdr.ppm" ]] \
           && [[ "$(head -c 2 "$LOG/gl33-hdr.ppm")" == P6 ]]; then
@@ -219,8 +219,8 @@ else
         record gl33_capture_evidence FAIL "missing backend or P6 capture"
       fi
     fi
-    if stage gl33_multiview env AIVERSE_PRISMA_MULTIVIEW_VERIFY=1 \
-        AIVERSE_PRISMA_TEMPORAL=1 AIVERSE_PRISMA_JITTER=1 "$gl"; then
+    if stage gl33_multiview env NEMI_PRISMA_MULTIVIEW_VERIFY=1 \
+        NEMI_PRISMA_TEMPORAL=1 NEMI_PRISMA_JITTER=1 "$gl"; then
       if grep -q '^GPU: GL33 ' "$LOG/gl33_multiview.log" \
           && grep -q '^PRISMA multiview: PASS cameras=2' "$LOG/gl33_multiview.log"; then
         record gl33_multiview_evidence PASS "GL33 two-camera lifecycle encoded"
@@ -230,8 +230,8 @@ else
     fi
     # Stage 98 hardware: churn camera histories and verify real completed
     # backend GPU fences before approving zero pending retirement counters.
-    if stage gl33_stress env AIVERSE_PRISMA_STRESS_VERIFY=1 \
-        AIVERSE_PRISMA_TEMPORAL=1 AIVERSE_PRISMA_JITTER=1 "$gl"; then
+    if stage gl33_stress env NEMI_PRISMA_STRESS_VERIFY=1 \
+        NEMI_PRISMA_TEMPORAL=1 NEMI_PRISMA_JITTER=1 "$gl"; then
       if grep -q '^GPU: GL33 ' "$LOG/gl33_stress.log" \
           && grep -q '^PRISMA stress: PASS cycles=2 gpuFenceDrained=2' "$LOG/gl33_stress.log"; then
         record gl33_stress_evidence PASS "GL33 GPU fence drained; no pending resources"
@@ -240,8 +240,8 @@ else
       fi
     fi
     # Stage 98: real framebuffer pixels for moved actor after camera cut.
-    if stage gl33_ghost env AIVERSE_PRISMA_GHOST_VERIFY=1 \
-        AIVERSE_PRISMA_TEMPORAL=1 AIVERSE_PRISMA_JITTER=1 "$gl"; then
+    if stage gl33_ghost env NEMI_PRISMA_GHOST_VERIFY=1 \
+        NEMI_PRISMA_TEMPORAL=1 NEMI_PRISMA_JITTER=1 "$gl"; then
       if grep -q '^GPU: GL33 ' "$LOG/gl33_ghost.log" \
           && grep -q 'PRISMA ghost:.*PASS' "$LOG/gl33_ghost.log"; then
         record gl33_ghost_evidence PASS "GL33 moving-actor ghost-pixel readback"
@@ -252,14 +252,14 @@ else
     # All authored sky/fog variant switches from main's GPU fixture.
     # This stays inside ONE acceptance invocation, not 44 manual commands.
     for variant in clouds clear medium ortho night no-rays sunset inside above physis-dry physis-storm; do
-      scene_variant "gl33_sky_$variant" "GL33" AIVERSE_PHYSICAL_SKY_TEST "$variant" "$gl"
+      scene_variant "gl33_sky_$variant" "GL33" NEMI_PHYSICAL_SKY_TEST "$variant" "$gl"
     done
     for variant in off sphere reveal move obb obb-reveal behind inside medium ortho combined; do
-      scene_variant "gl33_fog_$variant" "GL33" AIVERSE_LOCAL_FOG_TEST "$variant" "$gl"
+      scene_variant "gl33_fog_$variant" "GL33" NEMI_LOCAL_FOG_TEST "$variant" "$gl"
     done
   else
     for name in gl33_hdr gl33_capture gl33_multiview gl33_stress gl33_ghost gl33_sky_fog_matrix; do
-      skip_gpu "$name" "aiverse_hdr_gl missing"
+      skip_gpu "$name" "nemi_hdr_gl missing"
     done
   fi
 fi
@@ -272,8 +272,8 @@ if [[ "$OS" == Darwin ]]; then
   record gles_runtime SKIP "native GLES requires Linux EGL/Android device"
   record webgl_runtime SKIP "WebGL2 requires an Emscripten/Chromium runner"
 else
-  if [[ -x "$BUILD/aiverse_vulkan_tests" ]]; then
-    if stage vulkan_runtime_executable "$BUILD/aiverse_vulkan_tests"; then
+  if [[ -x "$BUILD/nemi_vulkan_tests" ]]; then
+    if stage vulkan_runtime_executable "$BUILD/nemi_vulkan_tests"; then
       if grep -q '^Vulkan backend: skipped' "$LOG/vulkan_runtime_executable.log"; then
         record vulkan_runtime SKIP "Vulkan unavailable: translation-only smoke"
       elif grep -qi 'Vulkan' "$LOG/vulkan_runtime_executable.log"; then

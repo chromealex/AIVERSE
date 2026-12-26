@@ -4,7 +4,7 @@
 #include "RenderSettings.h"
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class BakedLightingBinding {
@@ -24,4 +24,4 @@ private:
     uint32_t bakedLightmapped_ = 0, bakedProbed_ = 0, bakedCountLm_ = 0, bakedCountPr_ = 0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

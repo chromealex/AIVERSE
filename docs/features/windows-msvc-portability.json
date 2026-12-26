@@ -78,7 +78,7 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "The source branch reports successful Windows 11 MSVC 19.44 Release builds of aiversemcp, aiversebuild and aiverse_studio; this integrator built aiversemcp and aiversebuild on Mac.",
+      "note": "The source branch reports successful Windows 11 MSVC 19.44 Release builds of nemimcp, nemibuild and nemi_studio; this integrator built nemimcp and nemibuild on Mac.",
       "evidence": [
         "docs/agent-handoffs/msvc-windows-build-2026-11-25.md",
         "docs/agent-handoffs/windows-msvc-portability-initial.md"

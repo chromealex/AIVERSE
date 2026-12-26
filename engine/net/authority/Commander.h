@@ -17,8 +17,8 @@
 #include <string>
 #include <vector>
 
-namespace aiverse { class Simulation; }
-namespace aiverse::net::authority {
+namespace nemi { class Simulation; }
+namespace nemi::net::authority {
 constexpr size_t kMaxOrderBytes=32*1024,kMaxOrderUnits=2000,kMaxOrdersPerTick=16,kMaxQueuedOrders=64;
 constexpr size_t kMaxMatchBytes=64u*1024u*1024u,kMatchPartBytes=256u*1024u;
 constexpr uint32_t kCommanderSilenceSeconds=30;   // without a confirmation the seat is freed

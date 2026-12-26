@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct SofArenaBuilder final {
     static constexpr float kYardMinX = -15.4f;
@@ -198,4 +198,4 @@ private:
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

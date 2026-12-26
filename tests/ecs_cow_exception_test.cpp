@@ -3,7 +3,7 @@
 #include "tests/TestCheck.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 struct Stable {int value=0;};
 struct Fragile {
     int value=0;
@@ -39,15 +39,15 @@ void checkAggregateReplacement(bool paged) {
     world.enableCowSnapshots(paged);
     const auto entity=world.create();
     auto& first=world.add<TimingComponent>(entity);
-    AIVERSE_TEST_CHECK(first.target==-1 && first.timings[3].cooldown==7);
+    NEMI_TEST_CHECK(first.target==-1 && first.timings[3].cooldown==7);
     first.target=42;
     first.timings[3].cooldown=99;
     const World snapshot=world;
     const auto& reset=world.add<TimingComponent>(entity);
-    AIVERSE_TEST_CHECK(reset.target==-1 && reset.timings[3].cooldown==7);
-    AIVERSE_TEST_CHECK(world.countExisting<TimingComponent>()==1);
+    NEMI_TEST_CHECK(reset.target==-1 && reset.timings[3].cooldown==7);
+    NEMI_TEST_CHECK(world.countExisting<TimingComponent>()==1);
     const auto* original=snapshot.tryGetConst<TimingComponent>(entity);
-    AIVERSE_TEST_CHECK(original && original->target==42 && original->timings[3].cooldown==99);
+    NEMI_TEST_CHECK(original && original->target==42 && original->timings[3].cooldown==99);
 }
 
 int main() {
@@ -62,11 +62,11 @@ int main() {
         bool rejected=false;
         try {legacy.add<Fragile>(e,5);}
         catch(const std::runtime_error&){rejected=true;}
-        AIVERSE_TEST_CHECK(rejected && !legacy.has<Fragile>(e));
-        AIVERSE_TEST_CHECK(legacy.countExisting<Fragile>()==0);
+        NEMI_TEST_CHECK(rejected && !legacy.has<Fragile>(e));
+        NEMI_TEST_CHECK(legacy.countExisting<Fragile>()==0);
         Fragile::throwMove=false;
         legacy.add<Fragile>(e,5);
-        AIVERSE_TEST_CHECK(legacy.get<Fragile>(e).value==5);
+        NEMI_TEST_CHECK(legacy.get<Fragile>(e).value==5);
     }
     World world;
     Entity first=world.create();
@@ -76,10 +76,10 @@ int main() {
     bool caught=false;
     try {world.enableCowSnapshots(true);}
     catch(const std::runtime_error&){caught=true;}
-    AIVERSE_TEST_CHECK(caught && !world.cowSnapshotsEnabled());
-    AIVERSE_TEST_CHECK(world.get<Fragile>(first).value==1);
-    AIVERSE_TEST_CHECK(world.get<Stable>(first).value==77);
-    AIVERSE_TEST_CHECK(world.sharedCowPageCount()==0);
+    NEMI_TEST_CHECK(caught && !world.cowSnapshotsEnabled());
+    NEMI_TEST_CHECK(world.get<Fragile>(first).value==1);
+    NEMI_TEST_CHECK(world.get<Stable>(first).value==77);
+    NEMI_TEST_CHECK(world.sharedCowPageCount()==0);
     Fragile::throwCopy=false;
     world.enableCowSnapshots(true);
     World snapshot=world;
@@ -88,11 +88,11 @@ int main() {
     caught=false;
     try {world.add<Fragile>(second,2);}
     catch(const std::runtime_error&){caught=true;}
-    AIVERSE_TEST_CHECK(caught && world.countExisting<Fragile>()==1 && !world.has<Fragile>(second));
+    NEMI_TEST_CHECK(caught && world.countExisting<Fragile>()==1 && !world.has<Fragile>(second));
     Fragile::throwMove=false;
     world.add<Fragile>(second,2);
-    AIVERSE_TEST_CHECK(world.countExisting<Fragile>()==2);
-    AIVERSE_TEST_CHECK(static_cast<const World&>(snapshot).tryGetConst<Fragile>(first)->value==1);
+    NEMI_TEST_CHECK(world.countExisting<Fragile>()==2);
+    NEMI_TEST_CHECK(static_cast<const World&>(snapshot).tryGetConst<Fragile>(first)->value==1);
     while(world.countExisting<Fragile>()<256) {
         auto e=world.create();world.add<Fragile>(e,int(world.countExisting<Fragile>()));
     }
@@ -101,15 +101,15 @@ int main() {
     caught=false;
     try {world.add<Fragile>(boundary,256);}
     catch(const std::runtime_error&){caught=true;}
-    AIVERSE_TEST_CHECK(caught && world.countExisting<Fragile>()==256 && !world.has<Fragile>(boundary));
+    NEMI_TEST_CHECK(caught && world.countExisting<Fragile>()==256 && !world.has<Fragile>(boundary));
     Fragile::throwMove=false;
     world.add<Fragile>(boundary,256);
-    AIVERSE_TEST_CHECK(world.countExisting<Fragile>()==257);
+    NEMI_TEST_CHECK(world.countExisting<Fragile>()==257);
     world.destroy(first);
-    AIVERSE_TEST_CHECK(world.countExisting<Fragile>()==256);
-    AIVERSE_TEST_CHECK(snapshot.alive(first));
+    NEMI_TEST_CHECK(world.countExisting<Fragile>()==256);
+    NEMI_TEST_CHECK(snapshot.alive(first));
     world.copyFrom(snapshot);
-    AIVERSE_TEST_CHECK(world.countExisting<Fragile>()==1 && world.get<Fragile>(first).value==1);
+    NEMI_TEST_CHECK(world.countExisting<Fragile>()==1 && world.get<Fragile>(first).value==1);
     // Disabling COW must be atomic even if a shared singleton resource
     // cannot be cloned. A failed mode switch must leave snapshots safe.
     {
@@ -121,13 +121,13 @@ int main() {
         bool rejected=false;
         try {resources.enableCowSnapshots(false);}
         catch(const std::runtime_error&) {rejected=true;}
-        AIVERSE_TEST_CHECK(rejected && resources.cowSnapshotsEnabled());
-        AIVERSE_TEST_CHECK(static_cast<const World&>(saved).resourceConst<FragileResource>()->value==7);
+        NEMI_TEST_CHECK(rejected && resources.cowSnapshotsEnabled());
+        NEMI_TEST_CHECK(static_cast<const World&>(saved).resourceConst<FragileResource>()->value==7);
         FragileResource::throwCopy=false;
         resources.enableCowSnapshots(false);
-        AIVERSE_TEST_CHECK(!resources.cowSnapshotsEnabled());
+        NEMI_TEST_CHECK(!resources.cowSnapshotsEnabled());
         resources.resource<FragileResource>()->value=19;
-        AIVERSE_TEST_CHECK(static_cast<const World&>(saved).resourceConst<FragileResource>()->value==7);
+        NEMI_TEST_CHECK(static_cast<const World&>(saved).resourceConst<FragileResource>()->value==7);
     }
     // Review 2026-11-21: prepareExistingWrite<T>() hands out a pool whose
     // dataAt() is written by worker lanes. It must detach a pool shared with
@@ -143,17 +143,17 @@ int main() {
         }
         World snapshot(live);
         auto* pool=live.prepareExistingWrite<Stable>();
-        AIVERSE_TEST_CHECK(pool!=nullptr && pool->size()==entities.size());
+        NEMI_TEST_CHECK(pool!=nullptr && pool->size()==entities.size());
         for(size_t i=0;i<pool->size();++i)pool->dataAt(i).value+=1000;
         const World& frozen=snapshot;
         for(size_t i=0;i<entities.size();++i) {
-            AIVERSE_TEST_CHECK(frozen.tryGetConst<Stable>(entities[i])->value==static_cast<int>(i));
-            AIVERSE_TEST_CHECK(live.get<Stable>(entities[i]).value==static_cast<int>(i)+1000);
+            NEMI_TEST_CHECK(frozen.tryGetConst<Stable>(entities[i])->value==static_cast<int>(i));
+            NEMI_TEST_CHECK(live.get<Stable>(entities[i]).value==static_cast<int>(i)+1000);
         }
         live=snapshot;
         for(size_t i=0;i<entities.size();++i)
-            AIVERSE_TEST_CHECK(live.get<Stable>(entities[i]).value==static_cast<int>(i));
-        AIVERSE_TEST_CHECK(live.prepareExistingWrite<Fragile>()==nullptr);
+            NEMI_TEST_CHECK(live.get<Stable>(entities[i]).value==static_cast<int>(i));
+        NEMI_TEST_CHECK(live.prepareExistingWrite<Fragile>()==nullptr);
     }
     std::cout<<"PASS COW page conversion, failed append recovery and shared snapshot isolation\n";
 }

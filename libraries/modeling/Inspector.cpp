@@ -1,11 +1,11 @@
-#include <aiverselib/modeling/Inspector.h>
+#include <nemilib/modeling/Inspector.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <queue>
 #include <set>
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 using V = float3;
 using Key = std::array<long long, 3>;
@@ -335,4 +335,4 @@ Json inspectPose(const Model& m,const Json& s,const Pose& pose,float t) {
     result.set("marks",std::move(marks));
     return result;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

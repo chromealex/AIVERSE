@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <thread>
 
-namespace aiverse::tests {
+namespace nemi::tests {
 // Test-only checked dispatch/readback of the exact native compute kernel.
 template<class Result,class Query,size_t N,class BeginFrame>
 inline std::array<Result,N> macroRayNativeDispatch(gfx::Device& dev,gfx::Backend backend,
@@ -719,7 +719,7 @@ inline int textureGraphGpuAcceptance(gfx::Device& dev,gfx::Backend backend,bool 
             scopes.insert(row.getStr("scope"));
         }
         std::printf("TextureGraph GPU scope evidence: %s\n",report.dump(-1).c_str());
-        if(const auto* strict=std::getenv("AIVERSE_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS");strict&&std::string_view(strict)=="1"){
+        if(const auto* strict=std::getenv("NEMI_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS");strict&&std::string_view(strict)=="1"){
             require(scopes.contains("texture-graph-fused-dispatch")&&scopes.contains("texture-graph-materialized-dispatch")&&
                 scopes.contains("texture-graph-texture-copy"),"strict GPU scope evidence missing");
         }else if(scopes.empty())std::printf("GPU scope timing unavailable; no GPU timing evidence\n");
@@ -742,7 +742,7 @@ inline int textureGraphGpuAcceptance(gfx::Device& dev,gfx::Backend backend,bool 
             }else if(scope=="texture-graph-output-pack")pack=true;
         }
         std::printf("TextureGraph region scope evidence: %s\n",detailed.dump(-1).c_str());
-        if(const auto* strict=std::getenv("AIVERSE_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS");strict&&std::string_view(strict)=="1")
+        if(const auto* strict=std::getenv("NEMI_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS");strict&&std::string_view(strict)=="1")
             require(group&&fusedGroup&&pack,"strict detailed GPU timing evidence missing");
         result=0;
     }catch(const std::exception& e){std::fprintf(stderr,"FAIL texture graph RHI: %s\n",e.what());}
@@ -751,4 +751,4 @@ inline int textureGraphGpuAcceptance(gfx::Device& dev,gfx::Backend backend,bool 
     if(!result)std::printf("PASS texture graph %s: parity, shared scratch, multi-block readback, cancellation, timeout, recovery and native fence-only resident lifecycle\n",expected);
     return result;
 }
-} // namespace aiverse::tests
+} // namespace nemi::tests

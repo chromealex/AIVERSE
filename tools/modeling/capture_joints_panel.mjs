@@ -1,6 +1,6 @@
 // Capture of the Studio modeling workbench's "Moving parts and joints" section against the real headless authoring
-// CLI (aiverse_modeling, the same Workspace operations as MCP; no mock data for modeling_* ops).
-// Usage: node tools/modeling/capture_joints_panel.mjs <aiverse_modeling> <project dir> <model.lua> <out.png>
+// CLI (nemi_modeling, the same Workspace operations as MCP; no mock data for modeling_* ops).
+// Usage: node tools/modeling/capture_joints_panel.mjs <nemi_modeling> <project dir> <model.lua> <out.png>
 // The project dir needs game.json and rules.json. Needs the Studio dev server: (cd apps/studio-web && npx vite --port 5199).
 // Other Studio methods use src/mock.ts. The preview image is the CPU view render (modeling_view), not the editor's GPU one.
 import { spawn } from 'node:child_process';
@@ -32,10 +32,10 @@ await page.exposeFunction('__modelingOp', async (op, params) => {
   return r.error ? { error: r.error } : { result: r };
 });
 await page.addInitScript(() => {
-  window.__aiverseLinux = {
+  window.__nemiLinux = {
     postMessage: async ({ id, method, params }) => {
       if (!id) return;
-      const reply = r => window.__aiverseReceive?.(r);
+      const reply = r => window.__nemiReceive?.(r);
       const op = String(params?.op ?? '');
       if (method === 'studio.op' && (op.startsWith('modeling_') || op === 'animation_preview')) {
         const r = await window.__modelingOp(op, params.params);

@@ -2,7 +2,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 // Three neighbouring sites of an equilateral lattice choose independent texture
 // phases. Every PBR channel uses the same sites. Squared barycentric weights
 // are continuous across triangle edges and preserve compact gravel features.
@@ -79,7 +79,7 @@ SP4 sedimentRead(SPT,SedimentChart chart,SP2 dx,SP2 dy,bool normal){
         if(!before(metal?"if(fmod(m.misc.w,64.0f)>=32.0f)tn.z=":"if(mod(m_misc.w,64.0)>=32.0)tn.z=",
                    "if(sediment.amount>0.0)tn=mix(tn,2.0*"+read(3,"dx*normalFilter","dy*normalFilter",true)+".xyz-1.0,sediment.amount);\n        "))return false;
         if(!before("    rough *= mr.g;","    if(sediment.amount>0.0)mr=mix(mr,"+read(2,"macroFacetUvDx","macroFacetUvDy")+",sediment.amount);\n"))return false;
-        return before("    // SG_SURFACE", "#if AIVERSE_Q >= 2\n    if(sediment.amount>0.0)ao=mix(ao,mix(1.0,"+read(4,"macroFacetUvDx","macroFacetUvDy")+".r,"+(metal?"m.pbr.w":"m_pbr.w")+"),sediment.amount);\n#endif\n");
+        return before("    // SG_SURFACE", "#if NEMI_Q >= 2\n    if(sediment.amount>0.0)ao=mix(ao,mix(1.0,"+read(4,"macroFacetUvDx","macroFacetUvDy")+".r,"+(metal?"m.pbr.w":"m_pbr.w")+"),sediment.amount);\n#endif\n");
     };
     auto g=glsl;std::string m;
     if(buildMsl)m=msl;

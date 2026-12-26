@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::storage {
+namespace nemi::storage {
 
 template<class T>
 void registerSharedPersistence(Simulation& sim,std::string stableTypeId,
@@ -34,4 +34,4 @@ void registerStaticPersistence(Simulation& sim,std::string stableTypeId,
         stableTypeId+".static_binding",version);
 }
 
-} // namespace aiverse::storage
+} // namespace nemi::storage

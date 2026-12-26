@@ -1,14 +1,14 @@
-// aiverse_encounter: validate boss-encounters data and run the headless hero-vs-boss reference fight.
-//   aiverse_encounter validate <encounter.json> [--json]
-//   aiverse_encounter simulate <encounter.json> [--boss ID] [--seed N] [--ticks N] [--reaction N] [--json] [--quiet]
+// nemi_encounter: validate boss-encounters data and run the headless hero-vs-boss reference fight.
+//   nemi_encounter validate <encounter.json> [--json]
+//   nemi_encounter simulate <encounter.json> [--boss ID] [--seed N] [--ticks N] [--reaction N] [--json] [--quiet]
 // Exit codes: 0 ok (simulate: boss defeated), 1 invalid data / usage, 2 fight lost or timed out.
-#include <aiverselib/mechanics/EncounterScenario.h>
+#include <nemilib/mechanics/EncounterScenario.h>
 #include "engine/data/Json.h"
 #include <cstdlib>
 #include <iostream>
 #include <string>
-using namespace aiverse;using namespace aiverse::lib::mechanics;
-static int usage(){std::cerr<<"usage: aiverse_encounter validate|simulate <encounter.json> [--boss ID] [--seed N] [--ticks N] [--reaction N] [--json] [--quiet]\n";return 1;}
+using namespace nemi;using namespace nemi::lib::mechanics;
+static int usage(){std::cerr<<"usage: nemi_encounter validate|simulate <encounter.json> [--boss ID] [--seed N] [--ticks N] [--reaction N] [--json] [--quiet]\n";return 1;}
 static std::string hex(uint64_t v){static const char* d="0123456789abcdef";std::string s(16,'0');for(int i=15;i>=0;--i){s[size_t(i)]=d[v&15];v>>=4;}return s;}
 int main(int argc,char** argv){
     if(argc<3)return usage();

@@ -1,5 +1,5 @@
 // Headless bots and an in-process load harness: the place server and N bot clients over SimNet (secure UDP
-// with link profiles such as "4g"), on a virtual 60 Hz clock. Used by `aiverse_place load` and tests/place.
+// with link profiles such as "4g"), on a virtual 60 Hz clock. Used by `nemi_place load` and tests/place.
 #pragma once
 #include <functional>
 #include <memory>
@@ -12,7 +12,7 @@
 #include "engine/net/SecureUdp.h"
 #include "engine/net/SimNet.h"
 
-namespace aiverse::place {
+namespace nemi::place {
 
 // A headless player: walks to a random body and pushes it, jumps, runs, now and then spawns a box.
 // With waypoints it patrols them instead (a steady walker on open ground: prediction checks).

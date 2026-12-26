@@ -5,7 +5,7 @@
 #include <cmath>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 std::array<double, 8> cpuMdiStageValues(
@@ -232,7 +232,7 @@ void CpuModelBatches::beginScene() {
     // A separate opt-in for pooled static geometry sorting. It uses existing
     // CPU MDI submission and honors the global MDI disable/safety flags.
     static const bool enableStaticCrossModelBatches = [] {
-        const char* value = std::getenv("AIVERSE_STATIC_CROSS_MODEL_BATCHES");
+        const char* value = std::getenv("NEMI_STATIC_CROSS_MODEL_BATCHES");
         return value && std::strcmp(value, "1") == 0;
     }();
     // Studio may explicitly opt a single Scene viewport in/out without
@@ -245,12 +245,12 @@ void CpuModelBatches::beginScene() {
     // Every policy is resolved at the view/scene boundary, not from the
     // inner draw loop. The defaults exactly preserve the old env semantics.
     static const bool envLayoutCacheEnabled = [] {
-        const char* flag = std::getenv("AIVERSE_MDI_LAYOUT_CACHE");
+        const char* flag = std::getenv("NEMI_MDI_LAYOUT_CACHE");
         return !flag || (std::strcmp(flag, "off") != 0 &&
                          std::strcmp(flag, "0") != 0);
     }();
     static const bool envGeometrySortEnabled = [] {
-        const char* flag = std::getenv("AIVERSE_MDI_GEOMETRY_SORT");
+        const char* flag = std::getenv("NEMI_MDI_GEOMETRY_SORT");
         return flag && std::strcmp(flag, "1") == 0;
     }();
     mdiLayoutCacheEnabled_ =
@@ -263,11 +263,11 @@ void CpuModelBatches::beginScene() {
     // Adaptive feedback affects only the Stage 17 static pooled sort, not
     // ordinary CPU MDI or the separate GPU-authored ICB path.
     static const bool enableCpuMdiAdaptive = [] {
-        const char* value = std::getenv("AIVERSE_CPU_MDI_ADAPTIVE");
+        const char* value = std::getenv("NEMI_CPU_MDI_ADAPTIVE");
         return value && std::strcmp(value, "1") == 0;
     }();
     static const double cpuMdiMaxUsPerCommand = [] {
-        const char* value = std::getenv("AIVERSE_CPU_MDI_MAX_US_PER_COMMAND");
+        const char* value = std::getenv("NEMI_CPU_MDI_MAX_US_PER_COMMAND");
         if (!value || !*value) return 25.0; // conservative, tunable experiment
         char* end = nullptr;
         const double parsed = std::strtod(value, &end);
@@ -299,4 +299,4 @@ void CpuModelBatches::beginScene() {
     }
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

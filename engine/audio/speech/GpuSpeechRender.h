@@ -12,7 +12,7 @@
 #include <array>
 #include <vector>
 
-namespace aiverse::audio::speech {
+namespace nemi::audio::speech {
 
 struct alignas(16) GpuSpeechParams {
     std::array<uint32_t, 4> info{};    // frameSamples, harmonics, taps, seed
@@ -106,4 +106,4 @@ public:
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
 };
 
-} // namespace aiverse::audio::speech
+} // namespace nemi::audio::speech

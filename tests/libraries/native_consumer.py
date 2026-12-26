@@ -18,15 +18,15 @@ with tempfile.TemporaryDirectory(prefix='rts-native-libraries-') as temp:
     tmp=Path(temp); project=tmp/'game'; project.mkdir()
     (project/'game.json').write_text('{}')
     shutil.copytree(ROOT/'examples/native/libraries',project/'native')
-    flags=['-DAIVERSE_BUILD_CLIENT=OFF','-DAIVERSE_BUILD_EDITOR=OFF','-DAIVERSE_BUILD_TESTS=OFF',
-           '-DAIVERSE_BUILD_HEADLESS=OFF','-DAIVERSE_BUILD_SERVER=OFF','-DAIVERSE_BUILD_TOOLS=OFF']
+    flags=['-DNEMI_BUILD_CLIENT=OFF','-DNEMI_BUILD_EDITOR=OFF','-DNEMI_BUILD_TESTS=OFF',
+           '-DNEMI_BUILD_HEADLESS=OFF','-DNEMI_BUILD_SERVER=OFF','-DNEMI_BUILD_TOOLS=OFF']
     def build(engine,content,build_dir):
-        run(['cmake','-S',str(engine),'-B',str(build_dir),'-DAIVERSE_CONTENT_DIR='+str(content),*flags])
-        run(['cmake','--build',str(build_dir),'--target','aiverse_native_library_demo','--parallel','2'])
+        run(['cmake','-S',str(engine),'-B',str(build_dir),'-DNEMI_CONTENT_DIR='+str(content),*flags])
+        run(['cmake','--build',str(build_dir),'--target','nemi_native_library_demo','--parallel','2'])
     build(ROOT,project,tmp/'build-external')
     print('External game native module compiled with selected per-skill libraries')
     # Use the real source-export directory list, so removing libraries from it breaks this test.
-    code=(ROOT/'tools/aiversebuild/main.cpp').read_text()
+    code=(ROOT/'tools/nemibuild/main.cpp').read_text()
     body=code.split('void exportSources(',1)[1].split('// Native plugins',1)[0]
     match=re.search(r'for \(const char\* d : \{([^}]+)\}\)',body)
     assert match, 'source export directory list not found'

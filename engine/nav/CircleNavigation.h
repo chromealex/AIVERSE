@@ -20,7 +20,7 @@
 #include "engine/nav/GraphSearch.h"
 #include "engine/nav/GridLinks.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 struct NavCircle { Vec2 c; Real r; };
 struct CircleLink { Vec2 from, to; Real cost; bool bidirectional = false, enabled = true; };   // cost 0: straight length
@@ -345,4 +345,4 @@ private:
     mutable std::vector<uint32_t> linkIndex_;
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

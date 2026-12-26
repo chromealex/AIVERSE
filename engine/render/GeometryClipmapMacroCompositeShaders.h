@@ -6,7 +6,7 @@
 #include "engine/render/GeometryClipmapMacroGrainShaders.h"
 #include "engine/render/MacroCompositeShaders.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 inline std::string terrainMacroCanonicalCompositeBody(std::string_view source) {
     std::string s(source);
     const auto start=s.find("MacroRayHit macroTraceGrains(");
@@ -14,7 +14,7 @@ inline std::string terrainMacroCanonicalCompositeBody(std::string_view source) {
     if(start==std::string::npos||end==std::string::npos)
         throw std::logic_error("MACRO canonical composite body");
     s=s.substr(start,end-start);
-    terrainVirtualReplace(s,"#if defined(AIVERSE_MACRO_COMPOSITE)\n","",10);
+    terrainVirtualReplace(s,"#if defined(NEMI_MACRO_COMPOSITE)\n","",10);
     terrainVirtualReplace(s,"#endif\n","",10);
     terrainVirtualReplace(s,"MacroRayHit macroTraceGrains(","MacroRayHit terrainMacroTraceAnchoredGrains(");
     return s;
@@ -126,7 +126,7 @@ bool terrainMacroCompositeEligible(TerrainControlDecoded c,ivec2 cell,vec2 p,vec
     return margin<0.5&&all(greaterThan(f,vec2(margin)))&&all(lessThan(f,vec2(1.0-margin)));
 }
 )GLSL";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kTerrainMacroCompositeSlotsMSL="";
 #else
 inline constexpr const char* kTerrainMacroCompositeSlotsMSL=R"MSL(
@@ -153,4 +153,4 @@ static bool terrainMacroCompositeEligible(constant U2& u,TerrainControlDecoded c
 }
 )MSL";
 #endif
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

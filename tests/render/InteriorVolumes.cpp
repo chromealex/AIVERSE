@@ -6,8 +6,8 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 static bool near(float a, float b, float e = 1e-4f) { return std::abs(a - b) <= e; }
 int main() {
     const auto volumes = interior_volume::parse(Json::parse(R"([

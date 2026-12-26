@@ -12,7 +12,7 @@
 #include <array>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Construct on the GTK thread after realizing the main overlay. Destroy the
 // StudioHost (and join its render thread) before destroying the overlay.
 class StudioSurfacePlatform : public StudioHostPlatform {
@@ -92,7 +92,7 @@ public:
     }
     PlayerExitStatus launchGamePlayer(const std::vector<std::string>& args) override {
         const auto directory = std::filesystem::read_symlink("/proc/self/exe").parent_path();
-        return launchStudioChild(studioNetworkPlayer(directory / "aiverse_client"), args);
+        return launchStudioChild(studioNetworkPlayer(directory / "nemi_client"), args);
     }
 
     void openProjectStudio(const std::filesystem::path& executable, const std::string& project) override {

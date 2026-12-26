@@ -9,7 +9,7 @@
 #include <filesystem>
 #include <fstream>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 class StudioPreviewParticles {
 protected:

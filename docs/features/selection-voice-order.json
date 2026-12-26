@@ -23,7 +23,7 @@
     "demos/selection-voices/rules.json",
     "engine/view/game/GameAudio.cpp",
     "engine/audio/GameAudio.h",
-    "skills/ui/aiverse-audio/SKILL.md",
+    "skills/ui/nemi-audio/SKILL.md",
     "tests/tests.cpp"
   ],
   "traits": {
@@ -63,9 +63,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Existing aiverse-audio recipe documents sequential/cycle/window semantics, game_file read/write and real capture rather than JSON-only acceptance. Catalog check previously validated303skills; no new skill introduced.",
+      "note": "Existing nemi-audio recipe documents sequential/cycle/window semantics, game_file read/write and real capture rather than JSON-only acceptance. Catalog check previously validated303skills; no new skill introduced.",
       "evidence": [
-        "skills/ui/aiverse-audio/SKILL.md"
+        "skills/ui/nemi-audio/SKILL.md"
       ]
     },
     "mcp": {
@@ -189,7 +189,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-audio"
+      "nemi-audio"
     ],
     "mcp_tools": [
       "game_file_read",

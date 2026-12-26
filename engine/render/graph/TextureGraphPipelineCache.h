@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 struct PipelineCacheKey {
     std::string backend, first, second;
     bool operator==(const PipelineCacheKey&) const = default;
@@ -55,4 +55,4 @@ private:
     std::array<std::optional<Entry>,Capacity> entries_{};
     size_t size_=0;
 };
-} // namespace aiverse::render::texture_graph::gpu
+} // namespace nemi::render::texture_graph::gpu

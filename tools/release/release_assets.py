@@ -2,7 +2,7 @@
 """Helpers of the tag release workflow (.github/workflows/release.yml, release-site §8).
 
     python3 tools/release/release_assets.py version [--tag v4.1.0]
-        Prints the engine version (project(AIVERSE VERSION) in CMakeLists.txt). With --tag it exits
+        Prints the engine version (project(NEMI VERSION) in CMakeLists.txt). With --tag it exits
         non-zero unless the tag is v<version> or v<version>-<suffix> (pre-release).
     python3 tools/release/release_assets.py notes --version 4.1.0 [--commit <sha>] [--assets DIR]
         Prints the English GitHub release body: the version's entry in docs/devlog/releases.json
@@ -26,7 +26,7 @@ SITE = "https://nemi.software/en/releases.html"
 ASSET_KINDS = [
     (re.compile(r"-macos\.zip$"), "Engine for macOS: Studio and tools, universal (Apple Silicon and Intel)"),
     (re.compile(r"-windows\.zip$"), "Engine for Windows x64: Studio and tools"),
-    (re.compile(r"-linux\.zip$"), "Engine tools for Linux x64 (MCP server, aiversebuild, headless, game client)"),
+    (re.compile(r"-linux\.zip$"), "Engine tools for Linux x64 (MCP server, nemibuild, headless, game client)"),
     (re.compile(r"-android\.apk$"), "Sample game for Android (APK, arm64)"),
     (re.compile(r"-android\.aab$"), "Sample game for Android (App Bundle for Google Play)"),
     (re.compile(r"-ios-simulator\.zip$"), "Sample game for the iOS Simulator (unsigned .app)"),
@@ -36,9 +36,9 @@ ASSET_KINDS = [
 
 def engine_version():
     text = open(os.path.join(ROOT, "CMakeLists.txt"), encoding="utf-8").read()
-    m = re.search(r"project\(AIVERSE VERSION ([0-9]+\.[0-9]+\.[0-9]+)", text)
+    m = re.search(r"project\(NEMI VERSION ([0-9]+\.[0-9]+\.[0-9]+)", text)
     if not m:
-        sys.exit("CMakeLists.txt declares no project(AIVERSE VERSION x.y.z)")
+        sys.exit("CMakeLists.txt declares no project(NEMI VERSION x.y.z)")
     return m.group(1)
 
 
@@ -48,7 +48,7 @@ def check_tag(tag, version):
     if not m:
         return f"tag {tag!r} is not v<major>.<minor>.<patch>[-suffix]"
     if m.group(1) != version:
-        return f"tag {tag} does not match the engine version {version} (CMakeLists.txt project(AIVERSE VERSION))"
+        return f"tag {tag} does not match the engine version {version} (CMakeLists.txt project(NEMI VERSION))"
     return ""
 
 
@@ -70,7 +70,7 @@ def asset_lines(assets):
         return []
     return ["**Packages**", "", "| File | What it is |", "|---|---|"] + rows + [
         "", "The engine zips hold the engine sources at this commit and `bin/` with Studio and the tools: "
-        "unpack anywhere and run. The sample games are the skirmish template built with aiversebuild.", ""]
+        "unpack anywhere and run. The sample games are the skirmish template built with nemibuild.", ""]
 
 
 def notes(version, releases, commit="", assets=None):
@@ -91,7 +91,7 @@ def notes(version, releases, commit="", assets=None):
         if nxt.get("version") == version and (nxt.get("summaryEn") or nxt.get("summary")):
             lines += [nxt.get("summaryEn") or nxt["summary"], ""]
         else:
-            lines += [f"AIVERSE {version}.", ""]
+            lines += [f"Nemi {version}.", ""]
     lines += asset_lines(assets)
     if commit:
         lines += [f"Packages are built from {commit[:10]}.", ""]

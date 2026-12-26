@@ -10,7 +10,7 @@
 #include <optional>
 #include <string>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveNativeAirborneCheckpoint {
     Entity actor{};
     uint32_t simulationTick=0;
@@ -108,4 +108,4 @@ inline bool restoreCaveNativeAirborneProxy(physics::Scene& scene,physics::BodyHa
     if(!std::isfinite(alignment)||std::abs(alignment)<.9999f)return false;
     controller=checkpoint.controller;return true;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

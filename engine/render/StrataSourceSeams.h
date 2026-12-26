@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 struct SourceSeamAudit {
     uint32_t examinedPartitions=0;
     uint64_t boundarySegments=0;
@@ -34,4 +34,4 @@ struct SourceSeamAudit {
 bool auditModelSourceSeams(const Model& model,const ModelAsset& asset,
                            SourceSeamAudit& report,
                            std::string* error=nullptr,bool tolerant=false);
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 namespace {
 constexpr double kSpeakingHoldSec = 0.3;
 constexpr double kVoiceIdleStopSec = 2.0;     // mixer voice released after this much silence
@@ -268,4 +268,4 @@ bool VoiceChat::loadSettings(const std::string& text) {
     return true;
 }
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

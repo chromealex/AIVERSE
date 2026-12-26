@@ -17,7 +17,7 @@
 #include "engine/collab/Link.h"
 #include "engine/collab/Relay.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 class MapCollabSession {
 public:
@@ -28,7 +28,7 @@ public:
     // Starts hosting the open map. `address` is what others dial ("" = this machine's LAN address);
     // port 0 = the default (47390), or a free one when it is taken. Returns status() with the invite.
     Json host(MapDoc& map, const std::string& address, uint16_t port, bool loopbackOnly, const Identity& who);
-    // Over the internet (C8): host through a room relay the developer runs (tools/collab, aiverse_collab_relay).
+    // Over the internet (C8): host through a room relay the developer runs (tools/collab, nemi_collab_relay).
     // Set before host(); "" = LAN. Accepts "ws://host:port", "host:port" or "host" (default relay port).
     void setRelay(const std::string& relay) { relay_ = relay; }
     // Joins with an invite; the open map is replaced by the session's map at the first welcome.
@@ -100,4 +100,4 @@ private:
 // First non-loopback IPv4 address of this machine ("127.0.0.1" when there is none).
 std::string primaryLanAddress();
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

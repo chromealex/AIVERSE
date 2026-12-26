@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -176,4 +176,4 @@ void GameLights::draw(Renderer3D& r, const GameScene& s, double time, const std:
     active_.emit(float(time), [&](const PointLight& light) { ls.add(light); });
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

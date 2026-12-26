@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/core/SearchFrontier.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // Multi-source integer Dijkstra over caller-defined edges: value[] holds the
 // best known cost (initialise to `infinity`); seeds are (node, cost). relax(u,
@@ -26,4 +26,4 @@ void integerDijkstra(std::vector<uint32_t>& value,const std::vector<std::pair<In
         });
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

@@ -3,7 +3,7 @@
 #include "Internal.h"
 #include "Prompts.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // ================================================================= Lua
 
@@ -74,4 +74,4 @@ void openPromptApi(Vm& vm) {
 }
 
 } // namespace script
-} // namespace aiverse::game
+} // namespace nemi::game

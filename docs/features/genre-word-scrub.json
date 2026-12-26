@@ -263,24 +263,24 @@
     "engine/world/nereid/NereidWakeDirection.h",
     "engine/world/nereid/NereidWater.h",
     "engine/world/nereid/NereidWaterSurfaceMesh.h",
-    "libraries/include/aiverselib/BehaviorGameOrders.h",
-    "libraries/include/aiverselib/animation/FacialPreviewSession.h",
-    "libraries/include/aiverselib/mechanics/EcsImpactQueueSystems.h",
-    "libraries/include/aiverselib/mechanics/EcsVfxPresentation.h",
-    "libraries/include/aiverselib/mechanics/SpectraCueEcsAdapter.h",
-    "libraries/include/aiverselib/mechanics/SpectraGpuAttachmentEcsAdapter.h",
-    "libraries/include/aiverselib/mechanics/SpectraGpuCueEcsAdapter.h",
-    "libraries/include/aiverselib/mechanics/SpectraSourceDocument.h",
-    "libraries/include/aiverselib/mechanics/WeaponPersistence.h",
-    "libraries/include/aiverselib/mechanics/prestige/PrestigeLayers.h",
-    "libraries/include/aiverselib/world/CircuitDevices.h",
-    "libraries/include/aiverselib/world/EchoEcs.h",
-    "libraries/include/aiverselib/world/ImprintTrails.h",
-    "libraries/include/aiverselib/world/WorldProcessesAuthoring.h",
-    "libraries/include/aiverselib/world/WorldProcessesExtendedAuthoring.h",
-    "libraries/include/aiverselib/world/WorldProcessesMapHydration.h",
-    "libraries/include/aiverselib/world/WorldProcessesNativeModule.h",
-    "libraries/include/aiverselib/world/WorldProcessesSuite.h",
+    "libraries/include/nemilib/BehaviorGameOrders.h",
+    "libraries/include/nemilib/animation/FacialPreviewSession.h",
+    "libraries/include/nemilib/mechanics/EcsImpactQueueSystems.h",
+    "libraries/include/nemilib/mechanics/EcsVfxPresentation.h",
+    "libraries/include/nemilib/mechanics/SpectraCueEcsAdapter.h",
+    "libraries/include/nemilib/mechanics/SpectraGpuAttachmentEcsAdapter.h",
+    "libraries/include/nemilib/mechanics/SpectraGpuCueEcsAdapter.h",
+    "libraries/include/nemilib/mechanics/SpectraSourceDocument.h",
+    "libraries/include/nemilib/mechanics/WeaponPersistence.h",
+    "libraries/include/nemilib/mechanics/prestige/PrestigeLayers.h",
+    "libraries/include/nemilib/world/CircuitDevices.h",
+    "libraries/include/nemilib/world/EchoEcs.h",
+    "libraries/include/nemilib/world/ImprintTrails.h",
+    "libraries/include/nemilib/world/WorldProcessesAuthoring.h",
+    "libraries/include/nemilib/world/WorldProcessesExtendedAuthoring.h",
+    "libraries/include/nemilib/world/WorldProcessesMapHydration.h",
+    "libraries/include/nemilib/world/WorldProcessesNativeModule.h",
+    "libraries/include/nemilib/world/WorldProcessesSuite.h",
     "tools/genre/check_engine_genre_free.py",
     "tools/genre/engine_genre_debt.json"
   ],
@@ -377,7 +377,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Comment-only change; aiverse_game, aiverse_game_view, aiverse_fps, aiverse_tests and library_building_features rebuilt on Linux (see handoff). Mac quick gate not run.",
+      "note": "Comment-only change; nemi_game, nemi_game_view, nemi_fps, nemi_tests and library_building_features rebuilt on Linux (see handoff). Mac quick gate not run.",
       "evidence": [
         "docs/agent-handoffs/genre-word-scrub-initial.md"
       ]
@@ -404,7 +404,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-action-bots"
+      "nemi-action-bots"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -34,7 +34,7 @@
 #include "engine/fx/SpectraFxView.h"
 
 // The names below must be valid public API types in a standalone TU.
-namespace aiverse::fx {
+namespace nemi::fx {
 void spectraFxCompileSmoke() {
     SpectraFxCueInbox inbox;
     SpectraFxGpuBudgetGovernor governor;
@@ -55,26 +55,26 @@ void spectraFxCompileSmoke() {
     (void)emitter;
     (void)routes;
 }
-} // namespace aiverse::fx
+} // namespace nemi::fx
 
 // Prove the public SpectraFX host can compile with a camera that belongs
 // to no built-in genre or editor module, and with raw camera data.
 namespace {
 struct CinemaCamera {
-    aiverse::render::float3 eye() const {return {1,2,3};}
-    aiverse::render::mat4 view() const {
-        return aiverse::render::mat4::lookAt({1,2,3},{0,0,0},{0,1,0});
+    nemi::render::float3 eye() const {return {1,2,3};}
+    nemi::render::mat4 view() const {
+        return nemi::render::mat4::lookAt({1,2,3},{0,0,0},{0,1,0});
     }
-    aiverse::render::mat4 proj(float a,bool z) const {
-        return aiverse::render::mat4::perspective(.75f,a,.1f,1000.0f,z);
+    nemi::render::mat4 proj(float a,bool z) const {
+        return nemi::render::mat4::perspective(.75f,a,.1f,1000.0f,z);
     }
 };
-[[maybe_unused]] void compileGenreNeutralSceneHost(aiverse::fx::SpectraFxSceneHost& host,
-                                  aiverse::fx::ParticleSystem& particles,
-                                  const aiverse::render::Lighting& lighting) {
+[[maybe_unused]] void compileGenreNeutralSceneHost(nemi::fx::SpectraFxSceneHost& host,
+                                  nemi::fx::ParticleSystem& particles,
+                                  const nemi::render::Lighting& lighting) {
     const CinemaCamera camera{};
-    const auto raw=aiverse::fx::SpectraFxView::fromCamera(
-        camera,aiverse::render::mat4::identity(),1920,1080);
+    const auto raw=nemi::fx::SpectraFxView::fromCamera(
+        camera,nemi::render::mat4::identity(),1920,1080);
     host.prepareGpu(.016f,raw);
     host.prepareCpu(.016f,raw);
     (void)host.prepareRenderView(raw);
@@ -91,11 +91,11 @@ struct CinemaCamera {
 
 namespace {
 [[maybe_unused]] void compilePooledGraphView(
-    aiverse::spectra::BatchWorld& cpu,aiverse::spectra::GpuPoolWorld& gpu,
-    aiverse::spectra::ComputeParticles& particles,aiverse::spectra::GraphRuntime& graph) {
+    nemi::spectra::BatchWorld& cpu,nemi::spectra::GpuPoolWorld& gpu,
+    nemi::spectra::ComputeParticles& particles,nemi::spectra::GraphRuntime& graph) {
     const CinemaCamera camera{};
-    const auto view=aiverse::fx::SpectraFxView::fromCamera(
-        camera,aiverse::render::mat4::identity(),1920,1080);
+    const auto view=nemi::fx::SpectraFxView::fromCamera(
+        camera,nemi::render::mat4::identity(),1920,1080);
     cpu.setView(view); particles.setView(view); graph.setView(view);
     (void)gpu.beginPresentationFrame(view);
     cpu.setView(camera,view.viewProj,1920,1080);

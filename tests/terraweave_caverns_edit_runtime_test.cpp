@@ -3,7 +3,7 @@
 #include <chrono>
 #include <iostream>
 #include <thread>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 
 int main() {
     auto first=std::make_shared<CaveVolumeSnapshot>();

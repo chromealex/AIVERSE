@@ -1,4 +1,4 @@
-// AIVERSE virtual-texture RGBA8 page archive writer (runtime/offline).
+// Nemi virtual-texture RGBA8 page archive writer (runtime/offline).
 // Creates the SAME m<MIP>/l<LAYER>/x<X>_y<Y>.rgba layout as the Python
 // tools/virtual_texture_pack.py and gfx::VirtualTextureDiskQueue.
 // Game-independent. No GPU calls. Call on a job worker with immutable
@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 struct VirtualTextureArchiveLayer {
     int width = 0;
@@ -343,4 +343,4 @@ private:
     }
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

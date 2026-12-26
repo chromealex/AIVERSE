@@ -1,21 +1,21 @@
 # Contact-hardening sun shadows
 
-Build the opt-in `aiverse_hdr_scene` and (macOS) `aiverse_hdr_gl` targets with
-`AIVERSE_BUILD_HDR_TESTS=ON`. Both runners use `ContactShadowScene.h` when
-`AIVERSE_CONTACT_SHADOW_TEST=1`; their normal HDR fixtures remain unchanged.
+Build the opt-in `nemi_hdr_scene` and (macOS) `nemi_hdr_gl` targets with
+`NEMI_BUILD_HDR_TESTS=ON`. Both runners use `ContactShadowScene.h` when
+`NEMI_CONTACT_SHADOW_TEST=1`; their normal HDR fixtures remain unchanged.
 
-Run each backend twice with `AIVERSE_HDR_CAPTURE=/absolute/path.ppm`:
+Run each backend twice with `NEMI_HDR_CAPTURE=/absolute/path.ppm`:
 
-- `AIVERSE_CONTACT_SHADOW_TEST=1`: PCSS, enabled by default at medium/high.
-- Add `AIVERSE_SHADOW_FIXED=1`: fixed-radius reference using the same camera,
+- `NEMI_CONTACT_SHADOW_TEST=1`: PCSS, enabled by default at medium/high.
+- Add `NEMI_SHADOW_FIXED=1`: fixed-radius reference using the same camera,
   geometry, map size, bias, light and PCF filter.
 
-Repeat with `AIVERSE_SHADOWS=medium` and `low`. Low skips blocker search and
+Repeat with `NEMI_SHADOWS=medium` and `low`. Low skips blocker search and
 must match its fixed-radius reference. Inspect the wall's shadow edge: sharp
 at the floor contact, progressively wider toward its far end. The detached
 small block must retain a soft shadow. Check that the floor has no self-shadow
 acne and the wall shadow stays attached. Also run the normal HDR fixture with
-`AIVERSE_SCREEN_LIGHTING=1` to check the raw sun map's volumetric consumer.
+`NEMI_SCREEN_LIGHTING=1` to check the raw sun map's volumetric consumer.
 
 `python3 tests/render/check_model_lod_shaders.py` compiles and links desktop
 GLSL 330 and GLES 300 model variants. Actual Android/WebGL GPU validation is

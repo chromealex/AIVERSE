@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace bakesdf {
 using render::float3;
 struct Mesh { std::vector<float3> pos; std::vector<uint32_t> idx; };
@@ -129,4 +129,4 @@ inline void runBakeSdf(gfx::Device& d) {
     gpu.shutdown(d);
     std::cout << "COMPUTE GPU SDF bake PASS (tolerance 2e-6 x extent; worst " << worst << " of it)\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

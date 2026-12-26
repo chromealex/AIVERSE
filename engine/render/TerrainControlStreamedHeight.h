@@ -3,7 +3,7 @@
 #include "engine/gfx/VirtualTextureFileStreamer.h"
 #include "engine/render/TerrainControlMaterial.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 struct TerrainDisplacementHeightMip {
     uint32_t width=0,height=0;
     std::shared_ptr<const std::vector<uint8_t>> red;

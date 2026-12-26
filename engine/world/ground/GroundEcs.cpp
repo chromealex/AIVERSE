@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::ground {
+namespace nemi::ground {
 namespace {
 constexpr float kGravity = 9.81f;
 float real(Real v) { return float(v.toDouble()); }
@@ -173,4 +173,4 @@ void spawnGround(Simulation& sim, GroundScene& scene) {
     }
 }
 
-} // namespace aiverse::ground
+} // namespace nemi::ground

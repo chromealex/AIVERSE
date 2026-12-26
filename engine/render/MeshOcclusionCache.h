@@ -3,7 +3,7 @@
 #include "../core/Hash.h"
 #include <bit>
 #include <cmath>
-namespace aiverse::render {
+namespace nemi::render {
 // Portable mesh AO cache ("AVA2"). The exact key covers only integer data: topology, vertex colors,
 // material flags and bake settings. Loaded floats are not hashed: compilers contract normal
 // normalization into FMA differently (clang arm64 vs gcc x86), so bit-exact float keys rejected the

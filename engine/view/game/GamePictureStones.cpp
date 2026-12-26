@@ -5,7 +5,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 using render::float3;
 using render::mat4;
 namespace {
@@ -191,4 +191,4 @@ void GamePictureStones::draw(render::Renderer3D& r, const GroundQuery& ground, c
     reach_ = nextReach(reach_, wanted, most);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

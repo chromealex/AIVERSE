@@ -1,11 +1,11 @@
 #pragma once
-// AIVERSE XR · AR device probe (roadmap xr-ar, stage X8b): checks a phone's AR backend end to end without a game.
+// Nemi XR · AR device probe (roadmap xr-ar, stage X8b): checks a phone's AR backend end to end without a game.
 //
 // Runs an ArSession on any backend (the device's own from makeNativeArBackend, or a recorded one in tests), places
 // one anchor where the camera's view ray first hits a detected plane, and reports a summary line every `interval`
 // seconds through a sink: backend, tracking, planes (horizontal/vertical), anchors, light, camera position. The
-// game client starts it in builds with CMake AIVERSE_AR_PROBE=ON (apps/client/ClientArProbe.cpp); the log goes to
-// the device console (Xcode / `xcrun devicectl ... --console`, Android logcat tag aiverse-ar).
+// game client starts it in builds with CMake NEMI_AR_PROBE=ON (apps/client/ClientArProbe.cpp); the log goes to
+// the device console (Xcode / `xcrun devicectl ... --console`, Android logcat tag nemi-ar).
 //
 // GPU-TWIN: exempt — diagnostics: one ray against a handful of planes every frame.
 #include "engine/xr/ArSession.h"
@@ -16,7 +16,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 class ArProbe {
 public:
@@ -114,4 +114,4 @@ private:
     int planesSeen_ = 0;
 };
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

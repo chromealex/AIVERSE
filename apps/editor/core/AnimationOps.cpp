@@ -6,16 +6,16 @@
 #include "engine/render/AnimationGraph.h"
 #include "engine/render/ModelClips.h"
 #include "engine/animation/MotionWeave.h"
-#include "libraries/include/aiverselib/animation/HumanoidProfile.h"
-#include "libraries/include/aiverselib/animation/RagdollAsset.h"
-#include "libraries/include/aiverselib/animation/RootMotionBaker.h"
+#include "libraries/include/nemilib/animation/HumanoidProfile.h"
+#include "libraries/include/nemilib/animation/RagdollAsset.h"
+#include "libraries/include/nemilib/animation/RootMotionBaker.h"
 #include "engine/animation/AnimationMontage.h"
 #include <set>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <algorithm>
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs=std::filesystem;
 fs::path contained(const Workspace& w,const std::string& relative){if(w.project.dir.empty())throw std::runtime_error("open a project first");auto root=fs::weakly_canonical(w.project.dir),p=fs::weakly_canonical(root/relative);auto r=p.lexically_relative(root);if(r.empty()||*r.begin()=="..")throw std::runtime_error("path escapes project");return p;}

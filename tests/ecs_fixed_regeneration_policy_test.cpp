@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 
 static void check(bool ok,const char* message) {
     if(!ok)throw std::runtime_error(message);

@@ -6,8 +6,8 @@
 #include "engine/world/NereidFlowAuthoring.h"
 #include "engine/world/nereid/NereidQueryIndex.h"
 #include <cassert>
-using namespace aiverse;
-using namespace aiverse::terraweave;
+using namespace nemi;
+using namespace nemi::terraweave;
 int main(){
     TerrainSettings base;base.reliefCm=0;
     std::vector<AlpinePeak> peaks{{0,0,10000,16000,18000,400}};

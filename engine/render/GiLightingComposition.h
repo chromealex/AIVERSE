@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class GiBaseSource : uint8_t {
     Hemisphere = 0, BakedLightmap = 1, BakedProbes = 2, ScalableProbes = 3
@@ -49,4 +49,4 @@ inline GiIndirectResult composeIndirectGi(const GiIndirectLayers& layers) {
     return {layers.baseSource, incident * layers.indirectOcclusion, incident};
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

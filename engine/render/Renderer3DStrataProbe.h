@@ -6,7 +6,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class StrataIcbProbePass {
@@ -28,4 +28,4 @@ private:
     std::vector<std::shared_ptr<strata::StrataMetalRendererRequest>> strataMetalIcbRequests_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

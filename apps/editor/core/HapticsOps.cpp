@@ -9,9 +9,9 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
-namespace hp = aiverse::platform::haptics;
+namespace hp = nemi::platform::haptics;
 
 void needProject(const Workspace& ws) {
     if (ws.project.dir.empty()) throw std::runtime_error("no game is open: call open_game first");
@@ -185,4 +185,4 @@ void registerHapticsOps(Workspace& ws) {
         });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

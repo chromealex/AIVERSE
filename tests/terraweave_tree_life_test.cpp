@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstdio>
 
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 using arbor_detail::V3;
 
 namespace {
@@ -72,7 +72,7 @@ void continuousLife() {
         }
     // Continuity: playback in 0.25-tick sub-steps (40 ticks/s at 160 fps) never
     // moves any vertex far: no popping between ages anywhere in the life.
-    std::vector<aiverse::render::ModelVertex> previous,current;
+    std::vector<nemi::render::ModelVertex> previous,current;
     float worstStep=0,worstAt=0,worstKey=0;
     blendArborLifeKeys(keys,keys.ages.front(),previous);
     for(float age=keys.ages.front()+.25f;age<=keys.ages.back()+1e-3f;age+=.25f) {

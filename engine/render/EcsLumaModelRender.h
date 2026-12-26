@@ -5,7 +5,7 @@
 #include "engine/render/LumaModelDrawCasterSource.h"
 #include "engine/render/LumaMixedSceneOwners.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 struct EcsLumaModelDrawResult {
     size_t submitted=0;
     bool casterComplete=false;
@@ -15,10 +15,10 @@ struct EcsLumaModelDrawResult {
 // caster owners and the coordinate origin used by every presentation path.
 // False casterComplete does not cancel the submitted ECS draws.
 template<class AssetResolver,class StableKey>
-EcsLumaModelDrawResult drawEcsStaticModelsWithLumaCasters(const aiverse::World& world,
+EcsLumaModelDrawResult drawEcsStaticModelsWithLumaCasters(const nemi::World& world,
         Renderer3D& renderer,AssetResolver&& resolve,StableKey&& stableKey,
         std::vector<GeometryClipmapLumaSceneCaster>& casters,size_t limit,
-        aiverse::Vec3 renderOrigin={}) {
+        nemi::Vec3 renderOrigin={}) {
     EcsLumaModelDrawResult result;
     result.casterComplete=captureLumaRigidModelDraws(renderer,[&]{
         result.submitted=drawEcsStaticModels(world,renderer,
@@ -32,17 +32,17 @@ EcsLumaModelDrawResult drawEcsStaticModelsWithLumaCasters(const aiverse::World& 
 // metres (derived from the bounded integral WorldScene cell size).
 template<class AssetResolver,class StableKey>
 LumaMixedSceneOwner makeEcsStaticModelLumaOwner(const void* identity,
-        const aiverse::World& world,AssetResolver& resolve,StableKey& stableKey,
+        const nemi::World& world,AssetResolver& resolve,StableKey& stableKey,
         std::function<bool()> current){
     LumaMixedSceneOwner owner;
     owner.identity=identity;
     owner.current=std::move(current);
     owner.submit=[&world,&resolve,&stableKey](Renderer3D& renderer,
             GeometryClipmapRenderOriginCm origin){
-        const aiverse::Vec3 rebase{Real::fromInt(origin.x/100),
+        const nemi::Vec3 rebase{Real::fromInt(origin.x/100),
             Real::fromInt(origin.y/100),Real::fromInt(origin.z/100)};
         drawEcsStaticModels(world,renderer,resolve,stableKey,rebase);
     };
     return owner;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

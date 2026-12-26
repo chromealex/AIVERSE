@@ -1,7 +1,7 @@
 #include "engine/render/graph/TextureGraphRequestQueue.h"
 #include <cstdlib>
 #include <iostream>
-using aiverse::render::texture_graph::gpu::TextureRequestQueue;
+using nemi::render::texture_graph::gpu::TextureRequestQueue;
 static void check(bool ok){if(!ok)std::abort();}
 template<class F> static void rejects(F f){bool bad=false;try{f();}catch(const std::invalid_argument&){bad=true;}check(bad);}
 int main(){

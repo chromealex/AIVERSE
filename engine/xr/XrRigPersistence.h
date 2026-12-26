@@ -1,4 +1,4 @@
-// AIVERSE XR · rig, grab, teleport and panel persistence (roadmap xr-ar, stages X3-X6): XrRig, XrGrabbable, XrHeld, XrTeleporter and XrWorldPanel are scene state, so saves, replays,
+// Nemi XR · rig, grab, teleport and panel persistence (roadmap xr-ar, stages X3-X6): XrRig, XrGrabbable, XrHeld, XrTeleporter and XrWorldPanel are scene state, so saves, replays,
 // rollback snapshots and live edit carry it. Schema ids "aiverse.xr.rig", "aiverse.xr.grabbable", "aiverse.xr.held", "aiverse.xr.teleporter", "aiverse.xr.panel", version 1.
 #pragma once
 
@@ -9,7 +9,7 @@
 #include "engine/xr/XrTeleport.h"
 #include "engine/xr/XrWorldUi.h"
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 inline void io(Archive& a, XrRig& r) {
     std::uint8_t mode = std::uint8_t(r.turnMode);
@@ -36,4 +36,4 @@ inline void registerXrRigPersistence(Simulation& sim) {
     sim.registerPersistentComponent<XrWorldPanel>("aiverse.xr.panel", 1);
 }
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

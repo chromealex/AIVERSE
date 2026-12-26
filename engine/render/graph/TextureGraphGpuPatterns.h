@@ -1,7 +1,7 @@
 // GPU mirror of the native TextureGen default pattern recipes.
 // Color palettes are read from TextureGen, and all results pass CPU parity.
 #pragma once
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 inline constexpr const char* patternShader=R"GPU(
 float patternFract(float x){return x-floor(x);}
 float patternSmooth(float a,float b,float x){float t=clamp((x-a)/(b-a),0.0f,1.0f);return t*t*(3.0f-2.0f*t);}

@@ -25,7 +25,7 @@
 #include "engine/render/SunShadowSamplingShaders.h"
 #include "engine/world/NereidWaterManifest.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -1124,7 +1124,7 @@ void TerrainRenderer::buildHeightChunk(gfx::Device& dev, const MapGrid& g, Chunk
             }
         // Shared quad diagonal/winding; terrain LOD skirts are still
         // authored by this host immediately after these indices.
-        ::aiverse::view::appendQuadGridIndices(idx,nx,ny);
+        ::nemi::view::appendQuadGridIndices(idx,nx,ny);
         auto vi = [&](int i, int j) { return uint32_t(j * nx + i); };
         // skirts: hide cracks between chunks on different LOD levels
         if (lodLevels_ > 1) {
@@ -1324,7 +1324,7 @@ void TerrainRenderer::setMapWater(const Json& map) {
 }
 
 TerrainLook::WaterRenderer TerrainRenderer::waterRenderer() const {
-    if (const char* forced = std::getenv("AIVERSE_WATER_RENDERER")) {
+    if (const char* forced = std::getenv("NEMI_WATER_RENDERER")) {
         if (std::strcmp(forced, "nereid") == 0) return TerrainLook::WaterRenderer::Nereid;
         if (std::strcmp(forced, "legacy") == 0) return TerrainLook::WaterRenderer::Legacy;
     }
@@ -1338,7 +1338,7 @@ float TerrainRenderer::waterGroundAt(const MapGrid& g, float x, float z) const {
 // Water. Sheet (classic): one translucent plane slightly below ground level, visible where the
 // terrain dips. Bodies: every connected water area gets its own surface just below its lowest shore
 // corner, so lakes on plateaus and heightfield valleys hold water at their own level.
-// terrain.water.renderer "nereid" (or AIVERSE_WATER_RENDERER=nereid) converts the same layout to
+// terrain.water.renderer "nereid" (or NEMI_WATER_RENDERER=nereid) converts the same layout to
 // NEREID surfaces (GameWaterNereid.h) that GameView draws; the legacy mesh is then not built.
 void TerrainRenderer::buildWater(gfx::Device& dev, const MapGrid& g, bool flatDig) {
     // The existing water mesh can still be referenced by submitted cameras.
@@ -1658,7 +1658,7 @@ void TerrainRenderer::updateVision(gfx::Device& dev, const std::vector<uint8_t>&
 // ------------------------------------------------------------------ draw
 
 int TerrainRenderer::tierFor0() const {
-    if (const char* e = std::getenv("AIVERSE_TERRAIN")) { std::string v = e; return capTerrainTier(dev_, v == "low" ? 0 : v == "medium" ? 1 : 2, detailOn_); }
+    if (const char* e = std::getenv("NEMI_TERRAIN")) { std::string v = e; return capTerrainTier(dev_, v == "low" ? 0 : v == "medium" ? 1 : 2, detailOn_); }
     if (!dev_) return 2;
     const MaterialQuality q = Renderer3D::defaultMaterialQualityFor(*dev_, platform::isTouchDevice());
     return capTerrainTier(dev_, q == MaterialQuality::Low ? 0 : q == MaterialQuality::Medium ? 1 : 2, detailOn_);
@@ -1667,7 +1667,7 @@ int TerrainRenderer::tierFor0() const {
 int TerrainRenderer::tierFor(const Renderer3D& r) const {
     // a detail surface on a GL backend keeps its maps in the cliff normal unit: no normal-map tier
     const int cap = detailOn_ && detailSharesUnits() ? 1 : 2;
-    if (const char* e = std::getenv("AIVERSE_TERRAIN")) {
+    if (const char* e = std::getenv("NEMI_TERRAIN")) {
         std::string v = e;
         return std::min(capTerrainTier(dev_, v == "low" ? 0 : v == "medium" ? 1 : 2, detailOn_), cap);
     }
@@ -1902,7 +1902,7 @@ TerrainRenderer::prepareFrameVisible(
     if(detailOn_) {
     constexpr size_t kMaxNewLods=16;
     pending->lods_.reserve(kMaxNewLods);
-    const auto frustum=::aiverse::view::SideFrustum::fromViewProjection(
+    const auto frustum=::nemi::view::SideFrustum::fromViewProjection(
         camera.viewProj());
     const float3 eye=camera.camera().eye();
     for(size_t i=0;i<chunks_.size() &&
@@ -1951,7 +1951,7 @@ TerrainRenderer::prepareFrameVisible(
             std::to_string(tier)+"\n#define TERRAIN_DETAIL "+
             std::to_string(detailOn_?1:0)+"\n#define TERRAIN_DETAIL_SHARED_UNITS "+
             (detailSharesUnits()?"1":"0")+"\n"+
-            (singleCompare?"#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n":"")+
+            (singleCompare?"#define NEMI_MOBILE_SINGLE_COMPARE 1\n":"")+
             (dynamicGi?"#define DYNAMIC_GI 1\n#define DYNAMIC_GI_TERRAIN 1\n":"")+
             (compactGi?"#define DYNAMIC_GI_TERRAIN_COMPACT 1\n":"")+
             // Same define as pipeline(): GLSL ES (ANGLE / WebGL) rejects an undefined
@@ -2446,7 +2446,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
         fogFieldChanged_ = false;
     }
     // Shared, unnormalized four side-plane AABB test (clip-depth independent).
-    const auto frustum=::aiverse::view::SideFrustum::fromViewProjection(r.viewProj());
+    const auto frustum=::nemi::view::SideFrustum::fromViewProjection(r.viewProj());
     const float3 eye = r.camera().eye();
     // Do not partially switch colour LOD: certify every resident base
     // chunk first. Missing base or detail mode retains ordinary colour.
@@ -2789,8 +2789,8 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     // view; avoid duplicating it when the secondary terrain path runs.
     if (look_.render && mapSurfaceEnabled_ && !preparedOnly && hasWater_ && water_.indexCount)
         r.drawMeshSnapshot(water_,mat4::translate({0,waterLift_,0}),look_.waterColor,kDrawNoCastShadow,0.9f);
-    // AIVERSE_TERRAIN_STATS=1: chunks / triangles / frame time every 60 frames (stderr; perf checks on big maps)
-    static const bool printStats = std::getenv("AIVERSE_TERRAIN_STATS") != nullptr;
+    // NEMI_TERRAIN_STATS=1: chunks / triangles / frame time every 60 frames (stderr; perf checks on big maps)
+    static const bool printStats = std::getenv("NEMI_TERRAIN_STATS") != nullptr;
     if (printStats && !preparedOnly) {
         static auto last = std::chrono::steady_clock::now();
         static int frames = 0;
@@ -2854,4 +2854,4 @@ void TerrainRenderer::drawWater(render::Renderer3D& r) {
         r.drawMeshSnapshot(water_, render::mat4::translate({0, waterLift_, 0}), look_.waterColor, render::kDrawNoCastShadow, .9f);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

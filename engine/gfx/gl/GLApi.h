@@ -27,7 +27,7 @@
   #include <windows.h>
   #include <GL/gl.h>
   #include <cstddef>
-  #define AIVERSE_GL_LOADER 1
+  #define NEMI_GL_LOADER 1
   typedef char GLchar;
   typedef ptrdiff_t GLsizeiptr;
   typedef ptrdiff_t GLintptr;
@@ -129,7 +129,7 @@
   #define GL_TIMEOUT_EXPIRED 0x911B
   #define GL_CONDITION_SATISFIED 0x911C
   #define GL_WAIT_FAILED 0x911D
-  #define AIVERSE_GL_FUNCS(X) \
+  #define NEMI_GL_FUNCS(X) \
     X(GLsync, glFenceSync, (GLenum condition, GLbitfield flags)) \
     X(GLenum, glClientWaitSync, (GLsync sync, GLbitfield flags, GLuint64 timeout)) \
     X(void, glDeleteSync, (GLsync sync)) \
@@ -201,10 +201,10 @@
     X(void, glBlitFramebuffer, (GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1, GLbitfield m, GLenum f)) \
     X(void*, glMapBufferRange, (GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access)) \
     X(GLboolean, glUnmapBuffer, (GLenum target))
-  #define AIVERSE_GL_DECLARE(ret, name, args) typedef ret (APIENTRY* PFN_##name) args; extern thread_local PFN_##name name;
-  AIVERSE_GL_FUNCS(AIVERSE_GL_DECLARE)
-  #undef AIVERSE_GL_DECLARE
-  namespace aiverse::gfx { bool loadGLFunctions(); }
+  #define NEMI_GL_DECLARE(ret, name, args) typedef ret (APIENTRY* PFN_##name) args; extern thread_local PFN_##name name;
+  NEMI_GL_FUNCS(NEMI_GL_DECLARE)
+  #undef NEMI_GL_DECLARE
+  namespace nemi::gfx { bool loadGLFunctions(); }
 #elif defined(__APPLE__)
   #define GL_SILENCE_DEPRECATION
   #include <OpenGL/gl3.h>

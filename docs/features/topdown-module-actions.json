@@ -99,7 +99,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "direct_control_module_actions_parse_and_reject_out_of_range (aiverse_tests); web smoke of the consumer project: E, F, J reached the module command handler.",
+      "note": "direct_control_module_actions_parse_and_reject_out_of_range (nemi_tests); web smoke of the consumer project: E, F, J reached the module command handler.",
       "evidence": [
         "tests/tests_direct_control.inc"
       ]

@@ -5,7 +5,7 @@
 #include "GameStaticPreviewModel.h"
 #include <cstdint>
 
-namespace aiverse::game::view_adapter {
+namespace nemi::game::view_adapter {
 
 class ModelResourceProvider {
 public:
@@ -27,4 +27,4 @@ inline bool submitResolvedPreview(ModelResourceProvider& resources,
     return true;
 }
 
-} // namespace aiverse::game::view_adapter
+} // namespace nemi::game::view_adapter

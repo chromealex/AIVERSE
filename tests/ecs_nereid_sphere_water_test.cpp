@@ -5,8 +5,8 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
-using namespace aiverse;
-namespace nw = aiverse::lib::nereid;
+using namespace nemi;
+namespace nw = nemi::lib::nereid;
 static void check(bool v, const char* why) { if (!v) throw std::runtime_error(why); }
 
 class Host final {

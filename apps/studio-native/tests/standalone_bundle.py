@@ -23,29 +23,29 @@ class PageAssets(HTMLParser):
 def check_files(package, require_build_tool, require_player=False):
     required = []
     if package.suffix == ".app":
-        host = package / "Contents/MacOS/AiverseStudioHTML5"
-        server = host.with_name("aiversemcp")
+        host = package / "Contents/MacOS/NemiStudioHTML5"
+        server = host.with_name("nemimcp")
         resources = package / "Contents/Resources"
-        player_bundle = package / "Contents/Helpers/AiverseGame.app/Contents"
-        player = player_bundle / "MacOS/AiverseGame"
+        player_bundle = package / "Contents/Helpers/NemiGame.app/Contents"
+        player = player_bundle / "MacOS/NemiGame"
         player_resources = player_bundle / "Resources"
-    elif (package / "AiverseStudio").is_file():
-        host = package / "AiverseStudio"
-        server = package / "aiversemcp"
+    elif (package / "NemiStudio").is_file():
+        host = package / "NemiStudio"
+        server = package / "nemimcp"
         resources = player_resources = package
-        player = package / "aiverse_client"
+        player = package / "nemi_client"
     else:
-        host = package / "AiverseStudio.exe"
-        server = package / "aiversemcp.exe"
+        host = package / "NemiStudio.exe"
+        server = package / "nemimcp.exe"
         resources = player_resources = package
-        player = package / "AiverseGame.exe"
+        player = package / "NemiGame.exe"
         required.append(package / "WebView2Loader.dll")
 
     required.extend([host, server, resources / "engine/fonts/ui.ttf"])
     if require_player:
         required.extend([player, player_resources / "content/engine/fonts/ui.ttf"])
     if require_build_tool:
-        required.append(server.with_name("aiversebuild" + server.suffix))
+        required.append(server.with_name("nemibuild" + server.suffix))
     for relative in ("flame_16x4.png", "smoke_8x8.png"):
         required.append(resources / "engine/fx/physis" / relative)
     web = resources / "studio-web"
@@ -77,7 +77,7 @@ def check(package, files_only=False, require_build_tool=False, require_player=Fa
                               capture_output=True, timeout=30)
     info, catalog = [json.loads(line) for line in response.stdout.splitlines()]
     names = {tool["name"] for tool in catalog["result"]["tools"]}
-    if info["result"]["serverInfo"]["name"] != "aiverse" or "game_file_read" not in names:
+    if info["result"]["serverInfo"]["name"] != "nemi" or "game_file_read" not in names:
         raise ValueError("Bundled MCP server did not expose Studio project operations")
     print(f"Found Studio, {entries} web entry assets and {len(names)} MCP tools")
 

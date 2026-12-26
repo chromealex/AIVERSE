@@ -1,4 +1,4 @@
-// Included by Scene.cpp inside aiverse::physics.
+// Included by Scene.cpp inside nemi::physics.
 // GPU-TWIN: exempt — Box3D tree queries, filter and pose orchestration.
 // MeshSweep.inl shares the triangle advancement kernel with the GPU.
 namespace {

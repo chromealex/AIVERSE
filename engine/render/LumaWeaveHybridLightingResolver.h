@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfLightingResolve.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // All inputs refer to the same ray, world, view and frame.
 // Radiance is linear HDR, alpha is confidence in [0,1].
 struct alignas(16) HybridLightingInput {
@@ -48,7 +48,7 @@ void main(){uint i=gl_GlobalInvocationID.x;if(i>=count)return;Result r;resolveHy
 )S";
 }
 inline std::string hybridLightingResolveMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define uvec4 uint4
@@ -56,7 +56,7 @@ struct LightingInput{float4 screenRadiance,cacheRadiance,environmentRadiance;uin
 struct Evidence{float4 distanceNormal;uint4 validity;};
 struct Result{float4 radiance;uint4 visibility;};
 #define OUT_RESULT thread Result&
-)S"))+hybridLightingResolveMath+AIVERSE_MSL_SOURCE(R"S(
+)S"))+hybridLightingResolveMath+NEMI_MSL_SOURCE(R"S(
 kernel void resolveHybridLighting(const device LightingInput* inputs [[buffer(0)]],const device Evidence* evidence [[buffer(1)]],device Result* outputs [[buffer(2)]],constant uint4& params [[buffer(8)]],uint i [[thread_position_in_grid]]){
  if(i>=params.x)return;Result r;resolveHybrid(inputs[i],evidence[i],r);outputs[i]=r;
 }

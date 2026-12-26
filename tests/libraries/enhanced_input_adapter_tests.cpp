@@ -5,13 +5,13 @@
 #include <span>
 #include <string_view>
 #include <type_traits>
-namespace p = aiverse::platform;
+namespace p = nemi::platform;
 static_assert(std::is_same_v<p::InputFlowAdapter,p::EnhancedInputAdapter>);
 static_assert(std::is_same_v<p::InputFlowUsers,p::EnhancedInputUsers>);
-namespace in = aiverse::lib::gameplay::inputflow;
+namespace in = nemi::lib::gameplay::inputflow;
 #define CHECK(x) do { if(!(x)) { std::cerr << "Input adapter failed " << __LINE__ << ": " #x "\n"; std::abort(); } } while(false)
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 void pollGamepadBackend(GamepadState (&pads)[kMaxGamepads]) { (void)pads; }
 }
 static void fakeGamepads(p::GamepadState (&pads)[p::kMaxGamepads]) {

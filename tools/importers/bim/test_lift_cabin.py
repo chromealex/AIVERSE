@@ -7,7 +7,7 @@ from test_lift_shaft import fixture as shaft_fixture,dot,cross
 
 
 def fixture():
-    return dict(schema=1,format='aiverse-lift-cabin-fixture',synthetic=True,shaft=shaft_fixture(),
+    return dict(schema=1,format='nemi-lift-cabin-fixture',synthetic=True,shaft=shaft_fixture(),
                 cabin=dict(id='cabin',floorId='c-floor',roofId='c-roof',completeShell=True,completeOpenings=True,
                            clearBounds=[.2,.2,1.8,1.8,0,2.3],walls=[dict(id='c-'+side,side=side) for side in shaft.SIDES],
                            openings=[dict(id='c-opening',wallId='c-south',bounds=[.4,.1,1.6,.2,0,2.1])]))

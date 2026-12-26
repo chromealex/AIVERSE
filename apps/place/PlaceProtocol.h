@@ -10,7 +10,7 @@
 #include "engine/net/replica/EcsRpc.h"
 #include "engine/physics/Character.h"
 
-namespace aiverse::place {
+namespace nemi::place {
 namespace replica = net::replica;
 
 // Field indices are fixed by the order in makeSchema (checked there).

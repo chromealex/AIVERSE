@@ -10,7 +10,7 @@
 #include "engine/render/QualityGovernor.h"
 #include <fstream>
 #include <sstream>
-using namespace aiverse;
+using namespace nemi;
 namespace {
 struct Demo {
     int count=256,cells=16,workers=8,renderCells=71,iterations=4,frames=0,warmup=120,tick=0;
@@ -44,8 +44,8 @@ struct Demo {
         if(verifySleep){workload->calm=true;workload->env.gravity={};workload->env.wind={};workload->env.capsules={};workload->env.floor=-10;}
         for(auto& c:workload->cloths){auto settings=c.sleepSettings();settings.enabled=sleepEnabled;c.setSleepSettings(settings);}
         if(!renderer.init(d,count,cells,renderCells))throw std::runtime_error("cloth renderer: "+d.lastError());
-        for(auto lang:{"ru","en"}){std::string text;if(platform::readContentFile(AIVERSE_SOURCE_DIR "/engine/assets/lang/"+std::string(lang)+".json",text))loc.addTable(lang,Json::parse(text));}
-        loc.setLanguage(language);gui.init(d,AIVERSE_SOURCE_DIR "/engine/assets/fonts/ui.ttf",16);
+        for(auto lang:{"ru","en"}){std::string text;if(platform::readContentFile(NEMI_SOURCE_DIR "/engine/assets/lang/"+std::string(lang)+".json",text))loc.addTable(lang,Json::parse(text));}
+        loc.setLanguage(language);gui.init(d,NEMI_SOURCE_DIR "/engine/assets/fonts/ui.ttf",16);
         float extent=float(workload->columns)*4;
         camera.target={(extent-1)/2,1.5f,(extent-4)/2};camera.pitch=.9f;camera.yaw=.12f;camera.distance=initialDistance>0?initialDistance:extent*1.85f;camera.zFar=1000;camera.zNear=.1f;
         governor.reset(3,3);hints.resize(size_t(count));
@@ -168,7 +168,7 @@ struct Demo {
     }
 } demo;
 }
-int aiverseMain(int argc,char** argv){try{
+int nemiMain(int argc,char** argv){try{
     for(int i=1;i<argc;++i){std::string key=argv[i];if(i+1>=argc)throw std::invalid_argument("missing option value");std::string value=argv[++i];
         if(key=="--objects")demo.count=std::stoi(value);else if(key=="--cells")demo.cells=std::stoi(value);else if(key=="--workers")demo.workers=std::stoi(value);else if(key=="--render-cells")demo.renderCells=std::stoi(value);
         else if(key=="--sleep")demo.sleepEnabled=std::stoi(value)!=0;
@@ -179,7 +179,7 @@ int aiverseMain(int argc,char** argv){try{
     if(demo.verifySleep&&(demo.verifyGpu||!demo.sleepEnabled||demo.frames+demo.warmup<220||demo.autoLod))throw std::invalid_argument("sleep verification requires sleep=1, auto-lod=0, verify-gpu=0 and at least 220 frames");
     if(!std::isfinite(demo.initialDistance)||demo.initialDistance<0)throw std::invalid_argument("camera distance");
     if(demo.frames<0||demo.frames>100000||demo.warmup<0||demo.warmup>100000)throw std::invalid_argument("benchmark frame count");
-    platform::AppConfig config;config.title="AIVERSE XPBD Cloth";config.width=1280;config.height=800;
+    platform::AppConfig config;config.title="Nemi XPBD Cloth";config.width=1280;config.height=800;
     platform::AppCallbacks callbacks;callbacks.init=[](gfx::Device& d){demo.init(d);};callbacks.frame=[](gfx::Device& d,double dt){demo.frame(d,dt);};callbacks.event=[](const platform::Event& e){demo.gui.handleEvent(e);};callbacks.shutdown=[](){demo.shutdown();};
     int result=platform::run(config,callbacks);return result?result:demo.verifyFailed?1:0;
 }catch(const std::exception& e){std::cerr<<"cloth demo: "<<e.what()<<'\n';return 1;}}

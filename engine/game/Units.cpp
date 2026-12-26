@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <map>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 // ================================================================= queries
@@ -1027,4 +1027,4 @@ void sysMovement(Simulation& sim) {
         });
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

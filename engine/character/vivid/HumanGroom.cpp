@@ -15,7 +15,7 @@
 #include <numbers>
 #include <stdexcept>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 using namespace render;
 constexpr float kGolden=2.39996322972865332f;
@@ -742,4 +742,4 @@ std::unique_ptr<render::Model> HumanGroomRuntime::makeCardModel(
         const HumanDNA& dna) const {
     return makeCardModel(dna,HumanMaterialQuality::High);
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

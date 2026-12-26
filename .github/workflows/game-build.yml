@@ -1,7 +1,7 @@
-# Cloud build of an AIVERSE game (docs/cloud-build.md). A reusable workflow: a game's own repository calls it,
+# Cloud build of a Nemi game (docs/cloud-build.md). A reusable workflow: a game's own repository calls it,
 # so the build runs on that repository's GitHub Actions minutes (free on public repositories) or on its own
-# runners; AIVERSE runs no servers. Studio's "Build in the cloud" button and MCP cloud_build_* dispatch the
-# caller, follow the jobs and download the artifacts. The starter caller is templates/cloud-build/aiverse-build.yml:
+# runners; Nemi runs no servers. Studio's "Build in the cloud" button and MCP cloud_build_* dispatch the
+# caller, follow the jobs and download the artifacts. The starter caller is templates/cloud-build/nemi-build.yml:
 #
 #   jobs:
 #     build:
@@ -10,7 +10,7 @@
 #       secrets: inherit
 #
 # Every job checks out the game (the calling repository, Git LFS on) and the engine at the version the
-# project's .aiverse file names (`engine`: tag v<engine>; input engine-ref overrides it), builds aiversebuild
+# project's .nemi file names (`engine`: tag v<engine>; input engine-ref overrides it), builds nemibuild
 # and packages one platform. Signing switches on per platform when the caller's secrets exist:
 #   Android  ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 #   Apple    APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64 (App Store Connect API key: signed iOS
@@ -18,11 +18,11 @@
 #   Windows  WINDOWS_CERT_PFX_BASE64, WINDOWS_CERT_PASSWORD (Authenticode)
 # Without them: APK/AAB signed with the debug key, ad-hoc signed .app, unsigned .exe, iOS Simulator .app + Xcode project.
 #
-# Artifacts: one per platform, named aiverse-<platform> (Studio downloads them into Builds/cloud/<run>/<platform>/).
+# Artifacts: one per platform, named nemi-<platform> (Studio downloads them into Builds/cloud/<run>/<platform>/).
 # A protected build with an online key also uploads aiverse-protected-keys (grant files for the key server,
 # short retention, never attached to a Release). A tag run (refs/tags/v*) or publish-release: true attaches
 # the artifacts to a GitHub Release.
-name: AIVERSE game build
+name: Nemi game build
 
 on:
   workflow_call:
@@ -36,11 +36,11 @@ on:
         type: string
         default: Release
       project-path:
-        description: Game folder inside the repository (the folder with game.json and the .aiverse file)
+        description: Game folder inside the repository (the folder with game.json and the .nemi file)
         type: string
         default: .
       engine-ref:
-        description: Engine tag, branch or commit; empty = v<engine> from the project's .aiverse file
+        description: Engine tag, branch or commit; empty = v<engine> from the project's .nemi file
         type: string
         default: ''
       engine-repository:
@@ -85,7 +85,7 @@ permissions:
 
 env:
   CMAKE_BUILD_PARALLEL_LEVEL: 4
-  AIVERSE_TEMPLATES_DIR: ${{ github.workspace }}/.aiverse-templates
+  NEMI_TEMPLATES_DIR: ${{ github.workspace }}/.nemi-templates
 
 jobs:
   # ---------------------------------------------------------------- what to build
@@ -145,7 +145,7 @@ jobs:
           ref = os.environ["REF"].strip()
           repo = os.environ["REPO"]
           if not ref and not os.environ["TEMPLATE"]:
-              files = sorted(glob.glob(os.path.join(os.environ["PROJECT"], "*.aiverse")))
+              files = sorted(glob.glob(os.path.join(os.environ["PROJECT"], "*.nemi")))
               engine = ""
               if files:
                   try:
@@ -160,7 +160,7 @@ jobs:
                       print(f"::warning::engine tag {ref} not found in {repo}: building with main (set engine-ref to pin it)")
                       ref = "main"
               else:
-                  print("::warning::no .aiverse file with an engine version: building with the engine's main (set engine-ref to pin it)")
+                  print("::warning::no .nemi file with an engine version: building with the engine's main (set engine-ref to pin it)")
           ref = ref or "main"
           print("engine ref:", ref)
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
@@ -182,8 +182,8 @@ jobs:
         run: |
           if [ -n "$TEMPLATE" ]; then
             python3 engine/tools/pkg/fetch_templates.py --only "$TEMPLATE" >/dev/null
-            echo "dir=$AIVERSE_TEMPLATES_DIR/$TEMPLATE" >> "$GITHUB_OUTPUT"
-            test -f "$AIVERSE_TEMPLATES_DIR/$TEMPLATE/game.json"
+            echo "dir=$NEMI_TEMPLATES_DIR/$TEMPLATE" >> "$GITHUB_OUTPUT"
+            test -f "$NEMI_TEMPLATES_DIR/$TEMPLATE/game.json"
           else
             test -f "game/$PROJECT/game.json" || { echo "::error::no game.json in '$PROJECT' (set project-path)"; exit 1; }
             echo "dir=$PROJECT" >> "$GITHUB_OUTPUT"
@@ -231,23 +231,23 @@ jobs:
           if [ -n "$TEMPLATE" ]; then
             PY=python3; command -v python3 >/dev/null || PY=python
             $PY engine/tools/pkg/fetch_templates.py --only "$TEMPLATE" >/dev/null
-            echo "GAME=$AIVERSE_TEMPLATES_DIR/$TEMPLATE" >> "$GITHUB_ENV"
+            echo "GAME=$NEMI_TEMPLATES_DIR/$TEMPLATE" >> "$GITHUB_ENV"
           else
             echo "GAME=$GITHUB_WORKSPACE/game/$DIR" >> "$GITHUB_ENV"
           fi
           X=""
           [ "$PROTECT" = true ] && X="$X --protect"
           [ -n "$WARMUP" ] && X="$X --shader-warmup $WARMUP"
-          echo "AIVERSE_BUILD_EXTRA=$X" >> "$GITHUB_ENV"
+          echo "NEMI_BUILD_EXTRA=$X" >> "$GITHUB_ENV"
           echo "OUT=$GITHUB_WORKSPACE/dist" >> "$GITHUB_ENV"
           mkdir -p out
       - name: Package
         shell: bash
         run: |
-          cmake -S engine -B engine/build/host -G "Visual Studio 17 2022" -A x64 -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_HEADLESS=OFF
-          cmake --build engine/build/host --config Release --target aiversebuild
+          cmake -S engine -B engine/build/host -G "Visual Studio 17 2022" -A x64 -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_HEADLESS=OFF
+          cmake --build engine/build/host --config Release --target nemibuild
           # shellcheck disable=SC2086
-          engine/build/host/Release/aiversebuild.exe --project "$GAME" --engine engine --target windows --config "${{ inputs.config }}" --out "$OUT" $AIVERSE_BUILD_EXTRA
+          engine/build/host/Release/nemibuild.exe --project "$GAME" --engine engine --target windows --config "${{ inputs.config }}" --out "$OUT" $NEMI_BUILD_EXTRA
       - name: Sign (Authenticode)
         if: ${{ env.HAS_CERT == 'true' }}
         env:
@@ -272,7 +272,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - uses: actions/upload-artifact@v4
-        with: { name: aiverse-windows, path: out/*, retention-days: '${{ inputs.retention-days }}' }
+        with: { name: nemi-windows, path: out/*, retention-days: '${{ inputs.retention-days }}' }
 
   # ---------------------------------------------------------------- Linux
   linux:
@@ -303,29 +303,29 @@ jobs:
           if [ -n "$TEMPLATE" ]; then
             PY=python3; command -v python3 >/dev/null || PY=python
             $PY engine/tools/pkg/fetch_templates.py --only "$TEMPLATE" >/dev/null
-            echo "GAME=$AIVERSE_TEMPLATES_DIR/$TEMPLATE" >> "$GITHUB_ENV"
+            echo "GAME=$NEMI_TEMPLATES_DIR/$TEMPLATE" >> "$GITHUB_ENV"
           else
             echo "GAME=$GITHUB_WORKSPACE/game/$DIR" >> "$GITHUB_ENV"
           fi
           X=""
           [ "$PROTECT" = true ] && X="$X --protect"
           [ -n "$WARMUP" ] && X="$X --shader-warmup $WARMUP"
-          echo "AIVERSE_BUILD_EXTRA=$X" >> "$GITHUB_ENV"
+          echo "NEMI_BUILD_EXTRA=$X" >> "$GITHUB_ENV"
           echo "OUT=$GITHUB_WORKSPACE/dist" >> "$GITHUB_ENV"
           mkdir -p out
       - name: Compiler cache
         uses: hendrikmuhs/ccache-action@v1.2
-        with: { key: 'aiverse-${{ github.job }}-${{ needs.plan.outputs.engine-ref }}', max-size: 2G }
+        with: { key: 'nemi-${{ github.job }}-${{ needs.plan.outputs.engine-ref }}', max-size: 2G }
       - name: Package
         env:
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev
-          cmake -S engine -B engine/build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_HEADLESS=OFF
-          cmake --build engine/build/host --target aiversebuild
+          cmake -S engine -B engine/build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_HEADLESS=OFF
+          cmake --build engine/build/host --target nemibuild
           # shellcheck disable=SC2086
-          engine/build/host/aiversebuild --project "$GAME" --engine engine --target linux --config "${{ inputs.config }}" --out "$OUT" $AIVERSE_BUILD_EXTRA
+          engine/build/host/nemibuild --project "$GAME" --engine engine --target linux --config "${{ inputs.config }}" --out "$OUT" $NEMI_BUILD_EXTRA
           tar -C "$OUT/linux" -czf "out/$EXE-$VERSION-linux-x64.tar.gz" .
       - name: Protected build key grants
         if: ${{ inputs.protect }}
@@ -336,7 +336,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - uses: actions/upload-artifact@v4
-        with: { name: aiverse-linux, path: out/*, retention-days: '${{ inputs.retention-days }}' }
+        with: { name: nemi-linux, path: out/*, retention-days: '${{ inputs.retention-days }}' }
 
   # ---------------------------------------------------------------- Android
   android:
@@ -368,19 +368,19 @@ jobs:
           if [ -n "$TEMPLATE" ]; then
             PY=python3; command -v python3 >/dev/null || PY=python
             $PY engine/tools/pkg/fetch_templates.py --only "$TEMPLATE" >/dev/null
-            echo "GAME=$AIVERSE_TEMPLATES_DIR/$TEMPLATE" >> "$GITHUB_ENV"
+            echo "GAME=$NEMI_TEMPLATES_DIR/$TEMPLATE" >> "$GITHUB_ENV"
           else
             echo "GAME=$GITHUB_WORKSPACE/game/$DIR" >> "$GITHUB_ENV"
           fi
           X=""
           [ "$PROTECT" = true ] && X="$X --protect"
           [ -n "$WARMUP" ] && X="$X --shader-warmup $WARMUP"
-          echo "AIVERSE_BUILD_EXTRA=$X" >> "$GITHUB_ENV"
+          echo "NEMI_BUILD_EXTRA=$X" >> "$GITHUB_ENV"
           echo "OUT=$GITHUB_WORKSPACE/dist" >> "$GITHUB_ENV"
           mkdir -p out
       - name: Compiler cache
         uses: hendrikmuhs/ccache-action@v1.2
-        with: { key: 'aiverse-${{ github.job }}-${{ needs.plan.outputs.engine-ref }}', max-size: 2G }
+        with: { key: 'nemi-${{ github.job }}-${{ needs.plan.outputs.engine-ref }}', max-size: 2G }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
@@ -391,26 +391,26 @@ jobs:
           KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "AIVERSE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "NEMI_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
       - name: APK and AAB
         env:
-          AIVERSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          AIVERSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          AIVERSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          NEMI_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NEMI_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          NEMI_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build
-          cmake -S engine -B engine/build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_HEADLESS=OFF
-          cmake --build engine/build/host --target aiversebuild
+          cmake -S engine -B engine/build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_HEADLESS=OFF
+          cmake --build engine/build/host --target nemibuild
           # shellcheck disable=SC2086
-          engine/build/host/aiversebuild --project "$GAME" --engine engine --target android --config "${{ inputs.config }}" --out "$OUT" $AIVERSE_BUILD_EXTRA --install-missing
+          engine/build/host/nemibuild --project "$GAME" --engine engine --target android --config "${{ inputs.config }}" --out "$OUT" $NEMI_BUILD_EXTRA --install-missing
           cp "$OUT"/android/*.apk "out/$EXE-$VERSION.apk"
           if [ "${{ inputs.config }}" = Release ]; then
-            (cd "$OUT/.temp/build/android/$EXE" && ./gradlew bundleRelease --console=plain)   # aiversebuild keeps its Gradle project under <out>/.temp
+            (cd "$OUT/.temp/build/android/$EXE" && ./gradlew bundleRelease --console=plain)   # nemibuild keeps its Gradle project under <out>/.temp
             cp "$OUT/.temp/build/android/$EXE/app/build/outputs/bundle/release/app-release.aab" "out/$EXE-$VERSION.aab"
           fi
-          [ -n "${AIVERSE_KEYSTORE:-}" ] || echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signed with the debug key (fine for testing, not for Google Play)."
+          [ -n "${NEMI_KEYSTORE:-}" ] || echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signed with the debug key (fine for testing, not for Google Play)."
       - name: Protected build key grants
         if: ${{ inputs.protect }}
         uses: actions/upload-artifact@v4
@@ -420,7 +420,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - uses: actions/upload-artifact@v4
-        with: { name: aiverse-android, path: out/*, retention-days: '${{ inputs.retention-days }}' }
+        with: { name: nemi-android, path: out/*, retention-days: '${{ inputs.retention-days }}' }
 
   # ---------------------------------------------------------------- macOS + iOS (one Mac job for both)
   apple:
@@ -458,26 +458,26 @@ jobs:
           if [ -n "$TEMPLATE" ]; then
             PY=python3; command -v python3 >/dev/null || PY=python
             $PY engine/tools/pkg/fetch_templates.py --only "$TEMPLATE" >/dev/null
-            echo "GAME=$AIVERSE_TEMPLATES_DIR/$TEMPLATE" >> "$GITHUB_ENV"
+            echo "GAME=$NEMI_TEMPLATES_DIR/$TEMPLATE" >> "$GITHUB_ENV"
           else
             echo "GAME=$GITHUB_WORKSPACE/game/$DIR" >> "$GITHUB_ENV"
           fi
           X=""
           [ "$PROTECT" = true ] && X="$X --protect"
           [ -n "$WARMUP" ] && X="$X --shader-warmup $WARMUP"
-          echo "AIVERSE_BUILD_EXTRA=$X" >> "$GITHUB_ENV"
+          echo "NEMI_BUILD_EXTRA=$X" >> "$GITHUB_ENV"
           echo "OUT=$GITHUB_WORKSPACE/dist" >> "$GITHUB_ENV"
           mkdir -p out
       - name: Compiler cache
         uses: hendrikmuhs/ccache-action@v1.2
-        with: { key: 'aiverse-${{ github.job }}-${{ needs.plan.outputs.engine-ref }}', max-size: 2G }
+        with: { key: 'nemi-${{ github.job }}-${{ needs.plan.outputs.engine-ref }}', max-size: 2G }
       - name: Tools
         env:
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
-          cmake -S engine -B engine/build/host -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_HEADLESS=OFF
-          cmake --build engine/build/host --target aiversebuild
+          cmake -S engine -B engine/build/host -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_HEADLESS=OFF
+          cmake --build engine/build/host --target nemibuild
       - name: App Store Connect API key
         if: ${{ env.HAS_ASC == 'true' }}
         env:
@@ -502,7 +502,7 @@ jobs:
         if: ${{ env.WANT_MACOS == 'true' }}
         run: |
           # shellcheck disable=SC2086
-          engine/build/host/aiversebuild --project "$GAME" --engine engine --target macos --config "${{ inputs.config }}" --out "$OUT" $AIVERSE_BUILD_EXTRA
+          engine/build/host/nemibuild --project "$GAME" --engine engine --target macos --config "${{ inputs.config }}" --out "$OUT" $NEMI_BUILD_EXTRA
           APP="$OUT/macos/$EXE.app"
           if [ "$HAS_DEVID" = true ]; then
             codesign --force --deep --options runtime --timestamp --sign "Developer ID Application" "$APP"
@@ -522,14 +522,14 @@ jobs:
           TESTFLIGHT: ${{ inputs.testflight }}
         run: |
           # shellcheck disable=SC2086
-          engine/build/host/aiversebuild --project "$GAME" --engine engine --target ios --config "${{ inputs.config }}" --out "$OUT" ${TEAM:+--team "$TEAM"} $AIVERSE_BUILD_EXTRA
+          engine/build/host/nemibuild --project "$GAME" --engine engine --target ios --config "${{ inputs.config }}" --out "$OUT" ${TEAM:+--team "$TEAM"} $NEMI_BUILD_EXTRA
           (cd "$OUT/ios" && zip -qr "$GITHUB_WORKSPACE/out/$EXE-$VERSION-ios-xcode-project.zip" src xcode gen -x 'xcode/build/*')
           SIM=$(find "$OUT/.temp/build/ios-derived" -path '*iphonesimulator*' -name '*.app' -maxdepth 5 2>/dev/null | head -1)
           [ -z "$SIM" ] || ditto -c -k --keepParent "$SIM" "out/$EXE-$VERSION-ios-simulator.zip"
           if [ "$HAS_ASC" = true ] && [ -n "$TEAM" ]; then
             AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
                   -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
-            xcodebuild -project "$OUT/ios/xcode/AIVERSE.xcodeproj" -scheme aiverse_client -configuration Release -sdk iphoneos \
+            xcodebuild -project "$OUT/ios/xcode/NEMI.xcodeproj" -scheme nemi_client -configuration Release -sdk iphoneos \
               -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/app.xcarchive" DEVELOPMENT_TEAM="$TEAM" "${AUTH[@]}" archive
             DEST=export; [ "$TESTFLIGHT" = true ] && DEST=upload
             cat > "$RUNNER_TEMP/export.plist" <<PLIST
@@ -559,7 +559,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - uses: actions/upload-artifact@v4
-        with: { name: aiverse-apple, path: out/*, retention-days: '${{ inputs.retention-days }}' }
+        with: { name: nemi-apple, path: out/*, retention-days: '${{ inputs.retention-days }}' }
 
   # ---------------------------------------------------------------- Web
   web:
@@ -590,19 +590,19 @@ jobs:
           if [ -n "$TEMPLATE" ]; then
             PY=python3; command -v python3 >/dev/null || PY=python
             $PY engine/tools/pkg/fetch_templates.py --only "$TEMPLATE" >/dev/null
-            echo "GAME=$AIVERSE_TEMPLATES_DIR/$TEMPLATE" >> "$GITHUB_ENV"
+            echo "GAME=$NEMI_TEMPLATES_DIR/$TEMPLATE" >> "$GITHUB_ENV"
           else
             echo "GAME=$GITHUB_WORKSPACE/game/$DIR" >> "$GITHUB_ENV"
           fi
           X=""
           [ "$PROTECT" = true ] && X="$X --protect"
           [ -n "$WARMUP" ] && X="$X --shader-warmup $WARMUP"
-          echo "AIVERSE_BUILD_EXTRA=$X" >> "$GITHUB_ENV"
+          echo "NEMI_BUILD_EXTRA=$X" >> "$GITHUB_ENV"
           echo "OUT=$GITHUB_WORKSPACE/dist" >> "$GITHUB_ENV"
           mkdir -p out
       - name: Compiler cache
         uses: hendrikmuhs/ccache-action@v1.2
-        with: { key: 'aiverse-${{ github.job }}-${{ needs.plan.outputs.engine-ref }}', max-size: 2G }
+        with: { key: 'nemi-${{ github.job }}-${{ needs.plan.outputs.engine-ref }}', max-size: 2G }
       - name: Emscripten version
         id: ems
         run: echo "version=$(tr -d '[:space:]' < engine/platform/web/emscripten-version.txt)" >> "$GITHUB_OUTPUT"
@@ -614,10 +614,10 @@ jobs:
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build
-          cmake -S engine -B engine/build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_HEADLESS=OFF
-          cmake --build engine/build/host --target aiversebuild
+          cmake -S engine -B engine/build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_HEADLESS=OFF
+          cmake --build engine/build/host --target nemibuild
           # shellcheck disable=SC2086
-          engine/build/host/aiversebuild --project "$GAME" --engine engine --target web --config "${{ inputs.config }}" --out "$OUT" $AIVERSE_BUILD_EXTRA
+          engine/build/host/nemibuild --project "$GAME" --engine engine --target web --config "${{ inputs.config }}" --out "$OUT" $NEMI_BUILD_EXTRA
           (cd "$OUT/web" && zip -qr "$GITHUB_WORKSPACE/out/$EXE-$VERSION-web.zip" .)
       - name: Smoke test (first frame in headless Chromium)
         run: |
@@ -632,7 +632,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - uses: actions/upload-artifact@v4
-        with: { name: aiverse-web, path: out/*, retention-days: '${{ inputs.retention-days }}' }
+        with: { name: nemi-web, path: out/*, retention-days: '${{ inputs.retention-days }}' }
 
   # ---------------------------------------------------------------- GitHub Release
   publish:
@@ -642,7 +642,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
-        with: { pattern: 'aiverse-[!p]*', merge-multiple: true, path: out }
+        with: { pattern: 'nemi-[!p]*', merge-multiple: true, path: out }
       - run: ls -la out
       - uses: softprops/action-gh-release@v2
         with:

@@ -20,7 +20,7 @@
     "engine/net/replica/PlantReplica.h",
     "engine/net/replica/WorldReplica.h",
     "examples/place/arena.json",
-    "skills/network/aiverse-replica/SKILL.md",
+    "skills/network/nemi-replica/SKILL.md",
     "tests/editor/replica_fields_mcp.py",
     "tests/place/place_tests.cpp"
   ],
@@ -57,7 +57,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-replica covers subscriptions, limits and lifecycle.",
+      "note": "nemi-replica covers subscriptions, limits and lifecycle.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-eight.md",
         "docs/evidence/multiplayer-wave-eight-2994df56e9.json"
@@ -178,7 +178,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-replica"
+      "nemi-replica"
     ],
     "mcp_tools": [
       "game_file_read",

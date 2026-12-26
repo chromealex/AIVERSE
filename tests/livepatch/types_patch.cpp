@@ -7,8 +7,8 @@
 #include <iostream>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::livepatch;
+using namespace nemi;
+using namespace nemi::livepatch;
 
 static int failures = 0;
 static void check(bool ok, const char* what) { if (!ok) { ++failures; std::cerr << "FAIL: " << what << '\n'; } }
@@ -42,7 +42,7 @@ int main() {
     check(!appendTypes(rules, ghost, out), "unknown spawn type refused");
 
     // Reopen with appended types on a real template game.
-    const std::string base = std::string(AIVERSE_TEMPLATES_DIR) + "/mushrooms/";
+    const std::string base = std::string(NEMI_TEMPLATES_DIR) + "/mushrooms/";
     Json r0, map;
     try { r0 = readComposedJson(base + "rules.json", fileReader()); map = Json::parseFile(base + "maps/duel.json"); }
     catch (const std::exception& ex) { std::cerr << "FAIL: template game not available: " << ex.what() << '\n'; return 1; }

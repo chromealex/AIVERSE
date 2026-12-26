@@ -1,4 +1,4 @@
-// AIVERSE VOICE · the transport a VoiceChat session talks through (no codec, no audio, no net dependency).
+// Nemi VOICE · the transport a VoiceChat session talks through (no codec, no audio, no net dependency).
 // Fillers: voiceLinkFor(NetClient&) (VoiceNetLink.h, match server), VoiceRelayClient::link() (VoiceRelayServer.h,
 // standalone relay), or any send/recv pair (tests, custom backends).
 #pragma once
@@ -6,7 +6,7 @@
 #include <functional>
 #include <vector>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 // Transport: send one encoded datagram, receive the next relayed one. control: optional relay control hook
 // (local mute -> relay mute, pose for proximity, whisper target); VoiceNetLink.h fills all three from a NetClient.
@@ -21,4 +21,4 @@ struct VoiceLink {
     } control;
 };
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

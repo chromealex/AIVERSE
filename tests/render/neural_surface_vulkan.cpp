@@ -6,9 +6,9 @@
 #include "engine/render/neural/NeuralSurface.h"
 #include "engine/spatial/GpuComputeKernel.h"
 
-using namespace aiverse;
-using namespace aiverse::computegpu::test;
-using namespace aiverse::render::neural;
+using namespace nemi;
+using namespace nemi::computegpu::test;
+using namespace nemi::render::neural;
 
 static SurfaceMaps bricks(int w, int h) {
     SurfaceMaps m; m.width = w; m.height = h;

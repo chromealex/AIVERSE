@@ -1,7 +1,7 @@
 // Read-only CIRCUIT topology and committed outputs. No power allocation,
 // logic evaluation, switch writes, device actuation or inferred wire current.
 #pragma once
-#include "aiverselib/world/CircuitDevices.h"
+#include "nemilib/world/CircuitDevices.h"
 #include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/game/Components.h"
 #include "engine/data/Json.h"
@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline Json samplePlanetCircuit(const World& ecs,const game::Surface& surface,
         uint32_t completedTick,size_t nodeLimit=256,size_t wireLimit=512,size_t auxiliaryLimit=128){
     namespace wp=lib::worldprocess;
@@ -152,4 +152,4 @@ inline Json samplePlanetCircuit(const World& ecs,const game::Surface& surface,
     out.set("omittedWires",Json::number(int64_t(omitted)));out.set("staleOutputs",Json::number(int64_t(stale)));
     out.set("nodes",std::move(nodes));out.set("wires",std::move(wires));out.set("gates",std::move(gates));out.set("switches",std::move(switches));out.set("devices",std::move(devices));return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

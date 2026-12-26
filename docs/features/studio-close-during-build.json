@@ -27,7 +27,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Host-level decision in StudioHost; ~Workspace still joins the build, so aiversemcp --no-editor and aiverse_modeling keep waiting for their build. Project switching (confirmClose) unchanged.",
+      "note": "Host-level decision in StudioHost; ~Workspace still joins the build, so nemimcp --no-editor and nemi_modeling keep waiting for their build. Project switching (confirmClose) unchanged.",
       "evidence": [
         "docs/agent-handoffs/studio-close-during-build-initial.md"
       ]

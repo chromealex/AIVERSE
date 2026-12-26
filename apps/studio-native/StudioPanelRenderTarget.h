@@ -4,7 +4,7 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/render/Model.h"
 #include "engine/render/RenderDeviceLifetime.h"
-#if defined(AIVERSE_WITH_VULKAN)
+#if defined(NEMI_WITH_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
 #include <algorithm>
@@ -13,12 +13,12 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioPanelRenderTarget {
     static std::unique_ptr<gfx::Device> defaultDevice() {
 #if defined(__APPLE__)
         return gfx::createMetalDevice(nullptr);
-#elif defined(AIVERSE_WITH_VULKAN)
+#elif defined(NEMI_WITH_VULKAN)
         gfx::VulkanWindow offscreen;
         std::string error;
         auto device=gfx::createVulkanDevice(offscreen,&error);

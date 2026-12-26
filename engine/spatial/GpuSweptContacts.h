@@ -4,7 +4,7 @@
 #include "GpuRTree.h"
 #include "SweptBroadphase.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of continuous collision detection (SPATIUM stage 47):
 // lib::algorithms::sweptContacts, i.e. swept boxes against each other and
@@ -199,4 +199,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

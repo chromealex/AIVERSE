@@ -15,8 +15,8 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
   A profile the runtime rejects is skipped, never fatal. Extension profiles are listed with their extension.
 - `engine/` never includes `libraries/`. No genre names: XR code is shared by every kind of game and tool.
 - Every XR capability exposes native API, skill, MCP and Studio when it reaches users (stage X10 at the latest).
-- Optional SDKs stay behind options that are OFF by default (`AIVERSE_OPENXR`, `AIVERSE_ARCORE`,
-  `AIVERSE_ARKIT`); a default build must not grow.
+- Optional SDKs stay behind options that are OFF by default (`NEMI_OPENXR`, `NEMI_ARCORE`,
+  `NEMI_ARKIT`); a default build must not grow.
 
 ## GPU twin exemptions
 
@@ -70,7 +70,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   submits controllers, hands and the head pose (VIEW in LOCAL) after `xrWaitFrame`; focus loss → `focusLost()`.
 - Checks: `xr_openxr_input` PASS on Linux with Monado 21.0.0 (Ubuntu package) headless (all 5 core profiles accepted, lifecycle to
   READY); `OpenXrInput.cpp` GCC and Clang `-Werror -pedantic`; `OpenXrStereo.cpp` MinGW `-fsyntax-only` (only
-  pre-existing `WglWindow.h` warnings). NOT RUN: Windows MSVC build with `AIVERSE_OPENXR=ON`, any headset, the
+  pre-existing `WglWindow.h` warnings). NOT RUN: Windows MSVC build with `NEMI_OPENXR=ON`, any headset, the
   focused sync path, hand tracking on a real runtime.
 - Next: X2b Android OpenXR GLES host (Quest, Pico, Android XR) and haptics through `engine/platform/Haptics.h`;
   X3 XR rig in ECS.
@@ -85,7 +85,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   back to the palm joint), `recenter()`, `worldPose()`, comfort `vignette()` 0..1 (rises at once, fades out).
 - `engine/xr/XrRigPersistence.h`: `io(Archive&, XrRig&)`, `registerXrRigPersistence(sim)` (schema
   `aiverse.xr.rig` v1).
-- Checks: `xr_rig` (root CMake) PASS; also built in the float numeric mode (`-DAIVERSE_NUMERIC_FLOAT=1`) and with
+- Checks: `xr_rig` (root CMake) PASS; also built in the float numeric mode (`-DNEMI_NUMERIC_FLOAT=1`) and with
   Clang: PASS. NOT RUN: a game using the rig, collision with the world while moving (Character integration comes
   with X5 teleport validation), vignette in PRISMA, Studio/MCP (X10).
 - Next: X4 grab and throw.
@@ -164,8 +164,8 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
 - Next: X9b web host (session buttons for immersive-vr/ar, requestAnimationFrame loop, heap buffer, XRAnchor
   creation, WebGL layer), verified by the web build in CI.
 
-### X10a — skill aiverse-xr (2026-12-12)
-- `skills/ui/aiverse-xr/SKILL.md`: VR and phone AR recipes over the landed pieces (InputFlow XR, rig, grab,
+### X10a — skill nemi-xr (2026-12-12)
+- `skills/ui/nemi-xr/SKILL.md`: VR and phone AR recipes over the landed pieces (InputFlow XR, rig, grab,
   teleport, world UI, AR session, WebXR), with do-nots; registered in `tools/skills/catalog.py` and regenerated
   `skills/catalog.json` (`catalog.py check` passes; search "vr headset teleport" ranks it first).
 - Next: X10b MCP ops and Studio panels (rig/grabbable/teleporter/panel inspectors, AR recording playback).
@@ -176,13 +176,13 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   stay inside the game folder), registered in `Workspace.cpp`, Studio tool group `xr` in
   `apps/studio-native/StudioTools.h`, family `xr` in `tools/mcp/audit_registry.py`.
 - Checks: `xr_tools` PASS (GCC -Werror -pedantic in Fixed and float modes); `XrOps.cpp` compiled with
-  `-fsyntax-only -Werror`. NOT RUN: a built `aiversemcp` (editor core is not built in the cloud container) and the
+  `-fsyntax-only -Werror`. NOT RUN: a built `nemimcp` (editor core is not built in the cloud container) and the
   `audit_registry.py` xr family — needs the Mac/CI build.
 - Next: Studio inspectors for XrRig / XrGrabbable / XrTeleporter / XrWorldPanel, X9b web host, X8 native AR.
 
 ### X9b — WebXR session host (2026-12-12)
-- `engine/xr/WebXrHost.{h,cpp}` (moved from engine/platform/web: the host sits in the xr tier above device): opt-in with CMake `AIVERSE_WEB_XR` (default OFF, so other web games keep
-  their startup size; aiversebuild should set it when game.json enables XR). `available()/supported(mode)` (async
+- `engine/xr/WebXrHost.{h,cpp}` (moved from engine/platform/web: the host sits in the xr tier above device): opt-in with CMake `NEMI_WEB_XR` (default OFF, so other web games keep
+  their startup size; nemibuild should set it when game.json enables XR). `available()/supported(mode)` (async
   isSessionSupported), `start(Vr|Ar)` from a user gesture, `end()`. While a session runs the window loop pauses and the
   session's frame loop runs the platform frame (`platform::detail::runWebFrame()` in PlatformWeb.cpp); inside it
   `views()` (viewport, eye pose, frustum tangents for `CameraXrEye`) and `present(device, targets)` copy one RGBA8
@@ -197,7 +197,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   navigator.xr: install, support query, VR session (window loop paused, 2 views, present into the layer framebuffer,
   controller trigger → InputFlow UseRightAmount 0.60), end resumes the loop, AR session (screen pointer, plane).
   `xr_webxr_protocol` covers tangents/views. Web runtime objects (PlatformWeb, GfxGL, WebXrHost) compile in an
-  `emcmake` configure with `AIVERSE_WEB_XR=ON`. NOT RUN: a full web game link, a real headset or phone browser.
+  `emcmake` configure with `NEMI_WEB_XR=ON`. NOT RUN: a full web game link, a real headset or phone browser.
 - Not yet: game client wiring (render two eye views with `makeXrCameraViews` and call `present`) — X11 sample; the
   native OpenXrStereo host is likewise not wired into a game client yet.
 
@@ -263,17 +263,17 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   poses, simd column-major transforms, ARKit's sensor-frame camera turned to the interface orientation, plane outlines
   re-centred (ARKit `center`) and normalised to the engine's counter-clockwise winding, ARCore pixel intensity and
   colour correction, ARKit lumens and Kelvin.
-- `engine/xr/ArCoreBackend.cpp` (CMake `AIVERSE_ARCORE`, Android): ArSession with plane finding, ambient light,
+- `engine/xr/ArCoreBackend.cpp` (CMake `NEMI_ARCORE`, Android): ArSession with plane finding, ambient light,
   optional depth; camera feed bound to an external OES texture the backend creates (needs the GL renderer, Vulkan
   games get no Android AR yet); planes by ArTrackable identity, subsumed planes, anchors on a plane or free.
   Build needs `ARCORE_SDK_DIR` with `include/arcore_c_api.h` and `jni/<abi>/libarcore_sdk_c.so`. The APK also needs
   Gradle `com.google.ar:core`, `android.permission.CAMERA`, `<uses-feature android:name="android.hardware.camera.ar"
   android:required="false"/>` and `<meta-data android:name="com.google.ar.core" android:value="optional"/>` so phones
   without ARCore still install. The game must request the camera permission before `start()`.
-- `engine/xr/ArKitBackend.mm` (CMake `AIVERSE_ARKIT`, iOS, ARC): ARWorldTrackingConfiguration, polled
+- `engine/xr/ArKitBackend.mm` (CMake `NEMI_ARKIT`, iOS, ARC): ARWorldTrackingConfiguration, polled
   `currentFrame`; planes keyed by anchor UUID, ceilings as HorizontalDown, iOS 16 `planeExtent`; anchors are ARAnchor.
   Info.plist needs `NSCameraUsageDescription`; do not list `arkit` in UIRequiredDeviceCapabilities.
-- Not yet: camera background and depth occlusion (render stage, compared by PSNR), aiversebuild switches for the
+- Not yet: camera background and depth occlusion (render stage, compared by PSNR), nemibuild switches for the
   manifest/plist entries above.
 - Checks: `xr_ar_native_mapping` PASS (Fixed and float, also the desktop stub); root ctest `xr_` 12/12.
   `ArCoreBackend.cpp` passes `-fsyntax-only -Wall -Wextra -Werror` with clang and GCC against the published
@@ -283,41 +283,41 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
 - Fix after the Mac syntax check (iPhoneOS 26.2 SDK): the constant is `ARFrameSemanticSceneDepth`; no other errors.
 - Device checks (coordinator, 2026-12-13): `xcrun --sdk iphoneos clang++ -fsyntax-only -fobjc-arc` of `ArKitBackend.mm`
   clean on main b1d71bbe (exit 0, no warnings). Galaxy A05s regression on main 9c211f6b: Android export (no ARCore)
-  installs and starts, menu first frame 4516 ms. Still NOT RUN: an `AIVERSE_ARCORE=ON` APK, ARCore/ARKit devices.
+  installs and starts, menu first frame 4516 ms. Still NOT RUN: an `NEMI_ARCORE=ON` APK, ARCore/ARKit devices.
 
 ### X8b — AR device probe and build switches (2026-12-13)
 - `engine/xr/ArProbe.h`: runs an `ArSession` on any backend, places one anchor where the camera's view ray first hits
   a plane and reports a summary line every 2 s (backend, tracking, planes h/v, anchors, light, camera position).
-  `apps/client/ClientArProbe.cpp` starts it from `GameClient::frame` in builds with CMake `AIVERSE_AR_PROBE=ON`;
-  lines go to stderr (iOS console) or logcat tag `aiverse-ar` (Android).
-- CMake `AIVERSE_ARKIT=ON` adds `NSCameraUsageDescription` to `platform/ios/Info.plist.in` (`AIVERSE_IOS_AR_PLIST`).
-- aiversebuild: `--ar` (or game.json `"xr": {"ar": true}`) passes `-DAIVERSE_ARKIT=ON` for iOS; `--ar-probe` also
-  passes `-DAIVERSE_AR_PROBE=ON`. Android ARCore: see X8c.
+  `apps/client/ClientArProbe.cpp` starts it from `GameClient::frame` in builds with CMake `NEMI_AR_PROBE=ON`;
+  lines go to stderr (iOS console) or logcat tag `nemi-ar` (Android).
+- CMake `NEMI_ARKIT=ON` adds `NSCameraUsageDescription` to `platform/ios/Info.plist.in` (`NEMI_IOS_AR_PLIST`).
+- nemibuild: `--ar` (or game.json `"xr": {"ar": true}`) passes `-DNEMI_ARKIT=ON` for iOS; `--ar-probe` also
+  passes `-DNEMI_AR_PROBE=ON`. Android ARCore: see X8c.
 - iPhone check recipe (Mac with Xcode, iPhone on the same network, paired for wireless debugging):
-  1. `aiversebuild --project <any game, e.g. a copy of templates/mushrooms> --target ios --config Debug --ar-probe
+  1. `nemibuild --project <any game, e.g. a copy of templates/mushrooms> --target ios --config Debug --ar-probe
      --team <AppleTeamID>` (simulator build first checks that it compiles and links).
-  2. Since X8e add `--install`: with `--team` aiversebuild then builds the signed device app and installs and starts it
+  2. Since X8e add `--install`: with `--team` nemibuild then builds the signed device app and installs and starts it
      on the paired iPhone through `xcrun devicectl` (before X8e step 1 built only the simulator; then open the Xcode
      project, choose the iPhone, run). Allow camera access.
   3. Point the phone at the floor and a wall for ~20 s. Expected console lines: `AR probe: backend=arkit started`,
      `AR probe: tracking tracking`, `planes=N (h=… v=…)` growing, `AR probe: anchor 1 on plane …`, `light=…`.
      Since X8d the camera picture is drawn behind the scene (check by eye).
 - Checks: `xr_ar_probe` PASS (Fixed and float, recorded session + no-backend report); root ctest `xr_` 13/13;
-  aiversebuild builds on Linux. NOT RUN: iOS build with `--ar-probe`, the iPhone run.
+  nemibuild builds on Linux. NOT RUN: iOS build with `--ar-probe`, the iPhone run.
 
-### X8c — Android ARCore from aiversebuild, camera permission (2026-12-14, branch; main frozen until v4.1.0)
-- aiversebuild `--ar` / `--ar-probe` (or game.json `"xr": {"ar": true}`) now also builds Android with ARCore: Gradle
+### X8c — Android ARCore from nemibuild, camera permission (2026-12-14, branch; main frozen until v4.1.0)
+- nemibuild `--ar` / `--ar-probe` (or game.json `"xr": {"ar": true}`) now also builds Android with ARCore: Gradle
   `com.google.ar:core:1.58.0` (version of google-ar hello_ar_c), a task that extracts `jni/**` of the AAR into
-  `app/build/arcore-native` before the native build, CMake `-DAIVERSE_ARCORE=ON -DARCORE_INCLUDE_DIR -DARCORE_LIB_DIR`,
+  `app/build/arcore-native` before the native build, CMake `-DNEMI_ARCORE=ON -DARCORE_INCLUDE_DIR -DARCORE_LIB_DIR`,
   manifest `CAMERA`, `android.hardware.camera.ar` (required=false) and `com.google.ar.core` = optional. The C header
   is not vendored (ARCore Additional Terms): the developer clones google-ar/arcore-android-sdk and sets
-  `ARCORE_SDK_DIR`; aiversebuild copies `libraries/include/arcore_c_api.h` into the generated project.
+  `ARCORE_SDK_DIR`; nemibuild copies `libraries/include/arcore_c_api.h` into the generated project.
 - CMake: `ARCORE_INCLUDE_DIR` / `ARCORE_LIB_DIR` (ARCORE_SDK_DIR fills both for a hand-made layout).
-- Camera permission: `AiverseActivity.cameraPermission()/requestCamera()`; `ArCoreBackend::start` asks once and
+- Camera permission: `NemiActivity.cameraPermission()/requestCamera()`; `ArCoreBackend::start` asks once and
   fails with "waiting for camera permission" until the player answers. `ArBackend::lastError()` gives the reason
   (ARCore, ARKit), and `ArProbe` retries `start()` once a second for a minute, logging each new reason.
 - Checks: `xr_ar_probe` PASS (Fixed and float, now with the retry case); root ctest `xr_` 13/13; ArCoreBackend.cpp
-  `-fsyntax-only -Werror` clang and GCC; aiversebuild `--target android --generate-only --ar` writes the Gradle and
+  `-fsyntax-only -Werror` clang and GCC; nemibuild `--target android --generate-only --ar` writes the Gradle and
   manifest entries and copies the header; without `--ar` the generated files are unchanged (no AR lines); without
   `ARCORE_SDK_DIR` it stops with the hint. The Gradle snippet configures in a stub Gradle project (task order:
   extractArCoreNatives before externalNativeBuild*). NOT RUN: a real Gradle/AGP build (no Android SDK or
@@ -344,18 +344,18 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   ARCore OES texture) is the next step if phones show it costs too much.
 
 
-### X8e — iPhone device build and install from aiversebuild (2026-12-14)
+### X8e — iPhone device build and install from nemibuild (2026-12-14)
 
 - Mac check of main 7d8b7b3c on an iPhone 15 Pro: ArKitBackend.mm syntax clean for iphoneos; `AR probe: backend=arkit
   started`, tracking limited -> tracking, 2-3 vertical planes, light 0.07-0.18. Camera picture behind the scene not
   captured from the Mac; the user confirmed by eye on the phone 2026-12-15 00:48 MSK that the camera picture is
   visible behind the game (Mushroom Clash).
-- Found there: `aiversebuild --target ios --team` built only the simulator, the Mac built the device app by hand.
+- Found there: `nemibuild --target ios --team` built only the simulator, the Mac built the device app by hand.
   Now `--team` + `--install` also runs `xcodebuild -sdk iphoneos -allowProvisioningUpdates DEVELOPMENT_TEAM=<team>`, and
   `--install` picks the first paired reachable iOS device from `xcrun devicectl list devices` and runs
   `devicectl device install app` + `device process launch <game id>`. Without `--install` nothing changes (CI passes
   `--team` with no Apple ID signed in to Xcode).
-- Checks: aiversebuild compiles on Linux (gcc, -Wall -Wextra). Device path NOT run here (no Mac): needs the Mac thread.
+- Checks: nemibuild compiles on Linux (gcc, -Wall -Wextra). Device path NOT run here (no Mac): needs the Mac thread.
 
 ### X8f — depth occlusion: real objects hide virtual ones (2026-12-15)
 
@@ -370,7 +370,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   with depth writes; the shader writes `gl_FragDepth` / Metal `[[depth(any)]]` (unknown = 1, far). `arCameraView`
   sets a render::Camera from the AR pose + fov. GPU-TWIN exempt (rendering), reference functions tested.
 - ArProbe asks for depth and logs `fov=(...)` and `depth=WxH known=N% nearest=X m` (`depth=none` without).
-- aiversebuild ios `--install --ar-probe` prints the `devicectl ... --console` command for the probe log (Mac
+- nemibuild ios `--install --ar-probe` prints the `devicectl ... --console` command for the probe log (Mac
   report: launch without --console shows no AR probe lines).
 - Checks: `xr_ar_native_mapping` (fov from mat4::frustum/perspective, window depth vs mat4::perspective both
   conventions, DEPTH16 with row padding, confidence filter, sampling, occlusion, fov recording round trip),
@@ -392,7 +392,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
 - XR side needed no change: one `XrPanelView` per panel, `deliver()` the driver's events to each.
 - Demo: XR room second panel right of the table ("Ping" button + live "Held cubes: N"); the scripted left laser
   presses it at frames 112-122 (`xr_room_pings`, check.cjs).
-- Checks: `aiverse_ui_viewport_tests` (second and third layer: own context, sizes, documents through the shared
+- Checks: `nemi_ui_viewport_tests` (second and third layer: own context, sizes, documents through the shared
   files, input isolation, render size; further shutdown leaves the others; first shutdown makes further layers inert;
   texture cleanup; re-init) PASS; ctest `ui|xr_|markup`: only env failures (ui_sprites tool not built).
 - ECS-only fix (2026-12-15): `ArBackend::cameraImage` + `depthImage` virtuals became one `images(camera*, depth*)`

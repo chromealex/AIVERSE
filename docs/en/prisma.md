@@ -11,7 +11,7 @@ SpectraFX owns **world visual effects before post-processing**: emitters/particl
 The canonical sources are now `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `PrismaShaders.h`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` and `apps/editor/windows/PrismaWindow.cpp`. Legacy PostFx headers forward to PRISMA; the legacy .cpp files contain no implementation. The stable JSON `postfx`, MCP `postfx_*` and editor saved id `postfx` must **not be renamed**: they are external formats, not code owners.
 
 ## Current design
-- Main C++ API: `#include "engine/render/Prisma.h"`; class `aiverse::render::Prisma`.
+- Main C++ API: `#include "engine/render/Prisma.h"`; class `nemi::render::Prisma`.
 - Compatibility: `PostFx` and `PostFxData` are source alias/forwarding includes; the main compilation goes through `Prisma.cpp` and `PrismaData.cpp`. The old `postfx_*` MCP names are kept.
 - `Renderer3D` requests `PostProcess::scenePass` and calls `resolve()`; with HDR/High, `ScreenLighting` performs screen-space lighting and TAA before the final resolve.
 - Parameters: `game.json` / map, `postfx` merged by effect type; the editor panel and MCP operations are already implemented.
@@ -23,7 +23,7 @@ The canonical sources are now `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp
 
 **Important:** for now this is only a dependency graph + lifetime planner, not a GPU executor. The real `Prisma::resolve()` still executes the current fixed pipeline. <!-- internal:start -->Do not claim that the RenderGraph already drives rendering; the next stage is an RHI resource pool and execution callbacks with real pass bindings.<!-- internal:end --> Incorrect dependencies are deliberately rejected rather than fixed by an implicit shader blit.
 
-Test code: `tests/render/prisma_graph.cpp`, CTest `prisma_graph`; with `AIVERSE_BUILD_TESTS=ON` it is included in the standard CMake ALL build and `./run-tests.sh`. A native test run is still required.
+Test code: `tests/render/prisma_graph.cpp`, CTest `prisma_graph`; with `NEMI_BUILD_TESTS=ON` it is included in the standard CMake ALL build and `./run-tests.sh`. A native test run is still required.
 
 ## Target interfaces
 1. GPU-free `PrismaProfile`, `PrismaVolume`, `PrismaVolumeStack` and parameter resolution by camera position.
@@ -181,7 +181,7 @@ and numerical parity remain **NOT RUN**. <!-- internal:start -->See
 
 The first production call site of `PrismaRhiExecutor` is an **opt-in**
 SDR FXAA prepass in `Prisma::resolve()`. Set
-`AIVERSE_PRISMA_GRAPH_FXAA=1` to create a two-external-resource graph
+`NEMI_PRISMA_GRAPH_FXAA=1` to create a two-external-resource graph
 (`scene-fxaa` -> `fxaa-output`) and execute the existing FXAA pipeline,
 same uniforms and texture bindings, through a single RHI raster pass.
 
@@ -214,7 +214,7 @@ opaque-black color clear and depth clear as `Prisma::draw`. An additional
 pipelines, but the FXAA and Bloom experimental call sites use the default
 legacy-compatible behavior. This fixes a known Stage 14 parity risk.
 
-`AIVERSE_PRISMA_GRAPH_BLOOM_PREFILTER=1` opts only the **first Bloom
+`NEMI_PRISMA_GRAPH_BLOOM_PREFILTER=1` opts only the **first Bloom
 Prefilter** raster pass into `PrismaRhiExecutor`. It uses the existing
 `kPrefilter` shader pipeline, uniform block and one source texture; the
 input/output resources are externally managed `Sized` targets (full-resolution
@@ -224,7 +224,7 @@ textures. In HDR mode both resources are declared `RGBA16F`, otherwise
 
 The rest of the Bloom downsample/upsample chain remains the original direct
 renderer; the FXAA experiment still uses its independent
-`AIVERSE_PRISMA_GRAPH_FXAA=1` flag. The default path is unchanged and any
+`NEMI_PRISMA_GRAPH_FXAA=1` flag. The default path is unchanged and any
 preflight/allocation failure falls back to `Prisma::draw`. The experimental
 raster callback returns true after a submitted draw; failure **after** GPU
 submission cannot be rolled back. No full-frame parity has been established.
@@ -237,7 +237,7 @@ environment; Metal/GL screenshots and GPU timings are also **NOT RUN**.
 
 ## Stage 16 — opt-in full Bloom down/up RenderGraph
 
-`AIVERSE_PRISMA_GRAPH_BLOOM_CHAIN=1` enables an experimental full Bloom
+`NEMI_PRISMA_GRAPH_BLOOM_CHAIN=1` enables an experimental full Bloom
 **Prefilter → Downsample → Upsample** graph inside `Prisma::resolve()`.
 The flag is off by default. The graph declares one external Scene input and
 external per-level down/up targets backed by the existing `Prisma::Sized`
@@ -264,7 +264,7 @@ and `Prisma::resolve()` retains the old path as fallback when graph
 preflight fails. On any unexpected failure **after** GPU pass submission,
 the graph is not replayed (partial rendering must not be double-submitted).
 No effect outside Bloom was migrated during this stage. If both
-`AIVERSE_PRISMA_GRAPH_BLOOM_CHAIN` and the Stage 15 prefilter-only flag
+`NEMI_PRISMA_GRAPH_BLOOM_CHAIN` and the Stage 15 prefilter-only flag
 are set, the full-chain flag takes precedence on success.
 
 New GPU-free graph tests check 1/2/4 downsample levels for SDR/HDR,
@@ -287,7 +287,7 @@ that stale graph for the incompatible current layout.
 The main `Prisma::Sized` viewport cache now owns a
 `PrismaBloomGraphCache`, so Scene/Game views have separate graph
 layouts and no cross-view history. The Stage 16 opt-in path
-`AIVERSE_PRISMA_GRAPH_BLOOM_CHAIN=1` uses the cached immutable graph
+`NEMI_PRISMA_GRAPH_BLOOM_CHAIN=1` uses the cached immutable graph
 and rebuilds only the *frame bindings*: threshold/knee/scatter,
 shader uniforms, source and output texture handles, and per-mip
 depth attachments. The existing fallback and default-off behavior
@@ -337,8 +337,8 @@ and transient Bloom pool migration remain future features.
 
 ## Stage 19 — opt-in graph-owned Bloom mip allocation
 
-With both `AIVERSE_PRISMA_GRAPH_BLOOM_CHAIN=1` and
-`AIVERSE_PRISMA_GRAPH_BLOOM_POOL=1`, the complete Bloom RenderGraph
+With both `NEMI_PRISMA_GRAPH_BLOOM_CHAIN=1` and
+`NEMI_PRISMA_GRAPH_BLOOM_POOL=1`, the complete Bloom RenderGraph
 can now allocate its own downsample/upsample targets through
 `PrismaGraphResourcePool` in the persistent per-viewport RHI executor.
 Only the input Scene/FXAA color is external. The graph declares every
@@ -373,7 +373,7 @@ request.<!-- internal:end -->
 
 ## Stage 20 — Tilt Shift graph opt-in
 
-`AIVERSE_PRISMA_GRAPH_TILT_SHIFT=1` routes the existing three-pass
+`NEMI_PRISMA_GRAPH_TILT_SHIFT=1` routes the existing three-pass
 Tilt Shift (downsample, horizontal Gaussian blur, vertical Gaussian blur)
 through `PrismaRhiExecutor`. Four logical SSA resources describe the
 source, first A target, B target and final A target. The two versions of
@@ -389,7 +389,7 @@ NOT RUN per user request.<!-- internal:end --> <!-- internal:start -->Handoff: `
 
 ## Stage 21 — Sun Shafts graph opt-in
 
-`AIVERSE_PRISMA_GRAPH_SUN_SHAFTS=1` enables a two-pass graph for
+`NEMI_PRISMA_GRAPH_SUN_SHAFTS=1` enables a two-pass graph for
 the existing sunlight prefilter mask and radial scattering operation.
 The sun position, offscreen edge fallback, visibility threshold, color,
 quality tier, sample count and shader uniforms are unchanged. Three
@@ -413,7 +413,7 @@ Parameters are `focusDepth` (0..1 **GPU device depth**, not metres),
 This entry defaults to High post quality and is classified Heavy in
 the cost estimation model.
 
-The opt-in `AIVERSE_PRISMA_DOF=1` activates one full-resolution
+The opt-in `NEMI_PRISMA_DOF=1` activates one full-resolution
 nine-neighbour blur pass **before** SDR FXAA and Bloom; it reads the
 scene color and render-target depth using the existing GLSL/MSL
 fullscreen-program path and produces a new color texture used as
@@ -450,7 +450,7 @@ by multi-resolution CoC separation and physically-inspired bokeh.
 
 `postfx.effects` can now contain `{"type":"autoExposure"}`. The optional
 feature remains disabled in rendering unless
-`AIVERSE_PRISMA_AUTO_EXPOSURE=1` is set **and** the current scene is
+`NEMI_PRISMA_AUTO_EXPOSURE=1` is set **and** the current scene is
 using linear HDR RGBA16F. On SDR/RGBA8, the effect has no GPU action,
 because clipped highlights cannot be recovered by metering.
 
@@ -556,7 +556,7 @@ Example `postfx.effects` entry:
  "minMeterLogL":-8,"maxMeterLogL":6}
 ```
 
-All rendering remains opt-in via `AIVERSE_PRISMA_AUTO_EXPOSURE=1`,
+All rendering remains opt-in via `NEMI_PRISMA_AUTO_EXPOSURE=1`,
 High-tier HDR only. Existing `postfx` schema is extended, not migrated.
 CMake, CTest and real Metal/GL validation are **NOT RUN** as requested.
 
@@ -566,7 +566,7 @@ CMake, CTest and real Metal/GL validation are **NOT RUN** as requested.
 `postfx.effects` now accepts `motionBlur` through the shared,
 genre-independent PRISMA catalog. The new effect defaults to
 `minQuality: "high"` and is opt-in at runtime via
-`AIVERSE_PRISMA_MOTION_BLUR=1`; it additionally requires an HDR
+`NEMI_PRISMA_MOTION_BLUR=1`; it additionally requires an HDR
 RGBA16F scene (signed RG motion vectors are not representable in the
 existing RGBA8 path without encoding).
 
@@ -621,7 +621,7 @@ CTest and GPU checks remain **NOT RUN**, per user request.<!-- internal:end -->
 ## Stage 26 — automatic rigid-object motion vectors (experimental)
 
 When HDR `motionBlur` is active with
-`AIVERSE_PRISMA_MOTION_BLUR=1`, Renderer3D now has an optional GPU
+`NEMI_PRISMA_MOTION_BLUR=1`, Renderer3D now has an optional GPU
 overlay pass for **opaque rigid ModelDraw primitives with a stable
 `persistentId`**. It runs between the scene pass and
 `Prisma::resolve()`, outside any open render pass, then sends the
@@ -677,7 +677,7 @@ target resizing and teardown while work is in flight. <!-- internal:start -->See
 
 The optional HDR `motionBlur` path now contains two new
 `Renderer3D` velocity render variants, both active only with
-`AIVERSE_PRISMA_MOTION_BLUR=1`:
+`NEMI_PRISMA_MOTION_BLUR=1`:
 
 **Rigid velocity instancing.** Geometry-equivalent visible opaque rigid
 `ModelItem` instances are grouped by source model pointer, first index
@@ -772,7 +772,7 @@ Example:
 ```
 
 All additional paths remain behind the pre-existing
-`AIVERSE_PRISMA_MOTION_BLUR=1` and HDR/quality gates. They use the
+`NEMI_PRISMA_MOTION_BLUR=1` and HDR/quality gates. They use the
 same masked velocity texture bridge and do not change gameplay ECS or
 SpectraFX. Baked clip pose and rigid alpha-cutout motion use new
 GLSL/MSL variants; no backend-specific testing has yet verified
@@ -784,7 +784,7 @@ screenshots and benchmarks are **NOT RUN** at the user's request.<!-- internal:e
 
 PRISMA's experimental HDR motionBlur path now has three additional
 presentation-only capabilities, all gated by the existing
-`AIVERSE_PRISMA_MOTION_BLUR=1` runtime flag and configured quality.
+`NEMI_PRISMA_MOTION_BLUR=1` runtime flag and configured quality.
 
 **Explicit camera/view lifecycle.** `Prisma::resetMotionHistory(viewId)`
 increments a monotonically increasing per-view camera-cut epoch exposed by
@@ -930,7 +930,7 @@ Example:
  "velocityDilation":1}
 ```
 
-All additions use the existing `AIVERSE_PRISMA_MOTION_BLUR=1` opt-in
+All additions use the existing `NEMI_PRISMA_MOTION_BLUR=1` opt-in
 flag, HDR RGBA16F and appropriate quality tier. Reactive mask
 callbacks are a `Renderer3D` presentation extension, independent of
 FPS, RTS, water or SpectraFX ownership.
@@ -975,7 +975,7 @@ producer interface. Stage 31 connects **existing runtime producers**:
   view frames.
 
 These paths remain **behind** the regular `motionBlur` effect,
-`AIVERSE_PRISMA_MOTION_BLUR=1`, required HDR format and minQuality
+`NEMI_PRISMA_MOTION_BLUR=1`, required HDR format and minQuality
 gating. Water and particles are genre-independent *producers* of
 current-frame presentation coverage; PRISMA still owns the full-screen
 postprocessing and does not depend on any specific water/FX module.
@@ -1109,7 +1109,7 @@ pool or other rendering-resource release points; those require
 their own GPU-completion-aware integrations.
 
 All added GPU paths are opt-in under
-`AIVERSE_PRISMA_MOTION_BLUR=1`; nothing new is enabled by default.
+`NEMI_PRISMA_MOTION_BLUR=1`; nothing new is enabled by default.
 **NOT RUN:** native compilation, CTest, GLSL/MSL shader compilation,
 Metal/GL/Vulkan images, GPU-performance measurements, and CI. The
 source is not verified ready for production.
@@ -1352,7 +1352,7 @@ framebuffer with no stale ImGui texture handles.
 counts, metadata-derived `knownPendingBytes`, a threshold and an
 `overBudget` indicator. The default shared known-pending budget is
 **128 MiB**, configurable through
-`AIVERSE_PRISMA_RETIRE_BUDGET_MB` (32..4096 MiB). The editor
+`NEMI_PRISMA_RETIRE_BUDGET_MB` (32..4096 MiB). The editor
 checks the sum of *known* pending bytes from Viewport, PRISMA and
 Renderer3D on the **pre-render boundary** of `Editor::frame`,
 before any new GPU draw submission. It normally collects already
@@ -1735,7 +1735,7 @@ ShaderGraphPreview GPU-key loop to use the mutable JSON node
 iterator (`itemsMut()`) instead of a const items view; this is
 a source-level type-correctness fix pending actual compilation.
 
-The independent `aiverse_modelview` Gallery has a different
+The independent `nemi_modelview` Gallery has a different
 lifecycle: its Portrait and Renderers are normally released when
 the entire viewer shuts down, not on per-editor-tab hot reload.
 Its shutdown now attempts `Device::waitForSubmittedGpuWork()`
@@ -1859,7 +1859,7 @@ parameters. Existing effect IDs, `postfx` JSON roots, saved panel ID, and
 PostFx compatibility headers remain unchanged.
 
 To activate, the host must use **HDR/High** and opt in explicitly with
-`AIVERSE_PRISMA_TEMPORAL=1`, in addition to an authored effect:
+`NEMI_PRISMA_TEMPORAL=1`, in addition to an authored effect:
 
 ```json
 {
@@ -1939,8 +1939,8 @@ The effect adds two optional float parameters:
 
 - `jitterPixels`: 0..0.5 (default 0.5) controls the maximum subpixel
   projection offset. Jitter additionally requires
-  `AIVERSE_PRISMA_JITTER=1` and the original
-  `AIVERSE_PRISMA_TEMPORAL=1`, with HDR + High quality and an authored
+  `NEMI_PRISMA_JITTER=1` and the original
+  `NEMI_PRISMA_TEMPORAL=1`, with HDR + High quality and an authored
   enabled `temporalResolve` effect. Existing games are unmodified
   without both explicit environment flags.
 - `historyConfidence`: 0..1 (default 0.65) controls how aggressively
@@ -2017,8 +2017,8 @@ existing `postfx.effects[{type:"temporalResolve"}]` payload:
   neighborhood before confidence-weighted history accumulation.
 
 The feature is **disabled unless all three flags are explicitly set**:
-`AIVERSE_PRISMA_TEMPORAL=1`, `AIVERSE_PRISMA_JITTER=1` and
-`AIVERSE_PRISMA_UPSCALE=1`. An enabled `temporalResolve` authored in
+`NEMI_PRISMA_TEMPORAL=1`, `NEMI_PRISMA_JITTER=1` and
+`NEMI_PRISMA_UPSCALE=1`. An enabled `temporalResolve` authored in
 the normal game/map `postfx` catalog, HDR support, High quality,
 `historyWeight>0`, `jitterPixels>0` and `renderScale<1` are also
 required. Existing projects and low/medium/mobile quality tiers retain
@@ -2097,9 +2097,9 @@ MCP IDs, editor tab ID, scene shaders or genre-specific simulation.
 (4..50ms, default 16.6) and `minRenderScale` (0.5..1, default 0.5).
 The authored Stage 44 `renderScale` remains the *quality ceiling*
 and cannot be exceeded by the adaptive controller. To opt in, set
-`AIVERSE_PRISMA_ADAPTIVE=1` **in addition to** all three Stage 44 flags
-(`AIVERSE_PRISMA_TEMPORAL=1`, `AIVERSE_PRISMA_JITTER=1`,
-`AIVERSE_PRISMA_UPSCALE=1`), choose HDR/High and author an enabled
+`NEMI_PRISMA_ADAPTIVE=1` **in addition to** all three Stage 44 flags
+(`NEMI_PRISMA_TEMPORAL=1`, `NEMI_PRISMA_JITTER=1`,
+`NEMI_PRISMA_UPSCALE=1`), choose HDR/High and author an enabled
 `temporalResolve` effect with `adaptiveResolution:true`.
 
 `PrismaAdaptiveResolution` is a CPU-only, genre-independent policy
@@ -2187,7 +2187,7 @@ only returns completed, nonblocking results and does not consume other
 Metal's `gpuFrameMs()` is whole-command-buffer duration and must always
 be labeled as such.
 
-Editor opt-in: `AIVERSE_PRISMA_VIEWPORT_GPU_TIMING=1`. For Scene/Game,
+Editor opt-in: `NEMI_PRISMA_VIEWPORT_GPU_TIMING=1`. For Scene/Game,
 the editor begins a GPU timing scope immediately before the graphics
 `Renderer3D::render` and ends it after `Renderer3D::resolvePrisma`
 and the last viewport pass. This covers rendered shadows, world,
@@ -2215,7 +2215,7 @@ unavailable.
 **Bounded known-memory pressure:** `temporalResolve` gains
 `maxPrismaMemoryMiB` (32..4096, default 256 MiB) as an opt-in
 adaptive-resolution pressure threshold. Only when the Stage 45
-`adaptiveResolution` effect and `AIVERSE_PRISMA_ADAPTIVE=1` are
+`adaptiveResolution` effect and `NEMI_PRISMA_ADAPTIVE=1` are
 active does the policy compare the threshold against
 `Prisma::memoryStats().liveKnownBytes +
 Prisma::retirementStats().knownPendingBytes`. These estimates count
@@ -2292,7 +2292,7 @@ scoped timers; `Device::gpuFrameMs()` remains a **whole-frame** metric
 whenever used as an adaptive fallback, never mislabeled per viewport.
 
 Editor Scene/Game still use the existing opt-in
-`AIVERSE_PRISMA_VIEWPORT_GPU_TIMING=1`, with bounded scopes around
+`NEMI_PRISMA_VIEWPORT_GPU_TIMING=1`, with bounded scopes around
 GPU rendering and Prisma postresolve; the editor's pre-render poll
 reads only completed scope results. This excludes GPU work submitted
 outside the scope (such as previous texture uploads), and can include
@@ -2633,7 +2633,7 @@ gets the same quota protection. A refused history is retired
 only via the existing GPU-fenced ownership policy; the camera
 remains native/full resolution and unjittered.
 
-For `AIVERSE_PRISMA_JITTER=1`, full native-resolution
+For `NEMI_PRISMA_JITTER=1`, full native-resolution
 TAA now also preallocates and validates the two HDR history
 textures, native scene color/depth, motion velocity, internal
 and output scratch depth, and its fallback/composite pipelines
@@ -3002,7 +3002,7 @@ no changes were made to `main`.<!-- internal:end -->
 ## Stage 56 — Depth of Field: distance-based focus and silhouette protection
 
 The experimental `depthOfField` remains part of PRISMA and
-still requires `AIVERSE_PRISMA_DOF=1` and a suitable quality tier.
+still requires `NEMI_PRISMA_DOF=1` and a suitable quality tier.
 Old maps/JSON automatically use the **previous mode**:
 `focusDepth` and `focusRange` in hardware depth [0,1];
 `maxBlur` and `intensity` stay unchanged. In the shader this
@@ -3083,7 +3083,7 @@ screenshots, profiling and CI. <!-- internal:start -->The next agent should read
 ## Stage 57 — stable HDR Auto Exposure and consistent camera-cut reset
 
 `autoExposure` still requires the effect in the postfx profile,
-effective HDR and the variable `AIVERSE_PRISMA_AUTO_EXPOSURE=1`.
+effective HDR and the variable `NEMI_PRISMA_AUTO_EXPOSURE=1`.
 Luminance measurement stays in linear scene-referred HDR before
 tonemapping and UI, and its separate 1×1 ping-pong history belongs to
 a **stable `viewId`**, independent of Scene/Game viewport sizes.
@@ -3193,7 +3193,7 @@ old offsets and values do not shift. The generic
 For games without the new keys the previous processing stays
 functionally unchanged; both modes are off by default.
 The existing effect still requires HDR, a matching tier
-and `AIVERSE_PRISMA_AUTO_EXPOSURE=1`.
+and `NEMI_PRISMA_AUTO_EXPOSURE=1`.
 
 **Freeze:** with a valid history `ExposureView.history[current]`
 the previous 1×1 GPU texture is simply bound to the final
@@ -3302,7 +3302,7 @@ Old `postfx`, editor IDs and MCP operations are preserved;
 for existing projects `manualExposure=false` and
 `meterBox=false` mean no changes. Ordinary
 automatic exposure still requires
-`AIVERSE_PRISMA_AUTO_EXPOSURE=1`, while an **explicitly enabled**
+`NEMI_PRISMA_AUTO_EXPOSURE=1`, while an **explicitly enabled**
 manualExposure works without this flag (but requires an
 authored `autoExposure`, enabled postFX, an allowed tier
 and linear HDR).
@@ -4035,7 +4035,7 @@ and acceptance conditions are recorded in
 It lists the actual tests registered
 in CMake: `prisma_graph`, `prisma_volume`,
 `shader_graph`, `hdr_policy`, the shared
-`aiverse_tests` and opt-in HDR backend fixtures.
+`nemi_tests` and opt-in HDR backend fixtures.
 
 **Actually performed:** GitHub source
 readback; 19/19 catalog/cost/runtime/
@@ -4065,15 +4065,15 @@ It runs on `feature/prisma-postfx` on changes
 in PRISMA/Renderer3D/Editor/Client or manually via
 `workflow_dispatch`. Linux (`ubuntu-24.04`)
 and macOS (`macos-15`) get the same requirements:
-`AIVERSE_BUILD_TESTS=ON`, `AIVERSE_BUILD_HDR_TESTS=ON`,
-`AIVERSE_BUILD_EDITOR=ON`, CMake Release, a full
+`NEMI_BUILD_TESTS=ON`, `NEMI_BUILD_HDR_TESTS=ON`,
+`NEMI_BUILD_EDITOR=ON`, CMake Release, a full
 `cmake --build ... --parallel 4`, then **one
 full** `ctest --output-on-failure -j 4`.
 The Linux runner installs X11/EGL/GLES/Vulkan/Mesa/Xvfb
 headers for the desktop renderer. After CTest the
 workflow attempts to run an HDR fixture:
-Linux `aiverse_hdr_scene` via Xvfb (Mesa),
-macOS `aiverse_hdr_gl` with a Cocoa/OpenGL context;
+Linux `nemi_hdr_scene` via Xvfb (Mesa),
+macOS `nemi_hdr_gl` with a Cocoa/OpenGL context;
 the run is limited to 240 seconds and logged,
 and a missing binary is explicitly marked as
 `GPU SMOKE NOT RUN`, not `PASS`.
@@ -4195,7 +4195,7 @@ forces the metric (camera-linear) branch and keeps the effect's `intensity` and
 `occlusionToleranceMeters`. `enabled=false` switches defocus off for that view.
 Values are clamped to the catalog bounds on ingress; `clearViewDepthOfField` and
 `retireView` remove the override. It still requires the authored effect and
-`AIVERSE_PRISMA_DOF=1`; nothing is added to the profile implicitly.
+`NEMI_PRISMA_DOF=1`; nothing is added to the profile implicitly.
 
 LENS drives it from `CameraLensComponent::driveDepthOfField` through
 `CameraPostFxPool`: the thin-lens sharp interval `[near, far]` becomes

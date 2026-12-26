@@ -14,7 +14,7 @@
 #include <set>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct HumanMouthSettings {
     float frontOcclusion = 0.55f;   // AO at the front incisors (lips and cheeks still shade them)
@@ -69,4 +69,4 @@ inline int occludeHumanMouth(render::Model& m, const std::function<bool(const re
     return int(done.size());
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

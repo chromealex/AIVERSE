@@ -1,5 +1,5 @@
-// c++ -std=c++20 -O2 -pthread -I. tests/ecs_guarded_world_test.cpp -o /tmp/aiverse-ecs-guarded
-// /tmp/aiverse-ecs-guarded
+// c++ -std=c++20 -O2 -pthread -I. tests/ecs_guarded_world_test.cpp -o /tmp/nemi-ecs-guarded
+// /tmp/nemi-ecs-guarded
 #include "tests/ecs/experiments/EcsGuardedWorld.h"
 #include <cstdlib>
 #include <cstdint>
@@ -11,8 +11,8 @@
 #define CHECK(...) do { if (!(__VA_ARGS__)) { \
     std::cerr << "ECS regression failed at " << __FILE__ << ":" << __LINE__ \
               << ": " << #__VA_ARGS__ << "\n"; std::abort(); } } while(false)
-using namespace aiverse;
-using namespace aiverse::ecs_experiment;
+using namespace nemi;
+using namespace nemi::ecs_experiment;
 struct Position {int64_t value=0;};
 struct Velocity {int64_t value=0;};
 struct State {int64_t value=7;};

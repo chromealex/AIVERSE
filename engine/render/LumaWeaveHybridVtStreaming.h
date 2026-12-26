@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridVtReadback.h"
 #include "../gfx/VirtualTextureStreamer.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridVtStageStats {size_t staged{},bytes{},resident{},deferred{};};
 template<class Pending,class Load>
 std::optional<HybridVtStageStats> stageHybridVtRequests(gfx::VirtualTextureStreamer& streamer,

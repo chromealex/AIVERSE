@@ -11,7 +11,7 @@ local ctx = rmlui.contexts["main"]
 local handlers = {}
 -- Optional host observer for individual callbacks. Keep the original pcall in
 -- yieldable coroutines and when there is no standalone diagnostic session.
-local pulseEvent = _aiversePulseEvent
+local pulseEvent = _nemiPulseEvent
 
 function game.on(event, fn)
     handlers[event] = handlers[event] or {}

@@ -1,12 +1,12 @@
 // Career ladder adapter for packaged clients built without the "careers" engine module
-// (packaging.engineModules, CMake AIVERSE_GAME_WITH_CAREERS=OFF). Careers stay inactive, exactly like
+// (packaging.engineModules, CMake NEMI_GAME_WITH_CAREERS=OFF). Careers stay inactive, exactly like
 // rules without "careers"; rules with that block fail at match start with a readable error. The Lua
 // table `career` keeps only active() (false).
 #include "../Career.h"
 #include "../ScriptInternal.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 [[noreturn]] void missingModule() {
     throw std::runtime_error("rules.careers: this client was built without the careers module; "
@@ -48,4 +48,4 @@ void openCareerApi(Vm& vm) {
 }
 } // namespace script
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -5,11 +5,11 @@
 
 #include <iostream>
 
-#define CHECK(x) AIVERSE_TEST_CHECK(x)
+#define CHECK(x) NEMI_TEST_CHECK(x)
 
 int main() {
-    using aiverse::Json;
-    aiverse::studio::StudioPluginOpCalls calls;
+    using nemi::Json;
+    nemi::studio::StudioPluginOpCalls calls;
     const std::string a = calls.begin(7, Json::number(int64_t(1)), "sim-kit", "sim_kit_run", 100);
     const std::string b = calls.begin(8, Json::number(int64_t(2)), "sim-kit", "sim_kit_compare", 100);
     CHECK(a.size() == 32 && a != b && calls.size() == 2);
@@ -26,7 +26,7 @@ int main() {
     calls.begin(10, Json::number(int64_t(4)), "p", "p_x", 0);
     calls.dropClient(9);
     CHECK(calls.size() == 1);
-    for (size_t i = calls.size(); i < aiverse::studio::StudioPluginOpCalls::kMaxPending; ++i) calls.begin(1, Json::number(int64_t(5)), "p", "p_x", 0);
+    for (size_t i = calls.size(); i < nemi::studio::StudioPluginOpCalls::kMaxPending; ++i) calls.begin(1, Json::number(int64_t(5)), "p", "p_x", 0);
     CHECK(calls.full());
     std::cout << "PASS studio plugin op calls: tickets, single claim, replies, expiry, dropped clients\n";
 }

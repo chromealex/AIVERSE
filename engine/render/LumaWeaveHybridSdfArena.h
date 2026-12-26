@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfPipelineOwner.h"
 #include "LumaWeaveHybridSdfClipmap.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfGpuArena {
  gfx::Device* dev_{};
  gfx::BufferHandle pages_{},arena_{},values_{},packed_{},metadata_{};

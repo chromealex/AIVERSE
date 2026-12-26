@@ -1,7 +1,7 @@
 // Modeling library: parametric generators (building, room, stairs, fence, tree, bush, rock), seeded variants,
 // generator nodes in documents and the boxes / skeleton / foliage element geometry.
-#include <aiverselib/modeling/Generators.h>
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Generators.h>
+#include <nemilib/modeling/Modeling.h>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -10,11 +10,11 @@
 #include <functional>
 #include <iostream>
 #include <set>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 static int checks = 0;
 static void check(bool b, const std::string &s) {
     ++checks;
@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
         // ---- a face collapsed by a zero taper keeps its nominal axis (rotated), not rounding noise (Metal regression)
         {
             const GenBox ridge{12.5f, 7.f, -18.f, 3.f, 2.f, 4.f, .7f, -1.3f, 2.1f, 0.f, .6f, 0.f, 0.f};
-            const auto up = aiverse::modeling::gen_detail::rotateXyz({.7f, -1.3f, 2.1f}, {0, 1, 0});
+            const auto up = nemi::modeling::gen_detail::rotateXyz({.7f, -1.3f, 2.1f}, {0, 1, 0});
             for (uint32_t k = 8; k < 12; ++k) {
                 const auto n = genBoxVertex(ridge, k).n;
                 check(std::abs(n.x - up.x) < 1e-5f && std::abs(n.y - up.y) < 1e-5f && std::abs(n.z - up.z) < 1e-5f,
@@ -264,7 +264,7 @@ int main(int argc, char **argv) {
                 std::cout << "example " << e.path().filename().string() << ": " << built.model->nodes.size() << " nodes, size "
                           << d["size"].dump(-1) << ", " << built.report.getInt("triangles") << " triangles\n";
                 // Optional review dump: world-space triangles with base colours (tools only).
-                if (const char *dir = std::getenv("AIVERSE_MODELING_DUMP_DIR")) {
+                if (const char *dir = std::getenv("NEMI_MODELING_DUMP_DIR")) {
                     std::ofstream out(std::filesystem::path(dir) / (e.path().stem().string() + ".tris"), std::ios::binary);
                     const auto &m = *built.model;
                     for (size_t i = 0; i < m.nodes.size(); ++i) {

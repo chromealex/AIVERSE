@@ -7,7 +7,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
-namespace aiverse::spine::shaders {
+namespace nemi::spine::shaders {
 
 inline const char* kSpineVS = R"(
 layout(std140) uniform U0 { mat4 u_mvp; vec4 u_params; vec4 u_tint; };
@@ -35,7 +35,7 @@ void main() {
 }
 )";
 
-inline const char* kSpineMSL = AIVERSE_MSL_SOURCE(R"(#include <metal_stdlib>
+inline const char* kSpineMSL = NEMI_MSL_SOURCE(R"(#include <metal_stdlib>
 using namespace metal;
 struct U0 { float4x4 mvp; float4 params; float4 tint; };
 struct VIn { float2 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; };
@@ -54,4 +54,4 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]],
 }
 )");
 
-} // namespace aiverse::spine::shaders
+} // namespace nemi::spine::shaders

@@ -1,4 +1,4 @@
-"""Unity material (.mat) -> AIVERSE material override (docs/models.md § Materials).
+"""Unity material (.mat) -> Nemi material override (docs/models.md § Materials).
 
 Covers URP Lit / SimpleLit / Unlit / BakedLit / Particles, built-in Standard and legacy shaders,
 Shader Graph materials (through shadergraph.py) and a property-name fallback for hand-written

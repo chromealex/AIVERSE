@@ -18,8 +18,8 @@
     "docs/multiplayer-wave-one.md",
     "docs/replica.md",
     "examples/place/arena.json",
-    "skills/gameplay/aiverse-physics/references/scene-character.md",
-    "skills/network/aiverse-replica/SKILL.md",
+    "skills/gameplay/nemi-physics/references/scene-character.md",
+    "skills/network/nemi-replica/SKILL.md",
     "tests/editor/replica_fields_mcp.py",
     "tests/place/place_tests.cpp"
   ],
@@ -56,7 +56,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-replica and aiverse-physics reference describe the opt-in behaviour.",
+      "note": "nemi-replica and nemi-physics reference describe the opt-in behaviour.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-seven.md",
         "docs/evidence/multiplayer-wave-seven-dc2f3644f8.json"
@@ -179,8 +179,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-replica",
-      "aiverse-physics"
+      "nemi-replica",
+      "nemi-physics"
     ],
     "mcp_tools": [
       "game_file_read",

@@ -1,7 +1,7 @@
 #include "GenNoise.h"
 #include "engine/core/HashPrimitives.h"
 
-namespace aiverse::gen {
+namespace nemi::gen {
 
 uint32_t hash32(uint32_t a) {
     a ^= a >> 16; a *= 0x7feb352du; a ^= a >> 15; a *= 0x846ca68bu; a ^= a >> 16;
@@ -152,4 +152,4 @@ int64_t isqrt(int64_t v) {
     return r;
 }
 
-} // namespace aiverse::gen
+} // namespace nemi::gen

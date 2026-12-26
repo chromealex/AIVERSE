@@ -1,6 +1,6 @@
 // Bindless texture tables on the Vulkan RHI (VkTextureTable.cpp): caps, nonuniform sampling from a
 // compute shader, incremental entry rewrite, missing-table rejection and the forced-unavailable path
-// (AIVERSE_VK_NO_BINDLESS=1). Real GPU work on whatever driver is present (CI: Mesa lavapipe);
+// (NEMI_VK_NO_BINDLESS=1). Real GPU work on whatever driver is present (CI: Mesa lavapipe);
 // skips without a driver. Metal argument buffers are checked on the Mac (metal_texture_table_gpu).
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/render/Model.h"
@@ -13,7 +13,7 @@
 #include <memory>
 #include <vector>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 
 namespace {
 int g_errors = 0;
@@ -23,11 +23,11 @@ const char* kSampleTable = R"(
 #extension GL_EXT_nonuniform_qualifier : require
 layout(set = 0, binding = 12) buffer Out { vec4 values[]; };
 layout(set = 0, binding = 13) readonly buffer Indices { uint indices[]; };
-layout(set = 1, binding = 0) uniform sampler2D aiverseTextureTable[256];
+layout(set = 1, binding = 0) uniform sampler2D nemiTextureTable[256];
 void main() {
     uint i = gl_GlobalInvocationID.x;
     if (i >= 4u) return;
-    values[i] = textureLod(aiverseTextureTable[nonuniformEXT(indices[i])], vec2(0.5), 0.0);
+    values[i] = textureLod(nemiTextureTable[nonuniformEXT(indices[i])], vec2(0.5), 0.0);
 }
 )";
 
@@ -130,7 +130,7 @@ int main() {
                         v.size() == 16 ? v[8] : -1.f, v.size() == 16 ? v[9] : -1.f, v.size() == 16 ? v[10] : -1.f);
         }
         {   // RtSceneTables GPU mirror: material/instance storage buffers + table writes, dirty-only uploads.
-            using namespace aiverse::render;
+            using namespace nemi::render;
             Model model;
             model.images.resize(2);
             model.images[0].tex = red; model.images[1].tex = green;
@@ -187,9 +187,9 @@ int main() {
     }
     {   // Forced-unavailable device: caps false and every entry point refuses.
 #ifdef _WIN32
-        _putenv_s("AIVERSE_VK_NO_BINDLESS", "1");
+        _putenv_s("NEMI_VK_NO_BINDLESS", "1");
 #else
-        setenv("AIVERSE_VK_NO_BINDLESS", "1", 1);
+        setenv("NEMI_VK_NO_BINDLESS", "1", 1);
 #endif
         auto dev = createVulkanDevice(VulkanWindow{}, &err);
         CHECK(dev != nullptr);
@@ -200,9 +200,9 @@ int main() {
             CHECK(!dev->createCompute(desc).valid());
         }
 #ifdef _WIN32
-        _putenv_s("AIVERSE_VK_NO_BINDLESS", "");   // an empty value removes it on Windows
+        _putenv_s("NEMI_VK_NO_BINDLESS", "");   // an empty value removes it on Windows
 #else
-        unsetenv("AIVERSE_VK_NO_BINDLESS");
+        unsetenv("NEMI_VK_NO_BINDLESS");
 #endif
     }
     std::printf("vulkan_texture_table: %s\n", g_errors ? "FAIL" : "PASS");

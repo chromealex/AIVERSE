@@ -1,5 +1,5 @@
 // Universal authoring-document visualization proxies, not runtime ECS objects.
-// Rendered using AIVERSE Renderer3D without ImGui. No game genre enters the UI.
+// Rendered using Nemi Renderer3D without ImGui. No game genre enters the UI.
 #pragma once
 #include "apps/editor/EditorSceneNodes.h"
 #include "apps/studio-native/StudioDocumentIds.h"
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioDocumentProxy {
     std::string id;
     render::float3 center{};
@@ -100,4 +100,4 @@ inline std::vector<StudioDocumentProxy> studioDocumentProxies(
     }
     return proxies;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

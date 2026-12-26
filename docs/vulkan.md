@@ -9,18 +9,18 @@ to GL by itself when the machine has no Vulkan driver.
 | where | how |
 |---|---|
 | game.json | `"graphics": "vulkan"` (every platform that has it) or per platform: `"graphics": {"windows": "vulkan", "linux": "vulkan", "android": "gl"}` |
-| command line | `AiverseGame --gfx vulkan` (or `--gfx gl`); wins over game.json |
-| environment | `AIVERSE_GFX=vulkan` / `AIVERSE_GFX=gl`; wins over both (CI, tests, the editor) |
+| command line | `NemiGame --gfx vulkan` (or `--gfx gl`); wins over game.json |
+| environment | `NEMI_GFX=vulkan` / `NEMI_GFX=gl`; wins over both (CI, tests, the editor) |
 
 macOS and iOS always use Metal, the web build WebGL2. When Vulkan can't start (no loader, no GPU with
 graphics + present, no surface) the reason is printed (`[gfx] Vulkan: ..., using OpenGL`) and the game
 runs on GL. On success the device name is printed: `[gfx] Vulkan <GPU> / <API version>`.
 
-Other knobs: `AIVERSE_VK_VALIDATION=1` enables `VK_LAYER_KHRONOS_validation` when it is installed and
-prints its warnings and errors; `AIVERSE_VK_DEVICE=<index | part of the name>` picks a GPU (default:
+Other knobs: `NEMI_VK_VALIDATION=1` enables `VK_LAYER_KHRONOS_validation` when it is installed and
+prints its warnings and errors; `NEMI_VK_DEVICE=<index | part of the name>` picks a GPU (default:
 discrete, then integrated, then the rest; game.json `"gpu"` changes the order, docs/gpu-choice.md).
 
-CMake: `AIVERSE_VULKAN` (ON for Windows, Linux, Android) builds `aiverse_gfx_vulkan` and links it into
+CMake: `NEMI_VULKAN` (ON for Windows, Linux, Android) builds `nemi_gfx_vulkan` and links it into
 the runtime. Nothing is linked against a Vulkan loader: `libvulkan.so.1` / `vulkan-1.dll` /
 `libvulkan.so` is opened at run time (`VkApi.cpp`), so builds start on machines without Vulkan.
 
@@ -46,7 +46,7 @@ run unchanged (`DeviceInfo::clipDepthZeroToOne = false`, `renderTargetFlipY = fa
   default framebuffer); FIFO present (vsync).
 - **Base vertex.** `drawIndexed(..., baseVertex)` offsets the vertex buffer binding (as GL ES does), so
   `gl_VertexID` stays the plain index.
-- **HDR.** In an RGBA16F pass a pipeline made for another format uses an `AIVERSE_HDR=1` variant of its
+- **HDR.** In an RGBA16F pass a pipeline made for another format uses an `NEMI_HDR=1` variant of its
   shader, compiled once on first use (as the GL backend).
 
 ## Shaders: GLSL compiled at run time
@@ -55,7 +55,7 @@ run unchanged (`DeviceInfo::clipDepthZeroToOne = false`, `renderTargetFlipY = fa
 (`VkShaderCompiler.cpp: translateGlsl`) and compiled to SPIR-V with the vendored glslang
 (`third_party/glslang`, 16.6.0):
 
-- `#version 450`, `AIVERSE_VULKAN` defined, then the colour prefix of `ColorSpace.h`;
+- `#version 450`, `NEMI_VULKAN` defined, then the colour prefix of `ColorSpace.h`;
 - uniform block `U<slot>` → `layout(std140, set = 0, binding = <slot>)`; sampler `tex<slot>` →
   `binding = 8 + <slot>` (a sampler with another name gets slot 0, as it would in GL);
 - `gl_VertexID` / `gl_InstanceID` → `gl_VertexIndex` / `gl_InstanceIndex`;
@@ -71,18 +71,18 @@ Rules for shader authors (they already hold for GL and Metal):
 ### Optimizer and disk cache
 
 Every program goes through the SPIRV-Tools performance passes (vendored `third_party/spirv-tools` +
-`third_party/spirv-headers`, glslang `ENABLE_OPT`; CMake option `AIVERSE_SPIRV_OPT`, ON; the grammar tables are
+`third_party/spirv-headers`, glslang `ENABLE_OPT`; CMake option `NEMI_SPIRV_OPT`, ON; the grammar tables are
 generated at build time and need Python >= 3.9 on the build host). Mobile drivers barely optimise SPIR-V
 themselves: on a Galaxy A05s (Adreno 610) unoptimised shaders cost ~30% of GPU time (main pass 19.9 → 14.7 ms,
-STRATA 20-sphere test 47 → 60 fps). `AIVERSE_VK_SPV_OPT=0` turns the passes off at run time for comparisons.
+STRATA 20-sphere test 47 → 60 fps). `NEMI_VK_SPV_OPT=0` turns the passes off at run time for comparisons.
 
 SPIR-V is cached in memory by source hash (a shader recreated with the same text compiles once) and on disk when
 the platform gives a folder (`VulkanWindow::shaderCacheDir`; Android: `<internal data>/vk-shader-cache`). An entry
 is keyed by the GLSL, the target, the optimizer setting and `kSpirvCacheVersion` (bump it when the translation or
 the compiler output changes). Galaxy A05s, STRATA test: first frame 15.7 s on the first launch, 9.4 s with the cache.
 
-Diagnostics: `AIVERSE_VK_GPU_TIMING=1` logs GPU time per render pass and present every 120 frames (`[vk-gpu]`);
-`AIVERSE_VK_SPV_DIR=<dir>` writes every program's SPIR-V there and loads `<key>.vert.opt.spv` / `.frag.opt.spv`
+Diagnostics: `NEMI_VK_GPU_TIMING=1` logs GPU time per render pass and present every 120 frames (`[vk-gpu]`);
+`NEMI_VK_SPV_DIR=<dir>` writes every program's SPIR-V there and loads `<key>.vert.opt.spv` / `.frag.opt.spv`
 replacements (offline `spirv-opt` experiments).
 
 ## Resources and frames
@@ -113,7 +113,7 @@ When the device has `VK_KHR_acceleration_structure`, `VK_KHR_ray_query`, `VK_KHR
 the backend enables them (`engine/gfx/vulkan/VkRayTracing.cpp`) and reports `DeviceInfo::rayTracing`
 (`rayTracingHardware` = not a CPU device; lavapipe is software). Only then do geometry buffers carry
 `SHADER_DEVICE_ADDRESS | ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY` usage and buffer memory
-`VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT`; devices without ray tracing are unchanged. `AIVERSE_VK_RAYTRACING=0`
+`VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT`; devices without ray tracing are unchanged. `NEMI_VK_RAYTRACING=0`
 keeps it off. If device creation with ray tracing fails it is retried without. BLAS/TLAS builds, compaction
 and TLAS refit are recorded in the frame command buffer outside render passes with explicit barriers;
 ray-query compute uses `VulkanComputeLayout::TextureResourcesRayQuery` (TLAS at binding 17, SPIR-V 1.4).
@@ -121,7 +121,7 @@ Contract: `engine/gfx/RayTracing.h`; scene layer: `engine/render/RtScene.h`.
 
 ## Verification
 
-- `aiverse_vulkan_tests` (CTest `vulkan_backend`): an offscreen device checks orientation, viewport /
+- `nemi_vulkan_tests` (CTest `vulkan_backend`): an offscreen device checks orientation, viewport /
   scissor, depth range and test, render target sampling, `copyColor`, dynamic buffer versions inside a
   frame, texture uploads (row pitch, R8, mipmaps), shadow compare, alpha blending, the HDR variant and the
   GLSL translation. It skips the device part when there is no Vulkan driver.
@@ -132,12 +132,12 @@ Contract: `engine/gfx/RayTracing.h`; scene layer: `engine/render/RtScene.h`.
 - Windows: MinGW cross-build (warnings as errors) run under Wine 9 with winevulkan over lavapipe —
   Win32 surface and swapchain work, the frame matches the GL one; without a driver it falls back to GL.
 - Without a driver (`VK_ICD_FILENAMES` pointing nowhere) the client prints the reason and runs on GL.
-- CI (`linux` job): lavapipe installed, `aiverse_vulkan_tests` and a Vulkan screenshot.
+- CI (`linux` job): lavapipe installed, `nemi_vulkan_tests` and a Vulkan screenshot.
 
 `UByte4` vertex attributes (skin joints, packed lightmap uv2) need `R8G8B8A8_USCALED` vertex fetch.
 Drivers without it (Adreno 610 does not have it) read them as UNORM; the backend then builds a
 vertex-shader variant per pipeline whose `vec4` inputs at the `UByte4` locations are multiplied by
-255 before `main()` (`scaleUByte4Inputs`). `AIVERSE_VK_NO_USCALED=1` forces that path on any driver.
+255 before `main()` (`scaleUByte4Inputs`). `NEMI_VK_NO_USCALED=1` forces that path on any driver.
 
 Not verified: real GPUs (Windows, Linux), the MSVC build, surface lifecycle on pause / resume.
 
@@ -155,7 +155,7 @@ Existing `Device::drawIndexed` retains legacy Vulkan semantics:
 (default forwarding for non-Vulkan) uses Vulkan-native semantics:
 bind the original VB page offset, and put `baseVertex` in
 `vkCmdDrawIndexed` vertexOffset. This exactly mirrors the indexed
-indirect command's addressing. `AIVERSE_VULKAN_POOLED_MDI=1`
+indirect command's addressing. `NEMI_VULKAN_POOLED_MDI=1`
 activates it **only** for eligible static rigid pooled
 Renderer3D ModelItems (not animated/morphed/skinned/baked/ShaderGraph).
 Indirect with nonzero pooled baseVertex is still OFF by default

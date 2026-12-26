@@ -7,8 +7,8 @@
 #include "engine/render/ModelShaders.h"
 #include <cstdio>
 #include <cmath>
-using namespace aiverse::render;
-using Args=aiverse::gfx::DrawIndexedIndirectCommand;
+using namespace nemi::render;
+using Args=nemi::gfx::DrawIndexedIndirectCommand;
 #define REQUIRE(x) do { if (!(x)) { std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#x); return 1; } } while(0)
 
 static int probe(bool grouped) { @autoreleasepool {
@@ -25,8 +25,8 @@ static int probe(bool grouped) { @autoreleasepool {
     REQUIRE(compute);
     auto pipeline=[dev newComputePipelineStateWithFunction:[compute newFunctionWithName:@"cs_main"] error:&error];
     REQUIRE(pipeline);
-    std::string src=aiverse::gfx::colorShaderPrefix(true,false)+
-        (grouped ? "#define AIVERSE_INST 4\n" : "")+"#define LODFADE 1\n#define AIVERSE_Q 2\n"+shaders::kModelMSL;
+    std::string src=nemi::gfx::colorShaderPrefix(true,false)+
+        (grouped ? "#define NEMI_INST 4\n" : "")+"#define LODFADE 1\n#define NEMI_Q 2\n"+shaders::kModelMSL;
     const auto start=src.find("uint2 lp=uint2(in.pos.xy)");
     const auto end=src.find("#endif",start);
     REQUIRE(start!=std::string::npos && end!=std::string::npos);

@@ -2,7 +2,7 @@
 #include "RegionCheckpointLoad.h"
 #include "RegionCheckpointPublish.h"
 #include "engine/pack/Sha256.h"
-namespace aiverse::world {
+namespace nemi::world {
 class RegionCheckpointArchive {
 public:
     static bool encode(const RegionEntityLedger& ledger,std::vector<uint8_t>& out){

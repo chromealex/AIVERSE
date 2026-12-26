@@ -5,7 +5,7 @@
 #include <memory>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 class PreparationAllocationBudget final {
     struct State { size_t limit, used=0; };
 public:
@@ -41,4 +41,4 @@ public:
 private:
     std::shared_ptr<State> state_;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

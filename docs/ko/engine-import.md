@@ -2,23 +2,23 @@
 
 ## CLI와 중간 데이터
 
-Python 3.8+, Python 패키지는 필요 없습니다. 실행 가능한 런처는 `tools/importers/port/aiverse_port`입니다(또는 아래의 명시적인 Python 형식):
+Python 3.8+, Python 패키지는 필요 없습니다. 실행 가능한 런처는 `tools/importers/port/nemi_port`입니다(또는 아래의 명시적인 Python 형식):
 
 ```sh
-python3 tools/importers/port/aiverse_port.py scan /path/to/UnityProject
-python3 tools/importers/port/aiverse_port.py extract /path/to/UnityProject --out /tmp/port.json
-python3 tools/importers/port/aiverse_port.py emit /tmp/port.json --out /path/to/Imported
-python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
-python3 tools/importers/port/aiverse_port.py report /path/to/Imported
-python3 tools/importers/port/aiverse_port.py item /path/to/Imported --id ITEM_ID
-python3 tools/importers/port/aiverse_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
+python3 tools/importers/port/nemi_port.py scan /path/to/UnityProject
+python3 tools/importers/port/nemi_port.py extract /path/to/UnityProject --out /tmp/port.json
+python3 tools/importers/port/nemi_port.py emit /tmp/port.json --out /path/to/Imported
+python3 tools/importers/port/nemi_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
+python3 tools/importers/port/nemi_port.py report /path/to/Imported
+python3 tools/importers/port/nemi_port.py item /path/to/Imported --id ITEM_ID
+python3 tools/importers/port/nemi_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
 ```
 
 모든 명령은 JSON을 출력하며, 실패하면 상태 코드 2로 종료합니다. `scan`은 아무 파일도 쓰지 않습니다. 입력 폴더와 출력 폴더는 겹치면 안 됩니다.
 같은 대상에 여러 가져오기를 동시에 실행하지 마세요. `extract`는 원본 경로, 직렬화된 컴포넌트 전체, 필드, 스크립트 소스와 사용처를 기록합니다.
-`emit`은 게임 매니페스트, 규칙, 맵, `.aiverse`, 복사된 에셋, 선택적인 스프라이트/타일/오디오/이펙트, `port.json`, JSON/Markdown 보고서를
+`emit`은 게임 매니페스트, 규칙, 맵, `.nemi`, 복사된 에셋, 선택적인 스프라이트/타일/오디오/이펙트, `port.json`, JSON/Markdown 보고서를
 씁니다. 복사된 에셋을 쓸 때는 `sourceRoot`가 여전히 존재해야 합니다. 생성된 `.rpakignore`는 스크립트 중간 인덱스와 보고서를 런타임 팩에서
-제외합니다. 매니페스트는 가져온 콘텐츠를 `external: true`로 표시하며, aiversebuild가 이를 팩에 전달합니다.
+제외합니다. 매니페스트는 가져온 콘텐츠를 `external: true`로 표시하며, nemibuild가 이를 팩에 전달합니다.
 
 `--scale`은 미터당 셀 수입니다. `--mode auto|2d|3d`는 장면 평면과 카메라를 고릅니다. Unity 3D는 Z를 뒤집고, Unity 2D는 XY를 지면에
 투영합니다. Godot의 Vector2는 XZ에 대응합니다. 원점은 맵 좌표가 양수가 되도록 이동합니다. 소유자를 임의로 추론하지 않습니다: Unity의 명시적인
@@ -52,7 +52,7 @@ python3 tools/importers/port/aiverse_port.py resolve /path/to/Imported --id ITEM
 - `port_item {path?,id}`: 원본 항목, 컴포넌트, 연결된 스크립트, 생성된 타입.
 - `port_resolve {path?,id,how,reason}`: 검증된 작업을 표시합니다(`rules`, `lua`, `native`, `dropped`).
 
-MCP를 통한 가져오기는 기존 VFX 가져오기 도구와 마찬가지로 동기식이며, 큰 프로젝트는 시간이 걸릴 수 있습니다. `AIVERSE_PYTHON`이 인터프리터를
+MCP를 통한 가져오기는 기존 VFX 가져오기 도구와 마찬가지로 동기식이며, 큰 프로젝트는 시간이 걸릴 수 있습니다. `NEMI_PYTHON`이 인터프리터를
 고릅니다. 명령 인수의 Windows 셸 메타 문자 `%`, `!`, 따옴표, 줄바꿈은 확장되지 않고 거부됩니다.
 
 에이전트 작업 흐름: 누락된 항목을 검토하고, `rules_schema`를 참고하고, 맞는 메커니즘을 먼저 데이터로, 그다음 Lua로, 필요할 때만 네이티브
@@ -90,13 +90,13 @@ Unreal 도우미 스크립트는 `tools/importers/unreal_export/export.py`입니
 
 - 공통 코드를 옮긴 뒤 기존 VFX 가져오기 테스트 34개가 모두 통과합니다.
 - 프로젝트 가져오기 테스트 15개가 다루는 것: 부적합한 직렬화 거부, 프리팹 오버라이드, 단위, 보호된 편집, 멱등성(`port.json` 재출력 포함),
-  원본 변경으로 인한 무효화, 경로 안전성, 스프라이트/타일, CLI를 통한 해결. `AIVERSE_PORT_HEADLESS`를 설정하면 다섯 프로젝트 모두 실제
+  원본 변경으로 인한 무효화, 경로 안전성, 스프라이트/타일, CLI를 통한 해결. `NEMI_PORT_HEADLESS`를 설정하면 다섯 프로젝트 모두 실제
   엔진에서 로드되고, Unity 전투 프로젝트는 플레이어 1의 승리로 끝납니다.
 - C++ 테스트 스위트: 5857개 검사, 샌드박스에서만 발생하는 localhost 수신 실패 1건. 해당 테스트는 네트워크 샌드박스 밖에서 단독 실행 시
   통과합니다(27개 검사). 추가 MCP 브리지 테스트 통과(5개 검사).
 - 이번 변경과 무관한 기존 컴파일 경고: `engine/fx/FxEffect.cpp:1058`의 사용되지 않는 `fb`.
 
-공개 RTS 저장소 두 개를 `/tmp`에만 내려받아 가져왔습니다. 첫 번째/기본 맵만이 아니라 **생성된 모든 맵을 `aiverse_headless --max-seconds 0`으로
+공개 RTS 저장소 두 개를 `/tmp`에만 내려받아 가져왔습니다. 첫 번째/기본 맵만이 아니라 **생성된 모든 맵을 `nemi_headless --max-seconds 0`으로
 하나씩 로드했습니다**:
 
 | 출처 | 리비전 | 결과 | 보고서 |
@@ -117,11 +117,11 @@ Unreal에서의 실행과 Windows, Android, Web에서의 실행은 아직 검증
 
 master 병합과 호환성 수정 후의 최종 검증:
 
-- macOS 에디터(Metal), aiversemcp, aiverse_headless, aiverse_tests 모두 다시 빌드에 성공.
+- macOS 에디터(Metal), nemimcp, nemi_headless, nemi_tests 모두 다시 빌드에 성공.
 - 소켓 제한이 없는 샌드박스 밖에서 전체 C++ 테스트 스위트 실행: **5930개 검사, 실패 0**.
 - CTest: 기존 VFX와 프로젝트 가져오기 대상 통과(Python 테스트 34 + 15개).
 - 대상 MCP 브리지: 5개 검사, 네이티브 에디터 빌드 도우미: 42개 검사, 모두 통과.
-- `aiversemcp --no-editor`를 통한 종단 간 가져오기가 중첩된 `options`를 받아들이고, scale=2를 적용하며, 공백과 아포스트로피가 포함된 출력
+- `nemimcp --no-editor`를 통한 종단 간 가져오기가 중첩된 `options`를 받아들이고, scale=2를 적용하며, 공백과 아포스트로피가 포함된 출력
   경로를 처리합니다.
 - `skirmish --seed 3`: 파랑이 게임 시간 470초에 승리, `mushrooms --seed 3`: 빨강이 92초에 승리.
 <!-- internal:end -->

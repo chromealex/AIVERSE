@@ -1,9 +1,9 @@
-// aiverse_server configuration. Every key is optional.
+// nemi_server configuration. Every key is optional.
 {
-  "name": "AIVERSE server",
+  "name": "Nemi server",
   "udpPort": 27015,              // native clients (iOS, Android, desktop)
   "wsPort": 27016,               // web clients; put a TLS proxy in front for wss:// on HTTPS pages
-  "replays": "replays",          // every finished match is saved here (aiverse_headless --replay plays it)
+  "replays": "replays",          // every finished match is saved here (nemi_headless --replay plays it)
   "ratings": "ratings.txt",
   "reconnectGraceSec": 120,      // a dropped player who does not come back in time surrenders
   // "surrenderCommand": 22,       // set automatically to the RTS module's kCmdSurrender

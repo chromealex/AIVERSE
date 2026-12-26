@@ -8,8 +8,8 @@
 #include <cstdio>
 #include <future>
 
-using namespace aiverse;
-using namespace aiverse::terraweave;
+using namespace nemi;
+using namespace nemi::terraweave;
 
 namespace {
 uint64_t mix(uint64_t h, uint64_t v) { return terraweave::detail::mix64(h ^ v); }

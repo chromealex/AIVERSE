@@ -6,7 +6,7 @@
 #include <array>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct alignas(16) SunVsmFeedbackUniforms {
     mat4 inverseViewProj;
     float4 eye,right,up,towardsSun,depthRange,source;
@@ -145,7 +145,7 @@ layout(location=0) out vec4 outFeedback;
 #define VSM_OUTSIDE(v) (any(lessThan(v,vec2(1.0)))||any(greaterThanEqual(v,vec2(127.0))))
 #define VSM_DEPTH(uv) texelFetch(tex0,ivec2((uv)*source.xy),0).r
 #define VSM_RETURN(v) {outFeedback=(v);return;}
-#define VSM_ENCODE(v) aiverseEncodeFeedback(v)
+#define VSM_ENCODE(v) nemiEncodeFeedback(v)
 )";
     s+=gfx::kVirtualTextureFeedbackGLSL;s+=shared;
     if(point)s+=point->glsl.empty()?"\nvec3 sunVsmReceiverPoint(vec3 p){return p;}\n":"\n"+point->glsl+"\n";
@@ -167,7 +167,7 @@ using namespace metal;
 #define VSM_OUTSIDE(v) (any((v)<float2(1.0))||any((v)>=float2(127.0)))
 #define VSM_DEPTH(uv) tex0.sample(nearestDepth,float2((uv).x,1.0-(uv).y))
 #define VSM_RETURN(v) return (v)
-#define VSM_ENCODE(v) aiverse_encode_feedback(v)
+#define VSM_ENCODE(v) nemi_encode_feedback(v)
 struct U0 {
     float4x4 inverseViewProj;
     float4 eye,right,up,towardsSun,depthRange,source;
@@ -195,4 +195,4 @@ fragment float4 fs_main(Out in [[stage_in]],constant U0& u [[buffer(1)]],
     s+=point?ownBody:body;s+="\n#undef windows\n}\n";return s;
 }
 }
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -16,7 +16,7 @@
 #include <mutex>
 #include <fstream>
 
-namespace aiverse::test {
+namespace nemi::test {
 using namespace render;
 struct HdrScene;
 void drawLumaScene(HdrScene&,gfx::Device&,int,int);
@@ -78,16 +78,16 @@ struct HdrScene {
     void init(gfx::Device& d) {
         std::printf("GPU: %s; RGBA16F=%d\n", d.info().name.c_str(), d.supports(gfx::PixelFormat::RGBA16F));
         if (!renderer.init(d) || !post.init(d)) { failed = true; return; }
-        temporalVerify=std::getenv("AIVERSE_TAA_VERIFY")!=nullptr;
-        prismaMultiViewVerify=std::getenv("AIVERSE_PRISMA_MULTIVIEW_VERIFY")!=nullptr;
-        prismaStressVerify=std::getenv("AIVERSE_PRISMA_STRESS_VERIFY")!=nullptr;
-        prismaGhostVerify=std::getenv("AIVERSE_PRISMA_GHOST_VERIFY")!=nullptr;
-        advanced = temporalVerify || std::getenv("AIVERSE_SCREEN_LIGHTING") != nullptr;
+        temporalVerify=std::getenv("NEMI_TAA_VERIFY")!=nullptr;
+        prismaMultiViewVerify=std::getenv("NEMI_PRISMA_MULTIVIEW_VERIFY")!=nullptr;
+        prismaStressVerify=std::getenv("NEMI_PRISMA_STRESS_VERIFY")!=nullptr;
+        prismaGhostVerify=std::getenv("NEMI_PRISMA_GHOST_VERIFY")!=nullptr;
+        advanced = temporalVerify || std::getenv("NEMI_SCREEN_LIGHTING") != nullptr;
         const int prismaModes=int(prismaMultiViewVerify)+int(prismaStressVerify)+
                               int(prismaGhostVerify);
         if (prismaModes>1 || (prismaModes && (temporalVerify ||
-            std::getenv("AIVERSE_HDR_VERIFY") ||
-            std::getenv("AIVERSE_SCREEN_LIGHTING")))) {
+            std::getenv("NEMI_HDR_VERIFY") ||
+            std::getenv("NEMI_SCREEN_LIGHTING")))) {
             std::fprintf(stderr, "PRISMA multiview: conflicting GPU fixture mode\n");
             failed = true;
             return;
@@ -99,8 +99,8 @@ struct HdrScene {
                 const char* value=std::getenv(key);
                 return value && std::strcmp(value,"1")==0;
             };
-            if (!enabled("AIVERSE_PRISMA_TEMPORAL") ||
-                !enabled("AIVERSE_PRISMA_JITTER")) {
+            if (!enabled("NEMI_PRISMA_TEMPORAL") ||
+                !enabled("NEMI_PRISMA_JITTER")) {
                 std::fprintf(stderr, "PRISMA multiview: TEMPORAL and JITTER must be 1\n");
                 failed=true;
                 return;
@@ -120,9 +120,9 @@ struct HdrScene {
         water = MeshBuilder().quad({-5,0,-1},{-5,0,4},{5,0,4},{5,0,-1}).upload(d);
         MeshBuilder sphere; sphere.sphere({0,0,0},0.7f,24,32);
         std::vector<ModelPart> parts;
-        const char* sssTest=std::getenv("AIVERSE_SSS_TEST");
-        const char* thicknessTest=std::getenv("AIVERSE_SSS_THICKNESS_TEST");
-        const bool backlightTest=std::getenv("AIVERSE_SSS_BACKLIGHT_TEST")!=nullptr;
+        const char* sssTest=std::getenv("NEMI_SSS_TEST");
+        const char* thicknessTest=std::getenv("NEMI_SSS_THICKNESS_TEST");
+        const bool backlightTest=std::getenv("NEMI_SSS_BACKLIGHT_TEST")!=nullptr;
         if (backlightTest) {
             camera.target={0,0.8f,0};camera.distance=7;camera.pitch=0;camera.yaw=0;
             renderer.lighting.sunDir={0,0,-1};
@@ -143,11 +143,11 @@ struct HdrScene {
             }
             // Integration fixture controls: the two PBR effects must not
             // alias one U2 slot or alter unlit fixed-light parameters.
-            if(const char* thin=std::getenv("AIVERSE_THIN_TRANSMISSION_TEST"))
+            if(const char* thin=std::getenv("NEMI_THIN_TRANSMISSION_TEST"))
                 m.thinTransmission=std::clamp(std::strtof(thin,nullptr),0.f,1.f);
-            if(const char* scale=std::getenv("AIVERSE_SSS_TEST_SCALE"))
+            if(const char* scale=std::getenv("NEMI_SSS_TEST_SCALE"))
                 m.sssScale=std::clamp(std::strtof(scale,nullptr),0.f,1.f);
-            if(std::getenv("AIVERSE_MATERIAL_TEST_UNLIT")) {
+            if(std::getenv("NEMI_MATERIAL_TEST_UNLIT")) {
                 m.shading=ShadingModel::Unlit;
                 const auto direction=normalize(float3{.55f,1,.35f});
                 m.fixedLight={direction.x,direction.y,direction.z,1};m.fixedShade={.2f,.8f};
@@ -158,7 +158,7 @@ struct HdrScene {
                 : mat4::translate({float(i-2)*2.0f,0.75f,-2.5f});
             parts.push_back({"sphere",&sphere,m,transform});
         }
-        if(const char* library=std::getenv("AIVERSE_MATERIAL_LIBRARY")) {
+        if(const char* library=std::getenv("NEMI_MATERIAL_LIBRARY")) {
             materialGallery=true;parts.clear();auto materials=Json::parseFile(library)["materials"];
             int i=0;for(const auto& [name,data]:materials.members()){
                 Material m;m.name=name;m.vertexColors=false;m.baseColor={1,1,1,1};
@@ -172,21 +172,21 @@ struct HdrScene {
         spheres=modelFromParts("hdr material chart",parts); uploadModel(d,*spheres);
         post.configure(Json::parse(R"({"hdr":"auto","effects":[{"type":"bloom","threshold":0.9,"intensity":0.35},{"type":"fxaa"},{"type":"colorGrade","exposure":-1}]})"),Json());
         post.setQuality(Prisma::defaultQualityFor(d,false));
-        computeGiVerify=std::getenv("AIVERSE_COMPUTE_GI_VERIFY")!=nullptr;
-        terrainGiVerify=std::getenv("AIVERSE_TERRAIN_GI_VERIFY")!=nullptr;
-        dynamicGiVerify=terrainGiVerify || computeGiVerify || std::getenv("AIVERSE_DYNAMIC_GI_VERIFY")!=nullptr;
-        lumaVerify=std::getenv("AIVERSE_LUMA_VERIFY")!=nullptr;
+        computeGiVerify=std::getenv("NEMI_COMPUTE_GI_VERIFY")!=nullptr;
+        terrainGiVerify=std::getenv("NEMI_TERRAIN_GI_VERIFY")!=nullptr;
+        dynamicGiVerify=terrainGiVerify || computeGiVerify || std::getenv("NEMI_DYNAMIC_GI_VERIFY")!=nullptr;
+        lumaVerify=std::getenv("NEMI_LUMA_VERIFY")!=nullptr;
         if (prismaMultiViewVerify || prismaStressVerify || prismaGhostVerify) {
             post.setSettings(parsePrisma(Json::parse(R"({"hdr":"on","effects":[{"type":"temporalResolve","historyWeight":0.86,"jitterPixels":0.5,"minQuality":"high"}]})"),Json()));
             post.setQuality(PrismaQuality::High);
         }
-        verify = lumaVerify || dynamicGiVerify || std::getenv("AIVERSE_HDR_VERIFY") != nullptr;
+        verify = lumaVerify || dynamicGiVerify || std::getenv("NEMI_HDR_VERIFY") != nullptr;
         if (verify || temporalVerify) {
             if (!checkHdrShaders(d)) { failed=true; return; }
 #ifdef _WIN32
-            _putenv_s("AIVERSE_HDR", "");
+            _putenv_s("NEMI_HDR", "");
 #else
-            unsetenv("AIVERSE_HDR");
+            unsetenv("NEMI_HDR");
 #endif
             MeshBuilder plane; plane.quad({-100,-100,0},{100,-100,0},{100,100,0},{-100,100,0});
             Material m; m.shading=ShadingModel::Unlit;m.vertexColors=false;m.castShadow=false;
@@ -202,9 +202,9 @@ struct HdrScene {
             renderer.setShadowQuality(ShadowQuality::Off);renderer.lights.setQuality(LightQuality::Off);
             camera.target={0,0,0};camera.pitch=0;camera.yaw=0;camera.distance=10;
         }
-        if(std::getenv("AIVERSE_CONTACT_SHADOW_TEST")) {
+        if(std::getenv("NEMI_CONTACT_SHADOW_TEST")) {
             initContactShadowScene(*this);
-            if (const char* diffusion=std::getenv("AIVERSE_SHADOW_DIFFUSION_TEST")) {
+            if (const char* diffusion=std::getenv("NEMI_SHADOW_DIFFUSION_TEST")) {
                 MeshBuilder receiverMesh; receiverMesh.box({0,-0.16f,0},{18,0.2f,14});
                 Material receiver; receiver.baseColor={.34f,.36f,.4f,1};
                 receiver.shadowDiffusion=std::clamp(std::strtof(diffusion,nullptr),0.0f,1.0f);
@@ -213,7 +213,7 @@ struct HdrScene {
                 if (!uploadModel(d,*shadowReceiver)) { failed=true; return; }
             }
         }
-        if(const char* skyCase=std::getenv("AIVERSE_PHYSICAL_SKY_TEST")) {
+        if(const char* skyCase=std::getenv("NEMI_PHYSICAL_SKY_TEST")) {
             advanced=false;renderer.setModelReflectionsEnabled(false);
             post.configure(Json::parse(R"({"hdr":"on","physicalSky":{"enabled":true},"effects":[{"type":"fxaa"}]})"),{});
             post.setQuality(PrismaQuality::High);post.setPhysicalSkyTime(0);
@@ -242,8 +242,8 @@ struct HdrScene {
                 }
                 if(which=="night-wide")camera.fovY=1.4f;
             }
-            // Optional overlay for look development: AIVERSE_PHYSICAL_SKY_OVERLAY='{"milkyWay":2,"starRotation":90}'
-            if(const char* overlay=std::getenv("AIVERSE_PHYSICAL_SKY_OVERLAY")) {
+            // Optional overlay for look development: NEMI_PHYSICAL_SKY_OVERLAY='{"milkyWay":2,"starRotation":90}'
+            if(const char* overlay=std::getenv("NEMI_PHYSICAL_SKY_OVERLAY")) {
                 std::vector<std::string> issues;
                 Json base=Json::object();base.set("physicalSky",Json::parse(overlay));
                 const auto o=parsePhysicalSky(base,{},&issues);
@@ -274,7 +274,7 @@ struct HdrScene {
                 world::applyPhysisSkyFrame(post,binding.update(weatherWorld,location,1,1.0/30,sky));
             }
         }
-        if(const char* fogCase=std::getenv("AIVERSE_LOCAL_FOG_TEST")) {
+        if(const char* fogCase=std::getenv("NEMI_LOCAL_FOG_TEST")) {
             advanced=false;renderer.setModelReflectionsEnabled(false);
             post.configure(Json::parse(R"({"hdr":"on","effects":[{"type":"fxaa"}]})"),{});
             post.setQuality(PrismaQuality::High);
@@ -297,21 +297,21 @@ struct HdrScene {
             if(which=="ortho")camera.ortho=true;
             if(which=="combined"){PhysicalSkySettings sky;sky.enabled=true;post.setPhysicalSky(sky);post.setPhysicalSkyTime(0);}
         }
-        if(const char* which=std::getenv("AIVERSE_LOCAL_FOG_TEST");which&&(std::string(which).starts_with("forest")||std::string(which).starts_with("valley")))initFogLandscape(*this,d,which);
-        const char* p=std::getenv("AIVERSE_HDR_CAPTURE"); path=p?p:"/tmp/hdr-scene.ppm";
+        if(const char* which=std::getenv("NEMI_LOCAL_FOG_TEST");which&&(std::string(which).starts_with("forest")||std::string(which).starts_with("valley")))initFogLandscape(*this,d,which);
+        const char* p=std::getenv("NEMI_HDR_CAPTURE"); path=p?p:"/tmp/hdr-scene.ppm";
     }
     void draw(gfx::Device& d, int w, int h) {
         if (failed) return;
         if (lumaVerify) { drawLumaScene(*this,d,w,h); return; }
         if (dynamicGiVerify) { drawDynamicGiScene(*this,d,w,h); return; }
-        if (const char* effect=std::getenv("AIVERSE_PRISMA_EFFECT_TEST")) { drawPrismaEffects(*this,d,w,h,effect); return; }
-        if (std::getenv("AIVERSE_BAKED_LIGHTING_TEST")) { drawBakedLighting(*this,d,w,h); return; }
+        if (const char* effect=std::getenv("NEMI_PRISMA_EFFECT_TEST")) { drawPrismaEffects(*this,d,w,h,effect); return; }
+        if (std::getenv("NEMI_BAKED_LIGHTING_TEST")) { drawBakedLighting(*this,d,w,h); return; }
         if (prismaMultiViewVerify) { drawPrismaMultiView(d,w,h); return; }
         if (prismaStressVerify) { drawPrismaStress(d,w,h); return; }
         if (prismaGhostVerify) { drawPrismaGhostPixels(d,w,h); return; }
         if (temporalVerify) { drawTemporal(d,w,h); return; }
         if (verify) { drawProbe(d,w,h); return; }
-        if(const char* fogCase=std::getenv("AIVERSE_LOCAL_FOG_TEST"); fogCase&&frame==3&&std::string(fogCase)=="move") {
+        if(const char* fogCase=std::getenv("NEMI_LOCAL_FOG_TEST"); fogCase&&frame==3&&std::string(fogCase)=="move") {
             FogReveal reveal=post.localFog().reveals()[0];reveal.region.center={100,0,0};
             if(!post.localFog().upsert(reveal)){failed=true;return;}
         }
@@ -320,9 +320,9 @@ struct HdrScene {
         if(fogLandscape)drawFogLandscape(*this);else {
         if (shadowReceiver) { ModelDraw receiver; receiver.model=shadowReceiver.get(); renderer.drawModel(receiver); }
         else renderer.drawMesh(floor,{}, {0.34f,0.36f,0.4f,1});
-        if(std::getenv("AIVERSE_CONTACT_SHADOW_TEST")) drawContactShadowScene(*this); else {
+        if(std::getenv("NEMI_CONTACT_SHADOW_TEST")) drawContactShadowScene(*this); else {
         ModelDraw md; md.model=spheres.get(); renderer.drawModel(md);
-        if(!materialGallery && !std::getenv("AIVERSE_SSS_BACKLIGHT_TEST")){
+        if(!materialGallery && !std::getenv("NEMI_SSS_BACKLIGHT_TEST")){
         // Same albedo, increasing radiance: LDR clamps before bloom, HDR retains differences.
         for(int i=0;i<5;++i) renderer.drawMesh(cube,mat4::translate({float(i-2)*2,0,-4.5f}),{0.6f,0.24f,0.06f,1},kDrawUnlit,0,float(1<<i));
         renderer.drawMesh(cube,mat4::translate({-2.8f,0,1}),{0.08f,0.5f,0.95f,0.5f},kDrawUnlit,0,0);
@@ -338,7 +338,7 @@ struct HdrScene {
         renderer.resolvePrisma();
         // Preserve the usual five-frame capture. A fixed sky benchmark samples the
         // last completed Metal frame after warmup and captures exactly the same view.
-        const bool timeSky=std::getenv("AIVERSE_PHYSICAL_SKY_TIMING") && std::getenv("AIVERSE_PHYSICAL_SKY_TEST");
+        const bool timeSky=std::getenv("NEMI_PHYSICAL_SKY_TIMING") && std::getenv("NEMI_PHYSICAL_SKY_TEST");
         if(timeSky && frame>=20 && frame<60)
             std::printf("sky_gpu_ms %.6f\n",d.gpuFrameMs());
         if(frame==(timeSky?59:5)) {

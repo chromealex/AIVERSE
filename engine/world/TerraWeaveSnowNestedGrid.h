@@ -3,7 +3,7 @@
 // 8x cap; a single planetary climate cell may explicitly request up to 128x.
 #include <cstdint>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 constexpr uint8_t snowEdgeWest=1,snowEdgeEast=2,snowEdgeSouth=4,snowEdgeNorth=8;
 constexpr uint8_t snowAllEdges=15;
 inline bool validSnowNestedGridLimited(uint32_t base,uint32_t fine,uint8_t edges,uint32_t maxRatio)noexcept{
@@ -51,4 +51,4 @@ template<class Visitor>
 inline bool visitSnowNestedTriangles(uint32_t base,uint32_t fine,uint8_t edges,Visitor&& visit){
     return visitSnowNestedTrianglesLimited(base,fine,edges,8,visit);
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

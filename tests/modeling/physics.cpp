@@ -1,5 +1,5 @@
 // Modeling library M8: collision shapes (fits, physics scene bodies, real Box3D drops) and pre-fractured pieces.
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -7,14 +7,14 @@
 #include <iostream>
 #include <map>
 #include <sstream>
-#ifdef AIVERSE_MODELING_TEST_BOX3D
+#ifdef NEMI_MODELING_TEST_BOX3D
 #include "engine/physics/Scene.h"
 #endif
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 static int checks = 0;
 static void check(bool b, const std::string &s) {
     ++checks;
@@ -47,7 +47,7 @@ static const Json *shapeOf(const Json &c, const std::string &node) {
         if (s.getStr("node") == node) return &s;
     return nullptr;
 }
-#ifdef AIVERSE_MODELING_TEST_BOX3D
+#ifdef NEMI_MODELING_TEST_BOX3D
 // Drop a small ball over (x, z) from y onto the bodies and return where it settles.
 static float drop(const Json &bodies, float x, float y, float z, float radius = 0.05f) {
     auto scene = Json::object();
@@ -99,14 +99,14 @@ int main() {
         check(throws([&] { collisionShapes(*rotated.model, Json::parse(R"({"mode":"voxels"})")); }), "unknown mode rejected");
 
         // Example table as static scenery: per-part bodies (top + legs).
-        std::ifstream in(std::filesystem::path(AIVERSE_MODELING_EXAMPLES) / "table.lua");
+        std::ifstream in(std::filesystem::path(NEMI_MODELING_EXAMPLES) / "table.lua");
         std::stringstream text;
         text << in.rdbuf();
         const auto table = build(runModelingScript(text.str()));
         const auto tableShapes = collisionShapes(*table.model);
         check(tableShapes["shapes"].size() == 7 && std::abs(tableShapes["whole"]["size"][1].toDouble() - 0.75) < 1e-3,
               "table shapes and overall height");
-#ifdef AIVERSE_MODELING_TEST_BOX3D
+#ifdef NEMI_MODELING_TEST_BOX3D
         auto ground = Json::parse(R"({"id":"ground","motion":"static","shape":"box","position":[0,-0.5,0],"size":[20,1,20]})");
         auto withGround = [&](Json bodies) {
             bodies.push(ground);
@@ -135,7 +135,7 @@ int main() {
                   "dynamic sphere settles on the ground: " + std::to_string(hit.point.y));
         }
 #else
-        std::cout << "note: Box3D drop checks skipped (AIVERSE::physics not built)\n";
+        std::cout << "note: Box3D drop checks skipped (NEMI::physics not built)\n";
 #endif
 
         // Fracture a box into pieces: volumes add up, bonds join existing pieces, same seed = same document.

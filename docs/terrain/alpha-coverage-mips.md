@@ -25,7 +25,7 @@ Bounds: <=4096pixels per dimension and <=4Msource pixels. Image.preserveAlphaCov
 opts out BEFORE upload. Mutable images must opt out or explicitly regenerate their
 whole chain on edits. Native Horizon atlas does so because its partial patches
 rely on backend automatic mip generation; patching rejects manual coverage chains.
-AIVERSE_ALPHA_COVERAGE_MIPS=0 disables derivation for load-time A/B; default on.
+NEMI_ALPHA_COVERAGE_MIPS=0 disables derivation for load-time A/B; default on.
 Changing source cutoff/content requires normal asset reload, not in-place mutation
 of a shared immutable texture. RHI TextureDesc defaults remain unchanged.
 

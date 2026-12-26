@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct MechStumpAnchor {
     int64_t parentZoneId = 0;
@@ -280,4 +280,4 @@ private:
     mutable std::vector<std::vector<render::mat4>> shardDrawScratch_;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

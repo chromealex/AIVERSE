@@ -1,8 +1,8 @@
 #include "apps/editor/core/TerraWeaveOps.h"
 #include <cassert>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::editor;
+using namespace nemi;
+using namespace nemi::editor;
 
 int main() {
     Json p = Json::object();

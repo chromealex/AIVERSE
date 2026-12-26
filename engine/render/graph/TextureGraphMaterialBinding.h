@@ -5,7 +5,7 @@
 #include "../ModelImageUploadTransaction.h"
 #include <string_view>
 
-namespace aiverse::render::texture_graph {
+namespace nemi::render::texture_graph {
 using MaterialSlot = int Material::*;
 inline MaterialSlot materialSlot(std::string_view output) {
     if(output=="color")return &Material::baseTex;
@@ -127,4 +127,4 @@ inline Material stageMaterialImages(ModelImageUploadTransaction& transaction,
     }
     return result;
 }
-} // namespace aiverse::render::texture_graph
+} // namespace nemi::render::texture_graph

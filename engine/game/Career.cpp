@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include "Systems.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 CareerRules parseCareers(const Json& j) {
     CareerRules r;
@@ -174,4 +174,4 @@ void ioCareers(Simulation& sim, Archive& a) {
         for (auto& p : sideOf<SideCareer>(w, s).careers) a(p.joined, p.points);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

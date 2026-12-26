@@ -8,8 +8,8 @@
 #include <memory>
 #include <stdexcept>
 #include <vector>
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 static void check(bool condition,const char* message) {
     if(!condition)throw std::runtime_error(message);
 }
@@ -98,7 +98,7 @@ public:
 template<class Tag> uint64_t exercise(bool cow) {
     Simulation sim(SimConfig{51,20,0,true},std::make_unique<Host<Tag>>());
     sim.setup(Json::object(),Json::object());
-    aiverse::runtime_test::traceAccess(sim);
+    nemi::runtime_test::traceAccess(sim);
     if(cow)sim.world().enableCowSnapshots(true);
     sim.step();
     SimSnapshot checkpoint;
@@ -120,7 +120,7 @@ template<class Tag> uint64_t exercise(bool cow) {
     sim.loadState(checkpoint);
     for(int i=0;i<4;++i)sim.step();
     check(sim.checksum()==expected,"snapshot replay mismatch");
-    aiverse::runtime_test::checkAccess(sim, {"kinematic"});
+    nemi::runtime_test::checkAccess(sim, {"kinematic"});
     return expected;
 }
 // Impact ordering is synchronous by design: legacy RTS damage/armor hooks

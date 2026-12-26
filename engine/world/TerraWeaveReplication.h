@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // Additional POD Archive mappings live in TerraWeave namespace so ADL finds
 // them without changing shared generic Archive or NEREID ECS serializers.
@@ -235,4 +235,4 @@ private:
     bool initialized_=false;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

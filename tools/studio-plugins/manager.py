@@ -1,6 +1,6 @@
 """Per-user Studio plugins from the package catalog (AIVERSE-PACKAGES index.json, the same list as the site).
 
-Only trusted host configuration selects a catalog: AIVERSE_STUDIO_PLUGIN_CATALOG (HTTPS URL or absolute
+Only trusted host configuration selects a catalog: NEMI_STUDIO_PLUGIN_CATALOG (HTTPS URL or absolute
 path), otherwise the catalog the package tool uses. No URL, path or archive member comes from a project
 or from the web UI: the UI sends one of the fixed actions and a plugin id that must be in the catalog.
 
@@ -16,10 +16,10 @@ Package layouts (each archive holds one top folder named after the plugin id):
 
 Per-user state (enabled flags and the permissions accepted at installation) is kept in <home>/state.json.
 
-Signatures (P6). verified-authors.json (shipped with Studio; AIVERSE_STUDIO_TRUST_FILE, an absolute path, replaces it
+Signatures (P6). verified-authors.json (shipped with Studio; NEMI_STUDIO_TRUST_FILE, an absolute path, replaces it
 for hosts and tests) lists verified authors with their Ed25519 public keys:
-  {"schema": 3, "authors": [{"github": "chromealex", "name": "AIVERSE", "keys": [b64]}]}
-- A build's "signature" signs aiverse_signing.build_message(id, version, target, sha256, size). The digest covers the
+  {"schema": 3, "authors": [{"github": "chromealex", "name": "Nemi", "keys": [b64]}]}
+- A build's "signature" signs nemi_signing.build_message(id, version, target, sha256, size). The digest covers the
   archive, so the plugin.json inside it (trust, permissions, code digests) is signed too. Publishers keep signatures
   in the catalog next to each plugin (<id>/signatures.json, written by sign.py builds --into) and the catalog's index
   generation copies them into the build entries (sign.py apply), so regenerating the index never breaks them.
@@ -49,8 +49,8 @@ import zipfile
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "pkg"))
-import aiverse_pkg as pkg
-import aiverse_signing as signing
+import nemi_pkg as pkg
+import nemi_signing as signing
 
 ACTIONS = ("status", "refresh", "install", "update", "remove", "enable", "disable",
            "devmode_on", "devmode_off", "install_local", "reload_local")
@@ -81,17 +81,17 @@ VERIFIED_FILE = HERE / "verified-authors.json"
 LOGO_LIMIT = 64 << 10
 LOGO_TYPES = {".svg": "image/svg+xml", ".png": "image/png"}
 OWNER_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
-TRUST_FILE_ENV = "AIVERSE_STUDIO_TRUST_FILE"
+TRUST_FILE_ENV = "NEMI_STUDIO_TRUST_FILE"
 
 
 def home():
-    override = os.environ.get("AIVERSE_STUDIO_PLUGIN_HOME")
+    override = os.environ.get("NEMI_STUDIO_PLUGIN_HOME")
     if override is not None:
         path = Path(override)
         if not path.is_absolute():
             raise ValueError("Plugin home must be absolute")
         return path
-    base = Path(os.environ["LOCALAPPDATA"]) / "AIVERSE" if os.name == "nt" else Path.home() / ".aiverse"
+    base = Path(os.environ["LOCALAPPDATA"]) / "Nemi" if os.name == "nt" else Path.home() / ".nemi"
     return base / "StudioPlugins"
 
 
@@ -140,7 +140,7 @@ def valid_build(build):
 
 
 def catalog_source():
-    return os.environ.get("AIVERSE_STUDIO_PLUGIN_CATALOG") or pkg.index_source()
+    return os.environ.get("NEMI_STUDIO_PLUGIN_CATALOG") or pkg.index_source()
 
 
 def read_catalog(root, refresh):
@@ -439,8 +439,8 @@ def fetch(url, dest, expect_sha, expect_size, on_progress):
             source = open(urlparse(url).path if url.startswith("file://") else url, "rb")
         else:
             if pkg.offline():
-                raise pkg.PkgError("offline (AIVERSE_PACKAGES_OFFLINE): " + dest.name + " is not in the cache")
-            source = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "aiverse-pkg/1"}), timeout=120)
+                raise pkg.PkgError("offline (NEMI_PACKAGES_OFFLINE): " + dest.name + " is not in the cache")
+            source = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "nemi-pkg/1"}), timeout=120)
         on_progress(0, expect_size)  # connected: the "connect" phase ends
         with source, open(part, "wb") as out:
             while True:
@@ -770,7 +770,7 @@ def github_owner(url):
 
 def trust_config():
     """Verified authors {account: name} and their signing keys {account: [b64]}.
-    From verified-authors.json next to this script (or AIVERSE_STUDIO_TRUST_FILE); chromealex if it is unreadable."""
+    From verified-authors.json next to this script (or NEMI_STUDIO_TRUST_FILE); chromealex if it is unreadable."""
     path = os.environ.get(TRUST_FILE_ENV) or ""
     path = Path(path) if Path(path).is_absolute() else VERIFIED_FILE
     try:
@@ -784,7 +784,7 @@ def trust_config():
                 keys[account] = [k for k in a.get("keys") or [] if signing.unb64(k, 32)]
         return dict(authors=authors, keys=keys)
     except (OSError, ValueError, TypeError, KeyError):
-        return dict(authors={"chromealex": "AIVERSE"}, keys={})
+        return dict(authors={"chromealex": "Nemi"}, keys={})
 
 
 def signing_enforced(trust):
@@ -866,7 +866,7 @@ def cache_logos(root, catalog):
             if not path or path.is_file() or pkg.offline():
                 continue
             with contextlib.suppress(Exception):
-                request = urllib.request.Request(url, headers={"User-Agent": "aiverse-pkg/1"})
+                request = urllib.request.Request(url, headers={"User-Agent": "nemi-pkg/1"})
                 with urllib.request.urlopen(request, timeout=10) as response:
                     data = response.read(LOGO_LIMIT + 1)
                 if valid_logo(data, path.suffix):

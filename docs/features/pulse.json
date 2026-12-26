@@ -156,7 +156,7 @@
     "engine/ui/UiLua.cpp",
     "site/docs.json",
     "skills/catalog.json",
-    "skills/verification/aiverse-pulse/SKILL.md",
+    "skills/verification/nemi-pulse/SKILL.md",
     "tests/extra-test-suites.txt",
     "tests/pulse/android.sh",
     "tests/pulse/client.cpp",
@@ -239,7 +239,7 @@
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-5-main-export.json",
-        "skills/verification/aiverse-pulse/SKILL.md",
+        "skills/verification/nemi-pulse/SKILL.md",
         "docs/agent-handoffs/pulse-guides.md"
       ]
     },
@@ -310,7 +310,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Recorded a skirmish match with aiverse_headless. Four repeated client runs matched the observed playback ticks, events and camera.",
+      "note": "Recorded a skirmish match with nemi_headless. Four repeated client runs matched the observed playback ticks, events and camera.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-5-main-export.json",
@@ -394,7 +394,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-pulse"
+      "nemi-pulse"
     ],
     "mcp_tools": [
       "pulse_summary",

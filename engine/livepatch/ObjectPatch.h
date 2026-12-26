@@ -30,7 +30,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 
 inline constexpr std::size_t kObjectPatchMaxBytes = 16u * 1024u;
 inline constexpr std::size_t kObjectPatchMaxOps = 16;
@@ -417,4 +417,4 @@ inline Json objectPatchSchema(const Simulation& sim) {
     return out;
 }
 
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

@@ -1,11 +1,11 @@
-// AIVERSE compute twins: one constant table of every engine/library compute algorithm that has a GPU twin, plus
+// Nemi compute twins: one constant table of every engine/library compute algorithm that has a GPU twin, plus
 // the algorithms that are explicitly exempt (`GPU-TWIN: exempt`). The compute profiler, the CPU/GPU execution
 // policy, Studio, MCP and docs/compute-gpu.md read this table; tools/compute/check_twin_catalog.py keeps it in step
 // with the headers (CTest compute_twin_catalog).
 //
 // Constant data only: no registration at static-init time, no global mutable state, no allocation.
 //
-// Columns of AIVERSE_COMPUTE_TWINS(X): X(id, area, cpu, gpu, check)
+// Columns of NEMI_COMPUTE_TWINS(X): X(id, area, cpu, gpu, check)
 //   id     stable dotted id, `<area>.<algorithm>`; used in profiles, saved policies and MCP. Never rename.
 //   area   owning area (spatial, nav, noise, grid, texture, gen, bake, vision, caverns, cloth, fluid, fx, vivid, animation, modeling,
 //          world, video, xr, audio, collab, neural, destruction, net, voice, gameplay).
@@ -23,18 +23,18 @@
 #include <span>
 #include <string_view>
 
-namespace aiverse::compute {
+namespace nemi::compute {
 
 enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
 
 // Keep one entry per line: the catalog guard parses this list.
-#define AIVERSE_COMPUTE_TWINS(X) \
+#define NEMI_COMPUTE_TWINS(X) \
     X("spatial.bvh_rotations", "spatial", "engine/spatial/BvhRotations.h", "engine/spatial/GpuBvhRotations.h", BitExact) \
     X("spatial.candidate_mask", "spatial", "engine/spatial/GpuCandidateMaskTypes.h", "engine/spatial/GpuCandidateMask.h", BitExact) \
     X("spatial.cascaded_shadow_cull", "spatial", "engine/spatial/CascadedShadowCulling.h", "engine/spatial/GpuCascadedShadowCull.h", Conservative) \
     X("spatial.clustered_lights", "spatial", "engine/spatial/ClusteredLightGrid.h", "engine/spatial/GpuClusteredLights.h", Conservative) \
     X("spatial.convex_hull", "spatial", "engine/spatial/ConvexHull3.h", "engine/spatial/GpuConvexHull.h", BitExact) \
-    X("spatial.convex_query", "spatial", "libraries/include/aiverselib/algorithms/GpuConvexReference.h", "engine/spatial/GpuConvexQuery.h", Tolerance) \
+    X("spatial.convex_query", "spatial", "libraries/include/nemilib/algorithms/GpuConvexReference.h", "engine/spatial/GpuConvexQuery.h", Tolerance) \
     X("spatial.cube_sphere", "spatial", "engine/spatial/CubeSphere.h", "engine/spatial/GpuCubeSphere.h", BitExact) \
     X("spatial.delaunay2", "spatial", "engine/spatial/Delaunay2.h", "engine/spatial/GpuDelaunay2.h", BitExact) \
     X("spatial.geodesic_sphere", "spatial", "engine/spatial/SphereTopology.h", "engine/spatial/GpuGeodesicSphere.h", BitExact) \
@@ -81,10 +81,10 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("nav.sphere_navigation_lod", "nav", "engine/nav/SphereNavigationLod.h", "engine/nav/GpuSphereNavigationLod.h", BitExact) \
     X("nav.sphere_route", "nav", "engine/nav/SphereRoute.h", "engine/nav/GpuSphereRoute.h", BitExact) \
     X("nav.volume_navigation", "nav", "engine/nav/VolumeNavigation.h", "engine/nav/GpuVolumeNavigation.h", BitExact) \
-    X("noise.integer_noise", "noise", "libraries/include/aiverselib/algorithms/Noise.h", "libraries/include/aiverselib/algorithms/GpuNoise.h", BitExact) \
-    X("grid.fields", "grid", "libraries/include/aiverselib/algorithms/GridFields.h", "libraries/include/aiverselib/algorithms/GpuGridFields.h", BitExact) \
-    X("grid.watershed", "grid", "libraries/include/aiverselib/algorithms/GridWatershed.h", "", Exempt) \
-    X("geometry.voronoi", "geometry", "libraries/include/aiverselib/algorithms/Voronoi.h", "", Exempt) \
+    X("noise.integer_noise", "noise", "libraries/include/nemilib/algorithms/Noise.h", "libraries/include/nemilib/algorithms/GpuNoise.h", BitExact) \
+    X("grid.fields", "grid", "libraries/include/nemilib/algorithms/GridFields.h", "libraries/include/nemilib/algorithms/GpuGridFields.h", BitExact) \
+    X("grid.watershed", "grid", "libraries/include/nemilib/algorithms/GridWatershed.h", "", Exempt) \
+    X("geometry.voronoi", "geometry", "libraries/include/nemilib/algorithms/Voronoi.h", "", Exempt) \
     X("texture.bc_encode", "texture", "engine/render/TextureBcEncode.h", "engine/render/TextureBcGpu.h", BitExact) \
     X("texture.mip_downsample", "texture", "engine/render/TextureBcEncode.h", "engine/render/TextureBcGpu.h", Tolerance) \
     X("gen.map_noise", "gen", "engine/game/gen/GenNoise.h", "engine/game/gen/GpuGen.h", BitExact) \
@@ -178,29 +178,29 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("fx.particle_evolution", "fx", "engine/fx/SpectraFxEvolutionKernel.h", "engine/fx/SpectraFxGpuEvolution.h", Tolerance) \
     X("vivid.body_measurements", "vivid", "engine/character/vivid/HumanMaterials.cpp", "", Exempt) \
     X("vivid.sparse_morph", "vivid", "engine/character/vivid/SparseMorph.h", "engine/character/vivid/GpuMorph.h", Tolerance) \
-    X("modeling.sdf_field", "modeling", "libraries/include/aiverselib/modeling/SdfField.h", "libraries/include/aiverselib/modeling/GpuSdfField.h", Tolerance) \
-    X("modeling.volume_mesh", "modeling", "libraries/modeling/VolumeCsg.cpp", "libraries/include/aiverselib/modeling/GpuVolumeMesh.h", Tolerance) \
-    X("modeling.mesh_smooth", "modeling", "libraries/include/aiverselib/modeling/MeshOps.h", "libraries/include/aiverselib/modeling/GpuMeshOps.h", Tolerance) \
-    X("modeling.mesh_displace", "modeling", "libraries/include/aiverselib/modeling/MeshOps.h", "libraries/include/aiverselib/modeling/GpuMeshOps.h", Tolerance) \
+    X("modeling.sdf_field", "modeling", "libraries/include/nemilib/modeling/SdfField.h", "libraries/include/nemilib/modeling/GpuSdfField.h", Tolerance) \
+    X("modeling.volume_mesh", "modeling", "libraries/modeling/VolumeCsg.cpp", "libraries/include/nemilib/modeling/GpuVolumeMesh.h", Tolerance) \
+    X("modeling.mesh_smooth", "modeling", "libraries/include/nemilib/modeling/MeshOps.h", "libraries/include/nemilib/modeling/GpuMeshOps.h", Tolerance) \
+    X("modeling.mesh_displace", "modeling", "libraries/include/nemilib/modeling/MeshOps.h", "libraries/include/nemilib/modeling/GpuMeshOps.h", Tolerance) \
     X("modeling.mesh_decimate", "modeling", "libraries/modeling/MeshOps.cpp", "", Exempt) \
-    X("modeling.texture_bake_trace", "modeling", "libraries/include/aiverselib/modeling/TextureBake.h", "libraries/include/aiverselib/modeling/GpuTextureBake.h", Tolerance) \
-    X("modeling.texture_bake_wear", "modeling", "libraries/include/aiverselib/modeling/TextureBake.h", "libraries/include/aiverselib/modeling/GpuTextureBake.h", Tolerance) \
+    X("modeling.texture_bake_trace", "modeling", "libraries/include/nemilib/modeling/TextureBake.h", "libraries/include/nemilib/modeling/GpuTextureBake.h", Tolerance) \
+    X("modeling.texture_bake_wear", "modeling", "libraries/include/nemilib/modeling/TextureBake.h", "libraries/include/nemilib/modeling/GpuTextureBake.h", Tolerance) \
     X("modeling.texture_bake_setup", "modeling", "libraries/modeling/TextureBake.cpp", "", Exempt) \
-    X("modeling.view_raster", "modeling", "libraries/include/aiverselib/modeling/ImageMatch.h", "libraries/include/aiverselib/modeling/GpuImageMatch.h", Tolerance) \
-    X("modeling.silhouette_match", "modeling", "libraries/include/aiverselib/modeling/ImageMatch.h", "libraries/include/aiverselib/modeling/GpuImageMatch.h", BitExact) \
+    X("modeling.view_raster", "modeling", "libraries/include/nemilib/modeling/ImageMatch.h", "libraries/include/nemilib/modeling/GpuImageMatch.h", Tolerance) \
+    X("modeling.silhouette_match", "modeling", "libraries/include/nemilib/modeling/ImageMatch.h", "libraries/include/nemilib/modeling/GpuImageMatch.h", BitExact) \
     X("modeling.image_contour", "modeling", "libraries/modeling/ImageMatch.cpp", "", Exempt) \
-    X("modeling.outline_extrude", "modeling", "libraries/include/aiverselib/modeling/Outline.h", "libraries/include/aiverselib/modeling/GpuOutline.h", Tolerance) \
+    X("modeling.outline_extrude", "modeling", "libraries/include/nemilib/modeling/Outline.h", "libraries/include/nemilib/modeling/GpuOutline.h", Tolerance) \
     X("modeling.outline_triangulate", "modeling", "libraries/modeling/Outline.cpp", "", Exempt) \
     X("modeling.curves", "modeling", "libraries/modeling/Curves.cpp", "", Exempt) \
     X("modeling.edges", "modeling", "libraries/modeling/Edges.cpp", "", Exempt) \
-    X("modeling.fur", "modeling", "libraries/include/aiverselib/modeling/Fur.h", "libraries/include/aiverselib/modeling/GpuFur.h", Tolerance) \
+    X("modeling.fur", "modeling", "libraries/include/nemilib/modeling/Fur.h", "libraries/include/nemilib/modeling/GpuFur.h", Tolerance) \
     X("modeling.generator_layout", "modeling", "libraries/modeling/Generators.cpp", "", Exempt) \
-    X("modeling.generator_mesh", "modeling", "libraries/include/aiverselib/modeling/Generators.h", "libraries/include/aiverselib/modeling/GpuGenerators.h", Tolerance) \
+    X("modeling.generator_mesh", "modeling", "libraries/include/nemilib/modeling/Generators.h", "libraries/include/nemilib/modeling/GpuGenerators.h", Tolerance) \
     X("world.terrain_sculpt", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
     X("world.terrain_splat", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
     X("world.terrain_scatter", "world", "engine/world/TerrainScatter.h", "", Exempt) \
     X("world.forest_ecology", "world", "engine/world/TerraWeaveForestEcology.h", "", Exempt) \
-    X("world.planet_forest_ecology", "world", "libraries/include/aiverselib/world/EvolvePlanetForestEcology.h", "", Exempt) \
+    X("world.planet_forest_ecology", "world", "libraries/include/nemilib/world/EvolvePlanetForestEcology.h", "", Exempt) \
     X("audio.note_render", "audio", "engine/audio/gen/NoteRender.h", "engine/audio/gen/GpuNoteRender.h", Tolerance) \
     X("audio.effect_describe", "audio", "engine/audio/gen/SoundDescribe.h", "", Exempt) \
     X("audio.effect_synth", "audio", "engine/audio/Synth.h", "", Exempt) \
@@ -232,8 +232,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("neural.recurrent", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
     X("neural.int_gemm", "neural", "engine/neural/NeuralQuant.h", "engine/neural/GpuNeural.h", BitExact) \
     X("neural.quantize", "neural", "engine/neural/NeuralQuant.h", "engine/neural/GpuNeural.h", BitExact) \
-    X("modeling.sculpt", "modeling", "libraries/include/aiverselib/modeling/Sculpt.h", "libraries/include/aiverselib/modeling/GpuSculpt.h", Tolerance) \
-    X("modeling.joint_sweep", "modeling", "libraries/include/aiverselib/modeling/JointSweep.h", "libraries/include/aiverselib/modeling/GpuJointSweep.h", Tolerance) \
+    X("modeling.sculpt", "modeling", "libraries/include/nemilib/modeling/Sculpt.h", "libraries/include/nemilib/modeling/GpuSculpt.h", Tolerance) \
+    X("modeling.joint_sweep", "modeling", "libraries/include/nemilib/modeling/JointSweep.h", "libraries/include/nemilib/modeling/GpuJointSweep.h", Tolerance) \
     X("modeling.joints", "modeling", "libraries/modeling/Joints.cpp", "", Exempt) \
     X("animation.motion_path", "animation", "engine/animation/director/MotionPath.h", "", Exempt) \
     X("animation.motion_registry", "animation", "engine/animation/director/MotionProvider.h", "", Exempt) \
@@ -307,7 +307,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("destruction.debris_box3d", "destruction", "engine/destruction/DestructionDebris.h", "", Exempt) \
     X("destruction.adapters", "destruction", "engine/destruction/Adapters.h", "", Exempt) \
     X("destruction.shards", "destruction", "engine/destruction/Shards.h", "", Exempt) \
-    X("destruction.breakables_adapter", "destruction", "libraries/include/aiverselib/mechanics/BreakablesShatter.h", "", Exempt) \
+    X("destruction.breakables_adapter", "destruction", "libraries/include/nemilib/mechanics/BreakablesShatter.h", "", Exempt) \
     X("destruction.preview", "destruction", "engine/destruction/Preview.h", "", Exempt) \
     X("destruction.net", "destruction", "engine/destruction/Net.h", "", Exempt) \
     X("xr.hand_gestures", "xr", "engine/platform/input/XrInput.h", "", Exempt) \
@@ -345,37 +345,37 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("gameplay.umbra_projection", "gameplay", "engine/mechanics/Umbra.h", "engine/mechanics/GpuUmbra.h", Tolerance) \
     X("gameplay.umbra_support", "gameplay", "engine/mechanics/UmbraSupport.h", "engine/mechanics/GpuUmbra.h", Tolerance) \
     X("gameplay.project_document", "gameplay", "engine/mechanics/MechanicDocument.h", "", Exempt) \
-    X("gameplay.actions_project", "gameplay", "libraries/include/aiverselib/mechanics/project/ProjectActions.h", "", Exempt) \
-    X("gameplay.actions_rules", "gameplay", "libraries/include/aiverselib/mechanics/project/RulesActions.h", "", Exempt) \
-    X("gameplay.actions_time", "gameplay", "libraries/include/aiverselib/mechanics/project/TimeActions.h", "", Exempt) \
-    X("gameplay.actions_physics", "gameplay", "libraries/include/aiverselib/mechanics/project/PhysicsActions.h", "", Exempt) \
-    X("gameplay.view_time", "gameplay", "libraries/include/aiverselib/mechanics/project/TimeView.h", "", Exempt) \
-    X("gameplay.view_project", "gameplay", "libraries/include/aiverselib/mechanics/project/ProjectView.h", "", Exempt) \
-    X("gameplay.project_map", "gameplay", "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h", "", Exempt) \
-    X("gameplay.project_time", "gameplay", "libraries/include/aiverselib/mechanics/project/TimeBindings.h", "", Exempt) \
-    X("gameplay.project_rules", "gameplay", "libraries/include/aiverselib/mechanics/project/RulesBindings.h", "", Exempt) \
-    X("gameplay.project_physics", "gameplay", "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h", "", Exempt) \
-    X("gameplay.chronos_clip", "gameplay", "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h", "", Exempt) \
-    X("gameplay.chronos_lifetime", "gameplay", "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h", "", Exempt) \
-    X("gameplay.fold_crossing", "gameplay", "libraries/include/aiverselib/mechanics/portals-rewind/Fold.h", "", Exempt) \
-    X("gameplay.forensics_disclosure", "gameplay", "libraries/include/aiverselib/world/SocietyForensics.h", "", Exempt) \
-    X("gameplay.glyph_commands", "gameplay", "libraries/include/aiverselib/systems/Glyph.h", "", Exempt) \
+    X("gameplay.actions_project", "gameplay", "libraries/include/nemilib/mechanics/project/ProjectActions.h", "", Exempt) \
+    X("gameplay.actions_rules", "gameplay", "libraries/include/nemilib/mechanics/project/RulesActions.h", "", Exempt) \
+    X("gameplay.actions_time", "gameplay", "libraries/include/nemilib/mechanics/project/TimeActions.h", "", Exempt) \
+    X("gameplay.actions_physics", "gameplay", "libraries/include/nemilib/mechanics/project/PhysicsActions.h", "", Exempt) \
+    X("gameplay.view_time", "gameplay", "libraries/include/nemilib/mechanics/project/TimeView.h", "", Exempt) \
+    X("gameplay.view_project", "gameplay", "libraries/include/nemilib/mechanics/project/ProjectView.h", "", Exempt) \
+    X("gameplay.project_map", "gameplay", "libraries/include/nemilib/mechanics/project/ProjectMechanics.h", "", Exempt) \
+    X("gameplay.project_time", "gameplay", "libraries/include/nemilib/mechanics/project/TimeBindings.h", "", Exempt) \
+    X("gameplay.project_rules", "gameplay", "libraries/include/nemilib/mechanics/project/RulesBindings.h", "", Exempt) \
+    X("gameplay.project_physics", "gameplay", "libraries/include/nemilib/mechanics/project/PhysicsBindings.h", "", Exempt) \
+    X("gameplay.chronos_clip", "gameplay", "libraries/include/nemilib/mechanics/portals-rewind/Chronos.h", "", Exempt) \
+    X("gameplay.chronos_lifetime", "gameplay", "libraries/include/nemilib/mechanics/portals-rewind/ChronosEcs.h", "", Exempt) \
+    X("gameplay.fold_crossing", "gameplay", "libraries/include/nemilib/mechanics/portals-rewind/Fold.h", "", Exempt) \
+    X("gameplay.forensics_disclosure", "gameplay", "libraries/include/nemilib/world/SocietyForensics.h", "", Exempt) \
+    X("gameplay.glyph_commands", "gameplay", "libraries/include/nemilib/systems/Glyph.h", "", Exempt) \
     X("gameplay.glyph_gate", "gameplay", "engine/game/GateLock.h", "", Exempt) \
     X("gameplay.nexus_damage", "gameplay", "engine/mechanics/EcsDamageSystems.h", "", Exempt) \
-    X("gameplay.nexus_heat", "gameplay", "libraries/include/aiverselib/mechanics/NexusHeat.h", "", Exempt) \
+    X("gameplay.nexus_heat", "gameplay", "libraries/include/nemilib/mechanics/NexusHeat.h", "", Exempt) \
     X("gameplay.nexus_impulse", "gameplay", "engine/physics/NexusImpulse.h", "", Exempt) \
     X("gameplay.nexus_movement", "gameplay", "engine/mechanics/EcsLocomotionSystems.h", "", Exempt) \
-    X("gameplay.oath_lifecycle", "gameplay", "libraries/include/aiverselib/systems/Oath.h", "", Exempt) \
-    X("gameplay.oath_inventory", "gameplay", "libraries/include/aiverselib/systems/OathInventory.h", "", Exempt) \
-    X("gameplay.palimpsest_history", "gameplay", "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h", "", Exempt) \
-    X("gameplay.parallax_placement", "gameplay", "libraries/include/aiverselib/mechanics/Parallax.h", "", Exempt) \
-    X("gameplay.polaris_host", "gameplay", "libraries/include/aiverselib/world/PolarisHost.h", "", Exempt) \
+    X("gameplay.oath_lifecycle", "gameplay", "libraries/include/nemilib/systems/Oath.h", "", Exempt) \
+    X("gameplay.oath_inventory", "gameplay", "libraries/include/nemilib/systems/OathInventory.h", "", Exempt) \
+    X("gameplay.palimpsest_history", "gameplay", "libraries/include/nemilib/mechanics/portals-rewind/Palimpsest.h", "", Exempt) \
+    X("gameplay.parallax_placement", "gameplay", "libraries/include/nemilib/mechanics/Parallax.h", "", Exempt) \
+    X("gameplay.polaris_host", "gameplay", "libraries/include/nemilib/world/PolarisHost.h", "", Exempt) \
     X("gameplay.polaris_scene", "gameplay", "engine/physics/PolarisBox3D.h", "", Exempt) \
-    X("gameplay.resonance_host", "gameplay", "libraries/include/aiverselib/world/ResonanceHost.h", "", Exempt) \
+    X("gameplay.resonance_host", "gameplay", "libraries/include/nemilib/world/ResonanceHost.h", "", Exempt) \
     X("gameplay.resonance_links", "gameplay", "engine/world/ResonanceLinks.h", "", Exempt) \
     X("gameplay.umbra_arbitration", "gameplay", "engine/mechanics/UmbraSupport.h", "", Exempt) \
-    X("anatomy.damage_policy", "anatomy", "libraries/include/aiverselib/mechanics/anatomy/AnatomyDamagePolicy.h", "", Exempt) \
-    X("anatomy.spatial_index", "anatomy", "libraries/include/aiverselib/mechanics/anatomy/AnatomySpatialIndex.h", "", Exempt)
+    X("anatomy.damage_policy", "anatomy", "libraries/include/nemilib/mechanics/anatomy/AnatomyDamagePolicy.h", "", Exempt) \
+    X("anatomy.spatial_index", "anatomy", "libraries/include/nemilib/mechanics/anatomy/AnatomySpatialIndex.h", "", Exempt)
 
 struct TwinInfo {
     std::string_view id, area, cpu, gpu;
@@ -387,9 +387,9 @@ struct TwinInfo {
 };
 
 namespace detail {
-#define AIVERSE_COMPUTE_TWIN_ROW(id, area, cpu, gpu, check) TwinInfo{id, area, cpu, gpu, TwinCheck::check},
-inline constexpr TwinInfo kTwins[] = {AIVERSE_COMPUTE_TWINS(AIVERSE_COMPUTE_TWIN_ROW)};
-#undef AIVERSE_COMPUTE_TWIN_ROW
+#define NEMI_COMPUTE_TWIN_ROW(id, area, cpu, gpu, check) TwinInfo{id, area, cpu, gpu, TwinCheck::check},
+inline constexpr TwinInfo kTwins[] = {NEMI_COMPUTE_TWINS(NEMI_COMPUTE_TWIN_ROW)};
+#undef NEMI_COMPUTE_TWIN_ROW
 }  // namespace detail
 
 inline constexpr std::span<const TwinInfo> computeTwins() { return detail::kTwins; }
@@ -434,4 +434,4 @@ static_assert(catalogIdsUnique(), "compute twin ids must be unique");
 static_assert(catalogRowsConsistent(), "exempt rows have no GPU header, others have one; id starts with `<area>.`");
 }  // namespace detail
 
-}  // namespace aiverse::compute
+}  // namespace nemi::compute

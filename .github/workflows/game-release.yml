@@ -1,4 +1,4 @@
-# Game release: run manually with a game folder → every platform is packaged with aiversebuild and
+# Game release: run manually with a game folder → every platform is packaged with nemibuild and
 # attached to a GitHub Release; the web build can also go to GitHub Pages. In a game's own repository
 # add `push: tags: ['v*']` under `on:` so a tag "v1.2.3" releases the game. In the engine repository a
 # tag releases the ENGINE instead (.github/workflows/release.yml), so this file has no tag trigger here.
@@ -28,8 +28,8 @@ permissions:
 
 env:
   # sample games: official template packages of the catalog, installed by tools/pkg/fetch_templates.py
-  AIVERSE_TEMPLATES_DIR: ${{ github.workspace }}/.aiverse-templates
-  GAME: ${{ github.event.inputs.game || format('{0}/.aiverse-templates/skirmish', github.workspace) }}
+  NEMI_TEMPLATES_DIR: ${{ github.workspace }}/.nemi-templates
+  GAME: ${{ github.event.inputs.game || format('{0}/.nemi-templates/skirmish', github.workspace) }}
   CMAKE_BUILD_PARALLEL_LEVEL: 4
 
 jobs:
@@ -63,9 +63,9 @@ jobs:
       - name: Build tools and package
         shell: bash
         run: |
-          cmake --preset windows-msvc -DAIVERSE_BUILD_TESTS=OFF
-          cmake --build build/windows-msvc --config Release --target aiversebuild
-          build/windows-msvc/Release/aiversebuild.exe --project "$GAME" --target windows --out dist
+          cmake --preset windows-msvc -DNEMI_BUILD_TESTS=OFF
+          cmake --build build/windows-msvc --config Release --target nemibuild
+          build/windows-msvc/Release/nemibuild.exe --project "$GAME" --target windows --out dist
       - name: Sign (Authenticode)
         if: ${{ env.HAS_CERT == 'true' }}
         env:
@@ -112,9 +112,9 @@ jobs:
       - name: Package
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev
-          cmake --preset linux-release -DAIVERSE_BUILD_TESTS=OFF
-          cmake --build build/linux-release --target aiversebuild
-          build/linux-release/aiversebuild --project "$GAME" --target linux --out dist
+          cmake --preset linux-release -DNEMI_BUILD_TESTS=OFF
+          cmake --build build/linux-release --target nemibuild
+          build/linux-release/nemibuild --project "$GAME" --target linux --out dist
           mkdir -p out && tar -C dist/linux -czf "out/${{ needs.info.outputs.exe }}-${{ needs.info.outputs.version }}-linux-x64.tar.gz" .
       - uses: actions/upload-artifact@v4
         with: { name: release-linux, path: out/* }
@@ -142,22 +142,22 @@ jobs:
           KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "AIVERSE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "NEMI_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
       - name: APK and AAB
         env:
-          AIVERSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          AIVERSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          AIVERSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          NEMI_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NEMI_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          NEMI_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build
-          cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF
-          cmake --build build/host --target aiversebuild
-          build/host/aiversebuild --project "$GAME" --target android --out dist
-          (cd "dist/.temp/build/android/$EXE" && ./gradlew bundleRelease --console=plain)   # aiversebuild keeps its Gradle project under <out>/.temp
+          cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF
+          cmake --build build/host --target nemibuild
+          build/host/nemibuild --project "$GAME" --target android --out dist
+          (cd "dist/.temp/build/android/$EXE" && ./gradlew bundleRelease --console=plain)   # nemibuild keeps its Gradle project under <out>/.temp
           mkdir -p out
           cp dist/android/*.apk "out/$EXE-$VERSION.apk"
           cp "dist/.temp/build/android/$EXE/app/build/outputs/bundle/release/app-release.aab" "out/$EXE-$VERSION.aab"
-          [ -n "${AIVERSE_KEYSTORE:-}" ] || echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signed with the debug key (fine for testing, not for Google Play)."
+          [ -n "${NEMI_KEYSTORE:-}" ] || echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signed with the debug key (fine for testing, not for Google Play)."
       - uses: actions/upload-artifact@v4
         with: { name: release-android, path: out/* }
 
@@ -178,8 +178,8 @@ jobs:
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/pkg/fetch_templates.py
       - name: Tools
         run: |
-          cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF
-          cmake --build build/host --target aiversebuild
+          cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF
+          cmake --build build/host --target nemibuild
           mkdir -p out
       - name: App Store Connect API key
         if: ${{ env.HAS_ASC == 'true' }}
@@ -204,7 +204,7 @@ jobs:
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
       - name: macOS .app (sign + notarize when secrets exist)
         run: |
-          build/host/aiversebuild --project "$GAME" --target macos --out dist
+          build/host/nemibuild --project "$GAME" --target macos --out dist
           APP="dist/macos/$EXE.app"
           if [ "$HAS_DEVID" = true ]; then
             codesign --force --deep --options runtime --timestamp --sign "Developer ID Application" "$APP"
@@ -220,12 +220,12 @@ jobs:
           fi
       - name: iOS (Xcode project; TestFlight upload when secrets exist)
         run: |
-          build/host/aiversebuild --project "$GAME" --target ios --out dist ${TEAM:+--team "$TEAM"}
+          build/host/nemibuild --project "$GAME" --target ios --out dist ${TEAM:+--team "$TEAM"}
           (cd dist/ios && zip -qr "../../out/$EXE-$VERSION-ios-xcode-project.zip" src xcode gen -x 'xcode/build/*')
           if [ "$HAS_ASC" = true ] && [ -n "$TEAM" ]; then
             AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8"
                   -authenticationKeyID "${{ secrets.ASC_KEY_ID }}" -authenticationKeyIssuerID "${{ secrets.ASC_ISSUER_ID }}")
-            xcodebuild -project dist/ios/xcode/AIVERSE.xcodeproj -scheme aiverse_client -configuration Release -sdk iphoneos \
+            xcodebuild -project dist/ios/xcode/NEMI.xcodeproj -scheme nemi_client -configuration Release -sdk iphoneos \
               -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/app.xcarchive" DEVELOPMENT_TEAM="$TEAM" "${AUTH[@]}" archive
             cat > "$RUNNER_TEMP/export.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
@@ -260,9 +260,9 @@ jobs:
       - name: Package
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build
-          cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF
-          cmake --build build/host --target aiversebuild
-          build/host/aiversebuild --project "$GAME" --target web --out dist
+          cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF
+          cmake --build build/host --target nemibuild
+          build/host/nemibuild --project "$GAME" --target web --out dist
           mkdir -p out && (cd dist/web && zip -qr "../../out/${{ needs.info.outputs.exe }}-${{ needs.info.outputs.version }}-web.zip" .)
       - name: Smoke test
         run: |

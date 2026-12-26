@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class SkinLodSeamRemap final {
 public:
     static MorphLodMapping expandTarget(
@@ -46,4 +46,4 @@ public:
         return expanded;
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

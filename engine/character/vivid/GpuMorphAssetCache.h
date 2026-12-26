@@ -11,7 +11,7 @@
 #include <span>
 #include <string>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 class GpuMorphAssetCache final {
 public:
@@ -43,4 +43,4 @@ private:
     std::map<Key,std::weak_ptr<GpuMorphSharedAsset>> entries_;
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

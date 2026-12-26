@@ -73,9 +73,9 @@
     "engine/voice/VoiceRelayServer.h",
     "engine/voice/VoiceTransmitter.cpp",
     "engine/voice/VoiceTransmitter.h",
-    "platform/android/template/app/src/main/java/com/aiverse/platform/AiverseActivity.java",
+    "platform/android/template/app/src/main/java/software/nemi/platform/NemiActivity.java",
     "skills/catalog.json",
-    "skills/network/aiverse-voice-chat/SKILL.md",
+    "skills/network/nemi-voice-chat/SKILL.md",
     "tests/render/compute_gpu_fixture.h",
     "tests/render/compute_gpu_voice_fixture.h",
     "tests/tests_services_build.inc",
@@ -86,9 +86,9 @@
     "tests/voice/voice_net_test.cpp",
     "third_party/notices.json",
     "third_party/opus/README.md",
-    "tools/aiversebuild/Plugins.cpp",
-    "tools/aiversebuild/Plugins.h",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/Plugins.cpp",
+    "tools/nemibuild/Plugins.h",
+    "tools/nemibuild/main.cpp",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -111,7 +111,7 @@
     },
     "architecture": {
       "status": "not_run",
-      "note": "Partial (V1). Presentation only: voice never enters simulation, replays or saves; module engine/voice is opt-in (AIVERSE::voice). Opus codec exempt from the GPU twin rule (catalog voice.opus_codec, reason in docs/voice-chat.md); voice.denoise twin scheduled for V5 with denoiseBinUpdate as the pure reference.",
+      "note": "Partial (V1). Presentation only: voice never enters simulation, replays or saves; module engine/voice is opt-in (NEMI::voice). Opus codec exempt from the GPU twin rule (catalog voice.opus_codec, reason in docs/voice-chat.md); voice.denoise twin scheduled for V5 with denoiseBinUpdate as the pure reference.",
       "evidence": [
         "docs/voice-chat.md",
         "engine/compute/ComputeTwinCatalog.h"
@@ -167,7 +167,7 @@
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Partial (V1). libopus v1.5.2 vendored as third_party/opus (BSD-3, notices.json entry, README lists what is and is not vendored); target aiverse_opus, plain C float build, no SIMD/DNN. AIVERSE::voice links only aiverse_opus (no libraries/, no aiverse_engine).",
+      "note": "Partial (V1). libopus v1.5.2 vendored as third_party/opus (BSD-3, notices.json entry, README lists what is and is not vendored); target nemi_opus, plain C float build, no SIMD/DNN. NEMI::voice links only nemi_opus (no libraries/, no nemi_engine).",
       "evidence": [
         "third_party/opus/README.md",
         "third_party/notices.json"

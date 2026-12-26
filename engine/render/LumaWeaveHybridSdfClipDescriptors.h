@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfClipLookup.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfExpectedPage {uint32_t slot,generationLo,generationHi,revisionLo;};
 static_assert(sizeof(SdfExpectedPage)==16);
 struct SdfClipDescriptors {

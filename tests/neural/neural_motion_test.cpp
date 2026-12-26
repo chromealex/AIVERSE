@@ -18,11 +18,11 @@
 #include <stdexcept>
 
 // Host tests do not link the platform runtime, matching the Motion Director tests.
-namespace aiverse::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
+namespace nemi::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
 
-using namespace aiverse;
-using namespace aiverse::neural;
-namespace ad = aiverse::animation::director;
+using namespace nemi;
+using namespace nemi::neural;
+namespace ad = nemi::animation::director;
 
 static void check(bool ok, const std::string& why) {
     if (!ok) throw std::runtime_error(why);

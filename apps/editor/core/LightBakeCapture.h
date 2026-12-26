@@ -6,7 +6,7 @@
 #include "MapDoc.h"
 #include <cmath>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline void captureBakeMaterials(bake::CapturedBake& input, const MapData& map,
                                  const Json& rules, const Json& manifest) {
     input.layers.clear();
@@ -80,4 +80,4 @@ void captureBakeEnvironment(bake::CapturedBake& input, const render::Lighting& l
             input.heights[size_t(z)*input.nx + x] =
                 height(std::min(x*input.step,input.ex), std::min(z*input.step,input.ez));
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

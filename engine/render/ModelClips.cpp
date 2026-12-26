@@ -6,7 +6,7 @@
 #include <map>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 std::vector<std::string> split(const std::string& path) {
     std::vector<std::string> out;
@@ -231,4 +231,4 @@ bool applyClipSidecar(Model& m, const std::string& path, const FileReader& read,
     applyClipSidecar(m, slash == std::string::npos ? std::string() : path.substr(0, slash + 1), text, read, warnings);
     return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

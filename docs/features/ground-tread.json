@@ -18,7 +18,7 @@
     "engine/view/game/GameGroundCoverConfig.h",
     "engine/view/game/GameTread.h",
     "engine/view/game/GameView.cpp",
-    "skills/world/aiverse-terrain/SKILL.md",
+    "skills/world/nemi-terrain/SKILL.md",
     "tests/ground_tread_glsl_test.cpp",
     "tests/ground_tread_test.cpp",
     "tests/terrain_ground_cover_mcp.py"
@@ -56,9 +56,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-terrain describes tread and bend.",
+      "note": "nemi-terrain describes tread and bend.",
       "evidence": [
-        "skills/world/aiverse-terrain/SKILL.md"
+        "skills/world/nemi-terrain/SKILL.md"
       ]
     },
     "mcp": {
@@ -158,7 +158,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terrain"
+      "nemi-terrain"
     ],
     "mcp_tools": [
       "terrain_ground_cover"

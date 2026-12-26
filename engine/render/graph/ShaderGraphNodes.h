@@ -4,7 +4,7 @@
 #include <functional>
 #include <stdexcept>
 
-namespace aiverse::render::graph {
+namespace nemi::render::graph {
 // Expressions use only compiler-owned identifiers; never interpolate project source text.
 inline std::string nodeExpression(const Json& n,const std::function<std::string(size_t)>& a,bool metal,
                                   const std::string& id,std::string& code) {

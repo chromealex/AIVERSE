@@ -1,7 +1,7 @@
 #include "engine/render/LumaWeaveHybridAoGeometryCooker.h"
 #include <iostream>
 
-using namespace aiverse::render::hybrid;
+using namespace nemi::render::hybrid;
 int main(){
  unsigned fails=0,checks=0;
  auto check=[&](bool ok,const char* name){++checks;if(!ok){++fails;std::cerr<<"FAIL "<<name<<'\n';}};

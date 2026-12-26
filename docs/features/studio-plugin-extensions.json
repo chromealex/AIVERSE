@@ -44,7 +44,7 @@
     "docs/features/studio-plugin-extensions.json",
     "docs/handoff/studio-html5/plugin-extensions.md",
     "docs/handoff/studio-html5/plugin-manager.md",
-    "skills/workflow/aiverse-editor-extension/SKILL.md",
+    "skills/workflow/nemi-editor-extension/SKILL.md",
     "tests/studio_plugin_manager.py",
     "tests/studio_plugins/frame_policy_test.cpp",
     "tests/studio_plugins/loader_test.cpp",
@@ -98,12 +98,12 @@
       "status": "not_run",
       "note": "Editor extension skill notes the registry, slots/parts, contributes.ops and the plugin authoring loop (example, sdk.py digest, Dev mode / studio_plugin_dev, sdk.py pack).",
       "evidence": [
-        "skills/workflow/aiverse-editor-extension/SKILL.md"
+        "skills/workflow/nemi-editor-extension/SKILL.md"
       ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "studio_plugins_status reports enabled, trust, permissions, extends and loadError; studio_plugin_runtime lists the runtime with declared JS operations; plugin JS operations are studioLinkOnly tools; studio_plugin_dev installs/reloads a plugin folder while the user has Dev mode on. Built aiversemcp audit not run.",
+      "note": "studio_plugins_status reports enabled, trust, permissions, extends and loadError; studio_plugin_runtime lists the runtime with declared JS operations; plugin JS operations are studioLinkOnly tools; studio_plugin_dev installs/reloads a plugin folder while the user has Dev mode on. Built nemimcp audit not run.",
       "evidence": []
     },
     "studio": {
@@ -195,7 +195,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-editor-extension"
+      "nemi-editor-extension"
     ],
     "mcp_tools": [
       "studio_plugins_status",

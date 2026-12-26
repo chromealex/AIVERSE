@@ -20,7 +20,7 @@
         auto rig=settings;rig.set("op",Json::string("fullBodyIK"));Json units=Json::array();units.push(rig);auto program=AnimationRig::compile(body,units,params);bindPose(body,pose);program->execute(body,params,pose,world);check(std::isfinite(pose[3].r.w),"full body rig integration");
     }
     {
-        using namespace aiverse::editor::animation;
+        using namespace nemi::editor::animation;
         Json g=makeGraph();g.member("nodes").push(makeNode("blend","mix","bind"));g.member("nodes").push(makeNode("clip","clip","bind"));
         connect(g,"clip","mix","b");check(g["nodes"][1].getStr("id")=="clip","visual connections topologically sort runtime nodes");
         auto before=g;bool rejected=false;try{connect(g,"mix","mix","a");}catch(...){rejected=true;}check(rejected&&g==before,"cyclic visual edit is atomic");

@@ -1,4 +1,4 @@
-// AIVERSE XR stage X10b: tool helpers behind the xr_* MCP ops — recording summary, hit test on a recording at a
+// Nemi XR stage X10b: tool helpers behind the xr_* MCP ops — recording summary, hit test on a recording at a
 // time, reference bindings JSON that InputFlow reads back.
 #include "engine/xr/XrTools.h"
 #include "engine/platform/InputFlow.h"
@@ -8,8 +8,8 @@
 #include <cstdlib>
 #include <iostream>
 
-namespace ax = aiverse::xr;
-namespace ei = aiverse::lib::gameplay::inputflow;
+namespace ax = nemi::xr;
+namespace ei = nemi::lib::gameplay::inputflow;
 #define CHECK(x) do { if (!(x)) { std::cerr << "XR tools failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 static bool near(double a, double b, double eps = 1e-3) { return std::abs(a - b) <= eps; }
 
@@ -29,7 +29,7 @@ int main() {
     f.light.valid = true;
     rec.add(f);
     const std::string text = rec.json();
-    auto reversed = aiverse::Json::parse(text);
+    auto reversed = nemi::Json::parse(text);
     auto& frames = reversed.member("frames").itemsMut();
     std::reverse(frames.begin(), frames.end());
     CHECK(ax::arRecordingInfo(reversed.dump()) == ax::arRecordingInfo(text));
@@ -54,21 +54,21 @@ int main() {
 
     const auto bindings = ax::xrReferenceBindings();
     std::string err;
-    aiverse::platform::enhanced_config::Asset asset;
-    CHECK(aiverse::platform::enhanced_config::readAsset(bindings, asset, &err));
-    CHECK(asset.contexts.size() == 3 && asset.actions.size() == aiverse::platform::enhanced_presets::xrReference().actions.size());
+    nemi::platform::enhanced_config::Asset asset;
+    CHECK(nemi::platform::enhanced_config::readAsset(bindings, asset, &err));
+    CHECK(asset.contexts.size() == 3 && asset.actions.size() == nemi::platform::enhanced_presets::xrReference().actions.size());
     ei::InputFlow input;
-    CHECK(aiverse::platform::enhanced_config::installAsset(input, asset, &err) && input.isContextActive("XR.Locomotion"));
+    CHECK(nemi::platform::enhanced_config::installAsset(input, asset, &err) && input.isContextActive("XR.Locomotion"));
     // ---- Inspector rows: every listed field is present with the right kind ----
     {
-        auto kindOk = [](const aiverse::Json& v, const std::string& kind) {
+        auto kindOk = [](const nemi::Json& v, const std::string& kind) {
             if (kind == "number" || kind == "integer") return v.isNumber();
             if (kind == "boolean") return v.boolean(true) == v.boolean(false);  // a real bool ignores the default
             if (kind == "text") return v.isString();
             if (kind == "vec3") return v.isArray() && v.size() == 3;
             return false;
         };
-        auto check = [&](const std::string& id, const aiverse::Json& row) {
+        auto check = [&](const std::string& id, const nemi::Json& row) {
             const auto& fields = ax::xrInspectorFields(id);
             CHECK(!fields.empty());
             for (const auto& f : fields) CHECK(row.has(f.id) && kindOk(row[f.id], f.kind));

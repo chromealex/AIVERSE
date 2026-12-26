@@ -167,17 +167,17 @@
     "engine/actor/CMakeLists.txt",
     "engine/physis/AGENTS.md",
     "platform/macos/EditorInfo.plist.in",
-    "skills/gameplay/aiverse-animation-ecs/SKILL.md",
-    "skills/ui/aiverse-script-hud/SKILL.md",
-    "skills/visuals/aiverse-fx/SKILL.md",
-    "skills/visuals/aiverse-lens-native/SKILL.md",
-    "skills/visuals/aiverse-prisma/SKILL.md",
-    "skills/visuals/aiverse-spectrafx/SKILL.md",
-    "skills/world/aiverse-physis/SKILL.md",
-    "skills/world/aiverse-region-lifecycle/SKILL.md",
-    "skills/world/aiverse-roads/SKILL.md",
-    "skills/world/aiverse-terraweave-caverns/SKILL.md",
-    "skills/world/aiverse-water/SKILL.md",
+    "skills/gameplay/nemi-animation-ecs/SKILL.md",
+    "skills/ui/nemi-script-hud/SKILL.md",
+    "skills/visuals/nemi-fx/SKILL.md",
+    "skills/visuals/nemi-lens-native/SKILL.md",
+    "skills/visuals/nemi-prisma/SKILL.md",
+    "skills/visuals/nemi-spectrafx/SKILL.md",
+    "skills/world/nemi-physis/SKILL.md",
+    "skills/world/nemi-region-lifecycle/SKILL.md",
+    "skills/world/nemi-roads/SKILL.md",
+    "skills/world/nemi-terraweave-caverns/SKILL.md",
+    "skills/world/nemi-water/SKILL.md",
     "tests/modeling/mcp_preview.py",
     "tests/shader_graph/editor_smoke.py",
     "tests/studio_plugins/editor_tool_ports.py",
@@ -204,21 +204,21 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Stage 2 (6cc3a281..): the 15 ImGui-only MCP tools run in HTML5 Studio. Stage 3: removal commit deletes the ImGui UI (38 top-level files, 57 files of windows/, animation/AnimationEditor.h), branding/editor.rc, platform/macos/EditorInfo.plist.in, the aiverse_editor target and hooks; AIVERSE_BUILD_EDITOR=ON stops configure.",
+      "note": "Stage 2 (6cc3a281..): the 15 ImGui-only MCP tools run in HTML5 Studio. Stage 3: removal commit deletes the ImGui UI (38 top-level files, 57 files of windows/, animation/AnimationEditor.h), branding/editor.rc, platform/macos/EditorInfo.plist.in, the nemi_editor target and hooks; NEMI_BUILD_EDITOR=ON stops configure.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Shared editor core (apps/editor/core, aiverse_editor_core) and the 26 shared headers stay in place; an include-closure scan shows no remaining file includes a removed UI file. tools/layers/check_layers.py, tools/ecs/check_ecs.py, tools/genre/check_registry.py and tools/agents/check_contracts.py pass on the removal tree.",
+      "note": "Shared editor core (apps/editor/core, nemi_editor_core) and the 26 shared headers stay in place; an include-closure scan shows no remaining file includes a removed UI file. tools/layers/check_layers.py, tools/ecs/check_ecs.py, tools/genre/check_registry.py and tools/agents/check_contracts.py pass on the removal tree.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
     },
     "native_api": {
       "status": "pass",
-      "note": "No public engine API changes. aiverse_editor_core keeps its sources, target name and include paths; the removed aiverse_editor executable exported no API.",
+      "note": "No public engine API changes. nemi_editor_core keeps its sources, target name and include paths; the removed nemi_editor executable exported no API.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
@@ -232,14 +232,14 @@
     },
     "mcp": {
       "status": "pass",
-      "note": "Built-server audit tools/mcp/audit_registry.py passed on Linux (Debug) and macOS (Release) aiversemcp: 734 tools, families studio_editor_ports and devices, linked-only refusal, device_list headless, tools/list == mcp_registry. Live Studio calls of all 15 ported tools passed on macOS (tests/studio_plugins/editor_tool_ports.py --studio).",
+      "note": "Built-server audit tools/mcp/audit_registry.py passed on Linux (Debug) and macOS (Release) nemimcp: 734 tools, families studio_editor_ports and devices, linked-only refusal, device_list headless, tools/list == mcp_registry. Live Studio calls of all 15 ported tools passed on macOS (tests/studio_plugins/editor_tool_ports.py --studio).",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "macOS AiverseStudioHTML5 Release served every ported tool over a real agent link: panel actions in Effects, Materials, Shader Graph, Lighting and Animation Assets, Game window device frame, play tools and graph owner hooks. Windows and Linux GTK live runs not done.",
+      "note": "macOS NemiStudioHTML5 Release served every ported tool over a real agent link: panel actions in Effects, Materials, Shader Graph, Lighting and Animation Assets, Game window device frame, play tools and graph owner hooks. Windows and Linux GTK live runs not done.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
@@ -261,14 +261,14 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "No runtime code path changes; the removal only drops a build target. Build-time effect (one less executable when AIVERSE_BUILD_EDITOR was ON) not measured.",
+      "note": "No runtime code path changes; the removal only drops a build target. Build-time effect (one less executable when NEMI_BUILD_EDITOR was ON) not measured.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "macOS arm64 (Release, live Studio) and Linux x64 (Debug aiversemcp, web) verified for the port. Windows, Linux GTK Studio and the Mac quick gate not run; the main CI covers Windows build and CTest. Interactive Windows Studio workflows listed in the handoff need a manual owner check.",
+      "note": "macOS arm64 (Release, live Studio) and Linux x64 (Debug nemimcp, web) verified for the port. Windows, Linux GTK Studio and the Mac quick gate not run; the main CI covers Windows build and CTest. Interactive Windows Studio workflows listed in the handoff need a manual owner check.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
@@ -292,7 +292,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Real runs without a recorded evidence report: macOS Release at 54803418 built aiversemcp, aiverse_studio and aiverse_studio_owner_history_tests; CTest studio_editor_tool_ports and studio_owner_history 2/2 passed; Studio web 555 tests (550 pass, 0 fail, 5 skipped); live Studio editor_tool_ports.py passed. Linux Debug: aiversemcp built, audit and standalone test passed, web 555 (550/0/5). Full CTest and Windows: main CI.",
+      "note": "Real runs without a recorded evidence report: macOS Release at 54803418 built nemimcp, nemi_studio and nemi_studio_owner_history_tests; CTest studio_editor_tool_ports and studio_owner_history 2/2 passed; Studio web 555 tests (550 pass, 0 fail, 5 skipped); live Studio editor_tool_ports.py passed. Linux Debug: nemimcp built, audit and standalone test passed, web 555 (550/0/5). Full CTest and Windows: main CI.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
@@ -319,17 +319,17 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-animation-ecs",
-      "aiverse-script-hud",
-      "aiverse-fx",
-      "aiverse-lens-native",
-      "aiverse-prisma",
-      "aiverse-spectrafx",
-      "aiverse-physis",
-      "aiverse-region-lifecycle",
-      "aiverse-roads",
-      "aiverse-terraweave-caverns",
-      "aiverse-water"
+      "nemi-animation-ecs",
+      "nemi-script-hud",
+      "nemi-fx",
+      "nemi-lens-native",
+      "nemi-prisma",
+      "nemi-spectrafx",
+      "nemi-physis",
+      "nemi-region-lifecycle",
+      "nemi-roads",
+      "nemi-terraweave-caverns",
+      "nemi-water"
     ],
     "mcp_tools": [
       "device_list",

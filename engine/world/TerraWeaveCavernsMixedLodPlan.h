@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 struct CaveMixedLodFace {
     CaveFaceKey keys{};
@@ -138,4 +138,4 @@ inline CaveMixedLodPlan planCaveMixedLodVisual(
     }
     return plan;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

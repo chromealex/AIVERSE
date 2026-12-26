@@ -24,11 +24,11 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::gfx { class Device; }
-namespace aiverse::compute { class ComputeProfiler; }
-namespace aiverse { class WorkerPool; }
+namespace nemi::gfx { class Device; }
+namespace nemi::compute { class ComputeProfiler; }
+namespace nemi { class WorkerPool; }
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 class GpuNeuralRunner;
 
@@ -178,4 +178,4 @@ private:
     bool runDynamic();
 };
 
-}  // namespace aiverse::neural
+}  // namespace nemi::neural

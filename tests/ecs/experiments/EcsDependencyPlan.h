@@ -11,15 +11,15 @@
 #include <vector>
 #include "engine/sim/SystemAccess.h"
 
-namespace aiverse::ecs_experiment {
+namespace nemi::ecs_experiment {
 
 // One declaration type for production systems and this experimental runner (engine/sim/SystemAccess.h).
-using AccessId=::aiverse::AccessId;
-using SystemAccess=::aiverse::SystemAccess;
+using AccessId=::nemi::AccessId;
+using SystemAccess=::nemi::SystemAccess;
 inline bool intersection(const std::vector<AccessId>& a,const std::vector<AccessId>& b) {
-    return ::aiverse::accessIntersects(a,b);
+    return ::nemi::accessIntersects(a,b);
 }
-inline bool conflicts(const SystemAccess& a,const SystemAccess& b) {return ::aiverse::accessConflicts(a,b);}
+inline bool conflicts(const SystemAccess& a,const SystemAccess& b) {return ::nemi::accessConflicts(a,b);}
 class DependencyPlan {
     std::vector<SystemAccess> entries_;
 public:
@@ -43,4 +43,4 @@ public:
         return groups;
     }
 };
-} // namespace aiverse::ecs_experiment
+} // namespace nemi::ecs_experiment

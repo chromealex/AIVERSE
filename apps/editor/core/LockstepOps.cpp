@@ -11,7 +11,7 @@
 #include "engine/net/LockstepMode.h"
 #include "engine/sim/Simulation.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace fs = std::filesystem;
 
@@ -28,7 +28,7 @@ fs::path inProject(const Workspace& ws, const std::string& relative) {
 
 // Replays name rules / map relative to the project (or absolute paths inside it). Only the game module is built here.
 std::unique_ptr<Simulation> replaySim(const Workspace& ws, const Replay& rep) {
-    if (rep.module != "game") throw std::runtime_error("replays of module '" + rep.module + "' are verified by their own host (aiverse_headless)");
+    if (rep.module != "game") throw std::runtime_error("replays of module '" + rep.module + "' are verified by their own host (nemi_headless)");
     auto resolve = [&](const std::string& p) {
         const fs::path path(p);
         return path.is_absolute() ? inProject(ws, fs::weakly_canonical(path).lexically_relative(fs::weakly_canonical(ws.project.dir)).string())
@@ -43,7 +43,7 @@ std::unique_ptr<Simulation> replaySim(const Workspace& ws, const Replay& rep) {
 }
 
 namespace {
-using namespace aiverse::net::lockstep;
+using namespace nemi::net::lockstep;
 
 Json projectState(const Workspace& ws) {
     const auto mp = checkProjectMultiplayer(ws.project.manifest);
@@ -190,4 +190,4 @@ void registerLockstepOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

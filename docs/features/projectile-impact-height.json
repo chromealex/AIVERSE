@@ -46,7 +46,7 @@
     "engine/view/game/GameView.h",
     "engine/view/game/GameViewDraw.cpp",
     "engine/view/game/ProjectileAppearance.h",
-    "skills/visuals/aiverse-look/SKILL.md",
+    "skills/visuals/nemi-look/SKILL.md",
     "tests/deferred_loading.cpp"
   ],
   "traits": {
@@ -84,7 +84,7 @@
       "status": "pass",
       "note": "The look authoring recipe specifies the target setting and side-view check.",
       "evidence": [
-        "skills/visuals/aiverse-look/SKILL.md"
+        "skills/visuals/nemi-look/SKILL.md"
       ]
     },
     "mcp": {
@@ -197,7 +197,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-look"
+      "nemi-look"
     ],
     "mcp_tools": [
       "rules_get",

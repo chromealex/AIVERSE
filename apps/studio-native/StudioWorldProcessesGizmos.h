@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::studio::worldprocess_gizmos {
+namespace nemi::studio::worldprocess_gizmos {
 
 using Shape=StudioScene::OverlayShape;
 inline constexpr std::size_t kShapeBudget=1200;
@@ -228,4 +228,4 @@ inline std::vector<Shape> collect(const editor::MapDoc& document,
     }
     return out;
 }
-} // namespace aiverse::studio::worldprocess_gizmos
+} // namespace nemi::studio::worldprocess_gizmos

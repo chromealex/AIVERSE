@@ -11,7 +11,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class RayTracingPass {
@@ -50,7 +50,7 @@ public:
     void releaseDeform(Renderer3D& r);     // shutdown / scene off: pose buffers and the deform kernel
     void collectModel(Renderer3D& r, const ModelDraw& d, bool deformableStream, bool transient = false, bool automatic = false);
     void collectMesh(Renderer3D& r, const Mesh& mesh, const mat4& world, uint64_t objectId, bool transparent, float4 tint, bool automatic = false);
-    void applyEnvironment(Renderer3D& r);   // AIVERSE_RT_SCENE / AIVERSE_RT_DEBUG (any app, at init)
+    void applyEnvironment(Renderer3D& r);   // NEMI_RT_SCENE / NEMI_RT_DEBUG (any app, at init)
     void drawDebug(gfx::Device& dev, int width, int height);
     const std::shared_ptr<RtScene>& scene() const { return rtScene_; }
     const std::map<uint64_t, RtSourceProvider>& providers() const { return rtProviders_; }
@@ -81,4 +81,4 @@ private:
     std::unordered_map<const Model*, uint32_t> rtPoseOrdinals_;   // per frame: draws without persistentId
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

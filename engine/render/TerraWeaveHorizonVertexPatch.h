@@ -14,7 +14,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct HorizonVertexUploadRange {
     uint32_t firstVertex = 0, vertexCount = 0;
@@ -160,4 +160,4 @@ inline bool applyHorizonVertexUpload(
     return true;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

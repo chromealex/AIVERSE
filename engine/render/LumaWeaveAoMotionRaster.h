@@ -1,7 +1,7 @@
 #pragma once
 #include "../gfx/Gfx.h"
 #include <cstdint>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // The host certifies stable scene transport/revisions through the temporal
 // settings. Rigid raster admission additionally limits CPU rows and the
 // optional fourth RGBA16F attachment. Row zero is always invalid.

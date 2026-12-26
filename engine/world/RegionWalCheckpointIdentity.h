@@ -2,7 +2,7 @@
 #include "RegionWalFrame.h"
 #include <array>
 #include <algorithm>
-namespace aiverse::world {
+namespace nemi::world {
 // Host supplies a unique world/branch identity and checkpoint content digest.
 // Digest calculation and durable checkpoint publication belong to the save owner.
 struct RegionWalCheckpointIdentity {

@@ -2,7 +2,7 @@
 #include "Vehicles.h"
 #include <algorithm>
 
-namespace aiverse::vehicles {
+namespace nemi::vehicles {
 
 // ================================================================= queries
 
@@ -76,4 +76,4 @@ lm::VehicleInput stickPedals(const DriveRules& r, const lm::DriveScreenStick& s,
     return lm::vehicleInputFromStick(r.controls == DriveControls::Tank ? lm::DriveStick::Tank : lm::DriveStick::Steer, s, car);
 }
 
-} // namespace aiverse::vehicles
+} // namespace nemi::vehicles

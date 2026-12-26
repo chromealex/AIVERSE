@@ -3,9 +3,9 @@
 #include "engine/view/game/GameTerrainRender.h"
 #include "engine/view/game/GameView.h"
 #include <type_traits>
-using namespace aiverse;
-using namespace aiverse::game;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::game;
+using namespace nemi::render;
 static_assert(std::is_same_v<
     decltype(&TerrainRenderer::drawPrepared),
     void(TerrainRenderer::*)(Renderer3D&,const MapGrid&,const std::vector<uint8_t>*)>);

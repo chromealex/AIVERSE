@@ -8,7 +8,7 @@
 #include <span>
 #include <array>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 constexpr uint32_t maxTemporalReceiverSources=32;
 constexpr uint64_t maxTemporalReceiverPixels=1920ull*1080;
 constexpr uint64_t maxTemporalReceiverRasterSites=32ull*1024*1024;
@@ -323,4 +323,4 @@ inline bool validTemporalReceiverFrame(gfx::Device& dev,const TemporalReceiverFr
            source.graphHistory.width!=uint32_t(w)||source.graphHistory.height!=uint32_t(h)))return false;
     return true;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

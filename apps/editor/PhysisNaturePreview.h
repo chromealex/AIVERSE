@@ -6,7 +6,7 @@
 // Sources (never both):
 //   * Live: the running Simulation already has PHYSIS -> shown READ-ONLY,
 //     no ticking, no ignition (live game ECS is never mutated by the editor).
-//   * Preview: a PRIVATE aiverse::World built from the map's authored
+//   * Preview: a PRIVATE nemi::World built from the map's authored
 //     `physis` block (climate, authored wind/storm/gravity fields) at a
 //     detailed preview resolution, plus a prevailing wind the user steers.
 //     It is presentation scaffolding, not the game simulation, and is
@@ -37,7 +37,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 struct PhysisNaturePreviewSettings {
     bool enabled = false;
@@ -504,4 +504,4 @@ private:
     std::unique_ptr<audio::AudioEngine> audio_;
 };
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

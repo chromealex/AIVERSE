@@ -19,7 +19,7 @@
 #include <string>
 
 namespace fs = std::filesystem;
-using namespace aiverse;
+using namespace nemi;
 
 static void requireGraphTest(bool yes, const char* reason) {
     if (!yes) throw std::runtime_error(reason);
@@ -311,7 +311,7 @@ int main() {
         requireGraphTest(all[2].rgba[0]==16&&all[2].rgba[7*4]==239,"gradient output changed");
     }
     const auto mark = std::chrono::steady_clock::now().time_since_epoch().count();
-    const fs::path root = fs::temp_directory_path() / ("aiverse-spectrafx-ops-" + std::to_string(mark));
+    const fs::path root = fs::temp_directory_path() / ("nemi-spectrafx-ops-" + std::to_string(mark));
     struct Cleanup { fs::path path; ~Cleanup() { std::error_code e; fs::remove_all(path, e); } } cleanup{root};
     fs::create_directories(root);
 
@@ -765,7 +765,7 @@ int main() {
     // a symlink to an external JSON file. Platforms that forbid symlink
     // creation simply skip this OS capability-specific assertion.
     const fs::path outside=root.parent_path()/
-        ("aiverse-outside-spectra-"+std::to_string(mark)+".json");
+        ("nemi-outside-spectra-"+std::to_string(mark)+".json");
     { std::ofstream file(outside); file<<graph.dump(2); }
     std::error_code symlinkError;
     fs::create_symlink(outside,root/"fx"/"graphs"/"outside.vfx.json",symlinkError);

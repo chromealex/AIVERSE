@@ -5,7 +5,7 @@
 #include "engine/physics/Scene.h"
 #include <map>
 #include <tuple>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 inline physics::BodyDesc makeCavernsBox3DBody(const CutNativePayload& payload,
                                                int32_t tileSizeMetres,uint32_t userData=0) {
     if(payload.collision.empty()||payload.collision.size()>65534||
@@ -87,4 +87,4 @@ public:
         bodies_.clear();
     }
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

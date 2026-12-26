@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Metal text dropped by `#if !AIVERSE_MSL_SOURCE_KEPT ... #else <MSL> #endif` must stay balanced for MSVC.
+"""Metal text dropped by `#if !NEMI_MSL_SOURCE_KEPT ... #else <MSL> #endif` must stay balanced for MSVC.
 
-When the Metal source is dropped (size-optimised Windows Release, AIVERSE_STRIP_FOREIGN_SHADERS) MSVC skips the
+When the Metal source is dropped (size-optimised Windows Release, NEMI_STRIP_FOREIGN_SHADERS) MSVC skips the
 #else branch without lexing raw string literals: every line that starts with #if / #ifdef / #ifndef / #elif /
 #else / #endif inside the shader text counts as a directive, and a directive glued after `R"(` on the same line
 does not. An unbalanced #endif then closes the guard early and the rest of the shader is compiled as C++
@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def guarded_blocks(lines):
-    """(start, else, end) line numbers of real `#if ... AIVERSE_MSL_SOURCE_KEPT` blocks, raw strings honoured."""
+    """(start, else, end) line numbers of real `#if ... NEMI_MSL_SOURCE_KEPT` blocks, raw strings honoured."""
     stack, raw, out = [], None, []
     for i, line in enumerate(lines, 1):
         rest = line
@@ -31,7 +31,7 @@ def guarded_blocks(lines):
             if m:
                 kind = m.group(1)
                 if kind in ('if', 'ifdef', 'ifndef'):
-                    stack.append([i, None, 'AIVERSE_MSL_SOURCE_KEPT' in m.group(2)])
+                    stack.append([i, None, 'NEMI_MSL_SOURCE_KEPT' in m.group(2)])
                 elif kind == 'else' and stack:
                     stack[-1][1] = i
                 elif kind == 'endif' and stack:
@@ -75,7 +75,7 @@ def msvc_problems(lines, first, last):
 
 
 def main():
-    files = subprocess.check_output(['git', 'grep', '-l', 'AIVERSE_MSL_SOURCE_KEPT', '--', '*.h', '*.hpp', '*.cpp', '*.mm'],
+    files = subprocess.check_output(['git', 'grep', '-l', 'NEMI_MSL_SOURCE_KEPT', '--', '*.h', '*.hpp', '*.cpp', '*.mm'],
                                     cwd=ROOT, text=True).split()
     bad = 0
     for name in files:

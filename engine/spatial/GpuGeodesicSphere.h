@@ -3,7 +3,7 @@
 #include "GpuComputeKernel.h"
 #include "GpuFixedPoint.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of GeodesicSphere::cellFromDir (SPATIUM stage 49): one thread per direction. The direction is reduced
 // exactly like GeodesicSphere::reduceDir (arithmetic shift until every component is below 2^24), the face is the
@@ -144,4 +144,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

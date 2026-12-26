@@ -8,7 +8,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 inline constexpr const char* kSplatSceneDocumentKey = "SplatScene";
 
@@ -59,4 +59,4 @@ inline Json writeSplatSceneDocument(const SplatScene& s) {
     return o;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

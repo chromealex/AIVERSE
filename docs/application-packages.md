@@ -7,14 +7,14 @@ finished game. Engine mechanics, command validation, RmlUi and meta economy rema
 ## Public integration
 
 ```cmake
-aiverse_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
-target_link_libraries(aiverse_native_my_game PRIVATE AIVERSE::libraries)
+nemi_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
+target_link_libraries(nemi_native_my_game PRIVATE NEMI::libraries)
 ```
 
-Include `<aiverselib/app/Binding.h>` etc. `libraries/` is included in source exports. The native consumer
+Include `<nemilib/app/Binding.h>` etc. `libraries/` is included in source exports. The native consumer
 example compiles these APIs from an external project and after relocation. Application UI/session
 objects belong in the presentation host, **not** persistent NativeModule members or sim callbacks.
-For gameplay command creation use the existing `AIVERSE::gameplay_native` adapter.
+For gameplay command creation use the existing `NEMI::gameplay_native` adapter.
 
 | Catalog ID | Header / API | Configuration and coverage |
 |---|---|---|
@@ -43,7 +43,7 @@ model; projects supply labels, values, icons/custom markup and authoritative act
 This is a reusable screen composition layer, not seven fully styled production layouts.
 
 For real documents include `libraries/adapters/rmlui/ScreenBinding.h` with engine root and
-`third_party/rmlui/Include` include directories, linking the existing `aiverse_ui` host target.
+`third_party/rmlui/Include` include directories, linking the existing `nemi_ui` host target.
 Create `RmlScreenBinding` against a persistent root element, call `show(screen, translator)`,
 and drain Actions into the ordinary command path. Destroy bindings before the document is closed
 or reloaded. Supply `Localization::tr()` as translator. Runtime values are markup-escaped.
@@ -57,14 +57,14 @@ verified in the client/editor; do not treat a generated RML document as complete
 ## Match completion and meta
 
 ```cpp
-#include <aiverselib/app/MatchBridge.h>
+#include <nemilib/app/MatchBridge.h>
 #include "engine/meta/Meta.h"
 // economy is the authoritative profile's existing Economy, with durable Commit CAS.
-auto result = aiverse::lib::app::grantMatch(economy, {matchId, playerId, "gold", 100});
+auto result = nemi::lib::app::grantMatch(economy, {matchId, playerId, "gold", 100});
 // nullopt = invalid envelope/player; otherwise inspect meta::Result.
 ```
 
-Link `aiverse::meta` (registered native modules use `aiverse_native_use_meta`). Grant only after authoritative
+Link `nemi::meta` (registered native modules use `nemi_native_use_meta`). Grant only after authoritative
 finalization, never on replay/prediction. Keep the match ID stable across retries. The first version
 accepts one currency per receipt; use an explicit common extension for multi-currency match rewards,
 not separate calls with the same match ID. The helper does not validate server signatures or persist
@@ -85,17 +85,17 @@ code; dependency ordering is not a sandbox.
 
 ## Tools
 
-Build either root target `aiverse_app_tools` or the standalone tests project:
+Build either root target `nemi_app_tools` or the standalone tests project:
 
 ```sh
 cmake -S tests/libraries -B build/.temp/app-tests -DCMAKE_BUILD_TYPE=Release
 cmake --build build/.temp/app-tests
-build/.temp/app-tests/aiverse_app_tools plan examples/libraries/app/plan.json
-build/.temp/app-tests/aiverse_app_tools balance examples/libraries/app/balance.json
-build/.temp/app-tests/aiverse_app_tools performance examples/libraries/app/performance.json
-build/.temp/app-tests/aiverse_app_tools content examples/libraries/app/content.json
-build/.temp/app-tests/aiverse_app_tools scenario examples/libraries/app/scenario.json
-build/.temp/app-tests/aiverse_app_tools screens examples/libraries/app/screens.json
+build/.temp/app-tests/nemi_app_tools plan examples/libraries/app/plan.json
+build/.temp/app-tests/nemi_app_tools balance examples/libraries/app/balance.json
+build/.temp/app-tests/nemi_app_tools performance examples/libraries/app/performance.json
+build/.temp/app-tests/nemi_app_tools content examples/libraries/app/content.json
+build/.temp/app-tests/nemi_app_tools scenario examples/libraries/app/scenario.json
+build/.temp/app-tests/nemi_app_tools screens examples/libraries/app/screens.json
 ```
 
 All except screens emit JSON; screens emits RML. Exit 1 means validation/gate failure, 2 wrong usage.
@@ -110,7 +110,7 @@ recipe/apply` for supported rules mutations with staged engine validation and st
 ```
 
 ```sh
-python3 tools/libraries/playlab.py --headless /absolute/aiverse_headless \
+python3 tools/libraries/playlab.py --headless /absolute/nemi_headless \
   --cases /absolute/cases.json --output /absolute/report
 ```
 
@@ -124,7 +124,7 @@ recipes; they do not manufacture maps, assets or acceptance metrics.
 ## Verification
 
 Run `catalog.py check`, `tests/libraries/run.py`, `tests/libraries/native_consumer.py`, and
-`tests/libraries/app_tools.py --binary /absolute/aiverse_app_tools`. Tests cover modal blocking,
+`tests/libraries/app_tools.py --binary /absolute/nemi_app_tools`. Tests cover modal blocking,
 escaping, cancelled loads, reconnect epochs, reward duplicate/conflict handling with real meta,
 dependency cycles, scenario missed ticks, p95 boundaries and CLI failure exits. Integration into
 simulation still requires engine determinism/restore and sample matches. Windows, mobile and web
@@ -134,9 +134,9 @@ SDK builds and actual RmlUi screenshots remain separate platform/integration che
 
 Genres exist only in Studio, as templates chosen at project creation. The sixteen kits (packages, acceptance
 checks, display family, host integration) are `apps/studio-native/template-kits.json`, checked by CTest
-`studio_template_kits`; see `skills/editor/aiverse-template-kits/SKILL.md`. No library or engine package names a genre.
+`studio_template_kits`; see `skills/editor/nemi-template-kits/SKILL.md`. No library or engine package names a genre.
 The card, match-3, platformer and racing prototypes that once lived in `modules/genres` are removed;
-their mechanics are library packages (`aiverselib/mechanics`) on the one host.
+their mechanics are library packages (`nemilib/mechanics`) on the one host.
 
 ## Fit level presets to a difficulty target
 
@@ -337,8 +337,8 @@ ID if no measured alternative improves the target within the correction and
 index bounds. Hints and resource suggestions are intents. The game owns
 authorization, one-shot delivery, per-player state, saves and replay.
 
-For native checkpoints use `aiverse::lib::adviseDifficulty` from
-`aiverselib/BehaviorAdaptive.h` with DifficultyPolicy, AiDirectorState,
+For native checkpoints use `nemi::lib::adviseDifficulty` from
+`nemilib/BehaviorAdaptive.h` with DifficultyPolicy, AiDirectorState,
 DifficultyObservation, base loss and a monotonic checkpoint. Reset state when
 switching players or policies. The function is bounded host control around
 the existing AI director. The editor uses the same policy and existing
@@ -422,7 +422,7 @@ values from project-owned equipment and upgrade scores, skill and talent
 scores, party composition, resource valuation and recent performance.
 The game defines units and scores for each category. Use the same units
 within each pair, with nonnegative actuals and positive references up to
-one billion. Native hosts can call aiverse::lib::difficultyPowerPercent
+one billion. Native hosts can call nemi::lib::difficultyPowerPercent
 with the same five pairs in the order shown. Use the returned value in
 DifficultyObservation.powerPercent.
 
@@ -452,8 +452,8 @@ Every level starts with the surviving balance distribution. Each attempt costs t
 #### Test a candidate and restore the baseline
 
 1. Save measured plan A. Edit a measured draft B of equal length. Open **Plan experiment** and confirm the start with a fresh ID and B allocation (1–99%). In Workspace use `balance_curve_experiment` with `action=start`, `id`, `percentB`, `spec` and the `expectedVersion` returned by `balance_curve_get`. Keep the ID and allocation stable for the whole reporting window.
-2. Deploy the reviewed configuration through the game's normal server configuration process. The editor makes no live deployment. On the trusted server include `engine/meta/DifficultyExperiment.h`. Call `aiverse::meta::difficultyArm(curve, playerKey, ranked)` with the saved difficultyCurve block. Empty means skip both assignment and counting. A uses the baseline, B uses `curve["experiment"]["variant"]`. For an editor probe pass only the arm to `balance_curve_evaluate` with a level and observation while the experiment is active. Ranked play ignores B and returns no gameplay preset.
-3. Maintain one `aiverse::meta::DifficultyAttempts` per experiment, arm, level and time window. Deduplicate terminal events at the source. Call `record(attemptNumber, lost)` once per outcome (one-based). Export nonempty `row(level, arm)` values. Include only completed first attempts with a defined outcome. Exclude retries, unresolved outcomes and personal identifiers. See `examples/libraries/app/difficulty-study.json` for illustrative counts on four levels.
+2. Deploy the reviewed configuration through the game's normal server configuration process. The editor makes no live deployment. On the trusted server include `engine/meta/DifficultyExperiment.h`. Call `nemi::meta::difficultyArm(curve, playerKey, ranked)` with the saved difficultyCurve block. Empty means skip both assignment and counting. A uses the baseline, B uses `curve["experiment"]["variant"]`. For an editor probe pass only the arm to `balance_curve_evaluate` with a level and observation while the experiment is active. Ranked play ignores B and returns no gameplay preset.
+3. Maintain one `nemi::meta::DifficultyAttempts` per experiment, arm, level and time window. Deduplicate terminal events at the source. Call `record(attemptNumber, lost)` once per outcome (one-based). Export nonempty `row(level, arm)` values. Include only completed first attempts with a defined outcome. Exclude retries, unresolved outcomes and personal identifiers. See `examples/libraries/app/difficulty-study.json` for illustrative counts on four levels.
 4. Paste the aggregate JSON in **First attempts** or send those two fields and `expectedVersion` to `balance_curve_study` without a draft. Use an empty experimentId for baseline A alone. One row per arm and level. The target stays fixed at A. Each Wilson 95% interval lying wholly above or below the target prompts review for easing or hardening respectively, with at least 30 first attempts. Partial counts are fine with target or measured forecasts. Forecasting from an arm requires 30 or more at every level. These are per-group diagnostics. They do not establish an A/B winner or correct for repeated comparisons or survivor selection.
 5. Review the results. Use `action=rollback` to drop B, or `promote` to apply B and retain A. After promotion `rollback` restores the complete A document and `finish` releases that backup. Each operation requires the latest expectedVersion and uses project history. Ordinary saves are locked until the experiment or backup is resolved. Redeploy after a decision.
 
@@ -461,11 +461,11 @@ GPU-TWIN: exempt — bounded offline editor analysis, document I/O and per-event
 
 #### Refresh a report from the game server (5.0)
 
-Use one `aiverse::meta::DifficultyWindow` per deployed plan and reporting window on the trusted game server. This wraps the first-attempt counters above. Recreate it when the deployment or reporting window changes. Pass the original parsed game manifest, including its nonempty id. The host supplies deduplicated terminal outcomes in order on one owner thread.
+Use one `nemi::meta::DifficultyWindow` per deployed plan and reporting window on the trusted game server. This wraps the first-attempt counters above. Recreate it when the deployment or reporting window changes. Pass the original parsed game manifest, including its nonempty id. The host supplies deduplicated terminal outcomes in order on one owner thread.
 
 ```cpp
 // Once at deployment
-aiverse::meta::DifficultyWindow window(manifest);
+nemi::meta::DifficultyWindow window(manifest);
 
 // Once per deduplicated terminal event
 window.record(playerKey, ranked, level, attemptNumber, lost);
@@ -474,15 +474,15 @@ window.record(playerKey, ranked, level, attemptNumber, lost);
 auto report = window.snapshot(unixSeconds);
 if (!report.isNull()) {
     // When linked with engine/pack/PackWriter.h, use one writer per destination.
-    if (!aiverse::pack::writeFileAtomic(reportFile, report.dump(-1)))
+    if (!nemi::pack::writeFileAtomic(reportFile, report.dump(-1)))
         return false;
 }
 ```
 
 The report contains schema 1, gameId, plan, experimentId, capturedAt (UTC seconds) and aggregate rows. The plan field uses the engine's FNV-1a 64-bit checksum of the compact saved difficultyCurve document, including its key order. Preserve the deployed document. This checksum detects a configuration mismatch. Restrict write access to the trusted publisher.
 
-Expose the complete file to the Studio host using the project's trusted local storage or existing sync process. Set `AIVERSE_DIFFICULTY_REPORT` in the environment of Studio or the MCP host to the absolute filename at launch. Use a regular file up to 512 KiB. Symbolic links are rejected. Studio makes no network requests for the file. The report stays outside game.json.
+Expose the complete file to the Studio host using the project's trusted local storage or existing sync process. Set `NEMI_DIFFICULTY_REPORT` in the environment of Studio or the MCP host to the absolute filename at launch. Use a regular file up to 512 KiB. Symbolic links are rejected. Studio makes no network requests for the file. The report stays outside game.json.
 
 In **Campaign forecast**, enable **Use server report** and click **Refresh report**. Workspace callers pass `server=true` and the saved expectedVersion to `balance_curve_study`. Omit spec, rows and experimentId. Each refresh reads a complete snapshot once. Counts replace the previous view. Imported reports must match the game ID, exact plan and experiment and be no more than 24 hours old, with at most 60 seconds of forward clock skew. If the check fails, verify the host clock and publish a fresh report from the deployed plan. Do not mix multiple deployments in one window.
 
-To exercise this without live data, build the aiverse_difficulty_report_fixture target from tests/meta. Pass it a saved four-level game.json. It writes one synthetic report to standard output. Set AIVERSE_TEST_DIFFICULTY_REPORT to this executable when running tests/difficulty_curve_mcp.py to exercise the full native producer and Workspace consumer.
+To exercise this without live data, build the nemi_difficulty_report_fixture target from tests/meta. Pass it a saved four-level game.json. It writes one synthetic report to standard output. Set NEMI_TEST_DIFFICULTY_REPORT to this executable when running tests/difficulty_curve_mcp.py to exercise the full native producer and Workspace consumer.

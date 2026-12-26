@@ -3,7 +3,7 @@
 # Optional --full also runs the full game and network unit test targets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-TPL=${AIVERSE_TEMPLATES_DIR:-$(python3 tools/pkg/fetch_templates.py)}
+TPL=${NEMI_TEMPLATES_DIR:-$(python3 tools/pkg/fetch_templates.py)}
 FULL=0
 for arg in "$@"; do
   case "$arg" in
@@ -11,30 +11,30 @@ for arg in "$@"; do
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
-ROOT="${AIVERSE_ECS_BUILD_ROOT:-${TMPDIR:-/tmp}/aiverse-ecs-gameplay}"
+ROOT="${NEMI_ECS_BUILD_ROOT:-${TMPDIR:-/tmp}/nemi-ecs-gameplay}"
 mkdir -p "$ROOT"
 COMMON=(
   -DCMAKE_BUILD_TYPE=Release
-  -DAIVERSE_BUILD_CLIENT=OFF
-  -DAIVERSE_BUILD_EDITOR=OFF
-  -DAIVERSE_BUILD_TOOLS=OFF
-  -DAIVERSE_BUILD_SERVER=OFF
-  -DAIVERSE_BUILD_HEADLESS=ON
-  -DAIVERSE_BUILD_FPS_CLIENT=OFF
-  -DAIVERSE_BUILD_TESTS=ON
+  -DNEMI_BUILD_CLIENT=OFF
+  -DNEMI_BUILD_EDITOR=OFF
+  -DNEMI_BUILD_TOOLS=OFF
+  -DNEMI_BUILD_SERVER=OFF
+  -DNEMI_BUILD_HEADLESS=ON
+  -DNEMI_BUILD_FPS_CLIENT=OFF
+  -DNEMI_BUILD_TESTS=ON
 )
 build="$ROOT/build"
 cmake -S . -B "$build" "${COMMON[@]}"
-targets=(aiverse_headless aiverse_actor_tests aiverse_actor_transport_tests)
+targets=(nemi_headless nemi_actor_tests nemi_actor_transport_tests)
 if [[ "$FULL" == 1 ]]; then
-  targets+=(aiverse_tests aiverse_net_tests
-            aiverse_ecs_native_persistence_test
-            aiverse_ecs_native_unit_integration_test)
+  targets+=(nemi_tests nemi_net_tests
+            nemi_ecs_native_persistence_test
+            nemi_ecs_native_unit_integration_test)
 fi
-cmake --build "$build" --parallel "${AIVERSE_ECS_BUILD_JOBS:-4}" --target "${targets[@]}"
+cmake --build "$build" --parallel "${NEMI_ECS_BUILD_JOBS:-4}" --target "${targets[@]}"
 for mode in first repeat; do
   echo "=== RTS headless: $mode ==="
-  "$build/aiverse_headless" --project "$TPL/skirmish" --seed 3 --max-seconds 10 \
+  "$build/nemi_headless" --project "$TPL/skirmish" --seed 3 --max-seconds 10 \
     --verify-restore-at 2 --verify-restore-ticks 40 \
     --tick-times "$ROOT/rtssim-$mode.tick-us" \
     --checksum-log "$ROOT/rtssim-$mode.checksums" > "$ROOT/rtssim-$mode.log" 2>&1 || {
@@ -45,7 +45,7 @@ for mode in first repeat; do
     cat "$ROOT/rtssim-$mode.log"; exit 1;
   }
   echo "=== RTS headless COW: $mode ==="
-  "$build/aiverse_headless" --project "$TPL/skirmish" --seed 3 --max-seconds 10 \
+  "$build/nemi_headless" --project "$TPL/skirmish" --seed 3 --max-seconds 10 \
     --cow-snapshots --verify-restore-at 2 --verify-restore-ticks 40 \
     --checksum-log "$ROOT/rtssim-$mode.cow.checksums" > "$ROOT/rtssim-$mode.cow.log" 2>&1 || {
     cat "$ROOT/rtssim-$mode.cow.log"; exit 1;
@@ -59,7 +59,7 @@ for mode in first repeat; do
   }
   echo "=== FPS tests: $mode ==="
   ctest --test-dir "$build" --no-tests=error -R "^(actor|actor_transport)$" --output-on-failure
-  "$build/engine/actor/aiverse_actor_tests" examples/actor/arena > "$ROOT/fps-$mode.log" 2>&1 || {
+  "$build/engine/actor/nemi_actor_tests" examples/actor/arena > "$ROOT/fps-$mode.log" 2>&1 || {
     cat "$ROOT/fps-$mode.log"; exit 1;
   }
   grep -E '^FPS_(MOTOR|COMBAT)_PARITY_HASH=' "$ROOT/fps-$mode.log" > "$ROOT/fps-$mode.hash" || {
@@ -77,7 +77,7 @@ for mode in first repeat; do
   if [[ "$FULL" == 1 ]]; then
     echo "=== RTS and network tests: $mode ==="
     ctest --test-dir "$build" --no-tests=error \
-      -R "^(aiverse_(tests|net_tests)|ecs_native_(persistence|rts_integration)_test)$" \
+      -R "^(nemi_(tests|net_tests)|ecs_native_(persistence|rts_integration)_test)$" \
       --output-on-failure
   fi
 done

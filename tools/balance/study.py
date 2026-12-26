@@ -52,8 +52,8 @@ def summarize(rows, levels, experiment):
 
 def server_snapshot(request):
     """Read only the operator-selected local snapshot. Never echo file contents or names."""
-    location = os.environ.get("AIVERSE_DIFFICULTY_REPORT")
-    require(location, "Set AIVERSE_DIFFICULTY_REPORT on the Studio host")
+    location = os.environ.get("NEMI_DIFFICULTY_REPORT")
+    require(location, "Set NEMI_DIFFICULTY_REPORT on the Studio host")
     try:
         path = Path(location)
         if not path.is_absolute() or path.is_symlink() or not path.is_file():

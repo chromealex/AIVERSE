@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 struct Position { int64_t x = 0; };
@@ -82,45 +82,45 @@ int main() {
     auto deps = SystemAccess::named("a").read<Position>().write<Health, Velocity>().writeResource<Tally>();
     auto same = SystemAccess::named("b").write<Velocity, Health>().read<Health, Position>()
                     .readResource<Tally>().writeResource<Tally>();
-    AIVERSE_TEST_CHECK(deps.sameDependencies(same));
-    AIVERSE_TEST_CHECK(!deps.sameDependencies(SystemAccess(same).write<Position>()));
-    AIVERSE_TEST_CHECK(!deps.sameDependencies(SystemAccess(same).readResource<Velocity>()));
-    AIVERSE_TEST_CHECK(!deps.sameDependencies(SystemAccess(same).writeResource<Position>()));
-    AIVERSE_TEST_CHECK(!deps.sameDependencies(SystemAccess(same).stage("later")));
-    AIVERSE_TEST_CHECK(!deps.sameDependencies(SystemAccess(same).changesStructure()));
-    AIVERSE_TEST_CHECK(!deps.sameDependencies(SystemAccess(same).hasOrderedEffects()));
+    NEMI_TEST_CHECK(deps.sameDependencies(same));
+    NEMI_TEST_CHECK(!deps.sameDependencies(SystemAccess(same).write<Position>()));
+    NEMI_TEST_CHECK(!deps.sameDependencies(SystemAccess(same).readResource<Velocity>()));
+    NEMI_TEST_CHECK(!deps.sameDependencies(SystemAccess(same).writeResource<Position>()));
+    NEMI_TEST_CHECK(!deps.sameDependencies(SystemAccess(same).stage("later")));
+    NEMI_TEST_CHECK(!deps.sameDependencies(SystemAccess(same).changesStructure()));
+    NEMI_TEST_CHECK(!deps.sameDependencies(SystemAccess(same).hasOrderedEffects()));
     same.writes.clear();
-    AIVERSE_TEST_CHECK(!deps.sameDependencies(same));
+    NEMI_TEST_CHECK(!deps.sameDependencies(same));
 
     // Declarations are kept and readable.
     Simulation* sim = nullptr;
     run(0, true, &sim);
-    AIVERSE_TEST_CHECK(sim->systemCount() == 3 && sim->declaredSystemCount() == 3);
-    AIVERSE_TEST_CHECK(sim->systemDeclared(0) && sim->systemAccess(0).stageName == "movement");
-    AIVERSE_TEST_CHECK(sim->systemAccess(0).mayWrite(accessId<Position>()) && !sim->systemAccess(0).mayWrite(accessId<Velocity>()));
-    AIVERSE_TEST_CHECK(sim->accessViolations().empty());
+    NEMI_TEST_CHECK(sim->systemCount() == 3 && sim->declaredSystemCount() == 3);
+    NEMI_TEST_CHECK(sim->systemDeclared(0) && sim->systemAccess(0).stageName == "movement");
+    NEMI_TEST_CHECK(sim->systemAccess(0).mayWrite(accessId<Position>()) && !sim->systemAccess(0).mayWrite(accessId<Velocity>()));
+    NEMI_TEST_CHECK(sim->accessViolations().empty());
 
     // Waves: move | heal + tally (heal reads Position which move writes; tally shares nothing with heal).
     const auto waves = sim->dependencyWaves();
-    AIVERSE_TEST_CHECK(waves.size() == 2 && waves[0].size() == 1 && waves[1].size() == 2);
+    NEMI_TEST_CHECK(waves.size() == 2 && waves[0].size() == 1 && waves[1].size() == 2);
 
     // The audit catches an undeclared write and names the system and type.
     run(1, true, &sim);
-    AIVERSE_TEST_CHECK(!sim->accessViolations().empty());
+    NEMI_TEST_CHECK(!sim->accessViolations().empty());
     const auto& v = sim->accessViolations().front();
-    AIVERSE_TEST_CHECK(v.system == "heal" && !v.resource && v.type == accessId<Health>());
-    AIVERSE_TEST_CHECK(v.typeName().find("Health") != std::string::npos);
+    NEMI_TEST_CHECK(v.system == "heal" && !v.resource && v.type == accessId<Health>());
+    NEMI_TEST_CHECK(v.typeName().find("Health") != std::string::npos);
 
     // An undeclared system is a barrier and is not audited (it is counted as debt by tools/ecs/check_ecs.py).
     run(2, true, &sim);
-    AIVERSE_TEST_CHECK(sim->systemCount() == 4 && sim->declaredSystemCount() == 3 && !sim->systemDeclared(2));
-    AIVERSE_TEST_CHECK(sim->accessViolations().empty());
+    NEMI_TEST_CHECK(sim->systemCount() == 4 && sim->declaredSystemCount() == 3 && !sim->systemDeclared(2));
+    NEMI_TEST_CHECK(sim->accessViolations().empty());
     const auto mixed = sim->dependencyWaves();
-    AIVERSE_TEST_CHECK(mixed.size() == 4);
+    NEMI_TEST_CHECK(mixed.size() == 4);
 
     // The audit never changes the simulation: same checksum with and without it, across modes 0 and 1.
-    AIVERSE_TEST_CHECK(run(0, true) == run(0, false));
-    AIVERSE_TEST_CHECK(run(1, true) == run(1, false));
+    NEMI_TEST_CHECK(run(0, true) == run(0, false));
+    NEMI_TEST_CHECK(run(1, true) == run(1, false));
 
     // Rollback with the audit on: replay from a snapshot reaches the same state.
     {
@@ -133,7 +133,7 @@ int main() {
         const uint64_t expected = s.checksum();
         s.loadState(snap);
         for (int i = 0; i < 8; ++i) s.step();
-        AIVERSE_TEST_CHECK(s.checksum() == expected && s.accessViolations().empty());
+        NEMI_TEST_CHECK(s.checksum() == expected && s.accessViolations().empty());
     }
     // Access discovery records what every system touched, declared or not (tools/ecs/declare_access.py), and never
     // changes the simulation.
@@ -143,25 +143,25 @@ int main() {
         s.setAccessDiscovery(true);
         s.setup(Json::object(), Json::object());
         for (int i = 0; i < 12; ++i) s.step();
-        AIVERSE_TEST_CHECK(s.checksum() == plain);
+        NEMI_TEST_CHECK(s.checksum() == plain);
         const auto& found = s.discoveredAccess();
-        AIVERSE_TEST_CHECK(found.size() == 4);
+        NEMI_TEST_CHECK(found.size() == 4);
         const auto& move = found.at("move");
-        AIVERSE_TEST_CHECK(move.declared && move.runs == 12 && !move.structural);
-        AIVERSE_TEST_CHECK(SystemAccess::contains(move.reads, accessId<Velocity>()) &&
+        NEMI_TEST_CHECK(move.declared && move.runs == 12 && !move.structural);
+        NEMI_TEST_CHECK(SystemAccess::contains(move.reads, accessId<Velocity>()) &&
                            SystemAccess::contains(move.writes, accessId<Position>()) && move.writes.size() == 1);
         const auto& heal = found.at("heal");
-        AIVERSE_TEST_CHECK(SystemAccess::contains(heal.writes, accessId<Health>()) &&
+        NEMI_TEST_CHECK(SystemAccess::contains(heal.writes, accessId<Health>()) &&
                            SystemAccess::contains(heal.reads, accessId<Position>()));
         const auto& legacy = found.at("legacy.tally");
-        AIVERSE_TEST_CHECK(!legacy.declared && legacy.writes.empty() &&
+        NEMI_TEST_CHECK(!legacy.declared && legacy.writes.empty() &&
                            SystemAccess::contains(legacy.resourceWrites, accessId<Tally>()));
         const auto& tally = found.at("tally");
-        AIVERSE_TEST_CHECK(SystemAccess::contains(tally.reads, accessId<Velocity>()));
+        NEMI_TEST_CHECK(SystemAccess::contains(tally.reads, accessId<Velocity>()));
         // Structure: a system that creates entities is reported as structural.
         s.addSystem("spawn", [](Simulation& sim) { sim.world().add<Health>(sim.world().create()); });
         s.step();
-        AIVERSE_TEST_CHECK(s.discoveredAccess().at("spawn").structural &&
+        NEMI_TEST_CHECK(s.discoveredAccess().at("spawn").structural &&
                            SystemAccess::contains(s.discoveredAccess().at("spawn").writes, accessId<Health>()));
     }
     std::cout << "PASS declared system access: declarations, waves, audit, checksum parity, rollback, discovery\n";

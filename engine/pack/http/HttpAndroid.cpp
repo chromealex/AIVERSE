@@ -9,7 +9,7 @@
 #include "HttpRequest.h"
 #include "ThreadDownload.h"
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 namespace {
 JavaVM* g_vm = nullptr;
@@ -80,9 +80,9 @@ std::unique_ptr<Download> fetchHttp(const std::string& url, const std::string& d
     return dl;
 }
 
-} // namespace aiverse::pack
+} // namespace nemi::pack
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 namespace {
 // Reads a java.io.InputStream (may be null) to the end.
@@ -184,4 +184,4 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
     return true;
 }
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

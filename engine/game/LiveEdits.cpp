@@ -8,7 +8,7 @@
 #include <charconv>
 #include <map>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 Vec3 vec(std::span<const int64_t> v) { return {fromQ16(v[0]), fromQ16(v[1]), fromQ16(v[2])}; }
 } // namespace
@@ -397,4 +397,4 @@ void GameCore::registerLiveRules(Simulation& sim) {
     sim.registerLiveData(std::move(owner));
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

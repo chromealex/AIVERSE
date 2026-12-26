@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct VividEnemyOutcomeSummary {
     bool anyFracture = false;
@@ -302,4 +302,4 @@ struct VividEnemyOutcomeHandler final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

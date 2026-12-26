@@ -5,7 +5,7 @@
 #include <functional>
 #include <optional>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct RockScatterSettings {
     uint64_t seed=1;
     int32_t spacingCm=800, radiusMinCm=35, radiusMaxCm=180;
@@ -71,4 +71,4 @@ inline std::vector<RockInstance> scatterRocks(RectCm bounds,const RockScatterSet
     }
     return out;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

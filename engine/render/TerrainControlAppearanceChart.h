@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 // XY contain the low 32 bits of the signed noise cell. ZW are unsigned
 // Q0.32 fractions. Doubling a packed axis transports its global cell
 // and origin phase to each finer octave without adding large floats.

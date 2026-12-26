@@ -15,9 +15,9 @@ PHYSIS native validation (run from any directory)
   bash tools/physis-validate-native.sh [--full|--integration|--standalone]
        [--jobs N] [--no-physics] [--build-dir DIR]
 
-  --full          Root AIVERSE CMake, build every headless PHYSIS target,
+  --full          Root Nemi CMake, build every headless PHYSIS target,
                   then run all ^physis_ CTests (default)
-  --integration   Root AIVERSE CMake, build only admin journal, remote edit,
+  --integration   Root Nemi CMake, build only admin journal, remote edit,
                   field runtime and three journal tests; run just those CTests
   --standalone    Only the 3 independent POSIX journal CTests
   --no-physics    Disable optional Box3D in full/integration mode
@@ -92,55 +92,55 @@ if [[ "$MODE" == standalone ]]; then
 else
     stage configure cmake -S "$ROOT" -B "$BUILD_DIR" \
         -DCMAKE_BUILD_TYPE=Debug \
-        -DAIVERSE_BUILD_TESTS=ON \
-        -DAIVERSE_ENABLE_PHYSICS="$ENABLE_PHYSICS" \
-        -DAIVERSE_BUILD_EDITOR=OFF \
-        -DAIVERSE_BUILD_TOOLS=OFF \
-        -DAIVERSE_BUILD_CLIENT=OFF \
-        -DAIVERSE_BUILD_HEADLESS=OFF \
-        -DAIVERSE_BUILD_SERVER=OFF \
-        -DAIVERSE_BUILD_PHYSICS_DEMO=OFF
+        -DNEMI_BUILD_TESTS=ON \
+        -DNEMI_ENABLE_PHYSICS="$ENABLE_PHYSICS" \
+        -DNEMI_BUILD_EDITOR=OFF \
+        -DNEMI_BUILD_TOOLS=OFF \
+        -DNEMI_BUILD_CLIENT=OFF \
+        -DNEMI_BUILD_HEADLESS=OFF \
+        -DNEMI_BUILD_SERVER=OFF \
+        -DNEMI_BUILD_PHYSICS_DEMO=OFF
     TARGETS=(
-        aiverse_physis_field_runtime_test
-        aiverse_physis_remote_edit_test
-        aiverse_physis_admin_journal_test
-        aiverse_physis_journal_posix_io_test
-        aiverse_physis_journal_locked_io_test
-        aiverse_physis_journal_crash_recovery_test
+        nemi_physis_field_runtime_test
+        nemi_physis_remote_edit_test
+        nemi_physis_admin_journal_test
+        nemi_physis_journal_posix_io_test
+        nemi_physis_journal_locked_io_test
+        nemi_physis_journal_crash_recovery_test
     )
     if [[ "$MODE" == full ]]; then
         TARGETS=(
-        aiverse_physis_core_test
-        aiverse_physis_nereid_contacts_test
-        aiverse_physis_nature_stress_test
-        aiverse_physis_fracture_outbox_test
-        aiverse_physis_nature_fall_host_test
-        aiverse_physis_sky_tests
-        aiverse_physis_climate_test
-        aiverse_physis_environment_test
-        aiverse_physis_disasters_test
-        aiverse_physis_integration_test
-        aiverse_physis_wind_test
-        aiverse_physis_gravity_test
-        aiverse_physis_storm_test
-        aiverse_physis_forces_test
-        aiverse_physis_presentation_test
-        aiverse_physis_diagnostics_test
-        aiverse_physis_spatial_index_test
-        aiverse_physis_editor_view_test
-        aiverse_physis_scene_geometry_test
-        aiverse_physis_project_config_test
-        aiverse_physis_field_assets_test
-        aiverse_physis_field_runtime_test
-        aiverse_physis_live_edit_test
-        aiverse_physis_remote_edit_test
-        aiverse_physis_admin_journal_test
-        aiverse_physis_journal_posix_io_test
-        aiverse_physis_journal_locked_io_test
-        aiverse_physis_journal_crash_recovery_test
+        nemi_physis_core_test
+        nemi_physis_nereid_contacts_test
+        nemi_physis_nature_stress_test
+        nemi_physis_fracture_outbox_test
+        nemi_physis_nature_fall_host_test
+        nemi_physis_sky_tests
+        nemi_physis_climate_test
+        nemi_physis_environment_test
+        nemi_physis_disasters_test
+        nemi_physis_integration_test
+        nemi_physis_wind_test
+        nemi_physis_gravity_test
+        nemi_physis_storm_test
+        nemi_physis_forces_test
+        nemi_physis_presentation_test
+        nemi_physis_diagnostics_test
+        nemi_physis_spatial_index_test
+        nemi_physis_editor_view_test
+        nemi_physis_scene_geometry_test
+        nemi_physis_project_config_test
+        nemi_physis_field_assets_test
+        nemi_physis_field_runtime_test
+        nemi_physis_live_edit_test
+        nemi_physis_remote_edit_test
+        nemi_physis_admin_journal_test
+        nemi_physis_journal_posix_io_test
+        nemi_physis_journal_locked_io_test
+        nemi_physis_journal_crash_recovery_test
         )
         if [[ "$ENABLE_PHYSICS" == ON ]]; then
-            TARGETS+=(aiverse_physis_box3d_test aiverse_physis_terraweave_fall_bridge_test)
+            TARGETS+=(nemi_physis_box3d_test nemi_physis_terraweave_fall_bridge_test)
         fi
     fi
     stage build cmake --build "$BUILD_DIR" --parallel "$JOBS" --target "${TARGETS[@]}"

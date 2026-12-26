@@ -3,8 +3,8 @@
 #include <string>
 
 int main() {
-    using namespace aiverse;
-    using namespace aiverse::meta;
+    using namespace nemi;
+    using namespace nemi::meta;
     auto config = ServiceConfig::parse(Json::parse(R"({"economy":{"assets":{"gold":{"cap":1000},"sword":{"cap":10}},"offers":{"sword":{"cost":{"gold":10},"reward":{"sword":1}}}},"extensions":{"initial":{"gold":20}}})"));
     auto modules = kits::selected_test_kit();
     Service service(modules, config);

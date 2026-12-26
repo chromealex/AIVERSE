@@ -3,7 +3,7 @@
 #include "engine/toolkit/voxelticks/VoxelTicks.h"
 #include "engine/sim/NativeState.h"
 #include <optional>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 inline constexpr std::int64_t kVoxelTicksRecord=121;
 inline bool storeVoxelTicks(game::NativeState& state,const std::string& key,const VoxelTickState& s){
     if(key.empty()||s.sequence>INT64_MAX||s.lastTick>INT64_MAX)return false;

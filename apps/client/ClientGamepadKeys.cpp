@@ -3,7 +3,7 @@
 #include "ClientGamepad.h"
 #include "engine/platform/KeyNames.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 using platform::Key;
 
@@ -11,4 +11,4 @@ const char* ClientGamepad::keyName(Key key) { return platform::keyName(key); }
 
 Key ClientGamepad::keyFromName(const std::string& n) { return platform::keyFromName(n); }
 
-} // namespace aiverse::client
+} // namespace nemi::client

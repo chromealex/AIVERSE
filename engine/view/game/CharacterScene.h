@@ -8,8 +8,8 @@
 #include <functional>
 #include <vector>
 
-namespace aiverse { class Simulation; }
-namespace aiverse::actor::view {
+namespace nemi { class Simulation; }
+namespace nemi::actor::view {
 using ToScene = std::function<render::float3(Vec3)>;   // match position to the drawn scene (a floating origin, or none)
 
 // A map collider with "yaw": the collision world holds its triangles, so it is drawn from the map as an oriented box.
@@ -17,8 +17,8 @@ struct RotatedBox { Vec3 center{}, half{}; Real yaw{}; };
 std::vector<RotatedBox> rotatedBoxes(const Json& map);
 
 constexpr render::float4 kColliderColor{0.4f, 0.46f, 0.5f, 1};
-void addBox(::aiverse::view::ScenePacketBatch&, const render::Mesh& cube, const world::Bounds&, render::float4 color, const ToScene&);
-void addBox(::aiverse::view::ScenePacketBatch&, const render::Mesh& cube, const RotatedBox&, render::float4 color, const ToScene&);
+void addBox(::nemi::view::ScenePacketBatch&, const render::Mesh& cube, const world::Bounds&, render::float4 color, const ToScene&);
+void addBox(::nemi::view::ScenePacketBatch&, const render::Mesh& cube, const RotatedBox&, render::float4 color, const ToScene&);
 
 // In a shared match the terrain covers the boxes that are only a floor for the characters: they are not drawn.
 bool underGround(const world::Bounds&, const std::function<float(float, float)>& groundAt);
@@ -33,7 +33,7 @@ struct Items {
     uint8_t localSlot = 0;          // whose car is gold in a race
     const Simulation* match = nullptr;   // when this process runs it: car bodies lean on their suspension
 };
-void addItems(::aiverse::view::ScenePacketBatch&, const render::Mesh& cube, const Items&, const ToScene&);
+void addItems(::nemi::view::ScenePacketBatch&, const render::Mesh& cube, const Items&, const ToScene&);
 
 // The characters' side of a shared match in a client that shows the grid. Characters whose unit type has a model
 // (types.*.view) are drawn by GameView as units; the others are boxes that point where they look.

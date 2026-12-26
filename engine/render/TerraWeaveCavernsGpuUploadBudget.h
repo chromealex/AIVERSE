@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveGpuUploadLimits {
     uint64_t maxSourceBytesPerFrame=32ull*1024*1024;
     uint32_t maxShardsPerFrame=1;
@@ -101,4 +101,4 @@ private:
     CaveGpuUploadLimits limits_;
     CaveGpuUploadStats stats_{};
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

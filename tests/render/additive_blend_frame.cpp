@@ -9,8 +9,8 @@
 #include <filesystem>
 #include <iostream>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace {
 float encode(float x) { return x<=.0031308f?12.92f*x:1.055f*std::pow(x,1.f/2.4f)-.055f; }
 float decode(float x) { return x<=.04045f?x/12.92f:std::pow((x+.055f)/1.055f,2.4f); }
@@ -35,8 +35,8 @@ const Case cases[]={
     {"particle-display-graph-texture-occluded",AlphaMode::Opaque,true,true,true,false,0,false,0,true}
 };
 }
-int aiverseMain(int,char**) {
-    const auto capture=std::getenv("AIVERSE_ADDITIVE_CAPTURE");
+int nemiMain(int,char**) {
+    const auto capture=std::getenv("NEMI_ADDITIVE_CAPTURE");
     Renderer3D renderer;
     Prisma post;
     CameraRenderTargetPool targets;

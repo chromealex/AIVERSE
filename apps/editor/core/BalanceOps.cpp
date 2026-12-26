@@ -15,10 +15,10 @@
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
-using namespace aiverse::game;
+using namespace nemi::game;
 
 Json num(double v, int dec = 2) { return Json::number(v, dec); }
 Json inum(int64_t v) { return Json::number(v); }
@@ -653,4 +653,4 @@ void registerBalanceOps(Workspace& ws) {
         [&ws](const Json& p) { return stats(ws, p); }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

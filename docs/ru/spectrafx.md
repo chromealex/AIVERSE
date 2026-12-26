@@ -16,7 +16,7 @@ user request; previous 2/2 CTest applies to older source only.**<!-- internal:en
 ## 2026-11-23 — SpectraFX Studio Stages 15–17 (features only; tests postponed)
 
 Added production-native preview-authoring controls to the independent
-FX viewport and existing `aiversemcp` `fx_graph_preview` tool:
+FX viewport and existing `nemimcp` `fx_graph_preview` tool:
 
 - **Stage 15**: `playback {speed:0.25|0.5|1|2|4,loop:boolean}`
   uses whole fixed 1/60s simulation ticks, bounded quarter-tick
@@ -57,7 +57,7 @@ Both map Scene and FX are framed on the **same render-owner thread**
 using separate swapchains and can be displayed simultaneously.
 `studio.viewportRect {id:"fx"}` places ONLY the FX surface. The
 browser never draws fake particles or receives GPU handles.
-`studio.spectraPreview` and `aiversemcp fx_graph_preview` remain
+`studio.spectraPreview` and `nemimcp fx_graph_preview` remain
 the shared playback/camera/parameter control surface, but target
 `fxPreview_` rather than the authored Scene. No native map brush,
 selection, asset drop, keyboard deletion or ECS mutation is permitted
@@ -85,7 +85,7 @@ not yet observed as PASS.** Required agent handoff:
 одновременном открытии Scene и Graph последний временно владеет
 общим viewport.
 
-В `aiversemcp` сохранены все инструменты графа `fx_graph_*`:
+В `nemimcp` сохранены все инструменты графа `fx_graph_*`:
 поиск/чтение, node_catalog/edit, validate/set/delete/bake,
 draft_list/get/set/publish. Новый инструмент **`fx_graph_preview`**
 использует тот же native-runtime:
@@ -123,7 +123,7 @@ GPU-viewport; фальшивых частиц нет. Изолированная
 
 # Nemi Engine SpectraFX
 
-**SpectraFX** — официальное название универсальной, не зависящей от жанра системы визуальных эффектов в Nemi Engine. Её устройство вдохновлено процессом авторинга и событийной моделью Unreal Niagara, но это **не** копия кода, форматов ассетов или редактора Unreal. `aiverse::spectra` — пространство имён публичного C++ API.
+**SpectraFX** — официальное название универсальной, не зависящей от жанра системы визуальных эффектов в Nemi Engine. Её устройство вдохновлено процессом авторинга и событийной моделью Unreal Niagara, но это **не** копия кода, форматов ассетов или редактора Unreal. `nemi::spectra` — пространство имён публичного C++ API.
 
 > **Текущий объём (2026-11-18):** фронтенд Graph v1, переиспользуемый CPU-бэкенд частиц, варианты графовых ассетов и горячая перезагрузка, а также необязательный адаптер ECS-представления только для чтения **закоммичены**. Базовый редактор графа v1 на холсте узлов и предпросмотр на CPU в памяти **закоммичены, но не проверены**; ограниченный прототип GPU-частиц на Metal **закоммичен, но не проверен**; полная интеграция GPU/CPU, поток данных в духе Niagara и автоматическая продакшн-интеграция в RTS/FPS **не завершены**. Тесты добавлены, но в среде разработки **ещё не запускались**. <!-- internal:start -->Точные SHA и статус проверки см. в `docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md`.<!-- internal:end -->
 
@@ -162,9 +162,9 @@ Future opt-in path: GPU simulation/backend + advanced Niagara dataflow nodes
 
 ## Публичные точки входа C++
 
-- `engine/fx/SpectraFX.h`: `aiverse::spectra::Runtime`, `Effect`, `Handle`, `GraphAssets`, `GraphLoadResult`, `compileGraph`.
-- `libraries/include/aiverselib/mechanics/SpectraFX.h`: `aiverse::spectra::SourceComponent`, `EventBinding`, `PresentationSystem`.
-- `AIVERSE::spectrafx`: цель линковки CMake, псевдоним существующей `aiverse_fx`; старая цель остаётся рабочей для других агентов и проектов.
+- `engine/fx/SpectraFX.h`: `nemi::spectra::Runtime`, `Effect`, `Handle`, `GraphAssets`, `GraphLoadResult`, `compileGraph`.
+- `libraries/include/nemilib/mechanics/SpectraFX.h`: `nemi::spectra::SourceComponent`, `EventBinding`, `PresentationSystem`.
+- `NEMI::spectrafx`: цель линковки CMake, псевдоним существующей `nemi_fx`; старая цель остаётся рабочей для других агентов и проектов.
 
 ### Создание графа
 
@@ -196,10 +196,10 @@ Future opt-in path: GPU simulation/backend + advanced Niagara dataflow nodes
 ```cpp
 #include "engine/fx/SpectraFX.h"
 
-aiverse::spectra::Runtime particles;
+nemi::spectra::Runtime particles;
 particles.init(device); // The native host owns gfx::Device.
 particles.setFileReader(readGameContent);
-aiverse::spectra::GraphAssets assets(particles, readGameContent);
+nemi::spectra::GraphAssets assets(particles, readGameContent);
 
 // Converts a versioned graph asset into a CPU particle effect.
 auto flame = assets.load("engine_fire");
@@ -208,7 +208,7 @@ if (flame.effect >= 0)
 
 // Overrides produce independent graph variants:
 auto cold = assets.load("engine_fire",
-    aiverse::Json::parse(R"({"color":[[0,"#aaddffff"],[1,"#0044ff00"]]})"));
+    nemi::Json::parse(R"({"color":[[0,"#aaddffff"],[1,"#0044ff00"]]})"));
 ```
 
 Цикл выполнения: вызывайте `setView(camera, viewProj, width, height)`, `update(dt)`, затем `render(fog)` после отрисовки сцены, пока её проход ещё открыт, как описано в `engine/fx/ParticleSystem.h`.
@@ -216,8 +216,8 @@ auto cold = assets.load("engine_fire",
 ### Необязательное нативное ECS-представление
 
 ```cpp
-#include <aiverselib/mechanics/SpectraFX.h>
-using namespace aiverse;
+#include <nemilib/mechanics/SpectraFX.h>
+using namespace nemi;
 
 auto entity = world.create();
 spectra::SourceComponent source;
@@ -241,7 +241,7 @@ presenter.consumeTickEvents(tick, sim.events(),
 
 ### Совместимость
 
-Новые брендированные типы `Spectra*` введены без изменения идентичности старых псевдонимов `Vfx*`. Существующие `fx/<effect>.json`, `fx/fx.json`, `aiverse_fx` и `compileVfxGraph` остаются доступными. Файлы рантайма движка на время миграции остаются в `engine/fx`. Не удаляйте псевдонимы совместимости и не меняйте постоянные двоичные идентификаторы сохранений, пока нативные проекты не перейдут на новый API и не пройдут регрессионные тесты.
+Новые брендированные типы `Spectra*` введены без изменения идентичности старых псевдонимов `Vfx*`. Существующие `fx/<effect>.json`, `fx/fx.json`, `nemi_fx` и `compileVfxGraph` остаются доступными. Файлы рантайма движка на время миграции остаются в `engine/fx`. Не удаляйте псевдонимы совместимости и не меняйте постоянные двоичные идентификаторы сохранений, пока нативные проекты не перейдут на новый API и не пройдут регрессионные тесты.
 
 ## Авторинг графовых ассетов через MCP (этап 7)
 
@@ -280,7 +280,7 @@ view_screenshot {"window":"scene"}
 не обновляет уже запечённый эффект, пока его не запечь заново. У графов пока
 нет отдельного холста узлов в редакторе; это следующий этап авторинга. Старые
 `fx/<name>.json`, `fx/fx.json` и привязки событий RTS не затронуты.
-Новый тест `vfx_graph_ops` требует сборки `aiverse_editor_core`;
+Новый тест `vfx_graph_ops` требует сборки `nemi_editor_core`;
 тест закоммичен, но в среде, работающей только через коннектор, **НЕ ЗАПУСКАЛСЯ**.
 
 ## Визуальный редактор графов SpectraFX (этап 8)
@@ -333,11 +333,11 @@ GPU compute, столкновений по глубине, связанного 
 ```cpp
 #include "engine/fx/SpectraFX.h"
 
-aiverse::Json node = aiverse::Json::parse(
+nemi::Json node = nemi::Json::parse(
     R"({"id":"emitter","type":"Spawn","properties":{"burst":8}})");
 std::string error;
-bool changed = aiverse::spectra::applyTypedField(
-    node, "burst", aiverse::Json::number(int64_t(24)), error);
+bool changed = nemi::spectra::applyTypedField(
+    node, "burst", nemi::Json::number(int64_t(24)), error);
 // Also available: fieldsForNode("Spawn"), fieldForNode(...),
 // validateTypedField(...), removeTypedField(...).
 ```
@@ -374,11 +374,11 @@ bool changed = aiverse::spectra::applyTypedField(
 
 ## Прототип GPU-частиц на Metal (этап 10 — исходники закоммичены, не проверено)
 
-Новый **необязательный** класс `aiverse::spectra::ComputeParticles` в
+Новый **необязательный** класс `nemi::spectra::ComputeParticles` в
 `engine/fx/SpectraGpuParticles.{h,cpp}` исполняет ограниченное подмножество
 частиц-билбордов на **compute-пути Metal RHI**. Он не подключён к
 существующим клиентам RTS/FPS и не заменяет старый
-`aiverse::fx::ParticleSystem`. Это подмножество намеренно содержит
+`nemi::fx::ParticleSystem`. Это подмножество намеренно содержит
 единственный аддитивный эмиттер с мягкой текстурой и настраиваемыми числом
 частиц во вспышке, временем жизни, начальной скоростью, размером, гравитацией,
 линейным сопротивлением и альфой по времени жизни.
@@ -389,12 +389,12 @@ bool changed = aiverse::spectra::applyTypedField(
 ```cpp
 #include "engine/fx/SpectraFX.h"
 
-aiverse::spectra::ComputeParticles particles;
-aiverse::spectra::ComputeEmitterDesc params;
+nemi::spectra::ComputeParticles particles;
+nemi::spectra::ComputeEmitterDesc params;
 params.capacity = 1024;
 params.burst = 16;
-params.backend = aiverse::spectra::ComputePreference::Automatic;
-params.quality = aiverse::fx::FxQuality::High;
+params.backend = nemi::spectra::ComputePreference::Automatic;
+params.quality = nemi::fx::FxQuality::High;
 
 // Initialization can occur outside a frame. Device may be nullptr for
 // pure CPU/headless tests; RequireGpu fails if compute is unavailable.
@@ -462,7 +462,7 @@ FPS/RTS и нет замеров производительности GPU. Ко�
 ## Автоматическая маршрутизация графа на бэкенд (этап 11 — исходники закоммичены, не проверено)
 
 `engine/fx/SpectraGraphRuntime.{h,cpp}` вводит новый **необязательный,
-не зависящий от жанра** `aiverse::spectra::GraphRuntime`. Он компилирует
+не зависящий от жанра** `nemi::spectra::GraphRuntime`. Он компилирует
 графовый ассет v1 или принимает заранее скомпилированный `fx::EffectDef` и
 решает, может ли тот без потери смысла исполняться на существующем
 compute-прототипе Metal. Каждый неподдерживаемый граф исполняется с **точно
@@ -472,13 +472,13 @@ compute-прототипе Metal. Каждый неподдерживаемый 
 ```cpp
 #include "engine/fx/SpectraFX.h"
 
-aiverse::spectra::GraphRuntime runner;
-aiverse::spectra::GraphRuntimeOptions options;
-options.preference = aiverse::spectra::ComputePreference::Automatic;
-options.quality = aiverse::fx::FxQuality::High;
+nemi::spectra::GraphRuntime runner;
+nemi::spectra::GraphRuntimeOptions options;
+options.preference = nemi::spectra::ComputePreference::Automatic;
+options.quality = nemi::fx::FxQuality::High;
 options.capacity = 1024;
 
-if (!runner.initGraph(device, graphJson, aiverse::Json::object(), options)) {
+if (!runner.initGraph(device, graphJson, nemi::Json::object(), options)) {
     // runner.reason() and runner.errors() describe the rejection
 }
 
@@ -653,11 +653,11 @@ CI- и аппаратные тесты. Пути RHI, отличные от Meta
 ```cpp
 #include "engine/fx/SpectraFX.h"
 
-aiverse::spectra::GraphRuntimeOptions opts;
-opts.preference = aiverse::spectra::ComputePreference::Automatic;
+nemi::spectra::GraphRuntimeOptions opts;
+opts.preference = nemi::spectra::ComputePreference::Automatic;
 opts.gpuIndirect = true; // experimental; default is false
 // For the standalone billboard emitter:
-// aiverse::spectra::ComputeEmitterDesc cfg;
+// nemi::spectra::ComputeEmitterDesc cfg;
 // cfg.gpuIndirect = true;
 ```
 
@@ -751,10 +751,10 @@ Metal, offscreen-изображении, таймингах или визуал�
 ```cpp
 #include "engine/fx/SpectraFX.h"
 
-aiverse::spectra::BatchWorld shared;
-shared.init(device, aiverse::fx::FxQuality::High);
+nemi::spectra::BatchWorld shared;
+shared.init(device, nemi::fx::FxQuality::High);
 
-aiverse::spectra::GraphRuntime smoke, fire;
+nemi::spectra::GraphRuntime smoke, fire;
 // smokeJson and fireJson may represent different effects/parameters.
 smoke.initGraph(shared, smokeJson);
 fire.initGraph(shared, fireJson);
@@ -829,7 +829,7 @@ GPU-частиц Metal для нескольких независимых эфф
 вызова. Также проверяются независимая очистка источников, регистрация
 графов, дедупликация и отсутствие случайных обновлений отдельных источников.
 CTest: `vfx_shared_batch_world`, цель
-`aiverse_vfx_shared_batch_tests`, метка `SpectraFX`.
+`nemi_vfx_shared_batch_tests`, метка `SpectraFX`.
 <!-- internal:start -->Профильный CI workflow собирает этот тест на Linux и macOS;
 фактические результаты CI/CTest в этой сессии остаются **непроверенными**.<!-- internal:end -->
 
@@ -844,7 +844,7 @@ CTest: `vfx_shared_batch_world`, цель
 детерминированных хэшей и состояния отката.
 
 Используйте канонический заголовок `engine/fx/SpectraFX.h` для чистого API
-представления или `<aiverselib/mechanics/SpectraFX.h>` в нативных
+представления или `<nemilib/mechanics/SpectraFX.h>` в нативных
 ECS-проектах, чтобы также получить доступ к `syncEcsCueSources` и
 `acceptSimCueTick`. ECS-адаптер **переиспользует**
 `SpectraSourceComponent` (без нового типа или ID ECS-компонента).
@@ -854,30 +854,30 @@ ECS-проектах, чтобы также получить доступ к `sy
 не могут переиспользовать старый хэндл эффекта.
 
 ```cpp
-#include <aiverselib/mechanics/SpectraFX.h>
+#include <nemilib/mechanics/SpectraFX.h>
 
 // BatchWorld and CueScheduler must outlive each other's handles in this
 // order: shared BatchWorld initialized first, CueScheduler destroyed first.
-aiverse::spectra::BatchWorld shared;
-shared.init(device, aiverse::fx::FxQuality::High);
-aiverse::spectra::CueBudgets limits;
+nemi::spectra::BatchWorld shared;
+shared.init(device, nemi::fx::FxQuality::High);
+nemi::spectra::CueBudgets limits;
 limits.maxQueued = 512;
 limits.maxPerTick = 64;
 limits.maxPerFrame = 128;
 limits.maxAttachments = 1024;
 limits.maxTrackedOneShots = 2048;
-aiverse::spectra::CueScheduler cues(shared, limits);
+nemi::spectra::CueScheduler cues(shared, limits);
 
 cues.registerEffect("impact", impactEffectDef); // or registerGraph(...)
 cues.registerEffect("engine_fire", loopingEffectDef);
 cues.bindCue(72, "impact"); // game-defined event type, not an FPS/RTS enum
 
 // On the presentation thread, after a committed gameplay tick:
-aiverse::spectra::acceptSimCueTick(cues, tick, simEvents);
+nemi::spectra::acceptSimCueTick(cues, tick, simEvents);
 
 // ONCE per presentation frame, with graphics Device in a valid frame:
 shared.setView(camera, viewProj, width, height);
-aiverse::spectra::syncEcsCueSources(world, cues, resolvePose);
+nemi::spectra::syncEcsCueSources(world, cues, resolvePose);
 cues.flush();          // deferred one-shots, bounded per frame
 shared.update(dt);     // exactly once for ALL sources
 // With the scene render pass open:
@@ -936,7 +936,7 @@ RTS/FPS, полное визуальное совпадение при отка�
 производительность на платформах остаются будущими задачами проверки и работы.
 
 Тесты: `tests/vfx_cue_scheduler_test.cpp`, цель
-`aiverse_vfx_cue_scheduler_tests`, CTest `vfx_cue_scheduler` с
+`nemi_vfx_cue_scheduler_tests`, CTest `vfx_cue_scheduler` с
 меткой `SpectraFX`. Сценарии охватывают два не связанных между собой
 ECS-жанра, безопасную по поколениям замену прикреплений, дедупликацию
 зафиксированных тиков, лимиты очереди, кадра и прикреплений, вытеснение
@@ -1294,7 +1294,7 @@ lerp, сравнения и тригонометрии. Глубина реку�
 #include "engine/fx/SpectraFX.h"
 
 // Same graph asset can be compiled by multiple independent runtimes:
-aiverse::spectra::GraphRuntime fireA, fireB;
+nemi::spectra::GraphRuntime fireA, fireB;
 fireA.initGraph(device, graphJson);
 fireB.initGraph(device, graphJson);
 
@@ -1423,13 +1423,13 @@ Update частиц. Это не динамическая генерация ш�
 ```cpp
 #include "engine/fx/SpectraFX.h"
 
-aiverse::spectra::GraphRuntimeOptions options;
-options.preference=aiverse::spectra::ComputePreference::Automatic;
+nemi::spectra::GraphRuntimeOptions options;
+options.preference=nemi::spectra::ComputePreference::Automatic;
 options.gpuProgram=true;  // EXPERIMENTAL; defaults to false
 options.gpuIndirect=false; // independent option from Stage 14
 
-aiverse::spectra::GraphRuntime emitter;
-if(!emitter.initGraph(device,graphJson,aiverse::Json::object(),options)) {
+nemi::spectra::GraphRuntime emitter;
+if(!emitter.initGraph(device,graphJson,nemi::Json::object(),options)) {
     // emitter.reason(), emitter.errors()
 }
 emitter.setNamedProgramParameter("lift",3.5f);
@@ -1577,8 +1577,8 @@ CMake, CTest, компиляция MSL, реальный рендеринг на
 Нативное включение (оба переключателя по умолчанию false):
 
 ```cpp
-aiverse::spectra::GraphRuntimeOptions options;
-options.preference = aiverse::spectra::ComputePreference::Automatic;
+nemi::spectra::GraphRuntimeOptions options;
+options.preference = nemi::spectra::ComputePreference::Automatic;
 options.gpuProgram = true; // if ParticleProgramModule is present
 options.gpuMaterial = true; // enables the restricted particle shaderGraph
 options.gpuIndirect = false; // optional, independent, experimental
@@ -1691,24 +1691,24 @@ options.gpuIndirect = false; // optional, independent, experimental
 материалы/типы примитивов независимо от жанра геймплея.
 
 Публичный API экспортируется из `engine/fx/SpectraFX.h` и
-линкуется с `AIVERSE::spectrafx`:
+линкуется с `NEMI::spectrafx`:
 
 ```cpp
 #include "engine/fx/SpectraFX.h"
 
-aiverse::spectra::GpuPoolWorld pool;
-aiverse::spectra::PoolWorldBudgets budgets;
+nemi::spectra::GpuPoolWorld pool;
+nemi::spectra::PoolWorldBudgets budgets;
 budgets.maxGpuGroups = 16;
 budgets.maxGroupCapacity = 1024;
 budgets.maxBurstsPerFrame = 256;
 pool.init(device, budgets);
 
-aiverse::spectra::GraphRuntimeOptions gpu;
+nemi::spectra::GraphRuntimeOptions gpu;
 gpu.gpuProgram = true;
 gpu.gpuMaterial = true;
 gpu.capacity = 1024;
-pool.defineGraph("ship_left", graphJson, aiverse::Json::object(), gpu);
-pool.defineGraph("ship_right", graphJson, aiverse::Json::object(), gpu);
+pool.defineGraph("ship_left", graphJson, nemi::Json::object(), gpu);
+pool.defineGraph("ship_right", graphJson, nemi::Json::object(), gpu);
 // Identical full graph + matching options => ONE GPU resource group.
 // Runtime instance values remain independent for each source name.
 pool.setNamedParameter("ship_left", "intensity", 0.3f);
@@ -1812,8 +1812,8 @@ Stage 28. Реализация — закоммиченный **исходный
 ## Чек-лист проверки
 
 ```bash
-cmake -S . -B build/vfx-test -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/vfx-test --target aiverse_vfx_graph_tests aiverse_vfx_ecs_tests aiverse_vfx_assets_tests aiverse_vfx_ops_tests aiverse_vfx_gpu_tests aiverse_vfx_graph_runtime_tests aiverse_vfx_shared_batch_tests aiverse_vfx_cue_scheduler_tests -j4
+cmake -S . -B build/vfx-test -DNEMI_BUILD_TESTS=ON
+cmake --build build/vfx-test --target nemi_vfx_graph_tests nemi_vfx_ecs_tests nemi_vfx_assets_tests nemi_vfx_ops_tests nemi_vfx_gpu_tests nemi_vfx_graph_runtime_tests nemi_vfx_shared_batch_tests nemi_vfx_cue_scheduler_tests -j4
 ctest --test-dir build/vfx-test --output-on-failure -L SpectraFX
 python3 tools/skills/catalog.py check
 ```
@@ -2046,16 +2046,16 @@ VM GPU/CPU и рендерера не было продемонстрирова�
 `BatchWorld` для неподдерживаемых эффектов.
 
 ```cpp
-#include <aiverselib/mechanics/SpectraFX.h>
-aiverse::spectra::GpuPoolWorld pool;
+#include <nemilib/mechanics/SpectraFX.h>
+nemi::spectra::GpuPoolWorld pool;
 pool.init(device);
-pool.defineGraph("impact", graphJson, aiverse::Json::object(), options);
+pool.defineGraph("impact", graphJson, nemi::Json::object(), options);
 
-aiverse::spectra::GpuCueBridge cues(pool);
+nemi::spectra::GpuCueBridge cues(pool);
 cues.bind(42, "impact");
 
 // Once AFTER a committed gameplay simulation tick:
-aiverse::spectra::acceptSimGpuCueTick(cues, tick, simEvents);
+nemi::spectra::acceptSimGpuCueTick(cues, tick, simEvents);
 
 // Per render frame, after Device::beginFrame and before its scene pass:
 pool.beginPresentationFrame(camera, viewProjection, width, height);
@@ -2091,7 +2091,7 @@ if (!cues.resetForRollback()) { /* handle cues.reason() */ }
 представления.
 
 Нативные проекты ECS используют
-`libraries/include/aiverselib/mechanics/SpectraGpuCueEcsAdapter.h`
+`libraries/include/nemilib/mechanics/SpectraGpuCueEcsAdapter.h`
 и `acceptSimGpuCueTick` для существующего типа `SimEvent`.
 Адаптер работает только на чтение и не делает никаких предположений о FPS/RTS/жанре.
 
@@ -2124,7 +2124,7 @@ CMake/CTest, выполнение на Metal Apple Silicon, соответств
 замыканий, включая отклонённые частичные постановки в очередь.
 
 ```cpp
-using namespace aiverse::spectra;
+using namespace nemi::spectra;
 auto limiter=std::make_shared<CheckpointReadbackBudget>(
     CheckpointReadbackLimits{});
 GraphRuntimeOptions options;
@@ -2180,7 +2180,7 @@ const PoolCheckpointStats info=pool.checkpointStats();
 **успешные отправки симуляции на GPU**, а не кадры реального времени или тики ECS.
 
 ```cpp
-using namespace aiverse::spectra;
+using namespace nemi::spectra;
 GraphRuntimeOptions o;
 o.checkpointEveryFrames=15;
 o.adaptiveCheckpoint.enabled=true;
@@ -2257,7 +2257,7 @@ API источников, относящийся только к предста�
 ограниченный планировщик непрерывного испускания и трансформ рендера, обновляемый хостом:
 
 ```cpp
-using namespace aiverse::spectra;
+using namespace nemi::spectra;
 PoolSourceId flame=pool.createSource("flame");
 pool.setSourceTransform(flame,{10,1,20},{0,1,0},{1,0.5f,0.2f,1});
 pool.configureContinuous(flame,PoolContinuousEmission{
@@ -2370,9 +2370,9 @@ Stage 35 теперь ставит записи уничтожения в оче
 
 ### Общий мост привязок для нативного ECS
 
-`<aiverselib/mechanics/SpectraFX.h>` теперь экспортирует заголовочный
+`<nemilib/mechanics/SpectraFX.h>` теперь экспортирует заголовочный
 `spectra::GpuEcsAttachmentPresenter`, реализованный в
-`libraries/include/aiverselib/mechanics/SpectraGpuAttachmentEcsAdapter.h`.
+`libraries/include/nemilib/mechanics/SpectraGpuAttachmentEcsAdapter.h`.
 Он читает **существующий**
 `lib::genre::SpectraSourceComponent` из `const World&` с помощью
 `eachExistingConst`. Каждый источник адресуется ключом `Entity::packed()`, поэтому
@@ -2381,7 +2381,7 @@ Stage 35 теперь ставит записи уничтожения в оче
 `SpectraPresentationSystem::ResolvePose`, что используется путём на CPU.
 
 ```cpp
-using namespace aiverse::spectra;
+using namespace nemi::spectra;
 GpuPoolWorld pool;
 pool.init(device);
 pool.defineEffect("engine_flame",compiledEffect,gpuOptions);
@@ -2646,7 +2646,7 @@ Device**. Он сохраняет имена эффектов, исходный 
 дескрипторов, буферов частиц, тайминга эмиттеров или GPU-контрольных точек.
 
 ```cpp
-using namespace aiverse::spectra;
+using namespace nemi::spectra;
 PoolRecoveryManifest snapshot=oldPool.exportRecoveryManifest();
 // Keep OLD graphics Device alive until oldPool.shutdown() finishes.
 oldPool.shutdown();
@@ -2666,9 +2666,9 @@ bool ok=recovered.importRecoveryManifest(&newHealthyDevice,snapshot);
 ### Интерполяция позы рендера для ECS-источников
 
 Публичный нативный заголовок
-`<aiverselib/mechanics/SpectraFX.h>` экспортирует
+`<nemilib/mechanics/SpectraFX.h>` экспортирует
 `GpuEcsPoseInterpolator` из
-`libraries/include/aiverselib/mechanics/SpectraEcsRenderPose.h`.
+`libraries/include/nemilib/mechanics/SpectraEcsRenderPose.h`.
 Нативный хост передаёт тот же обратный вызов `ResolvePose`, что используется
 `GpuEcsAttachmentPresenter`. Интерполятор хранит не более двух
 снимков поз на стороне рендерера, захватываемых один раз за **зафиксированный** тик ECS
@@ -2730,9 +2730,9 @@ Clang, компиляция шейдеров Objective-C++/MSL, CTest,
 ### Нативные уведомления о восстановлении GPU и явная замена Device
 
 Жанрово-нейтральный нативный заголовок презентации
-`<aiverselib/mechanics/SpectraFX.h>` теперь экспортирует
+`<nemilib/mechanics/SpectraFX.h>` теперь экспортирует
 `GpuPoolRecoveryHost` из
-`libraries/include/aiverselib/mechanics/SpectraGpuRecoveryHost.h`.
+`libraries/include/nemilib/mechanics/SpectraGpuRecoveryHost.h`.
 Этот объект хранит **только ссылки** на инициализированный
 `GpuPoolWorld`, принадлежащий презентации
 `GpuEcsAttachmentPresenter` и, при необходимости, интерполятор
@@ -3004,9 +3004,9 @@ V2 и код 2 для неверного вызова или ошибок вво
 
 ### Нативный захват в потоке-владельце и время жизни обратных вызовов
 
-Новая публичная интеграция `<aiverselib/mechanics/SpectraFX.h>`
+Новая публичная интеграция `<nemilib/mechanics/SpectraFX.h>`
 `spectra::GpuPoolCaptureHost` (реализована в
-`libraries/include/aiverselib/mechanics/SpectraGpuCaptureHost.h`)
+`libraries/include/nemilib/mechanics/SpectraGpuCaptureHost.h`)
 предоставляет ограниченный API запросов **по одному за раз**:
 
 ```cpp
@@ -3253,9 +3253,9 @@ GPU-кадра, и отказывается перезаписывать сущ�
 
 ### Нативный почтовый ящик захвата без владения
 
-Публичный `<aiverselib/mechanics/SpectraFX.h>` включает
+Публичный `<nemilib/mechanics/SpectraFX.h>` включает
 `GpuCaptureRequestMailbox` из
-`libraries/include/aiverselib/mechanics/SpectraGpuCaptureMailbox.h`.
+`libraries/include/nemilib/mechanics/SpectraGpuCaptureMailbox.h`.
 Почтовый ящик — это хранилище намерения/статуса для того же потока-владельца
 с состояниями
 `Idle / Requested / Claimed / InFlight / Ready / Failed /
@@ -3355,7 +3355,7 @@ Deferred, ResetSucceeded, ResetFailed и NeedsNewDevice.
   центральным каталогом и CRC32. Неверные/слишком большие запросы к
   сборщику должны оставлять существующие выходные данные без изменений.
 - `CMakeLists.txt` теперь регистрирует автономный тест как
-  `aiverse_vfx_spfx_diagnostics_test` с
+  `nemi_vfx_spfx_diagnostics_test` с
   CTest `vfx_spfx_diagnostics`, помеченным `SpectraFX`.
 - `.github/workflows/spectrafx-diagnostics.yml` — это
   автономный конвейер проверки C++20 для Linux/macOS,
@@ -3481,7 +3481,7 @@ Nemi Engine; сами шесть исходных файлов тестов/ко
 могут использовать 64³. Для объёмного предпросмотра включается bloom PRISMA.
 Атласы примера — CC0-листы PHYSIS из движка (`engine/fx/physis/smoke_8x8.png`,
 `flame_tall_16x4.png`). Те же листы в полном исходном разрешении — необязательный пакет каталога
-`fire-smoke-flipbooks` (`python3 tools/pkg/aiverse_pkg.py add fire-smoke-flipbooks --project <проект>`);
+`fire-smoke-flipbooks` (`python3 tools/pkg/nemi_pkg.py add fire-smoke-flipbooks --project <проект>`);
 проект, который его ставит, называет их по пути в проекте.
 
 Настоящий Metal-кадр предпросмотра снят в 1024×576 на светлом фоне. Внешний

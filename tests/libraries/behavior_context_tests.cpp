@@ -1,9 +1,9 @@
-#include <aiverselib/BehaviorSmartObjects.h>
+#include <nemilib/BehaviorSmartObjects.h>
 #include <array>
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::lib;
+using namespace nemi::lib;
 static void check(bool ok) {if (!ok) std::abort();}
 int main() {
     AiBlackboard board;

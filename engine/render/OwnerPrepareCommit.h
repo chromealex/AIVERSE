@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class OwnerPrepareCommit final {
 public:
@@ -77,4 +77,4 @@ private:
     size_t attempted_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

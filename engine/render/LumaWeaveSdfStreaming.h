@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveSdfRuntime.h"
 #include "LumaWeaveSdfJobs.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfStreaming {
  SparseSdfWorld cpu_;
  SdfJobs jobs_;

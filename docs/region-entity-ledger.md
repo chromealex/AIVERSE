@@ -9,7 +9,7 @@ The `engine/mechanics/world/RegionEntityLedger.h` API records **authoritative** 
 ```cpp
 #include "engine/mechanics/world/RegionEntityLedger.h"
 
-using namespace aiverse::world;
+using namespace nemi::world;
 
 // During GameModule::setup (opt-in only; changes the game's save schema to v10):
 registerRegionEntityLedger(sim);
@@ -147,7 +147,7 @@ component graphs and does not intercept ordinary ECS systems.
 ```cpp
 #include "engine/mechanics/world/RegionColdStore.h"
 
-using namespace aiverse::world;
+using namespace nemi::world;
 registerRegionEntityLedger(sim);
 registerRegionStableIdentity(sim);
 registerRegionColdState(sim); // includes a cross-schema save validator
@@ -319,8 +319,8 @@ until their owning gameplay systems explicitly skip `RegionDormant`
 and preserve their invariants. It also does not prove that a city remains
 safe when collision/navmesh chunks are unready.
 
-CTest target: `aiverse_region_gamecore_integration_test`, name
-`region_gamecore_integration_test`, links `aiverse_game`, uses the
+CTest target: `nemi_region_gamecore_integration_test`, name
+`region_gamecore_integration_test`, links `nemi_game`, uses the
 normal external test template package. It is source-registered, but
 actual macOS compilation and runtime checks have **not** been
 performed yet. The PR remains Draft and W1 remains partial.
@@ -334,7 +334,7 @@ It is a pure validation/transfer adapter, **not** another car physics
 or seating implementation.
 
 ```cpp
-using namespace aiverse::world;
+using namespace nemi::world;
 
 // The world-space ActorHost maps seat actor IDs to real CharacterIndex
 // entities. Other hosts provide their own stable actor-ID mapping.
@@ -367,7 +367,7 @@ or park `VehicleDrive` or `CharacterBody`.
 
 **Known gap:** world-space `ActorHost` characters store their position
 in `actor::CharacterBody`, and do not automatically have
-`aiverse::Transform`. The current W1 `RegionEcsBridge` requires a
+`nemi::Transform`. The current W1 `RegionEcsBridge` requires a
 `Transform` on every group member. Consequently, the new adapter
 can correctly discover a real occupied vehicle, but its region
 ownership transfer must fail until a supported, authoritative
@@ -770,7 +770,7 @@ const auto possible = race->possibleRespawnPositions(sim.world());
 
 The new pure-policy CTest `race_region_respawn_gate_test`
 (`tests/world/race_region_respawn_gate_test.cpp`, linking
-`aiverse_vehicles`) constructs real race state and checks current grid,
+`nemi_vehicles`) constructs real race state and checks current grid,
 next checkpoint, previous checkpoint, finished racer exclusion and
 no state mutation from asking for candidates.
 
@@ -1048,15 +1048,15 @@ auto& world=sim.world();
 const Entity spawned=world.create();
 world.add<MyGameActor>(spawned,MyGameActor{});
 actor::host(sim).reportRegionChange(
-    sim,spawned,aiverse::world::RegionDirtyKind::Spawn);
+    sim,spawned,nemi::world::RegionDirtyKind::Spawn);
 
 // For an already admitted canonical movement:
 actor::host(sim).reportRegionChange(
-    sim,spawned,aiverse::world::RegionDirtyKind::Move);
+    sim,spawned,nemi::world::RegionDirtyKind::Move);
 
 // Before the authoritative owner destroys the entity:
 actor::host(sim).reportRegionChange(
-    sim,spawned,aiverse::world::RegionDirtyKind::Retire);
+    sim,spawned,nemi::world::RegionDirtyKind::Retire);
 world.destroy(spawned);
 ```
 

@@ -4,7 +4,7 @@
 #include "MacroSurfaceRayGpu.h"
 #include "MacroReliefShaders.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr size_t maxSurfaceRaySourceVariants=16;
 inline constexpr size_t maxSurfaceRaySourceBytes=512u*1024u;
 
@@ -46,7 +46,7 @@ inline bool injectSurfaceRayModelShaders(std::string& fs,std::string& msl,
         const SurfaceRayShaderSource& source,bool buildMsl){
     constexpr std::string_view traceDefinition="SurfaceRayShaderResult srTrace(";
     if(fs.find(traceDefinition)!=std::string::npos||(buildMsl&&(msl.find(traceDefinition)!=std::string::npos||
-       msl.find("#define AIVERSE_ICB_PBR")!=std::string::npos)))return false;
+       msl.find("#define NEMI_ICB_PBR")!=std::string::npos)))return false;
     std::string g=fs,m;
     if(buildMsl)m=msl;
     if(!injectHeightReliefShaders(g,m,buildMsl))return false;
@@ -176,4 +176,4 @@ inline bool injectSurfaceRayModelShaders(std::string& fs,std::string& msl,
 inline bool injectSurfaceRayModelGlsl(std::string& fs,const SurfaceRayShaderSource& source){
     std::string unused;return injectSurfaceRayModelShaders(fs,unused,source,false);
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

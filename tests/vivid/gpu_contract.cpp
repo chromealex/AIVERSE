@@ -13,8 +13,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::vivid;
 namespace {
 void check(bool ok, const char* msg) { if (!ok) throw std::runtime_error(msg); }
 class RecordingDevice final : public gfx::Device {

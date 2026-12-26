@@ -1,11 +1,11 @@
 // Manual GPU profile. Link the Metal forest test dependencies plus
-// aiverse_photo_foliage and aiverse_modeling. No desktop capture.
+// nemi_photo_foliage and nemi_modeling. No desktop capture.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include "engine/render/Renderer3D.h"
 #include "tools/terrain/PhotoFoliage.h"
-#include "aiverselib/modeling/ImageMatch.h"
+#include "nemilib/modeling/ImageMatch.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -14,8 +14,8 @@
 #include <cstdio>
 #include <sys/resource.h>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 void require(bool ok, const char* message) {
@@ -145,7 +145,7 @@ int measure() {
 }
 }
 
-int aiverseMain(int,char**) {
+int nemiMain(int,char**) {
     @autoreleasepool {
         try { return measure(); }
         catch (const std::exception& e) {std::fprintf(stderr,"FAIL %s\n",e.what());return 1;}

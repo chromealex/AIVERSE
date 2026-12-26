@@ -1,14 +1,14 @@
 // SIMD before/after measurements (docs/simd.md). "before" is the scalar reference path that the code ran until
 // the SIMD pass; every vector result is checked against it before timing. Timings are diagnostic, median of runs.
 #include "engine/spatial/SpatialSimd.h"
-#include "libraries/include/aiverselib/algorithms/GridFields.h"
+#include "libraries/include/nemilib/algorithms/GridFields.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <functional>
 
-using namespace aiverse;
-using aiverse::simd::SimdBackend;
+using namespace nemi;
+using nemi::simd::SimdBackend;
 using Clock=std::chrono::steady_clock;
 static uint32_t rng=12345u;
 static uint32_t next(){rng^=rng<<13u;rng^=rng>>17u;rng^=rng<<5u;return rng;}
@@ -20,7 +20,7 @@ static double medianUs(int runs,const std::function<void()>& fn){
 static const SimdBackend kVector[]={SimdBackend::Sse2,SimdBackend::Avx2,SimdBackend::Neon,SimdBackend::Wasm128};
 static int bad=0;
 static void row(const char* kernel,const char* size,double before,SimdBackend be,double after){
-    std::printf("%s,%s,%.1f,%s,%.1f,%.2fx\n",kernel,size,before,aiverse::simd::simdBackendName(be),after,before/after);
+    std::printf("%s,%s,%.1f,%s,%.1f,%.2fx\n",kernel,size,before,nemi::simd::simdBackendName(be),after,before/after);
 }
 int main(){
     std::printf("kernel,size,scalar_us,backend,simd_us,speedup\n");
@@ -37,9 +37,9 @@ int main(){
             std::vector<uint32_t> want,got;
             const double before=medianUs(15,[&]{want.clear();for(uint32_t i=0;i<n;++i)if(spatial::spatialVisibleSimd(b[i],p))want.push_back(i);});
             for(auto be:kVector){
-                if(!aiverse::simd::simdBackendAvailable(be))continue;
+                if(!nemi::simd::simdBackendAvailable(be))continue;
                 const double after=medianUs(15,[&]{got.clear();spatial::spatialQueryCollect(b,p,got,be);});
-                if(got!=want){++bad;std::printf("MISMATCH spatial %d %s\n",mode,aiverse::simd::simdBackendName(be));}
+                if(got!=want){++bad;std::printf("MISMATCH spatial %d %s\n",mode,nemi::simd::simdBackendName(be));}
                 row(mode==0?"spatium_query_aabb":"spatium_query_frustum6","65536",before,be,after);
             }
         }
@@ -55,7 +55,7 @@ int main(){
             std::optional<std::vector<uint8_t>> wantD,gotD;
             const double beforeD=medianUs(7,[&]{wantD=lib::gridMorphology(w,h,mask,lib::GridMorphology::Dilate,4,mode,SimdBackend::Scalar);});
             for(auto be:kVector){
-                if(!aiverse::simd::simdBackendAvailable(be))continue;
+                if(!nemi::simd::simdBackendAvailable(be))continue;
                 const double after=medianUs(7,[&]{gotP=lib::gridPropagate(w,h,pass,src,500,16,mode,be);});
                 if(gotP!=wantP){++bad;std::printf("MISMATCH propagate\n");}
                 row(mode==lib::GridConnectivity::Four?"grid_propagate_4":"grid_propagate_8","512x512x16",before,be,after);

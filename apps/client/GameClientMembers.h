@@ -16,7 +16,7 @@
 #include "engine/world/TerraWeaveHorizonFrameTimingBridge.h"
 #include "engine/view/ModelPreview.h"
 #include "engine/view/game/GameView.h"
-#if !defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
 #include "engine/view/game/CharacterScene.h"
 #endif
 #include "engine/view/game/GamePortrait.h"

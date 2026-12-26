@@ -6,7 +6,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 // A small immutable unit-frame mesh, shared by every instance of a look.
 // GPU-TWIN: exempt — recipe baking at look load (at most 2401 mesh nodes).
 // Runtime submits the existing sprite vertex and caster streams.
@@ -96,4 +96,4 @@ inline SpriteDeformation makeSpriteDeformation(const Json& recipe){
     }
     return mesh;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

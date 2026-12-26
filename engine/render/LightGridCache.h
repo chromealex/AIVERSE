@@ -4,7 +4,7 @@
 #include <bit>
 #include <string>
 #include <string_view>
-namespace aiverse::render {
+namespace nemi::render {
 // Versioned little-endian snapshot. The owner must rebake when source assets change.
 inline std::string encodeLightGrid(const StaticLightGrid& g,uint64_t recipeKey) {
     if(g.texels.empty()||g.texels.size()>4194304)throw std::runtime_error("invalid light cache size");

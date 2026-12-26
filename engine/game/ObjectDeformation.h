@@ -7,7 +7,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 struct DeformationPoint {
     Real x{},y{},z{},radius=Real::fromRatio(45,100);
     Real dx{},dy=Real::fromInt(1),dz{},strength=Real::fromInt(1);
@@ -97,4 +97,4 @@ inline DeformationShape readDeformation(const Json& j,bool sprite){
     if(!s.valid(sprite))throw std::invalid_argument("Invalid deformation controls");
     return s;
 }
-} // namespace aiverse::game
+} // namespace nemi::game

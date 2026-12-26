@@ -26,7 +26,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "apps/renderbench/RecipeCheck.h: top-level key table, range rules for cameras, walk, pointLights, dynamicGI, volumetricLight; interiorVolumes, PRISMA postfx and physicalSky through their engine parsers; profile gates; did-you-mean for unknown keys. tools/renderbench/scene_check.cpp (aiverse_scene_check, --json, --profile, --reference). Bench prints the same issues at load.",
+      "note": "apps/renderbench/RecipeCheck.h: top-level key table, range rules for cameras, walk, pointLights, dynamicGI, volumetricLight; interiorVolumes, PRISMA postfx and physicalSky through their engine parsers; profile gates; did-you-mean for unknown keys. tools/renderbench/scene_check.cpp (nemi_scene_check, --json, --profile, --reference). Bench prints the same issues at load.",
       "evidence": [
         "docs/agent-handoffs/renderbench-scene-check-initial.md"
       ]
@@ -91,7 +91,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new dependencies; the tool links aiverse_postfx_data.",
+      "note": "No new dependencies; the tool links nemi_postfx_data.",
       "evidence": [
         "docs/agent-handoffs/renderbench-scene-check-initial.md"
       ]

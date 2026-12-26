@@ -11,8 +11,8 @@
 #include <map>
 #include <set>
 
-using namespace aiverse;
-using namespace aiverse::terraweave;
+using namespace nemi;
+using namespace nemi::terraweave;
 
 namespace {
 uint64_t fnv(const void* data,size_t n,uint64_t h) {

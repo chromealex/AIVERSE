@@ -1,4 +1,4 @@
-// AIVERSE MotionWeave — project-supplied prefab -> visual scene bootstrap.
+// Nemi MotionWeave — project-supplied prefab -> visual scene bootstrap.
 // Pure presentation adapter. The canonical SceneLoadCoordinator remains the
 // only authority for prefab spawning, structural commits, Replace and restore.
 #pragma once
@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 // Bind a project's prefab IDs to visual Model/Graph builders ONCE, before the
 // first SceneTicket. Explicitly declare nonvisual prefabs; an unknown prefab
@@ -240,4 +240,4 @@ private:
     bool sealed_=false;
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

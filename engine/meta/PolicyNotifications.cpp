@@ -1,6 +1,6 @@
 #include "LiveOpsInternal.h"
 #include "Modules.h"
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 Json notifications(Call &c) {
     const auto &a = c.args();
     auto action = c.req.action;
@@ -25,8 +25,8 @@ Json notifications(Call &c) {
     c.self.set(c.id, current);
     return current;
 }
-} // namespace aiverse::meta::live
-namespace aiverse::meta {
+} // namespace nemi::meta::live
+namespace nemi::meta {
 Json notificationView(const ServiceConfig &cfg, const Json &state, const std::string &player, Time now) {
     using namespace live;
     auto out = state["live"]["players"][player];
@@ -63,4 +63,4 @@ void modules::notifications(Modules &m) {
         out.set("liveops", notificationView(c, s, p, t));
     });
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

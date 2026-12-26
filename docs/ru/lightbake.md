@@ -56,13 +56,13 @@ Nemi Engine сам запекает глобальное освещение: о�
 ## Уровни качества
 
 `Renderer3D::setBakedQuality(Off | Low | High)`, по умолчанию Low на телефонах (`defaultBakedQualityFor`),
-`AIVERSE_BAKED=off|low|high` переопределяет. Low: карты освещения + маска теней, пробы от ближайшей пробы
+`NEMI_BAKED=off|low|high` переопределяет. Low: карты освещения + маска теней, пробы от ближайшей пробы
 (3 выборки текселей на вершину). High: трилинейные пробы (24 выборки на вершину). Off: только реальное время. Карты освещения
 стоят одну выборку RGBM (+ одну выборку маски в режиме shadowmask) на пиксель на любом уровне.
 
 ## Запекатель
 
-`engine/bake` (хост-библиотека `aiverse_bake`, используется и без редактора — см. `tests/bake`):
+`engine/bake` (хост-библиотека `nemi_bake`, используется и без редактора — см. `tests/bake`):
 
 - `SceneBuilder` загружает модели (геометрия на CPU), разворачивает их, преобразует материалы (базовый цвет × базовая текстура
   для альбедо, альфа-тест для маскированной листвы, эмиссия; неосвещаемые материалы светятся), добавляет меш рельефа
@@ -91,8 +91,8 @@ float16 сохраняют папку маленькой и удобной дл�
 ## Хуки для других рендереров
 
 - Модели: автоматически (`Renderer3D::drawModel`, варианты `ModelShaders.h` `LIGHTMAP` / `PROBES`).
-- Рельеф и другие собственные освещённые шейдеры: `AIVERSE_GLSL_BAKED_TERRAIN(block, lmTex, maskTex)` /
-  `AIVERSE_MSL_BAKED_TERRAIN` (`engine/render/BakedShaders.h`) и `Renderer3D::bindBakedTerrain(uniformSlot,
+- Рельеф и другие собственные освещённые шейдеры: `NEMI_GLSL_BAKED_TERRAIN(block, lmTex, maskTex)` /
+  `NEMI_MSL_BAKED_TERRAIN` (`engine/render/BakedShaders.h`) и `Renderer3D::bindBakedTerrain(uniformSlot,
   lightmapSlot, maskSlot)`; плоский рельеф (`RtsTerrainShaders.h`) использует U3 + tex19 / tex20. Рельеф
   запекателя покрывает [0, w] × [0, h] карты.
 
@@ -136,9 +136,9 @@ float16 сохраняют папку маленькой и удобной дл�
 
 ## Перенос освещения из Unity и Bakery
 
-1. Скопируйте `tools/importers/unity_project/editor/AiverseLightmapExport.cs` в `Assets/Editor` проекта Unity.
+1. Скопируйте `tools/importers/unity_project/editor/NemiLightmapExport.cs` в `Assets/Editor` проекта Unity.
    Запеките карты в Full HDR. Для Bakery выберите вывод в стандартные карты Unity.
-2. В меню **Tools → `AIVERSE` → Export HDR Lightmaps** выберите пустую папку.
+2. В меню **Tools → `Nemi` → Export HDR Lightmaps** выберите пустую папку.
 3. В `lightmap.json` для каждого элемента `unityRenderers` задайте путь `model`, индекс узла `node`
    и мировую матрицу `world` в координатах Nemi Engine (16 чисел по столбцам).
    Сохраните исходные UV2, `page` и `scaleOffset`. Импортёр сам переворачивает ось V.

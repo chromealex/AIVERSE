@@ -1,16 +1,16 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8"><title>Роща кристаллов</title>
-<meta name="claude:search" content="A 3D arcade game on the AIVERSE engine. The player runs a small robot through a forest glade, collects blue crystals against the clock, shoots glowing bolts at green slimes and jumps on crates and a moving platform.">
+<meta name="claude:search" content="A 3D arcade game on the Nemi engine. The player runs a small robot through a forest glade, collects blue crystals against the clock, shoots glowing bolts at green slimes and jumps on crates and a moving platform.">
 <meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
 <script>
 document.documentElement.lang = new URLSearchParams(location.search).get("lang") ?? document.documentElement.lang; // the page of the site has two languages
 const t = (ru, en) => document.documentElement.lang === "ru" ? ru : en;
 </script>
-<script src="aiverse.js"></script>
+<script src="nemi.js"></script>
 <script>
-// Сцену рисует и просчитывает движок AIVERSE. Здесь только правила игры.
+// Сцену рисует и просчитывает движок Nemi. Здесь только правила игры.
 const NEED = 14;
-AIVERSE.play({
+NEMI.play({
   title: t("Роща кристаллов", "Crystal grove"),
   help: t("Соберите 14 кристаллов за 100 секунд. Слизни отнимают жизни.\n\nWASD или стрелки: бег. Пробел: прыжок. Клик или F: выстрел. Тяните мышью, чтобы повернуть камеру.",
     "Collect 14 crystals in 100 seconds. Slimes take your lives.\n\nWASD or arrows: run. Space: jump. Click or F: shoot. Drag to turn the camera."),

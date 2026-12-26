@@ -1,9 +1,9 @@
-// Unit and regression suite for AIVERSE::lib_anatomy_damage.
-// Uses AIVERSE_TEST_CHECK (always active in Debug and Release).
+// Unit and regression suite for NEMI::lib_anatomy_damage.
+// Uses NEMI_TEST_CHECK (always active in Debug and Release).
 
 #include "tests/AlwaysCheck.h"
 #include "demos/anatomy-fps-spas/EmbeddedAnatomyPresets.h"
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -13,8 +13,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::lib::mechanics;
+using namespace nemi;
+using namespace nemi::lib::mechanics;
 
 namespace {
 
@@ -169,7 +169,7 @@ AnatomyProfileDef buildTestFleshProfile() {
         .addZone(legLeft)
         .addZone(legRight)
         .build();
-    AIVERSE_TEST_CHECK(built.has_value());
+    NEMI_TEST_CHECK(built.has_value());
     return *built;
 }
 
@@ -195,8 +195,8 @@ void testValidationAndCycles() {
     cyclic.zones[3] = z3;
 
     std::string err;
-    AIVERSE_TEST_CHECK(!AnatomyProfileValidator::validate(cyclic, &err));
-    AIVERSE_TEST_CHECK(err.find("cycle") != std::string::npos);
+    NEMI_TEST_CHECK(!AnatomyProfileValidator::validate(cyclic, &err));
+    NEMI_TEST_CHECK(err.find("cycle") != std::string::npos);
 
     // Duplicate disarmSlotIds rejected.
     AnatomyProfileDef dupDisarm;
@@ -204,20 +204,20 @@ void testValidationAndCycles() {
     dupDisarm.version = 1;
     dupDisarm.rules.disarmSlotIds = {2, 2};
     dupDisarm.zones[3] = z3;
-    AIVERSE_TEST_CHECK(!AnatomyProfileValidator::validate(dupDisarm, &err));
-    AIVERSE_TEST_CHECK(err.find("duplicate") != std::string::npos);
+    NEMI_TEST_CHECK(!AnatomyProfileValidator::validate(dupDisarm, &err));
+    NEMI_TEST_CHECK(err.find("duplicate") != std::string::npos);
 
     // Duplicate zone id added to builder rejected instead of silently overwriting.
     AnatomyProfileBuilder dupBuilder;
     dupBuilder.withId(4, 1).addZone(z3).addZone(z3);
-    AIVERSE_TEST_CHECK(!dupBuilder.build(&err).has_value());
-    AIVERSE_TEST_CHECK(err.find("duplicate") != std::string::npos);
+    NEMI_TEST_CHECK(!dupBuilder.build(&err).has_value());
+    NEMI_TEST_CHECK(err.find("duplicate") != std::string::npos);
 
     // Missing parent.
     AnatomyProfileDef broken = cyclic;
     broken.zones.erase(2);
-    AIVERSE_TEST_CHECK(!AnatomyProfileValidator::validate(broken, &err));
-    AIVERSE_TEST_CHECK(err.find("parentId") != std::string::npos);
+    NEMI_TEST_CHECK(!AnatomyProfileValidator::validate(broken, &err));
+    NEMI_TEST_CHECK(err.find("parentId") != std::string::npos);
 
     // Forward links through bit 63, non-unit ID stride, and a dense
     // range ending at INT64_MAX. No stale validation after in-place edits.
@@ -237,20 +237,20 @@ void testValidationAndCycles() {
         for (int32_t slot = 1; slot <= static_cast<int32_t>(kAnatomyMaxCapabilitySlots); ++slot) {
             chain.rules.disarmSlotIds.push_back(slot);
         }
-        AIVERSE_TEST_CHECK(AnatomyProfileValidator::validate(chain));
+        NEMI_TEST_CHECK(AnatomyProfileValidator::validate(chain));
         chain.rules.disarmSlotIds.back() = 1;
-        AIVERSE_TEST_CHECK(!AnatomyProfileValidator::validate(chain, &err));
-        AIVERSE_TEST_CHECK(err.find("duplicate") != std::string::npos);
+        NEMI_TEST_CHECK(!AnatomyProfileValidator::validate(chain, &err));
+        NEMI_TEST_CHECK(err.find("duplicate") != std::string::npos);
         chain.rules.disarmSlotIds.clear();
         chain.zones.at(first).parentId = 0;
         chain.zones.at(last).parentId = last - stride;
-        AIVERSE_TEST_CHECK(!AnatomyProfileValidator::validate(chain, &err));
-        AIVERSE_TEST_CHECK(err.find("cycle") != std::string::npos);
+        NEMI_TEST_CHECK(!AnatomyProfileValidator::validate(chain, &err));
+        NEMI_TEST_CHECK(err.find("cycle") != std::string::npos);
         chain.zones.at(last).parentId = stride == 1 ? first - 1 : first + 1;
-        AIVERSE_TEST_CHECK(!AnatomyProfileValidator::validate(chain, &err));
-        AIVERSE_TEST_CHECK(err.find("missing parentId") != std::string::npos);
+        NEMI_TEST_CHECK(!AnatomyProfileValidator::validate(chain, &err));
+        NEMI_TEST_CHECK(err.find("missing parentId") != std::string::npos);
         chain.zones.at(last).parentId = first;
-        AIVERSE_TEST_CHECK(AnatomyProfileValidator::validate(chain));
+        NEMI_TEST_CHECK(AnatomyProfileValidator::validate(chain));
     }
 
     // Empty layers rejected.
@@ -261,44 +261,44 @@ void testValidationAndCycles() {
     zEmpty.id = 1;
     zEmpty.parentId = 0;
     emptyLayer.zones[1] = zEmpty;
-    AIVERSE_TEST_CHECK(!AnatomyProfileValidator::validate(emptyLayer, &err));
+    NEMI_TEST_CHECK(!AnatomyProfileValidator::validate(emptyLayer, &err));
 }
 
 void testInvalidInputAndTicksPreserveState() {
     const auto profile = buildTestFleshProfile();
     auto stateOpt = makeAnatomyBodyState(profile, 123);
-    AIVERSE_TEST_CHECK(stateOpt.has_value());
+    NEMI_TEST_CHECK(stateOpt.has_value());
     auto state = *stateOpt;
 
     // Tick 5 succeeds.
     const AnatomyHitInput okHit{5, AnatomyDamageType::Slash, 50, {}, {1_fx, Fixed{}, Fixed{}}};
     const auto r1 = stepAnatomy(profile, state, 5, std::span<const AnatomyHitInput>(&okHit, 1));
-    AIVERSE_TEST_CHECK(r1.has_value());
+    NEMI_TEST_CHECK(r1.has_value());
     const AnatomyBodyState snapshot = state;
     const uint64_t hashBefore = anatomyHash(profile, state);
 
     // Repeated tick 5 rejected; state untouched.
     const auto rep = stepAnatomy(profile, state, 5, std::span<const AnatomyHitInput>(&okHit, 1));
-    AIVERSE_TEST_CHECK(!rep.has_value());
-    AIVERSE_TEST_CHECK(state == snapshot);
-    AIVERSE_TEST_CHECK(anatomyHash(profile, state) == hashBefore);
+    NEMI_TEST_CHECK(!rep.has_value());
+    NEMI_TEST_CHECK(state == snapshot);
+    NEMI_TEST_CHECK(anatomyHash(profile, state) == hashBefore);
 
     // Backward tick 4 rejected; state untouched.
     const auto back = stepAnatomy(profile, state, 4, std::span<const AnatomyHitInput>(&okHit, 1));
-    AIVERSE_TEST_CHECK(!back.has_value());
-    AIVERSE_TEST_CHECK(state == snapshot);
+    NEMI_TEST_CHECK(!back.has_value());
+    NEMI_TEST_CHECK(state == snapshot);
 
     // Unknown zone rejected; state untouched.
     const AnatomyHitInput badZone{999, AnatomyDamageType::Slash, 50};
     const auto bad1 = stepAnatomy(profile, state, 6, std::span<const AnatomyHitInput>(&badZone, 1));
-    AIVERSE_TEST_CHECK(!bad1.has_value());
-    AIVERSE_TEST_CHECK(state == snapshot);
+    NEMI_TEST_CHECK(!bad1.has_value());
+    NEMI_TEST_CHECK(state == snapshot);
 
     // Non-positive damage rejected; state untouched.
     const AnatomyHitInput zeroDmg{5, AnatomyDamageType::Slash, 0};
     const auto bad2 = stepAnatomy(profile, state, 6, std::span<const AnatomyHitInput>(&zeroDmg, 1));
-    AIVERSE_TEST_CHECK(!bad2.has_value());
-    AIVERSE_TEST_CHECK(state == snapshot);
+    NEMI_TEST_CHECK(!bad2.has_value());
+    NEMI_TEST_CHECK(state == snapshot);
 }
 
 void testLayeredFleshBluntFractureAndAcidDot() {
@@ -308,20 +308,20 @@ void testLayeredFleshBluntFractureAndAcidDot() {
     // Blunt hit passes through skin (80%) and flesh (75%) to shatter leg bone while skin remains intact!
     const AnatomyHitInput hammer{5, AnatomyDamageType::Blunt, 320, {}, {Fixed{}, Fixed{}, 1_fx}};
     const auto r1 = stepAnatomy(profile, state, 1, std::span<const AnatomyHitInput>(&hammer, 1));
-    AIVERSE_TEST_CHECK(r1.has_value());
-    AIVERSE_TEST_CHECK(state.zones.at(5).layerIntegrity[0] > 0); // Skin still intact!
-    AIVERSE_TEST_CHECK(state.zones.at(5).fractured);             // Bone broke inside!
-    AIVERSE_TEST_CHECK(r1->fractures.size() == 1 && r1->fractures[0].zoneId == 5);
-    AIVERSE_TEST_CHECK(r1->capabilities.slotsMilli.at(1) == 650); // 150 (fractured L) + 500 (intact R)
-    AIVERSE_TEST_CHECK(r1->capabilities.knockedDown);             // Dropped by 350 >= 300!
+    NEMI_TEST_CHECK(r1.has_value());
+    NEMI_TEST_CHECK(state.zones.at(5).layerIntegrity[0] > 0); // Skin still intact!
+    NEMI_TEST_CHECK(state.zones.at(5).fractured);             // Bone broke inside!
+    NEMI_TEST_CHECK(r1->fractures.size() == 1 && r1->fractures[0].zoneId == 5);
+    NEMI_TEST_CHECK(r1->capabilities.slotsMilli.at(1) == 650); // 150 (fractured L) + 500 (intact R)
+    NEMI_TEST_CHECK(r1->capabilities.knockedDown);             // Dropped by 350 >= 300!
 
     // External Acid DoT ticks strip armor -> skin -> flesh on torso sequentially.
     const AnatomyHitInput acidTick{1, AnatomyDamageType::Acid, 240, {}, {Fixed{}, Fixed{}, 1_fx}};
     const auto r2 = stepAnatomy(profile, state, 2, std::span<const AnatomyHitInput>(&acidTick, 1));
-    AIVERSE_TEST_CHECK(r2.has_value());
-    AIVERSE_TEST_CHECK(state.zones.at(1).layerIntegrity[0] == 0); // Armor melted off!
-    AIVERSE_TEST_CHECK(state.zones.at(1).exposedLayerIndex >= 1);
-    AIVERSE_TEST_CHECK(!r2->surfaceCues.empty());
+    NEMI_TEST_CHECK(r2.has_value());
+    NEMI_TEST_CHECK(state.zones.at(1).layerIntegrity[0] == 0); // Armor melted off!
+    NEMI_TEST_CHECK(state.zones.at(1).exposedLayerIndex >= 1);
+    NEMI_TEST_CHECK(!r2->surfaceCues.empty());
 }
 
 void testCutAngleBonusAndCascadingSever() {
@@ -336,8 +336,8 @@ void testCutAngleBonusAndCascadingSever() {
     };
     const auto rp = stepAnatomy(profile, stateParallel, 1,
                                 std::span<const AnatomyHitInput>(&parallelSlash, 1));
-    AIVERSE_TEST_CHECK(rp.has_value());
-    AIVERSE_TEST_CHECK(stateParallel.zones.at(3).isAlive()); // Glancing cut did NOT sever!
+    NEMI_TEST_CHECK(rp.has_value());
+    NEMI_TEST_CHECK(stateParallel.zones.at(3).isAlive()); // Glancing cut did NOT sever!
 
     // State B: perpendicular Slash across bone axis (1, 0, 0) -> triggers cross-cut sever bonus!
     auto statePerp = *makeAnatomyBodyState(profile, 7);
@@ -348,15 +348,15 @@ void testCutAngleBonusAndCascadingSever() {
     };
     const auto rc = stepAnatomy(profile, statePerp, 1,
                                 std::span<const AnatomyHitInput>(&perpSlash, 1));
-    AIVERSE_TEST_CHECK(rc.has_value());
-    AIVERSE_TEST_CHECK(!statePerp.zones.at(3).isAlive());
-    AIVERSE_TEST_CHECK(!statePerp.zones.at(4).isAlive()); // Child forearm detached in cascade!
-    AIVERSE_TEST_CHECK(rc->stumpCaps.size() == 1 && rc->stumpCaps[0].parentZoneId == 1);
-    AIVERSE_TEST_CHECK(rc->severedFragments.size() == 1);
-    AIVERSE_TEST_CHECK(rc->severedFragments[0].includedZones == std::vector<int64_t>({3, 4}));
-    AIVERSE_TEST_CHECK(rc->severedFragments[0].totalMassMilli == 4000); // 2400 + 1600
-    AIVERSE_TEST_CHECK(rc->capabilities.disarmedSlots == std::vector<int32_t>({2}));
-    AIVERSE_TEST_CHECK(rc->capabilities.slotsMilli.at(2) == 0);
+    NEMI_TEST_CHECK(rc.has_value());
+    NEMI_TEST_CHECK(!statePerp.zones.at(3).isAlive());
+    NEMI_TEST_CHECK(!statePerp.zones.at(4).isAlive()); // Child forearm detached in cascade!
+    NEMI_TEST_CHECK(rc->stumpCaps.size() == 1 && rc->stumpCaps[0].parentZoneId == 1);
+    NEMI_TEST_CHECK(rc->severedFragments.size() == 1);
+    NEMI_TEST_CHECK(rc->severedFragments[0].includedZones == std::vector<int64_t>({3, 4}));
+    NEMI_TEST_CHECK(rc->severedFragments[0].totalMassMilli == 4000); // 2400 + 1600
+    NEMI_TEST_CHECK(rc->capabilities.disarmedSlots == std::vector<int32_t>({2}));
+    NEMI_TEST_CHECK(rc->capabilities.slotsMilli.at(2) == 0);
 }
 
 void testGibbingFatalAndFragmentBudget() {
@@ -366,24 +366,24 @@ void testGibbingFatalAndFragmentBudget() {
     // Tick 1: sever left leg (fragment 1) -> triggers crawling!
     const AnatomyHitInput legBlast{5, AnatomyDamageType::Ballistic, 900, {}, {Fixed{}, Fixed{}, 1_fx}};
     const auto r1 = stepAnatomy(profile, state, 1, std::span<const AnatomyHitInput>(&legBlast, 1));
-    AIVERSE_TEST_CHECK(r1.has_value());
-    AIVERSE_TEST_CHECK(!state.zones.at(5).isAlive());
-    AIVERSE_TEST_CHECK(r1->capabilities.crawling);
-    AIVERSE_TEST_CHECK(state.activeFragments.size() == 1);
+    NEMI_TEST_CHECK(r1.has_value());
+    NEMI_TEST_CHECK(!state.zones.at(5).isAlive());
+    NEMI_TEST_CHECK(r1->capabilities.crawling);
+    NEMI_TEST_CHECK(state.activeFragments.size() == 1);
 
     // Tick 2: point-blank massive overkill to head -> ZoneGibbed (3 gibs) + vital fatal + retires fragment 1!
     const AnatomyHitInput headGib{2, AnatomyDamageType::Explosive, 2000, {}, {Fixed{}, Fixed{}, 1_fx}};
     const auto r2 = stepAnatomy(profile, state, 2, std::span<const AnatomyHitInput>(&headGib, 1));
-    AIVERSE_TEST_CHECK(r2.has_value());
-    AIVERSE_TEST_CHECK(state.zones.at(2).gibbed);
-    AIVERSE_TEST_CHECK(state.dead && r2->fatal);
-    AIVERSE_TEST_CHECK(r2->severedFragments.size() == 3);
+    NEMI_TEST_CHECK(r2.has_value());
+    NEMI_TEST_CHECK(state.zones.at(2).gibbed);
+    NEMI_TEST_CHECK(state.dead && r2->fatal);
+    NEMI_TEST_CHECK(r2->severedFragments.size() == 3);
     for (const auto& frag : r2->severedFragments) {
-        AIVERSE_TEST_CHECK(frag.isGib);
+        NEMI_TEST_CHECK(frag.isGib);
     }
-    AIVERSE_TEST_CHECK(state.activeFragments.size() == 3);
-    AIVERSE_TEST_CHECK(r2->retiredFragments.size() == 1);
-    AIVERSE_TEST_CHECK(r2->retiredFragments[0].fragmentId == 1);
+    NEMI_TEST_CHECK(state.activeFragments.size() == 3);
+    NEMI_TEST_CHECK(r2->retiredFragments.size() == 1);
+    NEMI_TEST_CHECK(r2->retiredFragments[0].fragmentId == 1);
 }
 
 void testRayPenetrationBlastAndDetachedSkip() {
@@ -397,34 +397,34 @@ void testRayPenetrationBlastAndDetachedSkip() {
         {Fixed{}, policyMilli(1180), Fixed::fromInt(2)},
         {Fixed{}, policyMilli(1180), Fixed::fromInt(-2)},
         AnatomyDamageType::Ballistic, 1000, 2, 400, 1000);
-    AIVERSE_TEST_CHECK(hits1.has_value());
-    AIVERSE_TEST_CHECK(hits1->size() == 2);
-    AIVERSE_TEST_CHECK((*hits1)[0].zoneId == 4); // Forearm first
-    AIVERSE_TEST_CHECK((*hits1)[1].zoneId == 1); // Torso second
-    AIVERSE_TEST_CHECK((*hits1)[0].amount == 1000);
-    AIVERSE_TEST_CHECK((*hits1)[1].amount == 600); // 40% attenuated
+    NEMI_TEST_CHECK(hits1.has_value());
+    NEMI_TEST_CHECK(hits1->size() == 2);
+    NEMI_TEST_CHECK((*hits1)[0].zoneId == 4); // Forearm first
+    NEMI_TEST_CHECK((*hits1)[1].zoneId == 1); // Torso second
+    NEMI_TEST_CHECK((*hits1)[0].amount == 1000);
+    NEMI_TEST_CHECK((*hits1)[1].amount == 600); // 40% attenuated
 
     // Sever forearm at tick 1; same ray at tick 2 must skip detached forearm and hit torso directly!
     const auto r1 = stepAnatomy(profile, state, 1, *hits1);
-    AIVERSE_TEST_CHECK(r1.has_value());
-    AIVERSE_TEST_CHECK(!state.zones.at(4).isAlive());
+    NEMI_TEST_CHECK(r1.has_value());
+    NEMI_TEST_CHECK(!state.zones.at(4).isAlive());
 
     const auto hits2 = AnatomyHitResolver::resolveRayHits(
         profile, state, pose,
         {Fixed{}, policyMilli(1180), Fixed::fromInt(2)},
         {Fixed{}, policyMilli(1180), Fixed::fromInt(-2)},
         AnatomyDamageType::Ballistic, 1000, 2, 400, 1000);
-    AIVERSE_TEST_CHECK(hits2.has_value());
-    AIVERSE_TEST_CHECK(hits2->size() == 1);
-    AIVERSE_TEST_CHECK((*hits2)[0].zoneId == 1);
+    NEMI_TEST_CHECK(hits2.has_value());
+    NEMI_TEST_CHECK(hits2->size() == 1);
+    NEMI_TEST_CHECK((*hits2)[0].zoneId == 1);
 
     // Blast near both thighs hits both legs deterministically.
     const auto blast = AnatomyHitResolver::resolveBlastHits(
         profile, state, pose,
         {Fixed{}, policyMilli(700), policyMilli(150)},
         policyMilli(500), AnatomyDamageType::Explosive, 500, 1200);
-    AIVERSE_TEST_CHECK(blast.has_value());
-    AIVERSE_TEST_CHECK(blast->size() >= 2);
+    NEMI_TEST_CHECK(blast.has_value());
+    NEMI_TEST_CHECK(blast->size() >= 2);
 }
 
 void testRepairHealingAndReattach() {
@@ -437,8 +437,8 @@ void testRepairHealingAndReattach() {
         {1, AnatomyDamageType::Ballistic, 200, {}, {Fixed{}, Fixed{}, 1_fx}}
     };
     const auto r1 = stepAnatomy(profile, state, 1, hits);
-    AIVERSE_TEST_CHECK(r1.has_value() && state.zones.at(5).fractured);
-    AIVERSE_TEST_CHECK(state.zones.at(1).layerIntegrity[0] < 300);
+    NEMI_TEST_CHECK(r1.has_value() && state.zones.at(5).fractured);
+    NEMI_TEST_CHECK(state.zones.at(1).layerIntegrity[0] < 300);
 
     // Heal leg bone and repair torso armor.
     const AnatomyRepairCommand repairs[2] = {
@@ -446,23 +446,23 @@ void testRepairHealingAndReattach() {
         {AnatomyRepairKind::RepairArmor, 1, 0, 250}
     };
     const auto r2 = stepAnatomy(profile, state, 2, {}, repairs);
-    AIVERSE_TEST_CHECK(r2.has_value());
-    AIVERSE_TEST_CHECK(r2->repairedZones.size() == 2);
-    AIVERSE_TEST_CHECK(!state.zones.at(5).fractured);
-    AIVERSE_TEST_CHECK(state.zones.at(1).layerIntegrity[0] == 300);
-    AIVERSE_TEST_CHECK(r2->capabilities.slotsMilli.at(1) == 1000);
+    NEMI_TEST_CHECK(r2.has_value());
+    NEMI_TEST_CHECK(r2->repairedZones.size() == 2);
+    NEMI_TEST_CHECK(!state.zones.at(5).fractured);
+    NEMI_TEST_CHECK(state.zones.at(1).layerIntegrity[0] == 300);
+    NEMI_TEST_CHECK(r2->capabilities.slotsMilli.at(1) == 1000);
 
     // Sever non-regrowable leg -> ReattachZone must be rejected!
     const AnatomyHitInput severHit{5, AnatomyDamageType::Ballistic, 950};
     const auto r3 = stepAnatomy(profile, state, 3, std::span<const AnatomyHitInput>(&severHit, 1));
-    AIVERSE_TEST_CHECK(r3.has_value() && !state.zones.at(5).isAlive());
+    NEMI_TEST_CHECK(r3.has_value() && !state.zones.at(5).isAlive());
 
     const AnatomyRepairCommand badReattach{AnatomyRepairKind::ReattachZone, 5, -1, 0};
     const auto r4 = stepAnatomy(profile, state, 4, {},
                                 std::span<const AnatomyRepairCommand>(&badReattach, 1));
-    AIVERSE_TEST_CHECK(r4.has_value());
-    AIVERSE_TEST_CHECK(r4->rejectedRepairs == std::vector<int64_t>({5}));
-    AIVERSE_TEST_CHECK(!state.zones.at(5).isAlive());
+    NEMI_TEST_CHECK(r4.has_value());
+    NEMI_TEST_CHECK(r4->rejectedRepairs == std::vector<int64_t>({5}));
+    NEMI_TEST_CHECK(!state.zones.at(5).isAlive());
 }
 
 void testWoundsDiseaseBridgeIntegration() {
@@ -478,16 +478,16 @@ void testWoundsDiseaseBridgeIntegration() {
     const AnatomyHitInput slash{3, AnatomyDamageType::Slash, 800, {}, {1_fx, Fixed{}, Fixed{}}};
     const auto anatRes = stepAnatomy(profile, anatomyState, 1,
                                      std::span<const AnatomyHitInput>(&slash, 1));
-    AIVERSE_TEST_CHECK(anatRes.has_value());
+    NEMI_TEST_CHECK(anatRes.has_value());
     const auto wounds = AnatomyWoundsBridge::buildRequests(profile, 42, *anatRes);
-    AIVERSE_TEST_CHECK(wounds.size() == 1);
-    AIVERSE_TEST_CHECK(wounds[0].type == 3 && wounds[0].part == 3 && wounds[0].severity == 1000);
+    NEMI_TEST_CHECK(wounds.size() == 1);
+    NEMI_TEST_CHECK(wounds[0].type == 3 && wounds[0].part == 3 && wounds[0].severity == 1000);
 
     const auto hRes = stepHealth(healthData, healthState, 1, wounds, {}, {});
-    AIVERSE_TEST_CHECK(hRes.has_value());
-    AIVERSE_TEST_CHECK(hRes->bodies.size() == 1);
-    AIVERSE_TEST_CHECK(hRes->bodies[0].bleeding);
-    AIVERSE_TEST_CHECK(hRes->bodies[0].bloodMilli < 1000000);
+    NEMI_TEST_CHECK(hRes.has_value());
+    NEMI_TEST_CHECK(hRes->bodies.size() == 1);
+    NEMI_TEST_CHECK(hRes->bodies[0].bleeding);
+    NEMI_TEST_CHECK(hRes->bodies[0].bloodMilli < 1000000);
 }
 
 void testPersistenceCorruptionAndGoldenHash() {
@@ -496,61 +496,61 @@ void testPersistenceCorruptionAndGoldenHash() {
 
     const AnatomyHitInput h1{5, AnatomyDamageType::Blunt, 320, {}, {Fixed{}, Fixed{}, 1_fx}};
     const AnatomyHitInput h2{3, AnatomyDamageType::Slash, 420, {}, {1_fx, Fixed{}, Fixed{}}};
-    AIVERSE_TEST_CHECK(stepAnatomy(profile, state, 1, std::span<const AnatomyHitInput>(&h1, 1)).has_value());
-    AIVERSE_TEST_CHECK(stepAnatomy(profile, state, 2, std::span<const AnatomyHitInput>(&h2, 1)).has_value());
+    NEMI_TEST_CHECK(stepAnatomy(profile, state, 1, std::span<const AnatomyHitInput>(&h1, 1)).has_value());
+    NEMI_TEST_CHECK(stepAnatomy(profile, state, 2, std::span<const AnatomyHitInput>(&h2, 1)).has_value());
 
     const std::string saved = saveAnatomy(profile, state);
-    AIVERSE_TEST_CHECK(!saved.empty());
+    NEMI_TEST_CHECK(!saved.empty());
     const uint64_t expectedHash = anatomyHash(profile, state);
-    AIVERSE_TEST_CHECK(expectedHash != 0);
+    NEMI_TEST_CHECK(expectedHash != 0);
 
     // Repeat identical run from scratch to confirm bit-identical determinism.
     auto replay = *makeAnatomyBodyState(profile, 2026);
-    AIVERSE_TEST_CHECK(stepAnatomy(profile, replay, 1, std::span<const AnatomyHitInput>(&h1, 1)).has_value());
-    AIVERSE_TEST_CHECK(stepAnatomy(profile, replay, 2, std::span<const AnatomyHitInput>(&h2, 1)).has_value());
-    AIVERSE_TEST_CHECK(anatomyHash(profile, replay) == expectedHash);
-    AIVERSE_TEST_CHECK(saveAnatomy(profile, replay) == saved);
+    NEMI_TEST_CHECK(stepAnatomy(profile, replay, 1, std::span<const AnatomyHitInput>(&h1, 1)).has_value());
+    NEMI_TEST_CHECK(stepAnatomy(profile, replay, 2, std::span<const AnatomyHitInput>(&h2, 1)).has_value());
+    NEMI_TEST_CHECK(anatomyHash(profile, replay) == expectedHash);
+    NEMI_TEST_CHECK(saveAnatomy(profile, replay) == saved);
 
     // Roundtrip load.
     AnatomyBodyState loaded;
-    AIVERSE_TEST_CHECK(loadAnatomy(profile, saved, loaded));
-    AIVERSE_TEST_CHECK(loaded == state);
-    AIVERSE_TEST_CHECK(anatomyHash(profile, loaded) == expectedHash);
+    NEMI_TEST_CHECK(loadAnatomy(profile, saved, loaded));
+    NEMI_TEST_CHECK(loaded == state);
+    NEMI_TEST_CHECK(anatomyHash(profile, loaded) == expectedHash);
 
     // NativeState store/restore roundtrip (both class methods and free-function wrappers).
     FakeNativeState nativeState;
-    AIVERSE_TEST_CHECK(AnatomySerializer::store(nativeState, "anat.hero", profile, state));
+    NEMI_TEST_CHECK(AnatomySerializer::store(nativeState, "anat.hero", profile, state));
     AnatomyBodyState fromNative;
-    AIVERSE_TEST_CHECK(AnatomySerializer::restore(nativeState, "anat.hero", profile, fromNative));
-    AIVERSE_TEST_CHECK(fromNative == state);
+    NEMI_TEST_CHECK(AnatomySerializer::restore(nativeState, "anat.hero", profile, fromNative));
+    NEMI_TEST_CHECK(fromNative == state);
 
-    AIVERSE_TEST_CHECK(storeAnatomy(nativeState, "anat.free", profile, state));
+    NEMI_TEST_CHECK(storeAnatomy(nativeState, "anat.free", profile, state));
     AnatomyBodyState fromFree;
-    AIVERSE_TEST_CHECK(restoreAnatomy(nativeState, "anat.free", profile, fromFree));
-    AIVERSE_TEST_CHECK(fromFree == state);
+    NEMI_TEST_CHECK(restoreAnatomy(nativeState, "anat.free", profile, fromFree));
+    NEMI_TEST_CHECK(fromFree == state);
 
     // Reject truncated, trailing, wrong kind, wrong version without touching destination.
     const AnatomyBodyState sentinel = loaded;
-    AIVERSE_TEST_CHECK(!loadAnatomy(profile, saved.substr(0, saved.size() - 1), loaded));
-    AIVERSE_TEST_CHECK(loaded == sentinel);
+    NEMI_TEST_CHECK(!loadAnatomy(profile, saved.substr(0, saved.size() - 1), loaded));
+    NEMI_TEST_CHECK(loaded == sentinel);
 
     std::string extended = saved + "X";
-    AIVERSE_TEST_CHECK(!loadAnatomy(profile, extended, loaded));
-    AIVERSE_TEST_CHECK(loaded == sentinel);
+    NEMI_TEST_CHECK(!loadAnatomy(profile, extended, loaded));
+    NEMI_TEST_CHECK(loaded == sentinel);
 
     std::string wrongKind = saved;
     wrongKind[4] = char(wrongKind[4] ^ 1); // Mutate kind low byte (bytes 4..5)
-    AIVERSE_TEST_CHECK(!loadAnatomy(profile, wrongKind, loaded));
-    AIVERSE_TEST_CHECK(loaded == sentinel);
+    NEMI_TEST_CHECK(!loadAnatomy(profile, wrongKind, loaded));
+    NEMI_TEST_CHECK(loaded == sentinel);
 
     std::string wrongVersion = saved;
     wrongVersion[0] = char(9); // Mutate version byte 0
-    AIVERSE_TEST_CHECK(!loadAnatomy(profile, wrongVersion, loaded));
-    AIVERSE_TEST_CHECK(loaded == sentinel);
+    NEMI_TEST_CHECK(!loadAnatomy(profile, wrongVersion, loaded));
+    NEMI_TEST_CHECK(loaded == sentinel);
 
-    // Pin deterministic golden hash (portable across compilers & AIVERSE_FORCE_PORTABLE_MUL).
+    // Pin deterministic golden hash (portable across compilers & NEMI_FORCE_PORTABLE_MUL).
     constexpr uint64_t kExpectedGoldenHash = 4687937066034402219ull;
-    AIVERSE_TEST_CHECK(expectedHash == kExpectedGoldenHash);
+    NEMI_TEST_CHECK(expectedHash == kExpectedGoldenHash);
     std::cout << "anatomy_tests golden_hash=" << expectedHash << "\n";
 }
 
@@ -560,27 +560,27 @@ void testJsonPresetsAndErrorDiagnostics(const std::string& presetsDir) {
     const auto flesh = AnatomyJsonReader::parseFile(presetsDir + "/humanoid_flesh.json");
     const auto mech = AnatomyJsonReader::parseFile(presetsDir + "/combat_mech.json");
 
-    AIVERSE_TEST_CHECK(sof.zones.size() == 14);
-    AIVERSE_TEST_CHECK(flesh.zones.size() == 14);
-    AIVERSE_TEST_CHECK(mech.zones.size() == 6);
+    NEMI_TEST_CHECK(sof.zones.size() == 14);
+    NEMI_TEST_CHECK(flesh.zones.size() == 14);
+    NEMI_TEST_CHECK(mech.zones.size() == 6);
 
     auto mechState = *makeAnatomyBodyState(mech, 88);
     const AnatomyHitInput blowArm{3, AnatomyDamageType::Explosive, 1600, {}, {-1_fx, Fixed{}, Fixed{}}};
     const auto m1 = stepAnatomy(mech, mechState, 1, std::span<const AnatomyHitInput>(&blowArm, 1));
-    AIVERSE_TEST_CHECK(m1.has_value() && !mechState.zones.at(3).isAlive());
+    NEMI_TEST_CHECK(m1.has_value() && !mechState.zones.at(3).isAlive());
     const AnatomyRepairCommand reattach{AnatomyRepairKind::ReattachZone, 3, -1, 0};
     const auto m2 = stepAnatomy(mech, mechState, 2, {},
                                 std::span<const AnatomyRepairCommand>(&reattach, 1));
-    AIVERSE_TEST_CHECK(m2.has_value() && mechState.zones.at(3).isAlive());
+    NEMI_TEST_CHECK(m2.has_value() && mechState.zones.at(3).isAlive());
 
     // Step humanoid_sof.json directly and verify losing hand_l disarms grip_left.
     auto sofState = *makeAnatomyBodyState(sof, 55);
     const AnatomyHitInput blowHand{7, AnatomyDamageType::Ballistic, 300, {}, {Fixed{}, Fixed{}, 1_fx}};
     const auto sofRes = stepAnatomy(sof, sofState, 1, std::span<const AnatomyHitInput>(&blowHand, 1));
-    AIVERSE_TEST_CHECK(sofRes.has_value());
-    AIVERSE_TEST_CHECK(!sofState.zones.at(7).isAlive());
-    AIVERSE_TEST_CHECK(sofRes->capabilities.slotsMilli.at(2) <= sof.rules.disarmThresholdMilli);
-    AIVERSE_TEST_CHECK(std::find(sofRes->capabilities.disarmedSlots.begin(),
+    NEMI_TEST_CHECK(sofRes.has_value());
+    NEMI_TEST_CHECK(!sofState.zones.at(7).isAlive());
+    NEMI_TEST_CHECK(sofRes->capabilities.slotsMilli.at(2) <= sof.rules.disarmThresholdMilli);
+    NEMI_TEST_CHECK(std::find(sofRes->capabilities.disarmedSlots.begin(),
                                  sofRes->capabilities.disarmedSlots.end(), 2) !=
                        sofRes->capabilities.disarmedSlots.end());
 
@@ -588,10 +588,10 @@ void testJsonPresetsAndErrorDiagnostics(const std::string& presetsDir) {
     auto fleshState = *makeAnatomyBodyState(flesh, 56);
     const AnatomyHitInput blowFleshHand{7, AnatomyDamageType::Ballistic, 420, {}, {Fixed{}, Fixed{}, 1_fx}};
     const auto fleshRes = stepAnatomy(flesh, fleshState, 1, std::span<const AnatomyHitInput>(&blowFleshHand, 1));
-    AIVERSE_TEST_CHECK(fleshRes.has_value());
-    AIVERSE_TEST_CHECK(!fleshState.zones.at(7).isAlive());
-    AIVERSE_TEST_CHECK(fleshRes->capabilities.slotsMilli.at(2) <= flesh.rules.disarmThresholdMilli);
-    AIVERSE_TEST_CHECK(std::find(fleshRes->capabilities.disarmedSlots.begin(),
+    NEMI_TEST_CHECK(fleshRes.has_value());
+    NEMI_TEST_CHECK(!fleshState.zones.at(7).isAlive());
+    NEMI_TEST_CHECK(fleshRes->capabilities.slotsMilli.at(2) <= flesh.rules.disarmThresholdMilli);
+    NEMI_TEST_CHECK(std::find(fleshRes->capabilities.disarmedSlots.begin(),
                                  fleshRes->capabilities.disarmedSlots.end(), 2) !=
                        fleshRes->capabilities.disarmedSlots.end());
 
@@ -604,12 +604,12 @@ void testJsonPresetsAndErrorDiagnostics(const std::string& presetsDir) {
         const auto rc1 = stepAnatomy(*prof, torsoSt, 1, std::span<const AnatomyHitInput>(&gibChest, 1));
         const auto rc2 = stepAnatomy(*prof, torsoSt, 2, std::span<const AnatomyHitInput>(&gibBelly, 1));
         const auto rc3 = stepAnatomy(*prof, torsoSt, 3, std::span<const AnatomyHitInput>(&gibPelvis, 1));
-        AIVERSE_TEST_CHECK(rc1.has_value() && rc2.has_value() && rc3.has_value());
-        AIVERSE_TEST_CHECK(torsoSt.dead);
-        AIVERSE_TEST_CHECK(torsoSt.zones.at(3).gibbed && torsoSt.zones.at(2).gibbed && torsoSt.zones.at(1).gibbed);
+        NEMI_TEST_CHECK(rc1.has_value() && rc2.has_value() && rc3.has_value());
+        NEMI_TEST_CHECK(torsoSt.dead);
+        NEMI_TEST_CHECK(torsoSt.zones.at(3).gibbed && torsoSt.zones.at(2).gibbed && torsoSt.zones.at(1).gibbed);
         for (const auto& [zid, zs] : torsoSt.zones) {
             (void)zid;
-            AIVERSE_TEST_CHECK(!zs.isAlive());
+            NEMI_TEST_CHECK(!zs.isAlive());
         }
     }
 
@@ -621,9 +621,9 @@ void testJsonPresetsAndErrorDiagnostics(const std::string& presetsDir) {
         } catch (const JsonError& e) {
             threw = true;
             const std::string msg = e.what();
-            AIVERSE_TEST_CHECK(msg.find(expectedSubstr) != std::string::npos);
+            NEMI_TEST_CHECK(msg.find(expectedSubstr) != std::string::npos);
         }
-        AIVERSE_TEST_CHECK(threw);
+        NEMI_TEST_CHECK(threw);
     };
 
     // Unknown top-level key.
@@ -659,14 +659,14 @@ void testReviewRegressionsAndEdgeCases() {
         shieldCore.severable = true;
         shieldCore.layers = {AnatomyLayerFactory::makeArmor(1, 500)};
         const auto prof = AnatomyProfileBuilder().withId(701, 1).addZone(shieldCore).build();
-        AIVERSE_TEST_CHECK(prof.has_value());
+        NEMI_TEST_CHECK(prof.has_value());
         auto st = *makeAnatomyBodyState(*prof, 1);
         const AnatomyHitInput chip{1, AnatomyDamageType::Ballistic, 10, {}, {Fixed{}, Fixed{}, 1_fx}};
         const auto res = stepAnatomy(*prof, st, 1, std::span<const AnatomyHitInput>(&chip, 1));
-        AIVERSE_TEST_CHECK(res.has_value());
-        AIVERSE_TEST_CHECK(!res->fatal && !st.dead && st.zones.at(1).isAlive());
+        NEMI_TEST_CHECK(res.has_value());
+        NEMI_TEST_CHECK(!res->fatal && !st.dead && st.zones.at(1).isAlive());
         // makeArmor has Ballistic mult=1000, passThrough=200: 8 direct applied -> 492 remaining.
-        AIVERSE_TEST_CHECK(st.zones.at(1).layerIntegrity[0] == 492);
+        NEMI_TEST_CHECK(st.zones.at(1).layerIntegrity[0] == 492);
     }
 
     // 2. Immune layer blocks damage completely: zero stagger, no cross-cut sever through intact armor.
@@ -691,17 +691,17 @@ void testReviewRegressionsAndEdgeCases() {
             .withCapabilityRules(rules)
             .addZone(z)
             .build();
-        AIVERSE_TEST_CHECK(prof.has_value());
+        NEMI_TEST_CHECK(prof.has_value());
         auto st = *makeAnatomyBodyState(*prof, 2);
         // Pre-damage internal bone below sever threshold while armor stays intact.
         st.zones.at(1).layerIntegrity[1] = 40;
         const AnatomyHitInput immuneSlash{
             1, AnatomyDamageType::Slash, 600, {}, {1_fx, Fixed{}, Fixed{}}, {Fixed{}, 1_fx, Fixed{}}, 1000, 500};
         const auto res = stepAnatomy(*prof, st, 1, std::span<const AnatomyHitInput>(&immuneSlash, 1));
-        AIVERSE_TEST_CHECK(res.has_value());
-        AIVERSE_TEST_CHECK(st.zones.at(1).isAlive());
-        AIVERSE_TEST_CHECK(!res->capabilities.staggered);
-        AIVERSE_TEST_CHECK(res->totalBodyDamage == 0);
+        NEMI_TEST_CHECK(res.has_value());
+        NEMI_TEST_CHECK(st.zones.at(1).isAlive());
+        NEMI_TEST_CHECK(!res->capabilities.staggered);
+        NEMI_TEST_CHECK(res->totalBodyDamage == 0);
     }
 
     // 3. Non-Slash severIntegrityThresholdMilli & fractured +15% sever vulnerability + stagger check.
@@ -722,32 +722,32 @@ void testReviewRegressionsAndEdgeCases() {
             .withCapabilityRules(rules)
             .addZone(arm)
             .build();
-        AIVERSE_TEST_CHECK(prof.has_value());
+        NEMI_TEST_CHECK(prof.has_value());
         auto st = *makeAnatomyBodyState(*prof, 3);
 
         // Pierce hit below stagger threshold: no stagger, no fracture.
         const AnatomyHitInput pierce{1, AnatomyDamageType::Pierce, 200, {}, {Fixed{}, Fixed{}, 1_fx}};
         const auto r1 = stepAnatomy(*prof, st, 1, std::span<const AnatomyHitInput>(&pierce, 1));
-        AIVERSE_TEST_CHECK(r1.has_value() && !r1->capabilities.staggered && !st.zones.at(1).fractured);
+        NEMI_TEST_CHECK(r1.has_value() && !r1->capabilities.staggered && !st.zones.at(1).fractured);
 
         // Thermal hit >= stagger threshold fractures bone (remaining 300/1000 <= 40%).
         const AnatomyHitInput thermal{1, AnatomyDamageType::Thermal, 500, {}, {Fixed{}, Fixed{}, 1_fx}};
         const auto r2 = stepAnatomy(*prof, st, 2, std::span<const AnatomyHitInput>(&thermal, 1));
-        AIVERSE_TEST_CHECK(r2.has_value() && r2->capabilities.staggered && st.zones.at(1).fractured);
-        AIVERSE_TEST_CHECK(st.zones.at(1).isAlive());
+        NEMI_TEST_CHECK(r2.has_value() && r2->capabilities.staggered && st.zones.at(1).fractured);
+        NEMI_TEST_CHECK(st.zones.at(1).isAlive());
 
         // Ballistic hit leaves 220/1000 (<= 25% fractured sever threshold, > 10% base): must clean sever!
         const AnatomyHitInput ball{1, AnatomyDamageType::Ballistic, 80, {}, {Fixed{}, Fixed{}, 1_fx}};
         const auto r3 = stepAnatomy(*prof, st, 3, std::span<const AnatomyHitInput>(&ball, 1));
-        AIVERSE_TEST_CHECK(r3.has_value() && !st.zones.at(1).isAlive());
-        AIVERSE_TEST_CHECK(r3->severedFragments.size() == 1 && !r3->severedFragments[0].isGib);
+        NEMI_TEST_CHECK(r3.has_value() && !st.zones.at(1).isAlive());
+        NEMI_TEST_CHECK(r3->severedFragments.size() == 1 && !r3->severedFragments[0].isGib);
 
         // Verify gibable=false with massive overkill still performs clean sever, not gib.
         auto stOver = *makeAnatomyBodyState(*prof, 4);
         const AnatomyHitInput huge{1, AnatomyDamageType::Explosive, 5000, {}, {Fixed{}, Fixed{}, 1_fx}};
         const auto rOver = stepAnatomy(*prof, stOver, 1, std::span<const AnatomyHitInput>(&huge, 1));
-        AIVERSE_TEST_CHECK(rOver.has_value() && !stOver.zones.at(1).isAlive() && !stOver.zones.at(1).gibbed);
-        AIVERSE_TEST_CHECK(rOver->severedFragments.size() == 1 && !rOver->severedFragments[0].isGib);
+        NEMI_TEST_CHECK(rOver.has_value() && !stOver.zones.at(1).isAlive() && !stOver.zones.at(1).gibbed);
+        NEMI_TEST_CHECK(rOver->severedFragments.size() == 1 && !rOver->severedFragments[0].isGib);
     }
 
     // 4. Non-severable vital parent blocks detach (children remain attached) but triggers fatal,
@@ -785,37 +785,37 @@ void testReviewRegressionsAndEdgeCases() {
             .addZone(child)
             .addZone(grandChild)
             .build();
-        AIVERSE_TEST_CHECK(prof.has_value());
+        NEMI_TEST_CHECK(prof.has_value());
         auto st = *makeAnatomyBodyState(*prof, 5);
 
         // Gibbing parent zone 2 with alive child 3 must cascade clean sever to child 3!
         const AnatomyHitInput gibParent{2, AnatomyDamageType::Explosive, 1000, {}, {1_fx, Fixed{}, Fixed{}}};
         const auto rGib = stepAnatomy(*prof, st, 1, std::span<const AnatomyHitInput>(&gibParent, 1));
-        AIVERSE_TEST_CHECK(rGib.has_value());
-        AIVERSE_TEST_CHECK(st.zones.at(2).gibbed && st.zones.at(3).detached && !st.zones.at(3).gibbed);
+        NEMI_TEST_CHECK(rGib.has_value());
+        NEMI_TEST_CHECK(st.zones.at(2).gibbed && st.zones.at(3).detached && !st.zones.at(3).gibbed);
 
         // Orphan grandchild 3 cannot reattach while parent 2 is detached.
         const AnatomyRepairCommand orphanReattach{AnatomyRepairKind::ReattachZone, 3, -1, 0};
         const auto rOrphan = stepAnatomy(*prof, st, 2, {},
                                          std::span<const AnatomyRepairCommand>(&orphanReattach, 1));
-        AIVERSE_TEST_CHECK(rOrphan.has_value() && rOrphan->rejectedRepairs.size() == 1);
-        AIVERSE_TEST_CHECK(!st.zones.at(3).isAlive());
+        NEMI_TEST_CHECK(rOrphan.has_value() && rOrphan->rejectedRepairs.size() == 1);
+        NEMI_TEST_CHECK(!st.zones.at(3).isAlive());
 
         // Damage non-severable vital root 1 to 0 -> fatal, but stays alive/attached (children unaffected).
         const AnatomyHitInput hitRoot{1, AnatomyDamageType::Ballistic, 1200, {}, {Fixed{}, Fixed{}, 1_fx}};
         const auto rRoot = stepAnatomy(*prof, st, 3, std::span<const AnatomyHitInput>(&hitRoot, 1));
-        AIVERSE_TEST_CHECK(rRoot.has_value() && rRoot->fatal && st.dead);
-        AIVERSE_TEST_CHECK(st.zones.at(1).isAlive()); // non-severable root does not detach.
+        NEMI_TEST_CHECK(rRoot.has_value() && rRoot->fatal && st.dead);
+        NEMI_TEST_CHECK(st.zones.at(1).isAlive()); // non-severable root does not detach.
 
         // repairable=false armor rejected; HealLayer(layerIndex=-1) restores flesh but NOT armor.
         const AnatomyRepairCommand repArmor{AnatomyRepairKind::RepairArmor, 1, -1, 100};
         const AnatomyRepairCommand healFlesh{AnatomyRepairKind::HealLayer, 1, -1, 150};
         const std::array<AnatomyRepairCommand, 2> reps{repArmor, healFlesh};
         const auto rRep = stepAnatomy(*prof, st, 4, {}, reps);
-        AIVERSE_TEST_CHECK(rRep.has_value());
-        AIVERSE_TEST_CHECK(rRep->rejectedRepairs.size() == 1 && rRep->repairedZones.size() == 1);
-        AIVERSE_TEST_CHECK(st.zones.at(1).layerIntegrity[0] == 0);
-        AIVERSE_TEST_CHECK(st.zones.at(1).layerIntegrity[1] == 150);
+        NEMI_TEST_CHECK(rRep.has_value());
+        NEMI_TEST_CHECK(rRep->rejectedRepairs.size() == 1 && rRep->repairedZones.size() == 1);
+        NEMI_TEST_CHECK(st.zones.at(1).layerIntegrity[0] == 0);
+        NEMI_TEST_CHECK(st.zones.at(1).layerIntegrity[1] == 150);
     }
 
     // 5. AnatomyWoundsBridge cut (Armor/Mechanical skip) and fracture (deduped against sever).
@@ -832,19 +832,19 @@ void testReviewRegressionsAndEdgeCases() {
                     AnatomyLayerFactory::makeFlesh(2, 200),
                     AnatomyLayerFactory::makeBone(3, 200)};
         const auto prof = AnatomyProfileBuilder().withId(705, 1).addZone(z).build();
-        AIVERSE_TEST_CHECK(prof.has_value());
+        NEMI_TEST_CHECK(prof.has_value());
         auto st = *makeAnatomyBodyState(*prof, 6);
 
         // Armor-only chip emits NO cut wound.
         const AnatomyHitInput armorHit{1, AnatomyDamageType::Slash, 100, {}, {1_fx, Fixed{}, Fixed{}}};
         const auto rArmor = stepAnatomy(*prof, st, 1, std::span<const AnatomyHitInput>(&armorHit, 1));
-        AIVERSE_TEST_CHECK(rArmor.has_value());
-        AIVERSE_TEST_CHECK(AnatomyWoundsBridge::buildRequests(*prof, 9, *rArmor).empty());
+        NEMI_TEST_CHECK(rArmor.has_value());
+        NEMI_TEST_CHECK(AnatomyWoundsBridge::buildRequests(*prof, 9, *rArmor).empty());
 
         // Heavy hit exposes Flesh + fractures Bone -> emits both cut (11) and fracture (12).
         const AnatomyHitInput deepHit{1, AnatomyDamageType::Ballistic, 500, {}, {Fixed{}, Fixed{}, 1_fx}};
         const auto rDeep = stepAnatomy(*prof, st, 2, std::span<const AnatomyHitInput>(&deepHit, 1));
-        AIVERSE_TEST_CHECK(rDeep.has_value() && !rDeep->fractures.empty());
+        NEMI_TEST_CHECK(rDeep.has_value() && !rDeep->fractures.empty());
         const auto wDeep = AnatomyWoundsBridge::buildRequests(*prof, 9, *rDeep);
         bool hasCut = false;
         bool hasFrac = false;
@@ -852,7 +852,7 @@ void testReviewRegressionsAndEdgeCases() {
             if (w.type == 11) hasCut = true;
             if (w.type == 12) hasFrac = true;
         }
-        AIVERSE_TEST_CHECK(hasCut && hasFrac);
+        NEMI_TEST_CHECK(hasCut && hasFrac);
     }
 
     // 6. AnatomyHitResolver: Sphere ray, rotated CombatPose (yaw = 0.25 turn), blast detached-skip, invalid bounds.
@@ -867,14 +867,14 @@ void testReviewRegressionsAndEdgeCases() {
             headWorld.a + Vec3{Fixed{}, Fixed{}, -2_fx},
             headWorld.a + Vec3{Fixed{}, Fixed{}, 2_fx},
             AnatomyDamageType::Ballistic, 250, 2);
-        AIVERSE_TEST_CHECK(headHits.has_value() && !headHits->empty() && headHits->at(0).zoneId == 2);
+        NEMI_TEST_CHECK(headHits.has_value() && !headHits->empty() && headHits->at(0).zoneId == 2);
 
         // Invalid power / impulse bounds rejected cleanly.
-        AIVERSE_TEST_CHECK(!AnatomyHitResolver::resolveRayHits(
+        NEMI_TEST_CHECK(!AnatomyHitResolver::resolveRayHits(
             prof, st, rotatedPose,
             Vec3{Fixed{}, 1_fx, -2_fx}, Vec3{Fixed{}, 1_fx, 2_fx},
             AnatomyDamageType::Ballistic, kAnatomyMaxLayerIntegrity + 1).has_value());
-        AIVERSE_TEST_CHECK(!AnatomyHitResolver::resolveBlastHits(
+        NEMI_TEST_CHECK(!AnatomyHitResolver::resolveBlastHits(
             prof, st, rotatedPose,
             Vec3{Fixed{}, 1_fx, Fixed{}}, 2_fx,
             AnatomyDamageType::Explosive, 500, 100001).has_value());
@@ -885,9 +885,9 @@ void testReviewRegressionsAndEdgeCases() {
             prof, st, CombatPose{},
             Vec3{Fixed{}, policyMilli(1650), Fixed{}}, 1_fx,
             AnatomyDamageType::Explosive, 500);
-        AIVERSE_TEST_CHECK(blastRes.has_value());
+        NEMI_TEST_CHECK(blastRes.has_value());
         for (const auto& bh : *blastRes) {
-            AIVERSE_TEST_CHECK(bh.zoneId != 2);
+            NEMI_TEST_CHECK(bh.zoneId != 2);
         }
     }
 }
@@ -907,13 +907,13 @@ void testMultiPelletSameZoneAndAggregationDelta(const std::string& presetsDir) {
 
         const auto r9 = stepAnatomy(sof, st9, 1, hits9);
         const auto r12 = stepAnatomy(sof, st12, 1, hits12);
-        AIVERSE_TEST_CHECK(r9.has_value() && r12.has_value());
-        AIVERSE_TEST_CHECK(!st9.zones.at(5).isAlive());
-        AIVERSE_TEST_CHECK(r9->stumpCaps.size() == 1);
-        AIVERSE_TEST_CHECK(r9->severedFragments.size() == 1);
-        AIVERSE_TEST_CHECK(r12->stumpCaps.size() == 1);
-        AIVERSE_TEST_CHECK(r12->severedFragments.size() == 1);
-        AIVERSE_TEST_CHECK(r9->totalBodyDamage == r12->totalBodyDamage);
+        NEMI_TEST_CHECK(r9.has_value() && r12.has_value());
+        NEMI_TEST_CHECK(!st9.zones.at(5).isAlive());
+        NEMI_TEST_CHECK(r9->stumpCaps.size() == 1);
+        NEMI_TEST_CHECK(r9->severedFragments.size() == 1);
+        NEMI_TEST_CHECK(r12->stumpCaps.size() == 1);
+        NEMI_TEST_CHECK(r12->severedFragments.size() == 1);
+        NEMI_TEST_CHECK(r9->totalBodyDamage == r12->totalBodyDamage);
     }
 
     // 2. Compare 9 separate 220-damage hits vs 1 aggregated 1980-damage hit on SoF spine_03
@@ -926,12 +926,12 @@ void testMultiPelletSameZoneAndAggregationDelta(const std::string& presetsDir) {
 
         const auto rSplit = stepAnatomy(sof, stSplit, 1, splitHits);
         const auto rMerged = stepAnatomy(sof, stMerged, 1, std::span<const AnatomyHitInput>(&mergedHit, 1));
-        AIVERSE_TEST_CHECK(rSplit.has_value() && rMerged.has_value());
-        AIVERSE_TEST_CHECK(stSplit.dead && stMerged.dead);
+        NEMI_TEST_CHECK(rSplit.has_value() && rMerged.has_value());
+        NEMI_TEST_CHECK(stSplit.dead && stMerged.dead);
         // 9x220 drains 1300 HP without crossing 1.5x single-stroke overkill -> intact dead torso, NOT gibbed.
-        AIVERSE_TEST_CHECK(!stSplit.zones.at(3).gibbed && rSplit->severedFragments.empty());
+        NEMI_TEST_CHECK(!stSplit.zones.at(3).gibbed && rSplit->severedFragments.empty());
         // 1x1980 crosses 1300 * 1.5 = 1950 in one stroke -> gibs spine_03!
-        AIVERSE_TEST_CHECK(stMerged.zones.at(3).gibbed && !rMerged->severedFragments.empty());
+        NEMI_TEST_CHECK(stMerged.zones.at(3).gibbed && !rMerged->severedFragments.empty());
     }
 
     // 3. On FLESH armored spine_03 (400 Armor + 180 Skin + 380 Flesh + 480 Bone):
@@ -944,78 +944,78 @@ void testMultiPelletSameZoneAndAggregationDelta(const std::string& presetsDir) {
 
         const auto rSplit = stepAnatomy(flesh, stFleshSplit, 1, splitHits);
         const auto rMerged = stepAnatomy(flesh, stFleshMerged, 1, std::span<const AnatomyHitInput>(&mergedHit, 1));
-        AIVERSE_TEST_CHECK(rSplit.has_value() && rMerged.has_value());
-        AIVERSE_TEST_CHECK(!stFleshSplit.zones.at(3).gibbed);
-        AIVERSE_TEST_CHECK(!stFleshMerged.zones.at(3).gibbed);
+        NEMI_TEST_CHECK(rSplit.has_value() && rMerged.has_value());
+        NEMI_TEST_CHECK(!stFleshSplit.zones.at(3).gibbed);
+        NEMI_TEST_CHECK(!stFleshMerged.zones.at(3).gibbed);
         // Armor absorbs more total energy when split across 9 hits vs 1 burst (remaining integrity differs).
-        AIVERSE_TEST_CHECK(stFleshSplit.zones.at(3).layerIntegrity != stFleshMerged.zones.at(3).layerIntegrity ||
+        NEMI_TEST_CHECK(stFleshSplit.zones.at(3).layerIntegrity != stFleshMerged.zones.at(3).layerIntegrity ||
                            rSplit->totalBodyDamage != rMerged->totalBodyDamage);
     }
 }
 
 void testEmbeddedAndJsonPresetParity(const std::string& presetsDir) {
     auto verifyProfileEqual = [](const AnatomyProfileDef& a, const AnatomyProfileDef& b) {
-        AIVERSE_TEST_CHECK(a.id == b.id);
-        AIVERSE_TEST_CHECK(a.version == b.version);
-        AIVERSE_TEST_CHECK(a.maxActiveFragments == b.maxActiveFragments);
-        AIVERSE_TEST_CHECK(a.maxGibsPerSever == b.maxGibsPerSever);
-        AIVERSE_TEST_CHECK(a.rules.crawlSlotId == b.rules.crawlSlotId);
-        AIVERSE_TEST_CHECK(a.rules.crawlThresholdMilli == b.rules.crawlThresholdMilli);
-        AIVERSE_TEST_CHECK(a.rules.knockdownSlotId == b.rules.knockdownSlotId);
-        AIVERSE_TEST_CHECK(a.rules.knockdownDropMilli == b.rules.knockdownDropMilli);
-        AIVERSE_TEST_CHECK(a.rules.disarmSlotIds == b.rules.disarmSlotIds);
-        AIVERSE_TEST_CHECK(a.rules.disarmThresholdMilli == b.rules.disarmThresholdMilli);
-        AIVERSE_TEST_CHECK(a.rules.staggerTraumaThresholdMilli == b.rules.staggerTraumaThresholdMilli);
-        AIVERSE_TEST_CHECK(a.zones.size() == b.zones.size());
+        NEMI_TEST_CHECK(a.id == b.id);
+        NEMI_TEST_CHECK(a.version == b.version);
+        NEMI_TEST_CHECK(a.maxActiveFragments == b.maxActiveFragments);
+        NEMI_TEST_CHECK(a.maxGibsPerSever == b.maxGibsPerSever);
+        NEMI_TEST_CHECK(a.rules.crawlSlotId == b.rules.crawlSlotId);
+        NEMI_TEST_CHECK(a.rules.crawlThresholdMilli == b.rules.crawlThresholdMilli);
+        NEMI_TEST_CHECK(a.rules.knockdownSlotId == b.rules.knockdownSlotId);
+        NEMI_TEST_CHECK(a.rules.knockdownDropMilli == b.rules.knockdownDropMilli);
+        NEMI_TEST_CHECK(a.rules.disarmSlotIds == b.rules.disarmSlotIds);
+        NEMI_TEST_CHECK(a.rules.disarmThresholdMilli == b.rules.disarmThresholdMilli);
+        NEMI_TEST_CHECK(a.rules.staggerTraumaThresholdMilli == b.rules.staggerTraumaThresholdMilli);
+        NEMI_TEST_CHECK(a.zones.size() == b.zones.size());
 
         for (const auto& [zid, za] : a.zones) {
-            AIVERSE_TEST_CHECK(b.zones.contains(zid));
+            NEMI_TEST_CHECK(b.zones.contains(zid));
             const auto& zb = b.zones.at(zid);
-            AIVERSE_TEST_CHECK(za.id == zb.id);
-            AIVERSE_TEST_CHECK(za.parentId == zb.parentId);
-            AIVERSE_TEST_CHECK(za.name == zb.name);
-            AIVERSE_TEST_CHECK(za.visualBoneId == zb.visualBoneId);
-            AIVERSE_TEST_CHECK(za.stumpCapId == zb.stumpCapId);
-            AIVERSE_TEST_CHECK(za.massMilli == zb.massMilli);
-            AIVERSE_TEST_CHECK(za.vital == zb.vital);
-            AIVERSE_TEST_CHECK(za.severable == zb.severable);
-            AIVERSE_TEST_CHECK(za.gibable == zb.gibable);
-            AIVERSE_TEST_CHECK(za.regrowable == zb.regrowable);
-            AIVERSE_TEST_CHECK(za.bodyDamageScaleMilli == zb.bodyDamageScaleMilli);
-            AIVERSE_TEST_CHECK(za.fractureBoneRatioMilli == zb.fractureBoneRatioMilli);
-            AIVERSE_TEST_CHECK(za.severIntegrityThresholdMilli == zb.severIntegrityThresholdMilli);
-            AIVERSE_TEST_CHECK(za.gibOverkillMultiplierMilli == zb.gibOverkillMultiplierMilli);
-            AIVERSE_TEST_CHECK(za.localBoneAxis == zb.localBoneAxis);
-            AIVERSE_TEST_CHECK(za.cutAngleCosMaxMilli == zb.cutAngleCosMaxMilli);
-            AIVERSE_TEST_CHECK(za.severAngleBonusMilli == zb.severAngleBonusMilli);
-            AIVERSE_TEST_CHECK(za.hasLocalShape == zb.hasLocalShape);
-            AIVERSE_TEST_CHECK(za.localShape.kind == zb.localShape.kind);
-            AIVERSE_TEST_CHECK(za.localShape.a == zb.localShape.a);
-            AIVERSE_TEST_CHECK(za.localShape.b == zb.localShape.b);
-            AIVERSE_TEST_CHECK(za.localShape.half == zb.localShape.half);
-            AIVERSE_TEST_CHECK(za.localShape.radius == zb.localShape.radius);
-            AIVERSE_TEST_CHECK(za.localShape.yaw == zb.localShape.yaw);
-            AIVERSE_TEST_CHECK(za.cutWoundType == zb.cutWoundType);
-            AIVERSE_TEST_CHECK(za.fractureWoundType == zb.fractureWoundType);
-            AIVERSE_TEST_CHECK(za.severWoundType == zb.severWoundType);
-            AIVERSE_TEST_CHECK(za.capabilities.size() == zb.capabilities.size());
+            NEMI_TEST_CHECK(za.id == zb.id);
+            NEMI_TEST_CHECK(za.parentId == zb.parentId);
+            NEMI_TEST_CHECK(za.name == zb.name);
+            NEMI_TEST_CHECK(za.visualBoneId == zb.visualBoneId);
+            NEMI_TEST_CHECK(za.stumpCapId == zb.stumpCapId);
+            NEMI_TEST_CHECK(za.massMilli == zb.massMilli);
+            NEMI_TEST_CHECK(za.vital == zb.vital);
+            NEMI_TEST_CHECK(za.severable == zb.severable);
+            NEMI_TEST_CHECK(za.gibable == zb.gibable);
+            NEMI_TEST_CHECK(za.regrowable == zb.regrowable);
+            NEMI_TEST_CHECK(za.bodyDamageScaleMilli == zb.bodyDamageScaleMilli);
+            NEMI_TEST_CHECK(za.fractureBoneRatioMilli == zb.fractureBoneRatioMilli);
+            NEMI_TEST_CHECK(za.severIntegrityThresholdMilli == zb.severIntegrityThresholdMilli);
+            NEMI_TEST_CHECK(za.gibOverkillMultiplierMilli == zb.gibOverkillMultiplierMilli);
+            NEMI_TEST_CHECK(za.localBoneAxis == zb.localBoneAxis);
+            NEMI_TEST_CHECK(za.cutAngleCosMaxMilli == zb.cutAngleCosMaxMilli);
+            NEMI_TEST_CHECK(za.severAngleBonusMilli == zb.severAngleBonusMilli);
+            NEMI_TEST_CHECK(za.hasLocalShape == zb.hasLocalShape);
+            NEMI_TEST_CHECK(za.localShape.kind == zb.localShape.kind);
+            NEMI_TEST_CHECK(za.localShape.a == zb.localShape.a);
+            NEMI_TEST_CHECK(za.localShape.b == zb.localShape.b);
+            NEMI_TEST_CHECK(za.localShape.half == zb.localShape.half);
+            NEMI_TEST_CHECK(za.localShape.radius == zb.localShape.radius);
+            NEMI_TEST_CHECK(za.localShape.yaw == zb.localShape.yaw);
+            NEMI_TEST_CHECK(za.cutWoundType == zb.cutWoundType);
+            NEMI_TEST_CHECK(za.fractureWoundType == zb.fractureWoundType);
+            NEMI_TEST_CHECK(za.severWoundType == zb.severWoundType);
+            NEMI_TEST_CHECK(za.capabilities.size() == zb.capabilities.size());
             for (std::size_t i = 0; i < za.capabilities.size(); ++i) {
-                AIVERSE_TEST_CHECK(za.capabilities[i].slotId == zb.capabilities[i].slotId);
-                AIVERSE_TEST_CHECK(za.capabilities[i].intactMilli == zb.capabilities[i].intactMilli);
-                AIVERSE_TEST_CHECK(za.capabilities[i].fracturedMilli == zb.capabilities[i].fracturedMilli);
-                AIVERSE_TEST_CHECK(za.capabilities[i].severedMilli == zb.capabilities[i].severedMilli);
+                NEMI_TEST_CHECK(za.capabilities[i].slotId == zb.capabilities[i].slotId);
+                NEMI_TEST_CHECK(za.capabilities[i].intactMilli == zb.capabilities[i].intactMilli);
+                NEMI_TEST_CHECK(za.capabilities[i].fracturedMilli == zb.capabilities[i].fracturedMilli);
+                NEMI_TEST_CHECK(za.capabilities[i].severedMilli == zb.capabilities[i].severedMilli);
             }
-            AIVERSE_TEST_CHECK(za.layers.size() == zb.layers.size());
+            NEMI_TEST_CHECK(za.layers.size() == zb.layers.size());
             for (std::size_t i = 0; i < za.layers.size(); ++i) {
                 const auto& la = za.layers[i];
                 const auto& lb = zb.layers[i];
-                AIVERSE_TEST_CHECK(la.id == lb.id);
-                AIVERSE_TEST_CHECK(la.kind == lb.kind);
-                AIVERSE_TEST_CHECK(la.maxIntegrity == lb.maxIntegrity);
-                AIVERSE_TEST_CHECK(la.surfaceCueTag == lb.surfaceCueTag);
-                AIVERSE_TEST_CHECK(la.repairable == lb.repairable);
-                AIVERSE_TEST_CHECK(la.damageMultMilli == lb.damageMultMilli);
-                AIVERSE_TEST_CHECK(la.passThroughMilli == lb.passThroughMilli);
+                NEMI_TEST_CHECK(la.id == lb.id);
+                NEMI_TEST_CHECK(la.kind == lb.kind);
+                NEMI_TEST_CHECK(la.maxIntegrity == lb.maxIntegrity);
+                NEMI_TEST_CHECK(la.surfaceCueTag == lb.surfaceCueTag);
+                NEMI_TEST_CHECK(la.repairable == lb.repairable);
+                NEMI_TEST_CHECK(la.damageMultMilli == lb.damageMultMilli);
+                NEMI_TEST_CHECK(la.passThroughMilli == lb.passThroughMilli);
             }
         }
     };
@@ -1038,7 +1038,7 @@ void testCutNormalAlignmentAffectsSlashSever() {
         3, AnatomyDamageType::Slash, 315, hitPt,
         {1_fx, Fixed{}, Fixed{}}, {Fixed{}, 1_fx, Fixed{}}, 1000, 300};
     const auto rCross = stepAnatomy(profile, stCross, 1, std::span<const AnatomyHitInput>(&crossCut, 1));
-    AIVERSE_TEST_CHECK(rCross.has_value() && !stCross.zones.at(3).isAlive());
+    NEMI_TEST_CHECK(rCross.has_value() && !stCross.zones.at(3).isAlive());
 
     // Same perpendicular swing direction (1,0,0), misaligned plane normal (0,0,1) -> NO bonus, ALIVE.
     auto stBadNormal = *makeAnatomyBodyState(profile, 910);
@@ -1046,7 +1046,7 @@ void testCutNormalAlignmentAffectsSlashSever() {
         3, AnatomyDamageType::Slash, 315, hitPt,
         {1_fx, Fixed{}, Fixed{}}, {Fixed{}, Fixed{}, 1_fx}, 1000, 300};
     const auto rBad = stepAnatomy(profile, stBadNormal, 1, std::span<const AnatomyHitInput>(&badNormalCut, 1));
-    AIVERSE_TEST_CHECK(rBad.has_value() && stBadNormal.zones.at(3).isAlive());
+    NEMI_TEST_CHECK(rBad.has_value() && stBadNormal.zones.at(3).isAlive());
 
     // Zero cutNormal falls back to direction-only alignment -> SEVERS.
     auto stZeroNormal = *makeAnatomyBodyState(profile, 910);
@@ -1054,7 +1054,7 @@ void testCutNormalAlignmentAffectsSlashSever() {
         3, AnatomyDamageType::Slash, 315, hitPt,
         {1_fx, Fixed{}, Fixed{}}, {Fixed{}, Fixed{}, Fixed{}}, 1000, 300};
     const auto rZero = stepAnatomy(profile, stZeroNormal, 1, std::span<const AnatomyHitInput>(&zeroNormalCut, 1));
-    AIVERSE_TEST_CHECK(rZero.has_value() && !stZeroNormal.zones.at(3).isAlive());
+    NEMI_TEST_CHECK(rZero.has_value() && !stZeroNormal.zones.at(3).isAlive());
 }
 
 void testGeometryEdgeCasesRotatedBoxZeroRayDegenerateCapsule() {
@@ -1087,7 +1087,7 @@ void testGeometryEdgeCasesRotatedBoxZeroRayDegenerateCapsule() {
         .addZone(boxZone)
         .addZone(degCapZone)
         .build();
-    AIVERSE_TEST_CHECK(prof.has_value());
+    NEMI_TEST_CHECK(prof.has_value());
     const auto st = *makeAnatomyBodyState(*prof, 920);
 
     // 1. Rotated box (yaw = 0.25 turn = 90 deg): X and Z extents swap!
@@ -1100,21 +1100,21 @@ void testGeometryEdgeCasesRotatedBoxZeroRayDegenerateCapsule() {
     const auto hit90 = AnatomyHitResolver::resolveRayHits(
         *prof, st, yaw90, {-2_fx, 1_fx, policyMilli(350)}, {2_fx, 1_fx, policyMilli(350)},
         AnatomyDamageType::Ballistic, 100);
-    AIVERSE_TEST_CHECK(miss0.has_value() && miss0->empty());
-    AIVERSE_TEST_CHECK(hit90.has_value() && hit90->size() == 1 && (*hit90)[0].zoneId == 1);
+    NEMI_TEST_CHECK(miss0.has_value() && miss0->empty());
+    NEMI_TEST_CHECK(hit90.has_value() && hit90->size() == 1 && (*hit90)[0].zoneId == 1);
 
     // 45-degree rotated box (yaw = 1/8 turn): diagonal corner at (0.30, 1.0, 0.30) lies inside rotated slab.
     const CombatPose yaw45{{Fixed{}, Fixed{}, Fixed{}}, Fixed::fromRatio(1, 8)};
     const auto hit45 = AnatomyHitResolver::resolveRayHits(
         *prof, st, yaw45, {policyMilli(250), 1_fx, -2_fx}, {policyMilli(250), 1_fx, 2_fx},
         AnatomyDamageType::Ballistic, 100);
-    AIVERSE_TEST_CHECK(hit45.has_value() && hit45->size() == 1 && (*hit45)[0].zoneId == 1);
+    NEMI_TEST_CHECK(hit45.has_value() && hit45->size() == 1 && (*hit45)[0].zoneId == 1);
 
     // 2. Zero-length ray (origin == end) must return std::nullopt cleanly.
     const auto zeroRay = AnatomyHitResolver::resolveRayHits(
         *prof, st, yaw0, {Fixed{}, 1_fx, Fixed{}}, {Fixed{}, 1_fx, Fixed{}},
         AnatomyDamageType::Ballistic, 100);
-    AIVERSE_TEST_CHECK(!zeroRay.has_value());
+    NEMI_TEST_CHECK(!zeroRay.has_value());
 
     // 3. Degenerate capsule (a == b, r = 0.20m) hits inside radius and misses outside radius.
     const auto capHit = AnatomyHitResolver::resolveRayHits(
@@ -1123,8 +1123,8 @@ void testGeometryEdgeCasesRotatedBoxZeroRayDegenerateCapsule() {
     const auto capMiss = AnatomyHitResolver::resolveRayHits(
         *prof, st, yaw0, {policyMilli(300), 2_fx, -2_fx}, {policyMilli(300), 2_fx, 2_fx},
         AnatomyDamageType::Ballistic, 100);
-    AIVERSE_TEST_CHECK(capHit.has_value() && capHit->size() == 1 && (*capHit)[0].zoneId == 2);
-    AIVERSE_TEST_CHECK(capMiss.has_value() && capMiss->empty());
+    NEMI_TEST_CHECK(capHit.has_value() && capHit->size() == 1 && (*capHit)[0].zoneId == 2);
+    NEMI_TEST_CHECK(capMiss.has_value() && capMiss->empty());
 }
 
 void testPostMortemHitsAndVitalRepairRecovery() {
@@ -1135,13 +1135,13 @@ void testPostMortemHitsAndVitalRepairRecovery() {
 
         const AnatomyHitInput lethalHead{2, AnatomyDamageType::Ballistic, 1200, {}, {Fixed{}, Fixed{}, 1_fx}};
         const auto r1 = stepAnatomy(profile, st, 1, std::span<const AnatomyHitInput>(&lethalHead, 1));
-        AIVERSE_TEST_CHECK(r1.has_value() && r1->fatal && st.dead && !st.zones.at(2).isAlive());
+        NEMI_TEST_CHECK(r1.has_value() && r1->fatal && st.dead && !st.zones.at(2).isAlive());
 
         // Follow-up hit on intact arm while dead == true must sever arm and keep dead == true.
         const AnatomyHitInput corpseHit{3, AnatomyDamageType::Ballistic, 900, {}, {Fixed{}, Fixed{}, 1_fx}};
         const auto r2 = stepAnatomy(profile, st, 2, std::span<const AnatomyHitInput>(&corpseHit, 1));
-        AIVERSE_TEST_CHECK(r2.has_value() && st.dead && r2->fatal);
-        AIVERSE_TEST_CHECK(!st.zones.at(3).isAlive() && !r2->severedFragments.empty());
+        NEMI_TEST_CHECK(r2.has_value() && st.dead && r2->fatal);
+        NEMI_TEST_CHECK(!st.zones.at(3).isAlive() && !r2->severedFragments.empty());
     }
 
     // 2. Regrowable vital zone (e.g., modular reactor core): ReattachZone clears dead == false.
@@ -1166,18 +1166,18 @@ void testPostMortemHitsAndVitalRepairRecovery() {
             .addZone(chassis)
             .addZone(reactor)
             .build();
-        AIVERSE_TEST_CHECK(prof.has_value());
+        NEMI_TEST_CHECK(prof.has_value());
         auto st = *makeAnatomyBodyState(*prof, 931);
 
         const AnatomyHitInput blowCore{2, AnatomyDamageType::Explosive, 500, {}, {Fixed{}, Fixed{}, 1_fx}};
         const auto rKill = stepAnatomy(*prof, st, 1, std::span<const AnatomyHitInput>(&blowCore, 1));
-        AIVERSE_TEST_CHECK(rKill.has_value() && rKill->fatal && st.dead && !st.zones.at(2).isAlive());
+        NEMI_TEST_CHECK(rKill.has_value() && rKill->fatal && st.dead && !st.zones.at(2).isAlive());
 
         const AnatomyRepairCommand reattachCore{AnatomyRepairKind::ReattachZone, 2, -1, 0};
         const auto rRevive = stepAnatomy(*prof, st, 2, {}, std::span<const AnatomyRepairCommand>(&reattachCore, 1));
-        AIVERSE_TEST_CHECK(rRevive.has_value());
-        AIVERSE_TEST_CHECK(st.zones.at(2).isAlive());
-        AIVERSE_TEST_CHECK(!st.dead && !rRevive->fatal);
+        NEMI_TEST_CHECK(rRevive.has_value());
+        NEMI_TEST_CHECK(st.zones.at(2).isAlive());
+        NEMI_TEST_CHECK(!st.dead && !rRevive->fatal);
     }
 }
 
@@ -1197,12 +1197,12 @@ void testPersistentWoundsExitHolesAndV2Persistence() {
                        {Fixed{}, Fixed{}, -1_fx}};
     h1.caliberRadiusMilli = 11;
     const auto r1 = stepAnatomy(profile, state, 1, std::span<const AnatomyHitInput>(&h1, 1));
-    AIVERSE_TEST_CHECK(r1.has_value());
-    AIVERSE_TEST_CHECK(r1->wounds.size() == 1);
-    AIVERSE_TEST_CHECK(r1->wounds[0].kind == AnatomyWoundKind::BulletHole);
-    AIVERSE_TEST_CHECK(r1->wounds[0].hasExit);
-    AIVERSE_TEST_CHECK(r1->wounds[0].exitLocalPoint.z < h1.localPoint.z);
-    AIVERSE_TEST_CHECK(state.wounds.size() == 1);
+    NEMI_TEST_CHECK(r1.has_value());
+    NEMI_TEST_CHECK(r1->wounds.size() == 1);
+    NEMI_TEST_CHECK(r1->wounds[0].kind == AnatomyWoundKind::BulletHole);
+    NEMI_TEST_CHECK(r1->wounds[0].hasExit);
+    NEMI_TEST_CHECK(r1->wounds[0].exitLocalPoint.z < h1.localPoint.z);
+    NEMI_TEST_CHECK(state.wounds.size() == 1);
 
     // 2) Heavy slug hit to torso -> Cavity wound after armor/flesh penetration.
     AnatomyHitInput h2{1, AnatomyDamageType::Ballistic, 520,
@@ -1210,35 +1210,35 @@ void testPersistentWoundsExitHolesAndV2Persistence() {
                        {Fixed{}, Fixed{}, -1_fx}};
     h2.caliberRadiusMilli = 28;
     const auto r2 = stepAnatomy(profile, state, 2, std::span<const AnatomyHitInput>(&h2, 1));
-    AIVERSE_TEST_CHECK(r2.has_value() && r2->wounds.size() == 1);
-    AIVERSE_TEST_CHECK(r2->wounds[0].kind == AnatomyWoundKind::Cavity);
-    AIVERSE_TEST_CHECK(r2->wounds[0].radiusMilli >= 28);
+    NEMI_TEST_CHECK(r2.has_value() && r2->wounds.size() == 1);
+    NEMI_TEST_CHECK(r2->wounds[0].kind == AnatomyWoundKind::Cavity);
+    NEMI_TEST_CHECK(r2->wounds[0].radiusMilli >= 28);
 
     // 3) Fill beyond maxPersistentWounds=3 -> FIFO retirement of wound #1.
     const auto r3 = stepAnatomy(profile, state, 3, std::span<const AnatomyHitInput>(&h1, 1));
     const auto r4 = stepAnatomy(profile, state, 4, std::span<const AnatomyHitInput>(&h1, 1));
-    AIVERSE_TEST_CHECK(r3.has_value() && r4.has_value());
-    AIVERSE_TEST_CHECK(state.wounds.size() == 3);
-    AIVERSE_TEST_CHECK(r4->retiredWoundIds.size() == 1 && r4->retiredWoundIds[0] == 1);
+    NEMI_TEST_CHECK(r3.has_value() && r4.has_value());
+    NEMI_TEST_CHECK(state.wounds.size() == 3);
+    NEMI_TEST_CHECK(r4->retiredWoundIds.size() == 1 && r4->retiredWoundIds[0] == 1);
 
     // 4) V2 persistence round-trip preserves persistent wounds, v1->v2 load compatibility,
     //    corrupt v2 wound payload rejection, and deterministic v2 golden hash.
     const std::string bytesV2 = saveAnatomy(profile, state);
-    AIVERSE_TEST_CHECK(!bytesV2.empty());
+    NEMI_TEST_CHECK(!bytesV2.empty());
     AnatomyBodyState restored;
-    AIVERSE_TEST_CHECK(loadAnatomy(profile, bytesV2, restored));
-    AIVERSE_TEST_CHECK(restored == state);
-    AIVERSE_TEST_CHECK(restored.wounds.size() == 3);
-    AIVERSE_TEST_CHECK(!loadAnatomy(profile, bytesV2.substr(0, bytesV2.size() - 2), restored));
+    NEMI_TEST_CHECK(loadAnatomy(profile, bytesV2, restored));
+    NEMI_TEST_CHECK(restored == state);
+    NEMI_TEST_CHECK(restored.wounds.size() == 3);
+    NEMI_TEST_CHECK(!loadAnatomy(profile, bytesV2.substr(0, bytesV2.size() - 2), restored));
 
     // Corrupt v2 wound payload (bad radiusMilli / trailing garbage / flipped bytes) rejected.
     {
         std::string corrupt = bytesV2;
         corrupt[corrupt.size() - 1] ^= static_cast<char>(0xff);
         AnatomyBodyState tmp = state;
-        AIVERSE_TEST_CHECK(!loadAnatomy(profile, corrupt, tmp));
-        AIVERSE_TEST_CHECK(tmp == state);
-        AIVERSE_TEST_CHECK(!loadAnatomy(profile, bytesV2 + "X", tmp));
+        NEMI_TEST_CHECK(!loadAnatomy(profile, corrupt, tmp));
+        NEMI_TEST_CHECK(tmp == state);
+        NEMI_TEST_CHECK(!loadAnatomy(profile, bytesV2 + "X", tmp));
     }
     // Cross-version v1 save loads cleanly into a v2-capable profile (wounds stay empty).
     {
@@ -1246,16 +1246,16 @@ void testPersistentWoundsExitHolesAndV2Persistence() {
         v1Profile.maxPersistentWounds = 0;
         auto v1State = *makeAnatomyBodyState(v1Profile, 405);
         const std::string bytesV1 = saveAnatomy(v1Profile, v1State);
-        AIVERSE_TEST_CHECK(!bytesV1.empty());
+        NEMI_TEST_CHECK(!bytesV1.empty());
         AnatomyBodyState migrated;
-        AIVERSE_TEST_CHECK(loadAnatomy(profile, bytesV1, migrated));
-        AIVERSE_TEST_CHECK(migrated.wounds.empty() && migrated.nextWoundId == 1);
+        NEMI_TEST_CHECK(loadAnatomy(profile, bytesV1, migrated));
+        NEMI_TEST_CHECK(migrated.wounds.empty() && migrated.nextWoundId == 1);
     }
 
     constexpr uint64_t kExpectedV2GoldenHash = 993920601994720978ull;
     const uint64_t v2Hash = anatomyHash(profile, state);
-    AIVERSE_TEST_CHECK(v2Hash == kExpectedV2GoldenHash);
-    AIVERSE_TEST_CHECK(anatomyHash(profile, restored) == v2Hash);
+    NEMI_TEST_CHECK(v2Hash == kExpectedV2GoldenHash);
+    NEMI_TEST_CHECK(anatomyHash(profile, restored) == v2Hash);
     std::cout << "anatomy_tests v2_golden_hash=" << v2Hash << "\n";
 }
 
@@ -1293,11 +1293,11 @@ void testDamageConfigRealismOverridesAndJsonSchema() {
         ]
     })";
     const auto prof = AnatomyJsonReader::parseText(jsonText);
-    AIVERSE_TEST_CHECK(prof.maxPersistentWounds == 24);
-    AIVERSE_TEST_CHECK(!prof.damageConfig.allowGibbing);
-    AIVERSE_TEST_CHECK(prof.damageConfig.severThresholdScaleMilli == 1600);
-    AIVERSE_TEST_CHECK(prof.damageConfig.maxGibChunksPerZone == 2);
-    AIVERSE_TEST_CHECK(prof.zones.at(2).supportRole == AnatomySupportRole::Leg);
+    NEMI_TEST_CHECK(prof.maxPersistentWounds == 24);
+    NEMI_TEST_CHECK(!prof.damageConfig.allowGibbing);
+    NEMI_TEST_CHECK(prof.damageConfig.severThresholdScaleMilli == 1600);
+    NEMI_TEST_CHECK(prof.damageConfig.maxGibChunksPerZone == 2);
+    NEMI_TEST_CHECK(prof.zones.at(2).supportRole == AnatomySupportRole::Leg);
 
     // 1) Reaching 0 HP with small overkill does NOT sever leg_l when severThresholdScaleMilli == 1600
     //    (requires 60% of 400 = 240 overkill), leaving the zone fractured with a wound instead.
@@ -1306,26 +1306,26 @@ void testDamageConfigRealismOverridesAndJsonSchema() {
                                    {policyMilli(120), policyMilli(500), Fixed{}},
                                    {Fixed{}, Fixed{}, -1_fx}};
     const auto rMod = stepAnatomy(prof, st, 1, std::span<const AnatomyHitInput>(&moderate, 1));
-    AIVERSE_TEST_CHECK(rMod.has_value());
-    AIVERSE_TEST_CHECK(st.zones.at(2).isAlive());
-    AIVERSE_TEST_CHECK(st.zones.at(2).fractured);
-    AIVERSE_TEST_CHECK(rMod->severedFragments.empty());
+    NEMI_TEST_CHECK(rMod.has_value());
+    NEMI_TEST_CHECK(st.zones.at(2).isAlive());
+    NEMI_TEST_CHECK(st.zones.at(2).fractured);
+    NEMI_TEST_CHECK(rMod->severedFragments.empty());
 
     // 2) Heavy point-blank shot (>= 240 overkill) cleanly severs leg_l and clears its wounds.
     const AnatomyHitInput heavy{2, AnatomyDamageType::Ballistic, 700,
                                 {policyMilli(120), policyMilli(500), Fixed{}},
                                 {Fixed{}, Fixed{}, -1_fx}};
     const auto rHeavy = stepAnatomy(prof, st, 2, std::span<const AnatomyHitInput>(&heavy, 1));
-    AIVERSE_TEST_CHECK(rHeavy.has_value());
-    AIVERSE_TEST_CHECK(!st.zones.at(2).isAlive());
-    AIVERSE_TEST_CHECK(rHeavy->severedFragments.size() == 1 && !rHeavy->severedFragments[0].isGib);
-    AIVERSE_TEST_CHECK(st.wounds.empty());
+    NEMI_TEST_CHECK(rHeavy.has_value());
+    NEMI_TEST_CHECK(!st.zones.at(2).isAlive());
+    NEMI_TEST_CHECK(rHeavy->severedFragments.size() == 1 && !rHeavy->severedFragments[0].isGib);
+    NEMI_TEST_CHECK(st.wounds.empty());
 
     // 3) allowGibbing == false blocks torso gib even under massive explosive overkill.
     const AnatomyHitInput nuke{1, AnatomyDamageType::Explosive, 5000, {}, {Fixed{}, Fixed{}, -1_fx}};
     const auto rNuke = stepAnatomy(prof, st, 3, std::span<const AnatomyHitInput>(&nuke, 1));
-    AIVERSE_TEST_CHECK(rNuke.has_value() && rNuke->fatal && st.dead);
-    AIVERSE_TEST_CHECK(!st.zones.at(1).gibbed);
+    NEMI_TEST_CHECK(rNuke.has_value() && rNuke->fatal && st.dead);
+    NEMI_TEST_CHECK(!st.zones.at(1).gibbed);
 
     // 4) Enabling gibbing with maxGibChunksPerZone == 2 emits strictly 2 gib fragments (not 6).
     auto gibProf = prof;
@@ -1333,12 +1333,12 @@ void testDamageConfigRealismOverridesAndJsonSchema() {
     gibProf.damageConfig.gibThresholdScaleMilli = 1000;
     auto st2 = *makeAnatomyBodyState(gibProf, 7702);
     const auto rGib = stepAnatomy(gibProf, st2, 1, std::span<const AnatomyHitInput>(&nuke, 1));
-    AIVERSE_TEST_CHECK(rGib.has_value() && st2.zones.at(1).gibbed);
+    NEMI_TEST_CHECK(rGib.has_value() && st2.zones.at(1).gibbed);
     std::size_t gibEvents = 0;
     for (const auto& f : rGib->severedFragments) {
         if (f.isGib) ++gibEvents;
     }
-    AIVERSE_TEST_CHECK(gibEvents == 2);
+    NEMI_TEST_CHECK(gibEvents == 2);
 }
 
 void testMorphologyAgnosticSupportTelemetry(const std::string& presetsDir) {
@@ -1382,14 +1382,14 @@ void testMorphologyAgnosticSupportTelemetry(const std::string& presetsDir) {
     // Lose one right-side leg (id 14, x = -500).
     const AnatomyHitInput cutRightLeg{14, AnatomyDamageType::Ballistic, 220, {}, {1_fx, Fixed{}, Fixed{}}};
     const auto rs1 = stepAnatomy(spider, spiderSt, 1, std::span<const AnatomyHitInput>(&cutRightLeg, 1));
-    AIVERSE_TEST_CHECK(rs1.has_value());
-    AIVERSE_TEST_CHECK(rs1->capabilities.support.totalSupportZones == 6);
-    AIVERSE_TEST_CHECK(rs1->capabilities.support.intactSupportZones == 5);
-    AIVERSE_TEST_CHECK(rs1->capabilities.support.severedSupportZones == 1);
-    AIVERSE_TEST_CHECK(rs1->capabilities.support.balanceShiftMilli.x < Fixed{});
-    AIVERSE_TEST_CHECK(rs1->capabilities.support.limpFactorMilli > 0);
-    AIVERSE_TEST_CHECK(rs1->capabilities.support.collapseReason == AnatomyCollapseReason::None);
-    AIVERSE_TEST_CHECK(!rs1->capabilities.crawling);
+    NEMI_TEST_CHECK(rs1.has_value());
+    NEMI_TEST_CHECK(rs1->capabilities.support.totalSupportZones == 6);
+    NEMI_TEST_CHECK(rs1->capabilities.support.intactSupportZones == 5);
+    NEMI_TEST_CHECK(rs1->capabilities.support.severedSupportZones == 1);
+    NEMI_TEST_CHECK(rs1->capabilities.support.balanceShiftMilli.x < Fixed{});
+    NEMI_TEST_CHECK(rs1->capabilities.support.limpFactorMilli > 0);
+    NEMI_TEST_CHECK(rs1->capabilities.support.collapseReason == AnatomyCollapseReason::None);
+    NEMI_TEST_CHECK(!rs1->capabilities.crawling);
 
     // Lose 3 more legs (total 4 severed) -> support lost!
     const AnatomyHitInput cutMore[3] = {
@@ -1398,42 +1398,42 @@ void testMorphologyAgnosticSupportTelemetry(const std::string& presetsDir) {
         {10, AnatomyDamageType::Ballistic, 220, {}, {1_fx, Fixed{}, Fixed{}}}
     };
     const auto rs2 = stepAnatomy(spider, spiderSt, 2, cutMore);
-    AIVERSE_TEST_CHECK(rs2.has_value());
-    AIVERSE_TEST_CHECK(rs2->capabilities.support.severedSupportZones == 4);
-    AIVERSE_TEST_CHECK(rs2->capabilities.support.disabledSupportZoneIds.size() == 4);
-    AIVERSE_TEST_CHECK(rs2->capabilities.support.collapseReason == AnatomyCollapseReason::SupportLost);
+    NEMI_TEST_CHECK(rs2.has_value());
+    NEMI_TEST_CHECK(rs2->capabilities.support.severedSupportZones == 4);
+    NEMI_TEST_CHECK(rs2->capabilities.support.disabledSupportZoneIds.size() == 4);
+    NEMI_TEST_CHECK(rs2->capabilities.support.collapseReason == AnatomyCollapseReason::SupportLost);
 
     // 2) Combat Mech JSON preset (2 mechanical struts): severing strut_leg_l reports +X balance shift & SupportLost,
     //    and explicit supportRole tags + hangar reattach restore SupportLost -> None.
     const auto mech = AnatomyJsonReader::parseFile(presetsDir + "/combat_mech.json");
-    AIVERSE_TEST_CHECK(mech.zones.at(3).supportRole == AnatomySupportRole::Arm);
-    AIVERSE_TEST_CHECK(mech.zones.at(4).supportRole == AnatomySupportRole::Arm);
-    AIVERSE_TEST_CHECK(mech.zones.at(5).supportRole == AnatomySupportRole::Leg);
-    AIVERSE_TEST_CHECK(mech.zones.at(6).supportRole == AnatomySupportRole::Leg);
+    NEMI_TEST_CHECK(mech.zones.at(3).supportRole == AnatomySupportRole::Arm);
+    NEMI_TEST_CHECK(mech.zones.at(4).supportRole == AnatomySupportRole::Arm);
+    NEMI_TEST_CHECK(mech.zones.at(5).supportRole == AnatomySupportRole::Leg);
+    NEMI_TEST_CHECK(mech.zones.at(6).supportRole == AnatomySupportRole::Leg);
 
     auto mechSt = *makeAnatomyBodyState(mech, 8802);
     const AnatomyHitInput blowStrut{5, AnatomyDamageType::Explosive, 2200, {}, {Fixed{}, Fixed{}, -1_fx}};
     const auto rm = stepAnatomy(mech, mechSt, 1, std::span<const AnatomyHitInput>(&blowStrut, 1));
-    AIVERSE_TEST_CHECK(rm.has_value());
-    AIVERSE_TEST_CHECK(rm->capabilities.support.totalSupportZones == 2);
-    AIVERSE_TEST_CHECK(rm->capabilities.support.severedSupportZones == 1);
-    AIVERSE_TEST_CHECK(rm->capabilities.support.balanceShiftMilli.x > Fixed{});
-    AIVERSE_TEST_CHECK(rm->capabilities.support.collapseReason == AnatomyCollapseReason::SupportLost);
-    AIVERSE_TEST_CHECK(!rm->severedFragments.empty());
-    AIVERSE_TEST_CHECK(rm->severedFragments[0].fractureSeed != 0);
-    AIVERSE_TEST_CHECK(rm->severedFragments[0].cutNormal.lengthSq().raw > 0);
-    AIVERSE_TEST_CHECK(!rm->stumpCaps.empty() && rm->stumpCaps[0].fractureSeed == rm->severedFragments[0].fractureSeed);
+    NEMI_TEST_CHECK(rm.has_value());
+    NEMI_TEST_CHECK(rm->capabilities.support.totalSupportZones == 2);
+    NEMI_TEST_CHECK(rm->capabilities.support.severedSupportZones == 1);
+    NEMI_TEST_CHECK(rm->capabilities.support.balanceShiftMilli.x > Fixed{});
+    NEMI_TEST_CHECK(rm->capabilities.support.collapseReason == AnatomyCollapseReason::SupportLost);
+    NEMI_TEST_CHECK(!rm->severedFragments.empty());
+    NEMI_TEST_CHECK(rm->severedFragments[0].fractureSeed != 0);
+    NEMI_TEST_CHECK(rm->severedFragments[0].cutNormal.lengthSq().raw > 0);
+    NEMI_TEST_CHECK(!rm->stumpCaps.empty() && rm->stumpCaps[0].fractureSeed == rm->severedFragments[0].fractureSeed);
 
     const AnatomyRepairCommand reattachStrut{AnatomyRepairKind::ReattachZone, 5, -1, 0};
     const auto rmFixed = stepAnatomy(mech, mechSt, 2, {}, std::span<const AnatomyRepairCommand>(&reattachStrut, 1));
-    AIVERSE_TEST_CHECK(rmFixed.has_value());
-    AIVERSE_TEST_CHECK(rmFixed->capabilities.support.severedSupportZones == 0);
-    AIVERSE_TEST_CHECK(rmFixed->capabilities.support.disabledSupportZoneIds.empty());
-    AIVERSE_TEST_CHECK(rmFixed->capabilities.support.collapseReason == AnatomyCollapseReason::None);
+    NEMI_TEST_CHECK(rmFixed.has_value());
+    NEMI_TEST_CHECK(rmFixed->capabilities.support.severedSupportZones == 0);
+    NEMI_TEST_CHECK(rmFixed->capabilities.support.disabledSupportZoneIds.empty());
+    NEMI_TEST_CHECK(rmFixed->capabilities.support.collapseReason == AnatomyCollapseReason::None);
 
     // 3) 8-legged Spider JSON preset: 1-3 legs lost -> limp/tilt only; 4th leg lost -> SupportLost!
     const auto spiderJson = AnatomyJsonReader::parseFile(presetsDir + "/spider_arachnid.json");
-    AIVERSE_TEST_CHECK(spiderJson.zones.size() == 10);
+    NEMI_TEST_CHECK(spiderJson.zones.size() == 10);
     auto spSt = *makeAnatomyBodyState(spiderJson, 8803);
     for (int i = 0; i < 3; ++i) {
         const AnatomyHitInput cutLeg{3 + i, AnatomyDamageType::Ballistic, 750,
@@ -1441,19 +1441,19 @@ void testMorphologyAgnosticSupportTelemetry(const std::string& presetsDir) {
                                      {Fixed{}, -1_fx, Fixed{}}};
         const auto rLeg = stepAnatomy(spiderJson, spSt, static_cast<uint32_t>(i + 1),
                                       std::span<const AnatomyHitInput>(&cutLeg, 1));
-        AIVERSE_TEST_CHECK(rLeg.has_value());
-        AIVERSE_TEST_CHECK(rLeg->capabilities.support.totalSupportZones == 8);
-        AIVERSE_TEST_CHECK(rLeg->capabilities.support.severedSupportZones == static_cast<uint32_t>(i + 1));
-        AIVERSE_TEST_CHECK(rLeg->capabilities.support.limpFactorMilli > 0);
-        AIVERSE_TEST_CHECK(rLeg->capabilities.support.collapseReason == AnatomyCollapseReason::None);
+        NEMI_TEST_CHECK(rLeg.has_value());
+        NEMI_TEST_CHECK(rLeg->capabilities.support.totalSupportZones == 8);
+        NEMI_TEST_CHECK(rLeg->capabilities.support.severedSupportZones == static_cast<uint32_t>(i + 1));
+        NEMI_TEST_CHECK(rLeg->capabilities.support.limpFactorMilli > 0);
+        NEMI_TEST_CHECK(rLeg->capabilities.support.collapseReason == AnatomyCollapseReason::None);
     }
     const AnatomyHitInput cut4th{6, AnatomyDamageType::Ballistic, 750, {}, {Fixed{}, -1_fx, Fixed{}}};
     const auto r4 = stepAnatomy(spiderJson, spSt, 4, std::span<const AnatomyHitInput>(&cut4th, 1));
-    AIVERSE_TEST_CHECK(r4.has_value());
-    AIVERSE_TEST_CHECK(r4->capabilities.support.severedSupportZones == 4);
-    AIVERSE_TEST_CHECK(r4->capabilities.support.disabledSupportZoneIds.size() == 4);
-    AIVERSE_TEST_CHECK(r4->capabilities.support.collapseReason == AnatomyCollapseReason::SupportLost);
-    AIVERSE_TEST_CHECK(r4->capabilities.crawling);
+    NEMI_TEST_CHECK(r4.has_value());
+    NEMI_TEST_CHECK(r4->capabilities.support.severedSupportZones == 4);
+    NEMI_TEST_CHECK(r4->capabilities.support.disabledSupportZoneIds.size() == 4);
+    NEMI_TEST_CHECK(r4->capabilities.support.collapseReason == AnatomyCollapseReason::SupportLost);
+    NEMI_TEST_CHECK(r4->capabilities.crawling);
 
     // 4) All AnatomySupportRole variants (Wheel, Wing, Thruster, Arm) + fracture-only limp & lastImpact determinism.
     AnatomyProfileBuilder vb;
@@ -1484,15 +1484,15 @@ void testMorphologyAgnosticSupportTelemetry(const std::string& presetsDir) {
                                     {policyMilli(-500), policyMilli(300), Fixed{}},
                                     {1_fx, Fixed{}, Fixed{}}, {}, 1800};
     const auto rf = stepAnatomy(vehProf, vehSt, 1, std::span<const AnatomyHitInput>(&fracWheel, 1));
-    AIVERSE_TEST_CHECK(rf.has_value());
+    NEMI_TEST_CHECK(rf.has_value());
     // Arm (id=5) is NOT a locomotion support role, so totalSupportZones == 3 (Wheel, Wing, Thruster).
-    AIVERSE_TEST_CHECK(rf->capabilities.support.totalSupportZones == 3);
-    AIVERSE_TEST_CHECK(rf->capabilities.support.fracturedSupportZones == 1);
-    AIVERSE_TEST_CHECK(rf->capabilities.support.intactSupportZones == 2);
-    AIVERSE_TEST_CHECK(rf->capabilities.support.limpFactorMilli > 0);
-    AIVERSE_TEST_CHECK(rf->capabilities.support.collapseReason == AnatomyCollapseReason::None);
-    AIVERSE_TEST_CHECK(rf->capabilities.support.lastImpactZoneId == 2);
-    AIVERSE_TEST_CHECK(rf->capabilities.support.lastImpactImpulseMilli == 1800);
+    NEMI_TEST_CHECK(rf->capabilities.support.totalSupportZones == 3);
+    NEMI_TEST_CHECK(rf->capabilities.support.fracturedSupportZones == 1);
+    NEMI_TEST_CHECK(rf->capabilities.support.intactSupportZones == 2);
+    NEMI_TEST_CHECK(rf->capabilities.support.limpFactorMilli > 0);
+    NEMI_TEST_CHECK(rf->capabilities.support.collapseReason == AnatomyCollapseReason::None);
+    NEMI_TEST_CHECK(rf->capabilities.support.lastImpactZoneId == 2);
+    NEMI_TEST_CHECK(rf->capabilities.support.lastImpactImpulseMilli == 1800);
 }
 
 void testOriented6DofBoxAndGeometryEdgeCases() {
@@ -1526,11 +1526,11 @@ void testOriented6DofBoxAndGeometryEdgeCases() {
     const Vec3 hiEnd{Fixed{}, policyMilli(1450), 2_fx};
     const auto missYawOnly = AnatomyHitResolver::resolveRayHits(
         prof, st, pose, hiOrig, hiEnd, AnatomyDamageType::Ballistic, 100);
-    AIVERSE_TEST_CHECK(missYawOnly.has_value() && missYawOnly->empty());
+    NEMI_TEST_CHECK(missYawOnly.has_value() && missYawOnly->empty());
 
     const auto hitTilted = AnatomyHitResolver::resolveRayHits(
         prof, st, pose, hiOrig, hiEnd, AnatomyDamageType::Ballistic, 100, 2, 350, 1000, &bases);
-    AIVERSE_TEST_CHECK(hitTilted.has_value() && hitTilted->size() == 1 && (*hitTilted)[0].zoneId == 1);
+    NEMI_TEST_CHECK(hitTilted.has_value() && hitTilted->size() == 1 && (*hitTilted)[0].zoneId == 1);
 
     // Ray at x = 0.45m, y = 1.0m (inside upright halfX=0.6m, outside tilted halfY=0.2m):
     // MUST HIT without basis, MUST MISS with 6-DOF basis!
@@ -1538,29 +1538,29 @@ void testOriented6DofBoxAndGeometryEdgeCases() {
     const Vec3 sideEnd{policyMilli(450), 1_fx, 2_fx};
     const auto hitYawOnly = AnatomyHitResolver::resolveRayHits(
         prof, st, pose, sideOrig, sideEnd, AnatomyDamageType::Ballistic, 100);
-    AIVERSE_TEST_CHECK(hitYawOnly.has_value() && hitYawOnly->size() == 1);
+    NEMI_TEST_CHECK(hitYawOnly.has_value() && hitYawOnly->size() == 1);
 
     const auto missTilted = AnatomyHitResolver::resolveRayHits(
         prof, st, pose, sideOrig, sideEnd, AnatomyDamageType::Ballistic, 100, 2, 350, 1000, &bases);
-    AIVERSE_TEST_CHECK(missTilted.has_value() && missTilted->empty());
+    NEMI_TEST_CHECK(missTilted.has_value() && missTilted->empty());
 
     // Ray starting INSIDE box -> hits cleanly at t = 0
     const auto insideHit = AnatomyHitResolver::resolveRayHits(
         prof, st, pose, {Fixed{}, 1_fx, Fixed{}}, {Fixed{}, 1_fx, 2_fx},
         AnatomyDamageType::Ballistic, 100, 2, 350, 1000, &bases);
-    AIVERSE_TEST_CHECK(insideHit.has_value() && insideHit->size() == 1);
+    NEMI_TEST_CHECK(insideHit.has_value() && insideHit->size() == 1);
 
     // Grazing tangent ray on top face (y = 1.2m on upright box)
     const auto tangentHit = AnatomyHitResolver::resolveRayHits(
         prof, st, pose, {Fixed{}, policyMilli(1200), -2_fx}, {Fixed{}, policyMilli(1200), 2_fx},
         AnatomyDamageType::Ballistic, 100);
-    AIVERSE_TEST_CHECK(tangentHit.has_value() && tangentHit->size() == 1);
+    NEMI_TEST_CHECK(tangentHit.has_value() && tangentHit->size() == 1);
 
     // Blast with 6-DOF tilted basis hits upper tip at y = 1.65m (radius 0.15m)
     const auto blastTilted = AnatomyHitResolver::resolveBlastHits(
         prof, st, pose, {Fixed{}, policyMilli(1650), Fixed{}}, policyMilli(150),
         AnatomyDamageType::Explosive, 200, 1500, &bases);
-    AIVERSE_TEST_CHECK(blastTilted.has_value() && blastTilted->size() == 1);
+    NEMI_TEST_CHECK(blastTilted.has_value() && blastTilted->size() == 1);
 }
 
 void testSpatiumSpatialIndexParity(const std::string& presetsDir) {
@@ -1597,8 +1597,8 @@ void testSpatiumSpatialIndexParity(const std::string& presetsDir) {
     }
 
     AnatomySpatialIndex index;
-    AIVERSE_TEST_CHECK(index.rebuild(entries));
-    AIVERSE_TEST_CHECK(index.size() == kActors);
+    NEMI_TEST_CHECK(index.rebuild(entries));
+    NEMI_TEST_CHECK(index.size() == kActors);
 
     // Compare SPATIUM ray candidates + narrow-phase vs exhaustive linear scan across 16 rays!
     for (int r = 0; r < 16; ++r) {
@@ -1621,7 +1621,7 @@ void testSpatiumSpatialIndexParity(const std::string& presetsDir) {
                 *a.profile, a.state, a.pose, orig, end, AnatomyDamageType::Ballistic, 200);
             if (h && !h->empty()) linearHitBodies.push_back(a.id);
         }
-        AIVERSE_TEST_CHECK(broadHitBodies == linearHitBodies);
+        NEMI_TEST_CHECK(broadHitBodies == linearHitBodies);
     }
 
     // Compare SPATIUM blast candidates + narrow-phase vs exhaustive linear scan!
@@ -1641,15 +1641,15 @@ void testSpatiumSpatialIndexParity(const std::string& presetsDir) {
             *a.profile, a.state, a.pose, blastCenter, blastRad, AnatomyDamageType::Explosive, 300);
         if (h && !h->empty()) blastLinearHits.push_back(a.id);
     }
-    AIVERSE_TEST_CHECK(blastBroadHits == blastLinearHits);
-    AIVERSE_TEST_CHECK(!blastLinearHits.empty());
+    NEMI_TEST_CHECK(blastBroadHits == blastLinearHits);
+    NEMI_TEST_CHECK(!blastLinearHits.empty());
 
     // Move actor 0 far away and verify incremental refitBody() updates queries cleanly.
     actors[0].pose.position = {Fixed::fromInt(40), Fixed{}, Fixed::fromInt(40)};
-    AIVERSE_TEST_CHECK(index.refitBody({actors[0].id, actors[0].profile, &actors[0].state, actors[0].pose, nullptr}));
+    NEMI_TEST_CHECK(index.refitBody({actors[0].id, actors[0].profile, &actors[0].state, actors[0].pose, nullptr}));
     std::vector<uint64_t> movedIds;
     index.queryBlastCandidates({Fixed::fromInt(40), 1_fx, Fixed::fromInt(40)}, Fixed::fromInt(2), movedIds);
-    AIVERSE_TEST_CHECK(movedIds.size() == 1 && movedIds[0] == actors[0].id);
+    NEMI_TEST_CHECK(movedIds.size() == 1 && movedIds[0] == actors[0].id);
 }
 
 void testPerformanceBenchmark256Bodies100Ticks(const std::string& presetsDir) {
@@ -1684,7 +1684,7 @@ void testPerformanceBenchmark256Bodies100Ticks(const std::string& presetsDir) {
         entries[i] = {bodies[i].id, bodies[i].profile, &bodies[i].state, bodies[i].pose, nullptr};
     }
     AnatomySpatialIndex index;
-    AIVERSE_TEST_CHECK(index.rebuild(entries));
+    NEMI_TEST_CHECK(index.rebuild(entries));
 
     AnatomyDamagePipeline pipeline;
     std::vector<double> tickTimesMs;
@@ -1713,7 +1713,7 @@ void testPerformanceBenchmark256Bodies100Ticks(const std::string& presetsDir) {
                 }
             }
             const auto res = pipeline.step(*b.profile, b.state, tick, hits);
-            AIVERSE_TEST_CHECK(res.has_value());
+            NEMI_TEST_CHECK(res.has_value());
         }
         const auto t1 = std::chrono::steady_clock::now();
         tickTimesMs.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
@@ -1731,7 +1731,7 @@ void testPerformanceBenchmark256Bodies100Ticks(const std::string& presetsDir) {
               << " checksum=" << benchHash.value() << "\n";
 
 #ifdef NDEBUG
-    AIVERSE_TEST_CHECK(medianMs <= 2.0);
+    NEMI_TEST_CHECK(medianMs <= 2.0);
 #endif
 }
 

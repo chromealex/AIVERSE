@@ -5,7 +5,7 @@
 #include "engine/render/GeometryClipmapFarControlShaders.h"
 #include "engine/render/TerrainControlAppearanceChartShaders.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 inline GeometryClipmapPbrShaderSource geometryClipmapMacroShaderSource(
         bool transition,bool virtualColor=false,bool far=false) {
     auto s=far?geometryClipmapFarControlShaderSource(transition,virtualColor,false):
@@ -42,4 +42,4 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroShaderSource(
 #endif
     return s;
 }
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

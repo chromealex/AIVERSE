@@ -38,7 +38,7 @@
     "docs/release-5.0-plan.md",
     "engine/meta/DifficultyExperiment.h",
     "examples/libraries/app/difficulty-study.json",
-    "skills/verification/aiverse-balance-lab/SKILL.md",
+    "skills/verification/nemi-balance-lab/SKILL.md",
     "tests/difficulty_curve_mcp.py",
     "tests/meta/CMakeLists.txt",
     "tests/meta/difficulty_report.cpp",
@@ -89,7 +89,7 @@
       "status": "pass",
       "note": "Balance Lab guide updated. Existing catalog validated.",
       "evidence": [
-        "skills/verification/aiverse-balance-lab/SKILL.md"
+        "skills/verification/nemi-balance-lab/SKILL.md"
       ]
     },
     "mcp": {
@@ -216,7 +216,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-balance-lab"
+      "nemi-balance-lab"
     ],
     "mcp_tools": [
       "balance_curve_study",

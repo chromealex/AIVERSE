@@ -3,7 +3,7 @@
 #include "WorldInspect.h"
 #include "SimTools.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 // The preview worker owns copies, including unsaved map and rules edits.
 inline void startDocumentWorldPreview(WorldPreview& preview, const MapDoc& doc,
                                       const Project& project, const WorldConfig& config) {

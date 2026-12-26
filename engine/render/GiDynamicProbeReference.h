@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GiMovingLight {
     uint64_t key = 0;     // stable external ID; does not change when light moves
@@ -337,4 +337,4 @@ private:
     float traceDistance_ = 12;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

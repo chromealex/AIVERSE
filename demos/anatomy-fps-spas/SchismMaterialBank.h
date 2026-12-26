@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 enum class SchismMaterialId : std::size_t {
     OrganicFlesh = 0,
@@ -272,4 +272,4 @@ private:
     std::array<render::Material, static_cast<std::size_t>(SchismMaterialId::Count)> templates_{};
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

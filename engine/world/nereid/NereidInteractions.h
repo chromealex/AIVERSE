@@ -1,4 +1,4 @@
-// AIVERSE NEREID — deterministic water interaction events for all games.
+// Nemi NEREID — deterministic water interaction events for all games.
 // A pure ECS component/system stage, not an integrator or renderer.
 // The host chooses how to present splash, foam, ripples, audio and wake VFX.
 #pragma once
@@ -8,7 +8,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 enum class WaterInteractionKind : uint8_t {
     None=0, Enter=1, Exit=2, SurfaceWake=3, SwitchBody=4
@@ -194,4 +194,4 @@ inline void io(Archive& a,WaterInteractionOutputComponent& o) {
     a(o.kind,o.water,o.position,o.radius,o.strength,o.tick);
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

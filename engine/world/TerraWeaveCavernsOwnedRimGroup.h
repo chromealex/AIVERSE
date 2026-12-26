@@ -2,7 +2,7 @@
 #include "engine/world/TerraWeaveCavernsOwnedRimChunk.h"
 #include <span>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveOwnedRimGroupRequest {
     uint64_t entranceId=0;
     Real lowerPlane{};
@@ -202,4 +202,4 @@ inline CaveOwnedRimGroup prepareOwnedRimGroup(
     }
     return result;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

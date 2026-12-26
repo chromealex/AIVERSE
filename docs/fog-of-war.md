@@ -67,14 +67,14 @@ A preset fills every key; explicit keys override it (`fog_preset` in MCP and the
 look keys and keep the game keys `mode`, `shareAllies`, `lineOfSight`, `rockHeight`, `ellipse`, `memory`, `show`).
 
 Renderers: the draped Fog Sheet of flat maps (`engine/view/VisibilityField.cpp`), heightfield terrain
-(`GameTerrainShaders.h`) and planets (`GamePlanetShaders.h`) all call `aiverseFogCover` / `aiverseFogGrade` from
+(`GameTerrainShaders.h`) and planets (`GamePlanetShaders.h`) all call `nemiFogCover` / `nemiFogGrade` from
 `engine/view/FogStyle.h` (GLSL for Vulkan / GL / WebGL, MSL for Metal), packed by `packFogStyle` into seven vec4.
 Terrain and planets grade the remembered ground for real (desaturate, tint, darken); the sheet is an alpha overlay
 and cannot read the colour under it, so it washes remembered ground with the memory tint instead. Weak GPUs drop
 noise and animation. Rendering only: no simulation input, no GPU twin needed.
 
 Edge smoothness: the visibility field has one texel per map cell. The smooth styles (every preset except `pixel`)
-read it with `aiverseFogSample`, a cubic B-spline lookup from four bilinear taps, so the sight edge stays round
+read it with `nemiFogSample`, a cubic B-spline lookup from four bilinear taps, so the sight edge stays round
 instead of showing the cell grid as stairs. Only `style: "cells"` / `"grid"` (the `pixel` preset) use hard cells on
 purpose. Before 4.2.0 the sheet switched smooth fog to hard cells on the low tier (shadows off/low, software
 rasterisers); now the low tier keeps the smooth look with one bilinear tap.

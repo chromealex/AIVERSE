@@ -10,7 +10,7 @@ type Props = { project: string; config: string; protect: boolean; disabled: bool
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const PLATFORMS_KEY = 'aiverse.studio.cloudBuild.platforms';
 
-/** Cloud build: GitHub Actions in the game's own repository (docs/cloud-build.md). No AIVERSE servers. */
+/** Cloud build: GitHub Actions in the game's own repository (docs/cloud-build.md). No Nemi servers. */
 export default function BuildCloud({project, config, protect, disabled, failed}: Props) {
   const op = useCallback(async <T,>(name: string, params: Record<string, unknown> = {}) =>
     (await invoke('studio.op', {op: name, expectedProject: project, params})).result as T, [project]);
@@ -81,7 +81,7 @@ export default function BuildCloud({project, config, protect, disabled, failed}:
       {checking ? <StudioLoader size={13}/> : <StudioBadge tone={step === 'ready' ? 'success' : 'warning'}>{step === 'ready' ? 'Ready' : 'Setup'}</StudioBadge>}
     </summary>
     <p className="build__note">Builds iOS, Android, Windows, macOS, Linux and web on GitHub Actions in your game's own repository: no Mac,
-      Xcode or Android SDK on this computer, and no AIVERSE servers. {minutesNote(check, platforms)}</p>
+      Xcode or Android SDK on this computer, and no Nemi servers. {minutesNote(check, platforms)}</p>
 
     {step !== 'ready' && <ol className="build__cloud-steps" aria-label="Cloud build setup">
       {(['install-gh', 'login', 'repository', 'workflow', 'push'] as const).map(s => {
@@ -191,7 +191,7 @@ function SigningForm({platform, op, close, failed}: {
   const set = (k: string, v: string) => setValues(prev => ({...prev, [k]: v}));
   return <fieldset className="build__cloud-form" disabled={working} aria-label={'Signing for ' + PLATFORM_LABEL[platform]}>
     {platform === 'android' ? <>
-      <p className="build__note">Creates a new release keystore (kept in ~/.aiverse/keystores) and stores it in the repository's secrets.
+      <p className="build__note">Creates a new release keystore (kept in ~/.nemi/keystores) and stores it in the repository's secrets.
         Back it up: Google Play accepts updates only signed with the same key.</p>
       <StudioField label="Key alias" htmlFor="cloud-ks-alias"><StudioInput id="cloud-ks-alias" placeholder="release" value={values.alias ?? ''} onChange={e => set('alias', e.target.value)}/></StudioField>
       <StudioField label="Password (6+ characters)" htmlFor="cloud-ks-pass"><StudioInput id="cloud-ks-pass" type="password" value={values.password ?? ''} onChange={e => set('password', e.target.value)}/></StudioField>

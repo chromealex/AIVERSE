@@ -13,7 +13,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct GroomGuide {
     render::float3 root{}, normal{};
     // Optional triangle/barycentric attachment to a deforming scalp proxy.
@@ -178,4 +178,4 @@ private:
                                     const GroomGuide& guide) const;
     float lastStepMs_=0;
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

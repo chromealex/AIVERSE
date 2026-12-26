@@ -58,7 +58,7 @@
     "engine/render/ModelMerge.cpp",
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
-    "skills/visuals/aiverse-look/SKILL.md",
+    "skills/visuals/nemi-look/SKILL.md",
     "tests/render/material_technique_frame.cpp",
     "tests/render/model_batching_policy.cpp"
   ],
@@ -96,7 +96,7 @@
       "status": "pass",
       "note": "The existing visual look skill documents the model-sidecar operations and fallback.",
       "evidence": [
-        "skills/visuals/aiverse-look/SKILL.md"
+        "skills/visuals/nemi-look/SKILL.md"
       ]
     },
     "mcp": {
@@ -223,7 +223,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-look"
+      "nemi-look"
     ],
     "mcp_tools": [
       "material_techniques_get",

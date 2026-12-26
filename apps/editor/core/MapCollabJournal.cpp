@@ -3,7 +3,7 @@
 #include "apps/editor/core/ProjectFileEdits.h"
 #include "engine/collab/Document.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace fs = std::filesystem;
 
 namespace {
@@ -161,4 +161,4 @@ Json collabHistoryJson(const std::deque<CollabHistoryEntry>& history, size_t lim
     return a;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

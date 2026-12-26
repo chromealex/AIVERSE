@@ -5,7 +5,7 @@
 #include <functional>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioGamePointer {
 public:
     StudioGamePointer(GtkWidget* area, std::function<void(const platform::Event&)> send)

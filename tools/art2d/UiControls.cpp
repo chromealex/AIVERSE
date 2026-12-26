@@ -1,12 +1,12 @@
 #include "UiControls.h"
 #include "engine/ui/UiPatch.h"
-#include <aiverselib/app/Theme.h>
+#include <nemilib/app/Theme.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::art2d::controls {
+namespace nemi::art2d::controls {
 namespace {
 using branding::Image;
 using branding::Color;
@@ -406,4 +406,4 @@ void compose(UiSheet& sheet,const Sources& sources,const Json& q,int scale) {
     sheet.manifest.set("sprites",std::move(b.sprites));
     sheet.manifest.set("parts",std::move(b.parts));
 }
-} // namespace aiverse::art2d::controls
+} // namespace nemi::art2d::controls

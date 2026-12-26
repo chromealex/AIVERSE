@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridProbeSchedule.h"
 #include "LumaWeaveHybridSdfGpuVolumeTrace.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridProbeRayBatch {
  std::vector<SdfVolumeGpuRay> rays;
  std::vector<uint32_t> probeIndices;

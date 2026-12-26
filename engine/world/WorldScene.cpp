@@ -17,7 +17,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::world {
+namespace nemi::world {
 namespace {
 render::float3 visual(Vec3 v){return {float(v.x.toDouble()),float(v.y.toDouble()),float(v.z.toDouble())};}
 size_t modelBytes(const render::Model& m) {

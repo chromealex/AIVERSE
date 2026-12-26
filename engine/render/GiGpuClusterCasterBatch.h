@@ -10,7 +10,7 @@
 #include <functional>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace strata { class GpuCasterFrontier; }
 inline constexpr uint32_t kGiGpuClusterCasterMaxClusters=2048;
 inline constexpr size_t kGiGpuClusterCasterMaxBatches=64;
@@ -90,7 +90,7 @@ private:
 
 // 32-byte selected cluster records and 16-byte counter ABI are shared with
 // the selector. No CPU readback or alternative frontier selection.
-inline constexpr const char* kGiGpuClusterCasterScanMsl=AIVERSE_MSL_SOURCE(R"MSL(
+inline constexpr const char* kGiGpuClusterCasterScanMsl=NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Selected { uint token,first,count,material,node,primitive,local,reserved; };
@@ -118,7 +118,7 @@ kernel void cs_main(device const Selected* selected [[buffer(0)]],
     }
 }
 )MSL");
-inline constexpr const char* kGiGpuClusterCasterExpandMsl=AIVERSE_MSL_SOURCE(R"MSL(
+inline constexpr const char* kGiGpuClusterCasterExpandMsl=NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Selected { uint token,first,count,material,node,primitive,local,reserved; };
@@ -183,4 +183,4 @@ inline bool GiGpuClusterCasterBatch::encodeGpu(gfx::Device& dev,gfx::ComputeHand
     const bool encoded=dev.dispatchChecked(u.range[2]);dev.endCompute();
     return encoded&&dev.gpuHealthy();
 }
-} // namespace aiverse::render
+} // namespace nemi::render

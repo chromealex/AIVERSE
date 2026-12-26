@@ -2,7 +2,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace macro { struct TileReplayContext; struct TileModelUniforms; struct SurfaceRayShaderSource; class SurfaceRaySourceCache; }
 namespace rt { struct RtDrawObject; class RtSceneTables; }
 class Renderer3D;
@@ -43,4 +43,4 @@ class GiMainCpuBridge; // optional per-scene CPU-bounced-light producer
 
 class BakedLighting;   // baked lightmaps + light probes of a map (BakedLighting.h, agent-lightbake)
 
-} // namespace aiverse::render
+} // namespace nemi::render

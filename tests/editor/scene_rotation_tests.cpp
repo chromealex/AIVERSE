@@ -3,8 +3,8 @@
 #include <cstdlib>
 #include <cmath>
 
-using namespace aiverse;
-using namespace aiverse::editor;
+using namespace nemi;
+using namespace nemi::editor;
 
 static void require(bool ok) { if (!ok) std::abort(); }
 

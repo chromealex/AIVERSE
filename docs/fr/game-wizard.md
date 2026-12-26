@@ -1,7 +1,7 @@
 # Assistant « Créer un jeu »
 
 Une fenêtre (hub de projets → **Créer un jeu**, ou **Projet → Créer un jeu…**) ou un appel MCP (`game_make`) produit un projet
-de jeu complet avec son `.aiverse` : le jeu d’un modèle choisi d’après l’idée, les illustrations / modèles / musiques / sons de
+de jeu complet avec son `.nemi` : le jeu d’un modèle choisi d’après l’idée, les illustrations / modèles / musiques / sons de
 l’utilisateur, une carte de tutoriel guidé, des conseils discrets en partie, des niveaux générés, le méta-jeu (menus,
 améliorations, boutique, récompense quotidienne, profil, réglages, résultat), achats et publicité sur demande, langues,
 identité visuelle et une vérification par des bots. Tout ce qu’il écrit, ce sont des données de jeu ordinaires, modifiables
@@ -14,7 +14,7 @@ Code : `apps/editor/core/GameWizard*.cpp` (sans UI), `apps/editor/core/WizardOps
 
 | Groupe | Clés |
 |---|---|
-| Contenu | `artDir` (dossier : png/jpg/tga, glb/gltf/obj/fbx, wav/ogg/mp3/flac, ttf/otf, md/txt), `artUrl` (un fichier ou un .zip / .tar.gz ; téléchargé avec le curl du système dans `~/.aiverse/wizard/<heure>`) |
+| Contenu | `artDir` (dossier : png/jpg/tga, glb/gltf/obj/fbx, wav/ogg/mp3/flac, ttf/otf, md/txt), `artUrl` (un fichier ou un .zip / .tar.gz ; téléchargé avec le curl du système dans `~/.nemi/wizard/<heure>`) |
 | Idée | `idea` (n’importe quelle langue ; les .md/.txt du dossier sont lus aussi), `genre` (id de modèle ou `auto`), `features` (economy base army garrison lanes waves territory heroes spells survival planets 2d casual portrait scifi modern) |
 | Projet | `title`, `location`, `studio` (bundle id `com.<studio>.<slug>`), `version`, `orientation`, `languages`, `platforms`, `seed` |
 | Tutoriel | `tutorial` (`both` / `hard` / `soft` / `none`), `tutorialForced`, `tutorialSkippable`, `tutorialDim`, `hints` |
@@ -67,9 +67,9 @@ cartes, conditions de victoire, textes ; puis il vérifie avec `rules_lint`, `ma
 « ## Агент: что сделано » dans WIZARD.md.
 
 - Connexion : l’assistant affiche le même panneau « connecter un agent IA » que la fenêtre Agent (`EditorMcpConnect.*`,
-  `core/McpInstall.h`) : un clic écrit aiversemcp dans la configuration du client, et cette connexion unique sert aux deux.
+  `core/McpInstall.h`) : un clic écrit nemimcp dans la configuration du client, et cette connexion unique sert aux deux.
 - Lancement depuis l’éditeur (`core/WizardAgent.*`, via le shell de connexion de l’utilisateur pour que la CLI soit trouvée) :
-  Claude Code `claude -p --output-format stream-json --allowedTools mcp__aiverse` et Codex CLI `codex exec --full-auto`,
+  Claude Code `claude -p --output-format stream-json --allowedTools mcp__nemi` et Codex CLI `codex exec --full-auto`,
   la tâche sur stdin, le dossier du projet comme répertoire de travail. La CLI est cherchée dans le PATH, les dossiers
   d’installation habituels, le shell de l’utilisateur et dans les applications de bureau (Claude Code dans
   `~/Library/Application Support/Claude/claude-code/<version>/…/claude.app`, Codex dans `ChatGPT.app/Contents/Resources/codex-cli`).
@@ -86,7 +86,7 @@ cartes, conditions de victoire, textes ; puis il vérifie avec `rules_lint`, `ma
 
 Le tutoriel dans la vue Game de l’éditeur : l’éditeur n’a pas d’interface de jeu pour afficher le panneau d’étapes, donc le
 script de vue envoie `wiz_tut_off` et la carte du tutoriel s’y joue comme une partie ordinaire. Panneau, flèche et filtre
-fonctionnent dans le client du jeu (AiverseGame, builds). L’éditeur ouvre le premier niveau, pas le tutoriel.
+fonctionnent dans le client du jeu (NemiGame, builds). L’éditeur ouvre le premier niveau, pas le tutoriel.
 
 ## Vérification
 

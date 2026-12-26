@@ -7,7 +7,7 @@
 #include "imgui.h"
 #include <cstdio>
 #include <set>
-using namespace aiverse;
+using namespace nemi;
 namespace {
 render::float3 visual(Vec3 p){return {float(p.x.toDouble()),float(p.y.toDouble()),float(p.z.toDouble())};}
 struct App {
@@ -131,11 +131,11 @@ struct App {
     void shutdown(gfx::Device& device){gui.shutdown();renderer.shutdown();device.destroyBuffer(cube.vb);device.destroyBuffer(cube.ib);}
 };
 }
-int aiverseMain(int argc,char** argv) {
+int nemiMain(int argc,char** argv) {
     try {
         App app;std::string root,mapFile;
-        for(int i=1;i<argc;++i){std::string arg=argv[i];if(arg=="--project"&&i+1<argc)root=argv[++i];else if(arg=="--map"&&i+1<argc)mapFile=argv[++i];else if(arg=="--auto")app.automatic=true;else if(arg=="--lang"&&i+1<argc)app.language=argv[++i];else throw std::runtime_error("usage: aiverse_genre_client --project DIR [--auto] [--lang en|ru]");}
-        platform::AppConfig cfg;cfg.title="AIVERSE";cfg.width=1200;cfg.height=800;
+        for(int i=1;i<argc;++i){std::string arg=argv[i];if(arg=="--project"&&i+1<argc)root=argv[++i];else if(arg=="--map"&&i+1<argc)mapFile=argv[++i];else if(arg=="--auto")app.automatic=true;else if(arg=="--lang"&&i+1<argc)app.language=argv[++i];else throw std::runtime_error("usage: nemi_genre_client --project DIR [--auto] [--lang en|ru]");}
+        platform::AppConfig cfg;cfg.title="Nemi";cfg.width=1200;cfg.height=800;
         gfx::Device* device=nullptr;platform::AppCallbacks cb;
         cb.init=[&](auto& d){device=&d;
         auto read=[&](const std::string& file){std::string text;if(!platform::readContentFile(root.empty()?file:root+"/"+file,text))throw std::runtime_error(std::string("cannot read ")+file);return Json::parse(text);};

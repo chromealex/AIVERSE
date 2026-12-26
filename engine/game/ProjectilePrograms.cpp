@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <optional>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 namespace {
 Vec3 direction(Vec3 v) { v.y = Real{}; return fxNormalize(v); }

@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr std::size_t kVehicleMaxSurfaces=256,kVehicleMaxSurfaceZones=4096;
 
 struct VehicleSurfaceDef{int64_t id=0;std::string name;Real grip=1_fx,rolling=1_fx;bool operator==(const VehicleSurfaceDef&)const=default;};

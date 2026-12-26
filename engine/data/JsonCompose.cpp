@@ -4,7 +4,7 @@
 #include <set>
 #include <sstream>
 
-namespace aiverse {
+namespace nemi {
 namespace fs = std::filesystem;
 
 namespace {
@@ -267,4 +267,4 @@ std::vector<std::pair<std::string, Json>> splitComposed(const Json& doc, const J
     return r;
 }
 
-} // namespace aiverse
+} // namespace nemi

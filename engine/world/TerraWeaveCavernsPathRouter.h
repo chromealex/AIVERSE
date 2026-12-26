@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 enum class CavePathBackend : uint8_t {
     AStar, HPAStar, FlowField, NavMesh, Hybrid, Custom
 };
@@ -120,4 +120,4 @@ private:
     };
     std::map<std::string,Registered> solvers_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

@@ -16,7 +16,7 @@
 #include <optional>
 #include <string>
 #include <vector>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 struct BuildingBox{Vec3 min,max;bool operator==(const BuildingBox&)const=default;};
 struct BuildingDef{
     Real width=12_fx,depth=10_fx,floorHeight=Real::fromRatio(32,10),wall=Real::fromRatio(25,100),slab=Real::fromRatio(2,10);

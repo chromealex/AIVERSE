@@ -2,8 +2,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
-using aiverse::client::MarkupView;
-using aiverse::markup::ViewRect;
+using nemi::client::MarkupView;
+using nemi::markup::ViewRect;
 static unsigned checks=0;
 static void check(bool ok){if(!ok){std::cerr<<"MARKUP view check "<<checks+1<<" failed\n";std::abort();}++checks;}
 static bool near(double a,double b){return std::abs(a-b)<1e-3;}

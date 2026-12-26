@@ -10,7 +10,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 // reader: content files for optional botanical textures ("botanicalTextures").
 inline std::unique_ptr<terraweave::TerraWeaveForestScene>
@@ -168,4 +168,4 @@ forestSceneFromManifest(const Json& manifest, AssetReader reader = {}) {
     return scene;
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

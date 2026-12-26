@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct LumaMobilePlan {
     std::vector<PointLight> selected;
@@ -106,4 +106,4 @@ public:
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

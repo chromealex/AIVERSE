@@ -2,7 +2,7 @@
 #include "tests/AlwaysCheck.h"
 #include <cmath>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 int main() {
     GiDynamicProbeReference gi;
     const float3 origin{-1,-1,-1};
@@ -19,14 +19,14 @@ int main() {
     const float3 normal{0,0,1};
     const auto expected=gi.coefficient(0).evaluate(normal);
     const auto actual=sampleDynamicGi(gi,origin,1,3,3,2,{-0.5f,-0.5f,-0.5f},normal);
-    AIVERSE_TEST_CHECK(std::abs(expected.x-actual.x)<1e-4f);
-    AIVERSE_TEST_CHECK(std::abs(expected.y-actual.y)<1e-4f);
-    AIVERSE_TEST_CHECK(std::abs(expected.z-actual.z)<1e-4f);
+    NEMI_TEST_CHECK(std::abs(expected.x-actual.x)<1e-4f);
+    NEMI_TEST_CHECK(std::abs(expected.y-actual.y)<1e-4f);
+    NEMI_TEST_CHECK(std::abs(expected.z-actual.z)<1e-4f);
     // Never inject dynamic GI where the input geometry or light has not
     // been published: an untouched reference must remain black.
     GiDynamicProbeReference fresh;
     fresh.configure(origin,1,3,3,2,16,6);
     const auto black=sampleDynamicGi(fresh,origin,1,3,3,2,
                                      {-0.5f,-0.5f,-0.5f},normal);
-    AIVERSE_TEST_CHECK(black.x==0 && black.y==0 && black.z==0);
+    NEMI_TEST_CHECK(black.x==0 && black.y==0 && black.z==0);
 }

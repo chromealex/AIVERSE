@@ -9,8 +9,8 @@
 #include <memory>
 #include <stdexcept>
 
-using namespace aiverse;
-namespace lg = aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg = nemi::lib::mechanics;
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -61,7 +61,7 @@ public:
 struct Rig {
     Simulation sim{SimConfig{11, 60, 0, false}, std::make_unique<RangeHost>()};
     RangeIds ids;
-    Rig() { sim.setup(Json::object(), Json::object()); aiverse::runtime_test::traceAccess(sim); ids = *sim.world().resource<RangeIds>(); }
+    Rig() { sim.setup(Json::object(), Json::object()); nemi::runtime_test::traceAccess(sim); ids = *sim.world().resource<RangeIds>(); }
     lg::RangeStationInputComponent& input() { return *sim.world().tryGet<lg::RangeStationInputComponent>(ids.shooter); }
     lg::ReactiveTargetComponent& plate(Entity e) { return *sim.world().tryGet<lg::ReactiveTargetComponent>(e); }
     lg::ReactiveRangeSession& session() { return *sim.world().resource<lg::ReactiveRangeSession>(); }
@@ -73,7 +73,7 @@ struct Rig {
         in.origin = {x, y, 0_fx}; in.delta = {0_fx, 0_fx, 40_fx}; in.maximumFraction = maxFraction;
     }
     void step(int n = 1) { for (int i = 0; i < n; ++i) sim.step();
-        aiverse::runtime_test::checkAccess(sim, {"range.gate", "range.candidates", "range.hitscan", "range.targets"});
+        nemi::runtime_test::checkAccess(sim, {"range.gate", "range.candidates", "range.hitscan", "range.targets"});
     }
     void stand(Real x, Real z) { input().holder = {x, 0_fx, z}; }
     const lg::ReactiveShotEvent* fire(Real x, Real y, Real maxFraction = 1_fx) {

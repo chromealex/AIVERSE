@@ -8,8 +8,8 @@
     "engine/render/Prisma.cpp",
     "tests/render/prisma_new_effects.cpp",
     "apps/renderbench/RecipeCheck.h",
-    "skills/visuals/aiverse-prisma/SKILL.md",
-    "skills/visuals/aiverse-prisma/references/bright-sun-and-interiors.md",
+    "skills/visuals/nemi-prisma/SKILL.md",
+    "skills/visuals/nemi-prisma/references/bright-sun-and-interiors.md",
     "tools/skills/intents.json",
     "docs/prisma.md",
     "docs/agents/feature-policy.json",
@@ -48,7 +48,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-prisma: Bright sun and dark interiors section and reference.",
+      "note": "nemi-prisma: Bright sun and dark interiors section and reference.",
       "evidence": [
         "docs/agent-handoffs/prisma-bright-sun-defaults-initial.md"
       ]
@@ -106,7 +106,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "skills/visuals/aiverse-prisma/references/bright-sun-and-interiors.md JSON snippets.",
+      "note": "skills/visuals/nemi-prisma/references/bright-sun-and-interiors.md JSON snippets.",
       "evidence": [
         "docs/agent-handoffs/prisma-bright-sun-defaults-initial.md"
       ]
@@ -142,7 +142,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-prisma"
+      "nemi-prisma"
     ],
     "mcp_tools": [],
     "studio_panels": [],

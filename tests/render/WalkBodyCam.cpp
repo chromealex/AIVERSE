@@ -5,7 +5,7 @@
 #include <cstdio>
 
 int main() {
-    using namespace aiverse;
+    using namespace nemi;
     bench::WalkBodyCam body;
     body.configure(Json(), 3.2f);
     assert(!body.enabled);   // no block: plain first-person look

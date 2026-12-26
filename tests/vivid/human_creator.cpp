@@ -27,7 +27,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
-using namespace aiverse::vivid;
+using namespace nemi::vivid;
 namespace {
 void req(bool ok,const char* reason){if(!ok)throw std::runtime_error(reason);}
 void test() {
@@ -52,14 +52,14 @@ void test() {
     req(session.undo() && session.dna().skin.wetness==0.7f,
         "preset undo failed");
     const auto file=(std::filesystem::temp_directory_path()/
-        "aiverse-vivid-human-creator-test.json").string();
+        "nemi-vivid-human-creator-test.json").string();
     req(session.saveFile(file,&error) && !session.dirty(),
         "creator save failed");
     HumanCreatorSession second;
     req(second.loadFile(file,&error) && !second.dirty() &&
         second.dna().toJson()==session.dna().toJson(),
         "creator JSON file load mismatch");
-    req(!second.loadJson(aiverse::Json::parse(R"({"version":100})"),&error) &&
+    req(!second.loadJson(nemi::Json::parse(R"({"version":100})"),&error) &&
         second.dna().toJson()==session.dna().toJson(),
         "creator invalid DNA replaced last-good profile");
     {
@@ -117,22 +117,22 @@ void test() {
     {
         // Actual triangle-ray hit must choose the nearest source vertex,
         // never a projected point hidden behind unrelated model surfaces.
-        aiverse::render::Model model;
+        nemi::render::Model model;
         model.vertices.resize(3);
         model.vertices[0].pos={0,0,0};
         model.vertices[1].pos={1,0,0};
         model.vertices[2].pos={0,1,0};
         model.indices={0,1,2};
-        aiverse::render::MeshDef mesh;
-        aiverse::render::Primitive triangle;
+        nemi::render::MeshDef mesh;
+        nemi::render::Primitive triangle;
         triangle.firstIndex=0;
         triangle.indexCount=3;
         mesh.primitives.push_back(triangle);
         model.meshes.push_back(std::move(mesh));
-        aiverse::render::Node node;
+        nemi::render::Node node;
         node.mesh=0;
         model.nodes.push_back(node);
-        const std::array<aiverse::render::mat4,1> pose{};
+        const std::array<nemi::render::mat4,1> pose{};
         const auto picked=pickSculptVertex(model,0,pose,
             {0.05f,0.05f,2.0f},{0,0,-1},3);
         req(picked.hit&&picked.vertex==0,
@@ -195,7 +195,7 @@ void test() {
     {
         // GPU supplies one mesh-local triangle ID. CPU resolves only that
         // triangle, with morphed+skinned positions and a seam-clone source map.
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model model;
         model.vertices.resize(4);
         model.vertices[0].pos={0,0,0};
@@ -271,7 +271,7 @@ void test() {
     // 7AN raster preparation: each triangle receives one flat GPU ID,
     // while an uneditable LOD triangle still writes depth with ZERO ID.
     {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model model;
         model.vertices.resize(5);
         model.vertices[0].pos={0,0,0};
@@ -333,20 +333,20 @@ void test() {
             "GPU ID GLSL/MSL shader ABI/source parity contract missing");
         const auto shader=sculptGpuIdShaderDesc();
         const auto pipe=sculptGpuIdPipelineDesc(
-            aiverse::gfx::ShaderHandle{7u});
+            nemi::gfx::ShaderHandle{7u});
         req(shader.glslVertex==kSculptGpuIdVS &&
             shader.glslFragment==kSculptGpuIdFS &&
             shader.msl==kSculptGpuIdMSL &&
             shader.uniformSlots==1 && shader.textureSlots==0 &&
             pipe.attrCount==2 && pipe.stride==16u &&
             pipe.attrs[0].location==0 &&
-            pipe.attrs[0].format==aiverse::gfx::VertexFormat::Float3 &&
+            pipe.attrs[0].format==nemi::gfx::VertexFormat::Float3 &&
             pipe.attrs[1].location==1 &&
-            pipe.attrs[1].format==aiverse::gfx::VertexFormat::UByte4N &&
+            pipe.attrs[1].format==nemi::gfx::VertexFormat::UByte4N &&
             pipe.attrs[1].offset==12u &&
             pipe.depthTest && pipe.depthWrite &&
-            pipe.blend==aiverse::gfx::BlendMode::Opaque &&
-            pipe.colorFormat==aiverse::gfx::PixelFormat::RGBA8,
+            pipe.blend==nemi::gfx::BlendMode::Opaque &&
+            pipe.colorFormat==nemi::gfx::PixelFormat::RGBA8,
             "GPU ID pass must retain linear RGBA8 and hardware depth writes");
 
     }
@@ -354,7 +354,7 @@ void test() {
     // behind an opaque body mesh, hair card or floor cannot be confirmed
     // as visible by the selected-mesh GPU pick pass.
     {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model model;
         model.vertices.resize(6);
         for(int i=0;i<6;++i)
@@ -431,7 +431,7 @@ void test() {
     // base texture and UV transform per fragment, preserving the source
     // triangle ID only if the pixel survives the alpha cutoff.
     {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model model;
         model.vertices.resize(3);
         model.vertices[0].pos={0,0,0};model.vertices[0].uv={0,0};
@@ -455,7 +455,7 @@ void test() {
         material.uvScale={0.7f,0.8f};
         material.uvRotation=0.25f;
         model.images.resize(1);
-        model.images[0].tex=aiverse::gfx::TextureHandle{17u};
+        model.images[0].tex=nemi::gfx::TextureHandle{17u};
         const std::array<mat4,1> pose{{mat4{}}};
         SkinnedWeightSurface surface;
         req(prepareSkinnedWeightSurface(model,0,pose,surface),
@@ -482,13 +482,13 @@ void test() {
             "other mesh alpha mask must sample texture while writing zero ID");
         const auto shader=sculptGpuMaskShaderDesc();
         const auto pipeline=sculptGpuMaskPipelineDesc(
-            aiverse::gfx::ShaderHandle{5});
+            nemi::gfx::ShaderHandle{5});
         req(shader.textureSlots==1 && shader.uniformSlots==2 &&
             pipeline.stride==32 && pipeline.attrCount==3 &&
-            pipeline.attrs[2].format==aiverse::gfx::VertexFormat::Float4 &&
+            pipeline.attrs[2].format==nemi::gfx::VertexFormat::Float4 &&
             pipeline.attrs[2].offset==16 &&
             pipeline.depthTest && pipeline.depthWrite &&
-            pipeline.blend==aiverse::gfx::BlendMode::Opaque,
+            pipeline.blend==nemi::gfx::BlendMode::Opaque,
             "alpha-tested GPU pass lost uniform/vertex/depth contract");
         req(std::string_view(kSculptGpuMaskFS).find(
                 "texture(tex0,v_uv).a")!=std::string_view::npos &&
@@ -502,9 +502,9 @@ void test() {
             opaque.size()==3 && masks.empty() &&
             opaque[0].rgba[0]==0,
             "unavailable GPU mask texture must fail closed to zero-ID depth");
-        model.images[0].tex=aiverse::gfx::TextureHandle{17u};
+        model.images[0].tex=nemi::gfx::TextureHandle{17u};
         material.shaderGraph=std::make_shared<
-            const aiverse::render::graph::Program>();
+            const nemi::render::graph::Program>();
         opaque.clear();masks.clear();
         req(appendSculptGpuMaterialGeometry(
                 model,surface,3,{},true,opaque,masks) &&
@@ -516,7 +516,7 @@ void test() {
     // ModelVertex GPU buffer Renderer3D borrowed. Only palette/triangle
     // metadata are authored on CPU; morphed positions are GPU-resident.
     {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model model;
         model.vertices.resize(4);
         model.vertices[0].pos={0,0,0};
@@ -538,7 +538,7 @@ void test() {
         const mat4 world=mat4::translate({0,0,2});
         req(prepareSculptGpuVertexSource(
                 model,0,pose,world,{71},4,authorIds,3,built) &&
-            built.actualVertexOverride==aiverse::gfx::BufferHandle{71} &&
+            built.actualVertexOverride==nemi::gfx::BufferHandle{71} &&
             built.params.count==3 &&
             built.params.vertices==4 &&
             built.params.skinned==0 &&
@@ -571,7 +571,7 @@ void test() {
             "GPU actor stream gather MSL did not reference actual 60B positions");
     }
     {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model model;
         model.vertices.resize(3);
         for(auto& vertex:model.vertices) {
@@ -659,7 +659,7 @@ void test() {
     // positions with immutable UV/alpha metadata. An unsupported/mixed
     // material must not replace a previous valid transactional source.
     {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model model;
         model.vertices.resize(3);
         model.vertices[0].uv={0.25f,0.5f};
@@ -677,7 +677,7 @@ void test() {
         model.nodes.resize(1);
         model.nodes[0].mesh=0;
         model.images.emplace_back();
-        model.images[0].tex=aiverse::gfx::TextureHandle{17u};
+        model.images[0].tex=nemi::gfx::TextureHandle{17u};
         model.materials.emplace_back();
         auto& material=model.materials[0];
         material.alpha=AlphaMode::Mask;
@@ -786,7 +786,7 @@ void test() {
         req(prepareSculptGpuRendererMaskOccluder(
                 maskView,maskSubmitted,candidate,79,{70},preparedOccluder) &&
             preparedOccluder.maskedSelection &&
-            preparedOccluder.actualVertexOverride==aiverse::gfx::BufferHandle{71},
+            preparedOccluder.actualVertexOverride==nemi::gfx::BufferHandle{71},
             "accepted Renderer3D Mask source was rejected by GPU collector");
         const auto publishedCount=preparedOccluder.indices.size();
         maskSubmitted.commands[0].source.maskCutoff=.6f;
@@ -809,7 +809,7 @@ void test() {
                 maskView,maskSubmitted,candidate,79,{70},preparedOccluder),
             "missing submitted masked renderer source was accepted");
         material.shaderGraph=std::make_shared<
-            const aiverse::render::graph::Program>();
+            const nemi::render::graph::Program>();
         req(!prepareSculptGpuVertexSource(
                 model,0,pose,mat4::identity(),{71},3,{},3,source) &&
             source.maskedSelection && source.indices.size()==savedCount,
@@ -842,7 +842,7 @@ void test() {
     // This is a pure snapshot-fixture; the native renderer path still
     // needs compilation and real GPU visual acceptance.
     {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model model;
         model.meshes.resize(2);
         Primitive source;
@@ -1009,7 +1009,7 @@ void test() {
     // emitted a draw. Match one-to-one against the actual renderer-owned
     // accepted main-pass commands, reject pipeline/ICB/LOD/old frame.
     {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model model;
         model.meshes.resize(1);
         Primitive primitive;
@@ -1092,8 +1092,8 @@ void test() {
     // borrowing another actor's GPU Mask buffer. Both source Models need
     // independent 60B handles and accepted direct draws in the same frame.
     {
-        using Renderer=aiverse::render::Renderer3D;
-        aiverse::render::Model selected,blocker;
+        using Renderer=nemi::render::Renderer3D;
+        nemi::render::Model selected,blocker;
         selected.meshes.resize(1);
         blocker.meshes.resize(1);
         Renderer::ModelViewPrimitive p{};
@@ -1151,7 +1151,7 @@ void test() {
     // Renderer3D may draw an alternate authored LOD or an ambiguously
     // instanced mesh. In those cases the CPU BVH remains authoritative.
     {
-        aiverse::render::Model model;
+        nemi::render::Model model;
         model.meshes.resize(2);
         model.nodes.resize(2);
         model.nodes[0].mesh=0;
@@ -1186,7 +1186,7 @@ void test() {
     // 7AM: a cached palette plan must match the original reference
     // under animated joint updates and non-unit integer-weight totals.
     {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model model;
         model.vertices.resize(3);
         model.vertices[0].pos={0,0,0};
@@ -1250,7 +1250,7 @@ void test() {
     // On a dense planar grid a narrow ray should visit far fewer triangles
     // than the total model; repeated clicks retain CPU buffer capacities.
     {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         constexpr int side=41;
         Model model;
         model.vertices.resize(side*side);
@@ -1359,7 +1359,7 @@ void test() {
     // Picking must return the original vertex ID and final world position,
     // including the case where the morphed triangle differs from bind pose.
     {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model model;
         model.vertices.resize(3);
         model.vertices[0].pos={0,0,0};
@@ -1436,7 +1436,7 @@ void test() {
     // cloned global indices, but sculpting must still edit the author's
     // original source vertex. Generated LOD IDs stay unselectable.
     {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model model;
         model.vertices.resize(5);
         model.vertices[0].pos={0,0,0};
@@ -1563,9 +1563,9 @@ void test() {
         shape.deltas.push_back(delta);
         auto source=SparseMorphLibrary::compile(4,{shape});
         const std::array<std::uint32_t,3> mapping{{0,2,3}};
-        const std::array<aiverse::render::float3,4> sourcePositions{{
+        const std::array<nemi::render::float3,4> sourcePositions{{
             {0,0,0},{1,0,0},{2,0,0},{3,0,0}}};
-        const std::array<aiverse::render::float3,3> lodPositions{{
+        const std::array<nemi::render::float3,3> lodPositions{{
             {0,0,0},{2,0,0},{3,0,0}}};
         req(MorphLodTransfer::matchPositions(sourcePositions,lodPositions)==
             std::vector<std::uint32_t>(mapping.begin(),mapping.end()),
@@ -1584,10 +1584,10 @@ void test() {
     {
         // Independently decimated vertex inside a source face has no exact
         // source-vertex match, but receives barycentrically blended deltas.
-        const std::array<aiverse::render::float3,3> sourcePositions{{
+        const std::array<nemi::render::float3,3> sourcePositions{{
             {0,0,0},{2,0,0},{0,2,0}}};
         const std::array<std::uint32_t,3> faces{{0,1,2}};
-        const std::array<aiverse::render::float3,2> lodPositions{{
+        const std::array<nemi::render::float3,2> lodPositions{{
             {0.5f,0.5f,0},{0.25f,0.25f,0.01f}}};
         const auto correspondence=MorphLodSurface::project(
             sourcePositions,faces,lodPositions,0.05f);
@@ -1643,7 +1643,7 @@ void test() {
             std::fabs(projected.gpuDeltas()[0].position[1]-1.0f)<1.e-5f,
             "decimated facial LOD did not interpolate source morph");
         bool rejected=false;
-        const std::array<aiverse::render::float3,1> tooFar{{{0.5f,0.5f,1}}};
+        const std::array<nemi::render::float3,1> tooFar{{{0.5f,0.5f,1}}};
         try {(void)MorphLodSurface::project(sourcePositions,faces,tooFar,0.01f);}
         catch(const std::invalid_argument&){rejected=true;}
         req(rejected,"LOD projected a vertex outside authored surface tolerance");
@@ -1715,7 +1715,7 @@ void test() {
     // data intact. A directory target makes rename fail on every platform,
     // even where ordinary file replacement by rename is supported.
     const auto protectedDir=std::filesystem::temp_directory_path()/
-        "aiverse-vivid-human-creator-protected";
+        "nemi-vivid-human-creator-protected";
     std::filesystem::create_directories(protectedDir);
     const auto sentinel=protectedDir/"last-good-dna.json";
     {

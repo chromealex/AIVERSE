@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/fx/SpectraFunctionalScreenQuality.h"
-namespace aiverse::spectra::functional::tests {
+namespace nemi::spectra::functional::tests {
 template<class Check> void screenQualityContracts(Check check){
     ScreenQualityPolicy p;ScreenQualityDecision q;
     check(chooseScreenQuality(p,1,3,128,8,{},q)&&q.tier==3&&q.steps==128&&q.shadowSteps==8);

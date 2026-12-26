@@ -2,7 +2,7 @@
 #include <limits>
 #include <cstdio>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 int failures = 0;
 void check(bool yes, const char* what) {

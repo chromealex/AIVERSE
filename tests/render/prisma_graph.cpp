@@ -9,7 +9,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
-using namespace aiverse::render;
+using namespace nemi::render;
 
 namespace {
 int errors = 0;
@@ -295,13 +295,13 @@ void poolContract() {
 }
 
 void rhiFormatContract() {
-    aiverse::gfx::PixelFormat fmt = aiverse::gfx::PixelFormat::RGBA8;
+    nemi::gfx::PixelFormat fmt = nemi::gfx::PixelFormat::RGBA8;
     check(prismaRhiFormat(PrismaGraphFormat::RGBA8, fmt) &&
-          fmt == aiverse::gfx::PixelFormat::RGBA8, "RHI RGBA8 format mapped");
+          fmt == nemi::gfx::PixelFormat::RGBA8, "RHI RGBA8 format mapped");
     check(prismaRhiFormat(PrismaGraphFormat::RGBA16F, fmt) &&
-          fmt == aiverse::gfx::PixelFormat::RGBA16F, "RHI HDR format mapped");
+          fmt == nemi::gfx::PixelFormat::RGBA16F, "RHI HDR format mapped");
     check(prismaRhiFormat(PrismaGraphFormat::Depth32F, fmt) &&
-          fmt == aiverse::gfx::PixelFormat::Depth, "RHI depth format mapped");
+          fmt == nemi::gfx::PixelFormat::Depth, "RHI depth format mapped");
     check(!prismaRhiFormat(PrismaGraphFormat::RG16F, fmt) &&
           !prismaRhiFormat(PrismaGraphFormat::R32F, fmt),
           "unavailable RHI formats rejected instead of emulated");
@@ -444,7 +444,7 @@ void bloomChainGraphContract() {
 // permutations must be constructible from current motion shader sources.
 // This is NOT a GLSL/MSL compiler or actual GPU visual test.
 void reactiveShaderVariantContract() {
-    using namespace aiverse::render;
+    using namespace nemi::render;
     for (const bool baked : {false, true}) {
         const char* glslSource = baked ? motion_shaders::kBakedVS :
                                         motion_shaders::kDeformedVS;
@@ -482,7 +482,7 @@ void reactiveShaderVariantContract() {
 }
 
 void compositeTextureLayoutContract() {
-    using Layout = aiverse::render::PrismaCompositeTextureLayout;
+    using Layout = nemi::render::PrismaCompositeTextureLayout;
     for (size_t n=0; n<=4; ++n) {
         const auto withoutAE=Layout::plan(n,false);
         const auto withAE=Layout::plan(n,true);

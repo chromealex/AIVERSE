@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSdfCsg.h"
 #include <vector>
 #include <cstdint>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class SdfVolumeKind:uint8_t {Sphere,Box,Capsule};
 struct SdfVolumeEdit {
  uint64_t entity{},generation{},revision{};

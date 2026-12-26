@@ -25,12 +25,12 @@
 #include <thread>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::vivid;
 
 // MetalShaderAssets uses the regular platform content reader for optional
 // precompiled archives. Standalone graphics tests have no content root.
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&, std::string&) { return false; }
 }
 
@@ -114,7 +114,7 @@ void run() {
         // The layer is intentionally headless: no render pass is needed by
         // the compute test, but gfx::Device owns and commits GPU frame queues.
         auto device = gfx::createMetalDevice((__bridge void*)layer);
-        require(device != nullptr && device->supportsCompute(), "AIVERSE Metal RHI compute unavailable");
+        require(device != nullptr && device->supportsCompute(), "Nemi Metal RHI compute unavailable");
 
         const Fixture f = makeFixture();
         require(f.library.targets() == 160 && f.library.vertices() == 79, "fixture was truncated");
@@ -169,7 +169,7 @@ void run() {
             if (!packed)
                 throw std::runtime_error("VIVID RHI mesh packing dispatch failed on frame " +
                     std::to_string(frame) + ": " + meshStream.lastError());
-            require(device->gpuHealthy(), "AIVERSE Metal RHI reported GPU failure");
+            require(device->gpuHealthy(), "Nemi Metal RHI reported GPU failure");
             std::vector<MorphVertex> output(f.base.size());
             require(deformer.download(output), "VIVID Metal RHI synchronous readback failed");
             std::vector<MorphVertex> expected(f.base.size());

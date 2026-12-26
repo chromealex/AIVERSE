@@ -4,7 +4,7 @@
 #include "NereidWaveLodPolicy.h"
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr std::array<NereidWaveLodApproval,0> kNereidCaptureApprovals{};
 inline NereidWaveLodDecision chooseNereidCaptureForDevice(NereidWaveLodMode mode,
         bool gles,bool diagnostic,const std::string& device) {

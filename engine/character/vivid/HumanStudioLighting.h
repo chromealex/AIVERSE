@@ -6,7 +6,7 @@
 #include <array>
 #include <string>
 #include <stdexcept>
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct HumanStudioPreset {
  const char* id;const char* label;
  render::float3 keyDirection,keyColor;float key;

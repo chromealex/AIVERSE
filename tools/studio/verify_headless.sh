@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dependency-light AIVERSE Studio validation. Does NOT prove Metal/WebView parity.
+# Dependency-light Nemi Studio validation. Does NOT prove Metal/WebView parity.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"

@@ -10,7 +10,7 @@
     "engine/buildings/BuildingLiftPresentation.h",
     "examples/world/runtime-building/main.cpp",
     "docs/building-runtime-circulation.md",
-    "skills/world/aiverse-building-gen/SKILL.md",
+    "skills/world/nemi-building-gen/SKILL.md",
     "site/manifest.json",
     "docs/agent-handoffs/lift-cabin-2026-12-03.md",
     "docs/devlog/entries/2026-12-03-world-lift-cabin.json",
@@ -55,7 +55,7 @@
       "status": "pass",
       "note": "Documents height and collision limitations.",
       "evidence": [
-        "skills/world/aiverse-building-gen/SKILL.md"
+        "skills/world/nemi-building-gen/SKILL.md"
       ]
     },
     "mcp": {
@@ -151,7 +151,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-building-gen"
+      "nemi-building-gen"
     ],
     "mcp_tools": [],
     "studio_panels": [],

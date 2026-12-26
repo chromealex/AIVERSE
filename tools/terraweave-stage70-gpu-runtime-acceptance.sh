@@ -16,8 +16,8 @@ if [[ -n "$(git status --porcelain)" ]]; then
     exit 2
 fi
 sha="$(git rev-parse HEAD)"
-if [[ -n "${AIVERSE_TERRA70_REQUIRED_SHA:-}" &&
-      "$sha" != "$AIVERSE_TERRA70_REQUIRED_SHA" ]]; then
+if [[ -n "${NEMI_TERRA70_REQUIRED_SHA:-}" &&
+      "$sha" != "$NEMI_TERRA70_REQUIRED_SHA" ]]; then
     echo "[terra70] FAIL: unexpected HEAD $sha" >&2
     exit 2
 fi
@@ -28,8 +28,8 @@ if ! git merge-base --is-ancestor \
     echo '[terra70] FAIL: accepted Stage70 source is missing from checkout' >&2
     exit 2
 fi
-build="${AIVERSE_TERRA70_BUILD_DIR:-build/terraweave-main-acceptance}"
-jobs="${AIVERSE_TERRA70_JOBS:-4}"
+build="${NEMI_TERRA70_BUILD_DIR:-build/terraweave-main-acceptance}"
+jobs="${NEMI_TERRA70_JOBS:-4}"
 case "$jobs" in ''|*[!0-9]*) echo '[terra70] invalid job count' >&2; exit 2;; esac
 if (( jobs < 1 || jobs > 32 )); then
     echo '[terra70] jobs must be 1..32' >&2
@@ -51,27 +51,27 @@ echo "[terra70] report=$reports"
 # Pipeline status must be that of the producer, not tee.
 cmake -S "$root" -B "$build" \
     -DCMAKE_BUILD_TYPE=Debug \
-    -DAIVERSE_BUILD_TESTS=ON \
-    -DAIVERSE_BUILD_EDITOR=OFF \
-    -DAIVERSE_BUILD_CLIENT=OFF \
-    -DAIVERSE_BUILD_HEADLESS=ON \
-    -DAIVERSE_BUILD_TOOLS=ON \
-    -DAIVERSE_ENABLE_PHYSICS=ON \
-    -DAIVERSE_BUILD_PHYSICS_DEMO=OFF \
-    -DAIVERSE_PLACE_FAST_DEBUG=ON \
-    -DAIVERSE_FBX=OFF \
+    -DNEMI_BUILD_TESTS=ON \
+    -DNEMI_BUILD_EDITOR=OFF \
+    -DNEMI_BUILD_CLIENT=OFF \
+    -DNEMI_BUILD_HEADLESS=ON \
+    -DNEMI_BUILD_TOOLS=ON \
+    -DNEMI_ENABLE_PHYSICS=ON \
+    -DNEMI_BUILD_PHYSICS_DEMO=OFF \
+    -DNEMI_PLACE_FAST_DEBUG=ON \
+    -DNEMI_FBX=OFF \
     2>&1 | tee "$reports/configure.log"
 
 targets=(
-    aiverse_terraweave_stage70_sustained_test
-    aiverse_terraweave_micro_nutrient_test
-    aiverse_terraweave_forest_scene_test
-    aiverse_physis_terraweave_fall_bridge_test
-    aiverse_physis_nereid_contacts_test
-    aiverse_spectrafx_metal_gpu_test
-    aiverse_spectrafx_metal_billboard_test
-    aiverse_spectrafx_metal_rhi_test
-    aiverse_spectrafx_metal_scene_test
+    nemi_terraweave_stage70_sustained_test
+    nemi_terraweave_micro_nutrient_test
+    nemi_terraweave_forest_scene_test
+    nemi_physis_terraweave_fall_bridge_test
+    nemi_physis_nereid_contacts_test
+    nemi_spectrafx_metal_gpu_test
+    nemi_spectrafx_metal_billboard_test
+    nemi_spectrafx_metal_rhi_test
+    nemi_spectrafx_metal_scene_test
 )
 cmake --build "$build" --parallel "$jobs" --target "${targets[@]}" \
     2>&1 | tee "$reports/build.log"
@@ -105,7 +105,7 @@ ctest --test-dir "$build" --no-tests=error \
 # The scene test writes seven *real* P6 frames into this directory.
 # The parser rejects any missing/skipped/failing Metal test even if CTest
 # considers SKIP_RETURN_CODE=77 an otherwise green overall run.
-export AIVERSE_SPECTRAFX_SCENE_CAPTURE="$reports/spectrafx-scene"
+export NEMI_SPECTRAFX_SCENE_CAPTURE="$reports/spectrafx-scene"
 ctest --test-dir "$build" --no-tests=error \
     -R '^spectrafx_metal_(gpu|billboard|rhi|scene)$' \
     -V --output-on-failure --output-junit "$reports/metal.xml" \
@@ -114,7 +114,7 @@ python3 "$root/tools/spectrafx/verify_metal_ctest.py" \
     "$reports/metal.log" --require-all \
     2>&1 | tee "$reports/metal-evidence.log"
 python3 "$root/tools/spectrafx/review_frames.py" \
-    --prefix "$AIVERSE_SPECTRAFX_SCENE_CAPTURE" \
+    --prefix "$NEMI_SPECTRAFX_SCENE_CAPTURE" \
     --output-prefix "$reports/spectrafx-visual-review" --strict \
     2>&1 | tee "$reports/visual-evidence.log"
 

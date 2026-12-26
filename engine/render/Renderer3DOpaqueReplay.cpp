@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 bool MacroSurfacePass::canBindMesh(const Renderer3D& r, const macro::SelectedOpaqueCommand& cmd)const {
     if(cmd.kind!=macro::SelectedOpaqueKind::Mesh||!macro::validSelectedOpaqueCommand(cmd)||
@@ -177,7 +177,7 @@ void MacroSurfacePass::runLocalTiles(Renderer3D& r, const MacroOpaqueTileContext
     macroLocalTileStats_.drawAttempts=macro::maxSelectedOpaqueReplayDraws-draws.remainingDraws;
 }
 
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 void Renderer3D::captureMarkupOpaque(const gfx::PassDesc& mainPass,int w,int h) {
     const auto request=std::exchange(markupOpaqueRequest_,{});
     if(!dev_||!targetRetirement_||!request.epoch||!request.world||
@@ -440,4 +440,4 @@ void MacroSurfacePass::clearScene() noexcept {
     macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

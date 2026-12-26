@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr uint32_t kLastStandingMaxTicks=100000000;      // ~38 days at 30 Hz
 inline constexpr int64_t kLastStandingMaxCoord=1000000;          // metres
 inline constexpr std::size_t kLastStandingMaxPhases=32;

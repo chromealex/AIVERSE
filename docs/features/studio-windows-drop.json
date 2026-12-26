@@ -75,7 +75,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "roadmap-windows-qa handoff (head fadd8d058): x86_64-w64-mingw32-g++ -c compiled GfxGL.cpp, PlatformWin32.cpp and Studio win/Main.cpp with and without AIVERSE_WITH_VULKAN using WebView2 1.0.3485.44. Compile only; no link, no Windows session, no MSVC.",
+      "note": "roadmap-windows-qa handoff (head fadd8d058): x86_64-w64-mingw32-g++ -c compiled GfxGL.cpp, PlatformWin32.cpp and Studio win/Main.cpp with and without NEMI_WITH_VULKAN using WebView2 1.0.3485.44. Compile only; no link, no Windows session, no MSVC.",
       "evidence": [
         "docs/agent-handoffs/roadmap-windows-qa-2026-12-04.md"
       ]

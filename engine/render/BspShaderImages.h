@@ -4,7 +4,7 @@
 #include <set>
 #include <sstream>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline bool bspAssetName(const std::string& name) {
     return !name.empty() && name.size()<256 && name.front()!='/' && name.find("..")==name.npos &&
            name.find_first_of(":\\")==name.npos;

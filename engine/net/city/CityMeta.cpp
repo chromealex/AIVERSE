@@ -1,7 +1,7 @@
 #include "CityMeta.h"
 #include <ctime>
 
-namespace aiverse::net::city {
+namespace nemi::net::city {
 namespace { const char* kServer = "city-server"; }
 
 MetaAccounts::MetaAccounts(meta::Service& service, std::function<int64_t()> clock) : service_(service), clock_(std::move(clock)) {

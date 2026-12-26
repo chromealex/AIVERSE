@@ -6,7 +6,7 @@
 #include <filesystem>
 #include <fstream>
 
-namespace aiverse::place {
+namespace nemi::place {
 
 // GPU-TWIN: exempt — trusted asset lookup and dispatch into Model and Animator.
 // No peer can install assets. The renderer owns one upload per local asset and
@@ -135,4 +135,4 @@ public:
         assets_.clear();
     }
 };
-} // namespace aiverse::place
+} // namespace nemi::place

@@ -4,9 +4,9 @@
 #include "engine/world/TerraWeaveBox3DTerrain.h"
 #include <cmath>
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::physics;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physics;
+using namespace nemi::physis;
 namespace {
 int failures=0;
 #define CHECK(v) do {if(!(v)){std::printf("PHYSIS BOX3D FAIL %s:%d %s\n",__FILE__,__LINE__,#v);++failures;}}while(0)
@@ -21,7 +21,7 @@ BodyDesc box(float y=5.0f) {
     return d;
 }
 void testNoDoubleGravity() {
-    aiverse::World physisWorld;
+    nemi::World physisWorld;
     Settings settings;
     settings.width=2;settings.height=2;
     initialize(physisWorld,settings);
@@ -40,7 +40,7 @@ void testNoDoubleGravity() {
     CHECK(!applyPhysisToBody(withAdapter,physisWorld,kNoBody,material));
 }
 void testZeroGAndWindAndVortex() {
-    aiverse::World world;
+    nemi::World world;
     Settings settings;settings.width=2;settings.height=2;
     initialize(world,settings);
     GravitySettings zero;zero.baseline={};
@@ -90,7 +90,7 @@ void testZeroGAndWindAndVortex() {
 }
 // Review fix: an older terrain bake must not replace a newer Box3D collider.
 void testTerrainBox3DRevisionOrdering() {
-    using namespace aiverse::terraweave;
+    using namespace nemi::terraweave;
     EarthworksLayer earth(100,[](int64_t,int64_t){return int32_t(0);});
     TerrainPatch older=bakeEarthworksTerrainPatch(earth,{1,0,2},16,3);
     TerrainPatch newer=older;
@@ -117,14 +117,14 @@ void testTerrainBox3DRevisionOrdering() {
 // through addPatchListener, next to another listener (GI) that stays attached.
 struct FakeCoordinator {
     struct Listener {
-        std::function<void(const int&,const aiverse::terraweave::TerrainPatch&)> published;
-        std::function<void(aiverse::world::Cell)> retired;
+        std::function<void(const int&,const nemi::terraweave::TerrainPatch&)> published;
+        std::function<void(nemi::world::Cell)> retired;
     };
     std::vector<Listener> listeners;
     void addPatchListener(Listener l){listeners.push_back(std::move(l));}
 };
 void testTerrainBox3DAttach() {
-    using namespace aiverse::terraweave;
+    using namespace nemi::terraweave;
     EarthworksLayer earth(100,[](int64_t,int64_t){return int32_t(0);});
     TerrainPatch patch=bakeEarthworksTerrainPatch(earth,{1,0,2},16,3);
     patch.sourceRevision=5;

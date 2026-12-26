@@ -6,7 +6,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace aiverse::i18n {
+namespace nemi::i18n {
 
 const std::vector<std::string> kDefaultLangDirs = {"engine/lang", "lang"};
 
@@ -93,4 +93,4 @@ bool saveLanguage(const std::string& userDir, const std::string& tag) {
     return bool(f);
 }
 
-} // namespace aiverse::i18n
+} // namespace nemi::i18n

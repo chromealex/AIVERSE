@@ -5,7 +5,7 @@
 #include "MacroSurfaceRayProgram.h"
 #include "MacroReliefGpu.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 struct SurfaceRayBinding {
     const SurfaceRayProgram program;
     const std::string specialization;
@@ -75,4 +75,4 @@ inline std::shared_ptr<const SurfaceRayBinding> residentSurfaceRayBinding(
        ni.width!=b->side||ni.height!=b->side)return {};
     return b;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

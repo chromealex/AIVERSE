@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::meta {
+namespace nemi::meta {
 struct Context {
     Time now = 0;
     std::string player;
@@ -150,4 +150,4 @@ struct Variant {
     Json patch = Json::object();
 };
 Json resolveSettings(Json base, const Context &context, std::vector<Variant> variants);
-} // namespace aiverse::meta
+} // namespace nemi::meta

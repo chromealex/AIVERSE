@@ -3,7 +3,7 @@
 #include "ClothColoring.h"
 #include "engine/gfx/Gfx.h"
 #include <array>
-namespace aiverse::cloth {
+namespace nemi::cloth {
 // Attach to a Batch before stepping. Calls must be inside a GPU frame, outside render passes.
 // Cloth positions are GPU-owned until download(); CPU accessors explicitly report unavailable.
 // Grid, object order and count remain fixed. reset()/movePins()/wind/active and TemporalLod work normally.

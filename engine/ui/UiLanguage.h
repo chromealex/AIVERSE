@@ -7,7 +7,7 @@
 // Fonts load once and stay (switching back and forth costs nothing); the UI uses them only for code
 // points the game and engine fonts lack, so Latin text keeps the game's look.
 //
-// AIVERSE_UI_TEXT_REPORT=<file.json> (with AIVERSE_EXIT_AFTER_FRAMES=N): during the last frames the
+// NEMI_UI_TEXT_REPORT=<file.json> (with NEMI_EXIT_AFTER_FRAMES=N): during the last frames the
 // client writes every text that overflows or is clipped (UiLayer::textOverflows) to that file.
 #pragma once
 #include "engine/i18n/GameLanguage.h"
@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::ui {
+namespace nemi::ui {
 
 // `pickerFonts`: fonts of the game's other languages (i18n::languageFonts), registered lazily so the
 // language picker can draw every language's own name; they are read only once some text needs them.
@@ -44,11 +44,11 @@ inline void jsonString(std::string& o, const std::string& s) {
 }
 } // namespace text_report_detail
 
-// Call once per frame after UiLayer::update(); does nothing unless AIVERSE_UI_TEXT_REPORT is set.
+// Call once per frame after UiLayer::update(); does nothing unless NEMI_UI_TEXT_REPORT is set.
 inline void writeUiTextReport(const UiLayer& ui, const std::string& language, long frame) {
-    static const char* path = std::getenv("AIVERSE_UI_TEXT_REPORT");
+    static const char* path = std::getenv("NEMI_UI_TEXT_REPORT");
     if (!path || !*path) return;
-    static const long last = [] { const char* n = std::getenv("AIVERSE_EXIT_AFTER_FRAMES"); return n ? std::atol(n) : 0L; }();
+    static const long last = [] { const char* n = std::getenv("NEMI_EXIT_AFTER_FRAMES"); return n ? std::atol(n) : 0L; }();
     if (last > 0 && frame < last - 4) return;   // the screen has settled: the last few frames only
     using text_report_detail::jsonString;
     std::string o = "{\n  \"language\": ";
@@ -73,4 +73,4 @@ inline void writeUiTextReport(const UiLayer& ui, const std::string& language, lo
     }
 }
 
-} // namespace aiverse::ui
+} // namespace nemi::ui

@@ -1,11 +1,11 @@
-// AIVERSE SpectraFX Stage 26: one immutable compute-frame dispatch plan.
+// Nemi SpectraFX Stage 26: one immutable compute-frame dispatch plan.
 // Metal VM is executed inside Spawn/Integrate phases of SpectraGpuShaders.
 // No ECS state, RHI handle, or game-specific dependency is owned here.
 #pragma once
 #include <array>
 #include <cstdint>
 
-namespace aiverse::spectra::gpu_pipeline {
+namespace nemi::spectra::gpu_pipeline {
 
 enum class Phase : uint8_t {
     ResetCounter, Spawn, Integrate, Compact, PublishIndirectArgs, Gather,
@@ -68,4 +68,4 @@ inline FramePlan gpuAllocationPlan(uint32_t capacity,uint32_t births,bool integr
     p.push(Phase::PublishIndirectArgs,1,5);
     return p;
 }
-} // namespace aiverse::spectra::gpu_pipeline
+} // namespace nemi::spectra::gpu_pipeline

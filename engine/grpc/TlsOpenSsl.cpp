@@ -2,12 +2,12 @@
 // machine without libssl simply reports TLS as unavailable (plain http:// keeps working).
 // Used on Linux and other POSIX systems that are not Apple / Android.
 #if !defined(__EMSCRIPTEN__) && !defined(__APPLE__) && !defined(__ANDROID__) && !defined(_WIN32) && \
-    !defined(AIVERSE_GRPC_JNI_TLS)
+    !defined(NEMI_GRPC_JNI_TLS)
 #include "Tls.h"
 #include <dlfcn.h>
 #include <cstring>
 
-namespace aiverse::grpc::detail {
+namespace nemi::grpc::detail {
 namespace {
 
 // Opaque OpenSSL types.
@@ -370,5 +370,5 @@ std::unique_ptr<TlsEngine> createTlsServer(const std::string &certPem, const std
     return e;
 }
 
-} // namespace aiverse::grpc::detail
+} // namespace nemi::grpc::detail
 #endif

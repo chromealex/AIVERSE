@@ -1,6 +1,6 @@
 #pragma once
 #include "SpectraCheckpointFile.h"
-namespace aiverse::spectra {
+namespace nemi::spectra {
 struct TimelineCheckpointHeader {
     uint32_t magic=0x54465053u,version=1,tick=0,bursts=0;
     uint32_t payloadBytes=0,crc=0;

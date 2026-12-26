@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 enum class LeafKind : uint8_t { Broad, Blade, Needle, Bipinnate };
 
@@ -187,4 +187,4 @@ inline LeafSample leafSurface(const LeafForm& f, float t, float x, uint64_t seed
     return out;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

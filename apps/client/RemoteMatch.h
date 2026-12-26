@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <optional>
 
-namespace aiverse { class Simulation; }
-namespace aiverse::client {
+namespace nemi { class Simulation; }
+namespace nemi::client {
 class RemoteMatch {
 public:
     virtual ~RemoteMatch() = default;

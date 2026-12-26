@@ -4,7 +4,7 @@
 #include "engine/core/Archive.h"
 #include <string>
 
-namespace aiverse::net::authority::wire {
+namespace nemi::net::authority::wire {
 constexpr uint32_t kMagic=0x46505331;
 // 6..11 are a commander's (Commander.h). Hello and CommanderHello carry the content id.
 enum class Message:uint8_t { Hello=1,Input=2,Snapshot=3,SnapshotDelta=4,WorldHello=5,

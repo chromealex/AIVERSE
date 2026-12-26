@@ -10,8 +10,8 @@
 #include "engine/physics/MeshSweep.h"
 #include "third_party/box3d/src/mesh_pair_axes.h"
 
-using namespace aiverse;
-using namespace aiverse::game;
+using namespace nemi;
+using namespace nemi::game;
 
 namespace {
 void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
@@ -368,7 +368,7 @@ static void axesMetal(bool sweep=false,bool impact=false){
     require(error<.0001f,"mesh pair CPU/Metal mismatch");
 }
 #endif
-int aiverseMain(int argc,char** argv){
+int nemiMain(int argc,char** argv){
     try{
 #if defined(__APPLE__)
         if(argc>1&&std::string(argv[1])=="--metal"){axesMetal();axesMetal(true);axesMetal(true,true);return 0;}

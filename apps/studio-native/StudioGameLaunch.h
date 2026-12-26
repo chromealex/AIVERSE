@@ -7,7 +7,7 @@
 #include <optional>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioGameLaunch {
     std::string project; std::optional<size_t> map;
     bool actorSession=false;

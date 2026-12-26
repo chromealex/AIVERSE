@@ -1,6 +1,6 @@
 """Devlog capture of voice chat (docs/voice-chat.md): runs voice_simulate over MCP (real engine DSP, Opus, relay, jitter
 buffers) and draws the microphone in noise, what the suppressor sends, and what a teammate hears through 10% loss, as
-waveforms and spectrograms, with the routing table. Usage: voice_capture.py <aiversemcp> <engine root> <out.png>"""
+waveforms and spectrograms, with the routing table. Usage: voice_capture.py <nemimcp> <engine root> <out.png>"""
 import base64
 import io
 import json
@@ -74,7 +74,7 @@ def main(binary, engine, out):
     font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 22)
     bold = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 30)
     small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 18)
-    d.text((40, 24), "AIVERSE voice chat: mic → noise suppression + Opus → relay → teammate", font=bold, fill=(235, 238, 245))
+    d.text((40, 24), "Nemi voice chat: mic → noise suppression + Opus → relay → teammate", font=bold, fill=(235, 238, 245))
     rows = [("Microphone (synthetic voice in -40 dBFS noise)", mic, (230, 120, 90)),
             (f"Sent after HPF, noise suppression, VAD, AGC (noise -{r['noiseReductionDb']:.0f} dB), Opus {r['bitrateKbps']:.0f} kbps", sent, (110, 200, 140)),
             ("Heard by the teammate: jitter buffer, FEC, concealment", heard, (120, 160, 240))]

@@ -4,7 +4,7 @@
 #include "SpeechPlayer.h"
 #include "ScriptSound.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class AudioScriptSound final : public ScriptSound {
 public:
@@ -36,4 +36,4 @@ private:
     audio::SpeechPlayer speech_;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

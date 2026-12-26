@@ -1,7 +1,7 @@
 #include "ClothRender.h"
 #include "ClothShaders.h"
 #include <algorithm>
-namespace aiverse::cloth {
+namespace nemi::cloth {
 bool Renderer::init(gfx::Device& d,int objects,int physicalCells,int renderCells){
     shutdown();
     if(objects<1||objects>2048||physicalCells<2||physicalCells>128||renderCells<2||renderCells>128)return false;

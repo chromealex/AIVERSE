@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 // Explicit portable compute subset: ordinary SSBOs, one std140 UBO,
 // sampler2D inputs and an opt-in single write-only rgba16f image2D.
 // Never translate arbitrary Vulkan descriptors, ray queries or push constants.

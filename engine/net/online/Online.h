@@ -29,7 +29,7 @@
 #include "engine/net/MatchTicket.h"
 #include "engine/pack/http/HttpRequest.h"
 
-namespace aiverse::online {
+namespace nemi::online {
 
 // One finished request. status 0: no HTTP answer (code "transport"); otherwise the server's status and, for errors,
 // its machine-readable code ("session", "conflict", "numeric_mode", "name_taken", "throttled", ...).
@@ -205,4 +205,4 @@ private:
     std::shared_ptr<Queue> queue_;
 };
 
-} // namespace aiverse::online
+} // namespace nemi::online

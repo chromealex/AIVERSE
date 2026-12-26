@@ -23,9 +23,9 @@ introducing NEREID.
 Public C++ headers:
 - `"engine/world/nereid/NereidWater.h"`
 - `"engine/world/nereid/NereidWaterSystems.h"`
-- Package: `AIVERSE::lib_nereid_water` from `libraries/catalog.json`.
+- Package: `NEMI::lib_nereid_water` from `libraries/catalog.json`.
 
-Namespace: `aiverse::lib::nereid`.
+Namespace: `nemi::lib::nereid`.
 
 ECS component contract:
 - `WaterBodyComponent`: authoritative definition, fixed-point coordinates
@@ -57,7 +57,7 @@ No bodies or probes are structurally changed during the sampling pass.
 
 ## Determinism, persistence and native code
 
-- Authoritative values use `aiverse::Fixed` / integer, never floats or GPU
+- Authoritative values use `nemi::Fixed` / integer, never floats or GPU
   wave samples. No RNG or genre branches in NEREID core.
 - Register `registerNereidWaterPersistence(sim)` during the host module's
   `setup`, before stepping/sealing, to add versioned native ECS schemas:
@@ -66,7 +66,7 @@ No bodies or probes are structurally changed during the sampling pass.
   concerns: do not add a second mutable mirror. The host must also persist
   any independent Transform/movement state affecting future probes.
 - Add water to an arbitrary native game's public target by linking
-  `AIVERSE::lib_nereid_water`. Do not link FPS/RTS for the library.
+  `NEMI::lib_nereid_water`. Do not link FPS/RTS for the library.
 - `tests/ecs_nereid_water_test.cpp` exercises two unrelated hosts, rollback,
   COW, native save/load and checksum for NEREID components. These are
   authored tests, **not yet executed** in the current implementation.
@@ -89,7 +89,7 @@ values are present in the enum.<!-- internal:end -->
 ## Stage 2 — cross-genre buoyancy output
 
 `"engine/world/nereid/NereidBuoyancySystems.h"` exposes the optional
-`AIVERSE::lib_nereid_buoyancy` package. It runs only when Entities have
+`NEMI::lib_nereid_buoyancy` package. It runs only when Entities have
 WaterBuoyancyComponent, WaterVelocityInputComponent, WaterContactComponent
 and WaterForceComponent.
 
@@ -129,7 +129,7 @@ To opt in: call `registerNereidGeometryPersistence(sim)` in native
 setup before the registry seals, and attach `WaterGeometryComponent`
 to `WaterBodyComponent` entities. This adds the separate
 `nereid.geometry` v1 schema, leaving the water-body v1 wire format alone.
-`AIVERSE::lib_nereid_water` is still the native link target.
+`NEMI::lib_nereid_water` is still the native link target.
 
 This is a pure deterministic CPU footprint policy. It has no spatial index
 or geometry mesh generation, waves, shoreline features, VFX or editor
@@ -236,7 +236,7 @@ the diagnostic process, never within simulation. It times a 3x3 matrix
 of body and probe counts, including the **per-tick rebuild** of the
 transient stage-4 AABB tree, and compares the resulting deterministic
 sample signatures with the linear reference. Invoke CMake target
-`aiverse_ecs_nereid_sampling_bench` or
+`nemi_ecs_nereid_sampling_bench` or
 `tests/run_ecs_experiment_suite.sh --bench`. Results are NOT YET
 available; default adaptive thresholds remain heuristics.
 
@@ -343,7 +343,7 @@ The new CPU-only `ecs_nereid_confluence_contract_test` covers JSON scene authori
 
 ## Stage 45.1 — CPU presentation manifest link contract
 
-NEREID renderer and confluence contract tests both require `worldInteger` / `worldVector`, defined in `engine/world/WorldAssets.cpp`, not `aiverse_engine`. CMake now links `aiverse_world` for these targets; standalone ECS experiment runner compiles `WorldAssets.cpp` and `Sha256.cpp`. Correct linkage has been source-reviewed but not natively built, due unavailable Git checkout and queued CI. <!-- internal:start -->See Stage 45 handoff.<!-- internal:end -->
+NEREID renderer and confluence contract tests both require `worldInteger` / `worldVector`, defined in `engine/world/WorldAssets.cpp`, not `nemi_engine`. CMake now links `nemi_world` for these targets; standalone ECS experiment runner compiles `WorldAssets.cpp` and `Sha256.cpp`. Correct linkage has been source-reviewed but not natively built, due unavailable Git checkout and queued CI. <!-- internal:start -->See Stage 45 handoff.<!-- internal:end -->
 
 
 ## Stage 46 — native CTest fixture corrections
@@ -368,7 +368,7 @@ The official CPU validation entrypoint is `bash tools/nereid/validate.sh --focus
 
 ## Stage 50 — evidence and reliable Release tests
 
-Mac Studio at `65346f91`: full Release build and 118/118 CTest PASS, focused NEREID suite 16/16 PASS and skill audit 0 errors/warnings. The build log nevertheless had 18 warnings/3 contextual notes from standard `assert()` disappearing with `NDEBUG` in six ECS test sources. In `8f426376ecb095017cefdd313cca5dd6c2d70186`, converted 44 assertions to always-on `AIVERSE_TEST_CHECK`; no runtime logic changed. The new commit requires a fresh full CPU regression because checks previously compiled out will now execute. GPU/Metal quality and FPS/RTS visuals remain unverified. See `docs/nereid/stage-50-release-assertion-correctness.md`.
+Mac Studio at `65346f91`: full Release build and 118/118 CTest PASS, focused NEREID suite 16/16 PASS and skill audit 0 errors/warnings. The build log nevertheless had 18 warnings/3 contextual notes from standard `assert()` disappearing with `NDEBUG` in six ECS test sources. In `8f426376ecb095017cefdd313cca5dd6c2d70186`, converted 44 assertions to always-on `NEMI_TEST_CHECK`; no runtime logic changed. The new commit requires a fresh full CPU regression because checks previously compiled out will now execute. GPU/Metal quality and FPS/RTS visuals remain unverified. See `docs/nereid/stage-50-release-assertion-correctness.md`.
 
 ## Opt-in river grade and current authoring
 

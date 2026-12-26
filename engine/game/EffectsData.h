@@ -3,7 +3,7 @@
 #include <functional>
 #include "GameData.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct EffectParser {
     Rules& r;
@@ -36,4 +36,4 @@ void loadOriginals(Rules& r, const Json& j, EffectParser& ep);
 // Foundations, traps (FidelityData.cpp), called right after loadOriginals.
 void loadFidelity(Rules& r, const Json& j, EffectParser& ep);
 
-} // namespace aiverse::game
+} // namespace nemi::game

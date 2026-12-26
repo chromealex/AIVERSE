@@ -13,8 +13,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 bool near(float a, float b, float eps = 1e-4f) { return std::fabs(a - b) <= eps * std::max(1.f, std::fabs(b)); }
@@ -26,11 +26,11 @@ void unitReflection() {
     const mat4 r = planar_mirror::reflection(p);
     const float3 x{4, -1, 7};
     const float3 y = r.transformPoint(x);
-    AIVERSE_TEST_CHECK(near(planar_mirror::signedDistance(p, y), -planar_mirror::signedDistance(p, x)));
+    NEMI_TEST_CHECK(near(planar_mirror::signedDistance(p, y), -planar_mirror::signedDistance(p, x)));
     const float3 back = r.transformPoint(y);
-    AIVERSE_TEST_CHECK(near(back.x, x.x) && near(back.y, x.y) && near(back.z, x.z));
+    NEMI_TEST_CHECK(near(back.x, x.x) && near(back.y, x.y) && near(back.z, x.z));
     const float3 c = r.transformPoint(m.center);                      // points on the plane stay
-    AIVERSE_TEST_CHECK(near(c.x, m.center.x) && near(c.y, m.center.y) && near(c.z, m.center.z));
+    NEMI_TEST_CHECK(near(c.x, m.center.x) && near(c.y, m.center.y) && near(c.z, m.center.z));
 }
 
 void unitOblique() {
@@ -42,31 +42,31 @@ void unitOblique() {
         const mat4 reflect = planar_mirror::reflection(plane);
         const mat4 mirrored = mat4::scale({-1, 1, 1}) * vp * reflect;
         const mat4 clip = planar_mirror::obliqueNearPlane(mirrored, plane, zeroToOne);
-        for (int k = 0; k < 16; ++k) AIVERSE_TEST_CHECK(std::isfinite(clip.m[k]));
+        for (int k = 0; k < 16; ++k) NEMI_TEST_CHECK(std::isfinite(clip.m[k]));
         // x, y, w rows unchanged: every point keeps its screen position
         for (int c = 0; c < 4; ++c)
-            for (int rrow : {0, 1, 3}) AIVERSE_TEST_CHECK(clip.at(rrow, c) == mirrored.at(rrow, c));
+            for (int rrow : {0, 1, 3}) NEMI_TEST_CHECK(clip.at(rrow, c) == mirrored.at(rrow, c));
         const auto nearDistance = [&](float4 v) { return zeroToOne ? v.z : v.z + v.w; };
         // on the mirror plane: exactly at the near plane
         for (float3 q : {float3{0.5f, 1.f, 0}, float3{-1.5f, 2.5f, 0}}) {
             const float4 v = mul(clip, q);
-            AIVERSE_TEST_CHECK(std::fabs(nearDistance(v)) < 1e-3f * std::fabs(v.w) + 1e-4f);
+            NEMI_TEST_CHECK(std::fabs(nearDistance(v)) < 1e-3f * std::fabs(v.w) + 1e-4f);
         }
         // in front of the mirror (room side): kept; behind it: clipped by the near plane
         const float4 front = mul(clip, {0.3f, 1.2f, 2.5f});
         const float4 behind = mul(clip, {0.3f, 1.2f, -1.5f});
-        AIVERSE_TEST_CHECK(front.w > 0 && nearDistance(front) > 0 && front.w - front.z > 0);
-        AIVERSE_TEST_CHECK(behind.w > 0 && nearDistance(behind) < 0);
+        NEMI_TEST_CHECK(front.w > 0 && nearDistance(front) > 0 && front.w - front.z > 0);
+        NEMI_TEST_CHECK(behind.w > 0 && nearDistance(behind) < 0);
         // the image of a room point in the reflection target is the main view's image of its
         // mirror point, x flipped (the surface shader samples u = 1 - u)
         const float3 roomPoint{0.7f, 0.9f, 3.0f};
         const float4 a = mul(clip, roomPoint), b = mul(vp, reflect.transformPoint(roomPoint));
-        AIVERSE_TEST_CHECK(near(a.x / a.w, -b.x / b.w, 1e-3f) && near(a.y / a.w, b.y / b.w, 1e-3f));
+        NEMI_TEST_CHECK(near(a.x / a.w, -b.x / b.w, 1e-3f) && near(a.y / a.w, b.y / b.w, 1e-3f));
         // same derivation as Camera::proj(obliqueClip) for an ordinary camera
         Camera c2 = cam; c2.obliqueClip = true; c2.clipWorldPlane = {0, 0, -1, 2.f};
         const mat4 viaCamera = c2.proj(16.f / 9.f, zeroToOne) * cam.view();
         const mat4 viaMatrix = planar_mirror::obliqueNearPlane(vp, c2.clipWorldPlane, zeroToOne);
-        for (int k = 0; k < 16; ++k) AIVERSE_TEST_CHECK(near(viaCamera.m[k], viaMatrix.m[k], 1e-3f));
+        for (int k = 0; k < 16; ++k) NEMI_TEST_CHECK(near(viaCamera.m[k], viaMatrix.m[k], 1e-3f));
     }
 }
 
@@ -76,39 +76,39 @@ void unitFootprint() {
     PlanarMirror m; m.center = {0, 1.5f, 0}; m.normal = {0, 0, 1}; m.halfWidth = 1; m.halfHeight = 1;
     float3 q[4]; planar_mirror::corners(m, q);
     // counter-clockwise from the reflecting side, centred, right = +x for a +z normal
-    AIVERSE_TEST_CHECK(near(q[0].x, -1) && near(q[0].y, 0.5f) && near(q[2].x, 1) && near(q[2].y, 2.5f));
+    NEMI_TEST_CHECK(near(q[0].x, -1) && near(q[0].y, 0.5f) && near(q[2].x, 1) && near(q[2].y, 2.5f));
     auto f = planar_mirror::footprint(vp, q, true);
-    AIVERSE_TEST_CHECK(f.visible && f.x0 < 0 && f.x1 > 0 && f.y0 < 0 && f.y1 > 0 && f.fraction() > 0.01f && f.fraction() < 0.5f);
+    NEMI_TEST_CHECK(f.visible && f.x0 < 0 && f.x1 > 0 && f.y0 < 0 && f.y1 > 0 && f.fraction() > 0.01f && f.fraction() < 0.5f);
     // behind the camera: invisible
     PlanarMirror behind = m; behind.center = {0, 1.5f, 12};
     planar_mirror::corners(behind, q);
-    AIVERSE_TEST_CHECK(!planar_mirror::footprint(vp, q, true).visible);
+    NEMI_TEST_CHECK(!planar_mirror::footprint(vp, q, true).visible);
     // huge rectangle crossing the near plane: clipped, covers the screen
     PlanarMirror floor; floor.center = {0, 0, 0}; floor.normal = {0, 1, 0}; floor.up = {0, 0, -1}; floor.halfWidth = 500; floor.halfHeight = 500;
     planar_mirror::corners(floor, q);
     f = planar_mirror::footprint(vp, q, true);
-    AIVERSE_TEST_CHECK(f.visible && near(f.x0, -1) && near(f.x1, 1) && near(f.y0, -1) && f.y1 < 0.1f);
-    AIVERSE_TEST_CHECK(near(planar_mirror::distanceTo(m, {0, 1.5f, 3}), 3) && near(planar_mirror::distanceTo(m, {3, 1.5f, 0}), 2));
+    NEMI_TEST_CHECK(f.visible && near(f.x0, -1) && near(f.x1, 1) && near(f.y0, -1) && f.y1 < 0.1f);
+    NEMI_TEST_CHECK(near(planar_mirror::distanceTo(m, {0, 1.5f, 3}), 3) && near(planar_mirror::distanceTo(m, {3, 1.5f, 0}), 2));
 }
 
 void unitParse() {
     auto mirrors = planar_mirror::parse(Json::parse(R"([{"id":"wall","center":[1,2,3],"normal":[0,0,2],"size":[4,3],
         "tint":[0.9,0.8,2],"resolutionScale":0.75,"maxDistance":15}])"));
-    AIVERSE_TEST_CHECK(mirrors.size() == 1 && mirrors[0].id == "wall" && near(mirrors[0].normal.z, 1) && near(mirrors[0].halfWidth, 2) &&
+    NEMI_TEST_CHECK(mirrors.size() == 1 && mirrors[0].id == "wall" && near(mirrors[0].normal.z, 1) && near(mirrors[0].halfWidth, 2) &&
                        near(mirrors[0].tint.z, 1) && near(mirrors[0].resolutionScale, 0.75f) && near(mirrors[0].maxDistance, 15));
-    AIVERSE_TEST_CHECK(planar_mirror::parse(Json()).empty());
+    NEMI_TEST_CHECK(planar_mirror::parse(Json()).empty());
     for (const char* bad : {R"({"center":[0,0,0]})", R"([{"center":[0,0,0],"normal":[0,0,1]}])",
                             R"([{"center":[0,0,0],"normal":[0,0,0],"size":[1,1]}])",
                             R"([{"center":[0,0,0],"normal":[0,0,1],"size":[1,1],"resolutionScale":4}])",
                             R"([{"center":[0,0,0],"normal":[0,0,1],"size":[1,1],"mirrorr":true}])"}) {
         bool threw = false;
         try { planar_mirror::parse(Json::parse(bad)); } catch (const std::exception&) { threw = true; }
-        AIVERSE_TEST_CHECK(threw);
+        NEMI_TEST_CHECK(threw);
     }
 }
 } // namespace
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--unit") {
         unitReflection(); unitOblique(); unitFootprint(); unitParse();
         std::printf("planar_mirror unit: ok\n");
@@ -209,7 +209,7 @@ int aiverseMain(int argc, char** argv) {
         renderer.shutdown();
         // Some native hosts terminate their run loop without returning to main.
         std::printf("planar_mirror gpu: %s\n", failed || !finished ? "FAILED" : "ok");
-        AIVERSE_TEST_CHECK(!failed && finished);
+        NEMI_TEST_CHECK(!failed && finished);
     };
     platform::run(cfg, cb);
     return failed || !finished ? 1 : 0;

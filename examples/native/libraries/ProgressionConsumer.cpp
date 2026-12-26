@@ -1,12 +1,12 @@
-#include <aiverselib/mechanics/PerksConfigured.h>
+#include <nemilib/mechanics/PerksConfigured.h>
 #include "engine/mechanics/PerksData.h"
 #include "engine/mechanics/PerksPersistence.h"
 #include "engine/game/Native.h"
 // match-progression: battle deck from the match start payload, one kill -> xp orb -> pickup -> level-up offer ->
 // choice, and the three persisted states (perks, orbs, summons) in NativeState. Stat values are read back with
 // evaluateStat where the owner computes damage/speed; recruits and summons are spawned by the owner.
-bool libraryProgressionConsumerExample(aiverse::game::NativeState& state,const aiverse::lib::gameplay::GameplaySettings& settings){
-    using namespace aiverse;using namespace aiverse::lib::mechanics;
+bool libraryProgressionConsumerExample(nemi::game::NativeState& state,const nemi::lib::gameplay::GameplaySettings& settings){
+    using namespace nemi;using namespace nemi::lib::mechanics;
     if(!perkSettingsErrors(settings).empty())return false;
     const auto perk=perkConfig(settings);const auto pick=pickupConfig(settings);const auto summon=summonConfig(settings);
     const auto defs=readPerkDefinitions(Json::parse(R"({"units":[{"id":1,"hero":true},{"id":2}],

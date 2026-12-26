@@ -35,7 +35,7 @@
 * `engine/core/ECS.h`: sparse-set пулы, поколения Entity, ресурсы, отслеживание изменений.
 * Компоненты: из всех `struct *Component` в `engine/` и `libraries/` методы с логикой не найдены. `engine/sim/CommonComponents.h` и `engine/game/Components.h` (Transform, Unit, Combat, Production…) это чистые данные.
 * `engine/world` (TerraWeave, регионы, LOD симуляции), `engine/physis`, NEREID (вода, около 40 компонентов `Water*Component`), `engine/destruction`, `engine/xr` (XrGrabbable, XrHeld; драйверы выдают команды), камеры (`Camera*Component`), видео (`VideoSource` + `VideoPlayback`).
-* `libraries/include/aiverselib`: пакеты `lib_ecs_*` (оружие, снаряды, урон, hitscan, инвентарь, локомоция), Behavior*Ecs, EchoEcs.
+* `libraries/include/nemilib`: пакеты `lib_ecs_*` (оружие, снаряды, урон, hitscan, инвентарь, локомоция), Behavior*Ecs, EchoEcs.
 * `engine/mechanics`: 64 файла, в основном чистые политики. Это разрешено (п. 3 контракта ECS-механик).
 * Глобального изменяемого состояния в симуляции почти нет: статика и синглтоны только в бэкендах (gfx, platform, grpc, pack), профилировочных счётчиках `GameView.cpp` и реестре `NativeRegistry`.
 
@@ -84,7 +84,7 @@
 | # | Серьёзность | Что | Где |
 |---|---|---|---|
 | 5.1 | E6.3–4 | World и Scene используют компоненты для тел, коллайдеров и соединений. Box3DBackend содержит решатель и часы. RagdollBone связан с тем же телом и переживает восстановление решателя. | engine/physics/Scene.cpp, tests/animation/ragdoll.cpp |
-| 5.2 | S2 | **Компоненты с объектами внутри:** `AnimationPlayerComponent` (`shared_ptr<AnimationGraphInstance>`), `AnimationMontageSlotsComponent` (`vector<MontagePlayer>`), `AnimationRecoveryComponent` (`PoseInertializer`), `AnimationCrowdComponent` (`render::Animator`). Это объекты со своим состоянием и методами `play/update`. Ссылки на неизменяемые ассеты (`shared_ptr<const AnimationGraph>`, `FacialControlRig`) допустимы. | `animation/EcsAnimationSystems.h:27-90`, `aiverselib/animation/AnimationCrowdSystems.h:12` |
+| 5.2 | S2 | **Компоненты с объектами внутри:** `AnimationPlayerComponent` (`shared_ptr<AnimationGraphInstance>`), `AnimationMontageSlotsComponent` (`vector<MontagePlayer>`), `AnimationRecoveryComponent` (`PoseInertializer`), `AnimationCrowdComponent` (`render::Animator`). Это объекты со своим состоянием и методами `play/update`. Ссылки на неизменяемые ассеты (`shared_ptr<const AnimationGraph>`, `FacialControlRig`) допустимы. | `animation/EcsAnimationSystems.h:27-90`, `nemilib/animation/AnimationCrowdSystems.h:12` |
 | 5.3 | E6.6 | ClothState в мире отображения и ClothSystem используют общий шаг XPBD. Отдельный пакетный интерфейс сохранён для GPU и LOD. | engine/cloth/Cloth.h, tests/cloth/tests.cpp |
 | 5.4 | E7 | Портрет Spine — компонент `SpinePlayback` в мире представления `ClientSpine`. Классы `SpinePlayer` и `SpineFrame` удалены; шаг, анимации, скин и рамка — свободные функции над данными компонента (`stepSkeleton`, `playAnimation`, `setPoseSkin`, `poseBounds`, `drawSkeleton`). | `engine/spine/SpineSkeleton.h`, `engine/spine/SpineRender.h`, `apps/client/ClientSpine.cpp` |
 
@@ -96,7 +96,7 @@
 |---|---|---|---|
 | 6.1 | S2 | `GameView` держит 11 карт по entity: `entityLooks_`, `entityMaterials_`, `entityScreens_`, `anims_`, `facingTracks`, `vehicleBodyTracks`, `reloadPlayback_`, `streamingChoices_`, `planetLast_`… Всего 46 таких карт в `engine/view`, `engine/fx`, `engine/audio`, `apps/client`. Это «менеджер с объектами по сущностям». | `view/game/GameView.h:189-1412` |
 | 6.2 | S2 | Свет не компонент: `GameLights` строит списки ламп из правил типа («view.light») и `map.lights` (`mapLights_`), а частицы добавляют свет через `ClientFx::addLights`. Нужен компонент `Light` (point/spot) на сущности. | `view/game/GameLights.h:71-148` |
-| 6.3 | S3 | В ClientFx удалён второй кэш правил по составному числу. Правила разрешает SpectraFxEntityTable. Эмиттеры скрипта и состояние эффектов живут в ECS представления. Маршруты проектов и SpectraSourceComponent остаются разными входами, их унификация здесь не проверялась. | `apps/client/ClientFx.h`, `engine/fx/SpectraFxEntityEffects.h`, `aiverselib/mechanics/EcsVfxPresentation.h` |
+| 6.3 | S3 | В ClientFx удалён второй кэш правил по составному числу. Правила разрешает SpectraFxEntityTable. Эмиттеры скрипта и состояние эффектов живут в ECS представления. Маршруты проектов и SpectraSourceComponent остаются разными входами, их унификация здесь не проверялась. | `apps/client/ClientFx.h`, `engine/fx/SpectraFxEntityEffects.h`, `nemilib/mechanics/EcsVfxPresentation.h` |
 | 6.4 | S3 | Звук: компонента источника звука нет (кроме `AcousticEmitter` в ECHO). `GameAudio` проигрывает по событиям и держит `constructionVoices_` по entity. | `audio/GameAudio.h:39-89` |
 | 6.5 | S4 | Рендер-бэкенд (GeometryScene, RtScene, PersistentGpuScene, реестры света и теней) — это сервисы, их правило разрешает. Важно лишь, чтобы источником были компоненты, а не прямые вызовы игры (см. 6.2). | `engine/render` |
 
@@ -116,9 +116,9 @@
 
 | # | Серьёзность | Что | Где |
 |---|---|---|---|
-| 9.1 | S3 | `aiverse-sdk-hospital` (7 тыс. строк): предметная модель — структуры `Site`, `Building`, `Floor`, `Road` и JSON-документы `work` / `devices` со своими часами. ECS не использует. | `src/Site.h`, `src/Work.h`, `src/Devices.h` |
-| 9.2 | S3 | `aiverse-simulation-sdk` (1,1 тыс. строк): header-only библиотека сценариев, ECS не использует. | `include/aiverse/simulation/*.hpp` |
-| 9.3 | — | `aiverse-sdk-humancreator`: C++ кода нет. | — |
+| 9.1 | S3 | `nemi-sdk-hospital` (7 тыс. строк): предметная модель — структуры `Site`, `Building`, `Floor`, `Road` и JSON-документы `work` / `devices` со своими часами. ECS не использует. | `src/Site.h`, `src/Work.h`, `src/Devices.h` |
+| 9.2 | S3 | `nemi-simulation-sdk` (1,1 тыс. строк): header-only библиотека сценариев, ECS не использует. | `include/nemi/simulation/*.hpp` |
+| 9.3 | — | `nemi-sdk-humancreator`: C++ кода нет. | — |
 
 ## Сводка
 
@@ -180,9 +180,9 @@
 | E3.4 | Объекты `Arsenal`, `FieldOps`, `Raid` из GameCore → ресурсы `ArsenalRules` / `FieldOpsRules` / `RaidRules` + свободные функции; виртуальные `GameHost::arsenal()/fieldOps()/raid()` удалены (35 → 32). Формат сохранений и хэш не изменены. |
 | E3.5 | Объекты `Progression`, `Encounters`, `Environment`, `GridFields`, `Traffic`, `Driving`, `DirectControl` из GameCore → ресурсы `*Config` (тяжёлые данные за `shared_ptr`) + свободные функции; виртуальные `GameHost` удалены (32 → 25). Формат сохранений и хэш не изменены. |
 | E3.6 | Данные мира с GameCore → ресурсы: маршруты и экран (`RoutesConfig`), расставленные сущности карты (`MapPlacement`, `mapPlaced(w)`), рабочие буферы систем (`CoreScratch`), правила матча (`RulesConfig`, `gameRules(w)`). Стратегическая кампания: провинции, армии и фракции — сущности своего World (`CampaignProvince/Army/Faction`, ресурс `CampaignState`), методы `StrategicGame` → свободные `campaign*`. Формат сохранений, JSON кампании и хэш не изменены. |
-| E3.9 | Обнаружение доступа (`Simulation::setAccessDiscovery`, `AIVERSE_ECS_ACCESS_DISCOVERY`, `tools/ecs/declare_access.py`): что каждая система реально читает и пишет. Все 42 системы GameCore объявляют `SystemAccess` (`GameCoreAccess.cpp`); тест аудита по всем шаблонам игр. Долг ECS 364 → 322. |
+| E3.9 | Обнаружение доступа (`Simulation::setAccessDiscovery`, `NEMI_ECS_ACCESS_DISCOVERY`, `tools/ecs/declare_access.py`): что каждая система реально читает и пишет. Все 42 системы GameCore объявляют `SystemAccess` (`GameCoreAccess.cpp`); тест аудита по всем шаблонам игр. Долг ECS 364 → 322. |
 | E3.10 | Триггеры (`TriggersConfig`, `triggerSet(w)`), режимы матча (`ModesConfig`, `modesRules(w)`), правила ИИ по местам (`AIPlayersConfig`, `aiPlayerRules(sim, slot)`) и кэш видимости (`VisionScratch`) — ресурсы мира; у GameCore не осталось своих данных матча. |
-| E4.0 | Все исходники нативных модулей (примеры, демо, Bunker Wars) компилируются в сборке Linux (`aiverse_native_sources_check`). |
+| E4.0 | Все исходники нативных модулей (примеры, демо, Bunker Wars) компилируются в сборке Linux (`nemi_native_sources_check`). |
 | E4.1 | tick каждого нативного модуля — своя система `native.<id>` с объявленным доступом (`NativeModule::tickAccess()`, `nativeOpsAccess(NativeOps)`); модуль без объявления получает самый широкий доступ; аудит доступа в `lua_port_parity`. Долг ECS 322 → 321. |
 | E4.2 | Игровые хуки нативных модулей стали данными и событиями: `SpeedModifier`, `SendGate`, `DamageTaken`, `DefeatGuard`, `GarrisonGrowthMod`, `UpgradeModifier` (сохраняются с версии 18, в хэше), гибель и штурм — события `kEvDied`/`kEvRemoved`/`kEvAssault`; Lua `game.set_*` для тех же данных; Lua-двойник со старым хуком отклоняется. Остались хук сцены (E7) и фильтр команд (E4.2b). Долг ECS 321 → 313. |
 | E4.2b | Фаза команд (приказы игроков, команды правил, фильтры команд модулей, правки LivePatch) выполняется как система `commands` с объявленным доступом (`Simulation::setCommandAccess`), под аудитом и замером доступа, как остальные системы. |
@@ -200,7 +200,7 @@
 | E5.5 | Дороги поселенцев, полосы, комнаты подземелья и очередь всплытия ушли из GameState в свои ресурсы мира: `SettlerRoads` (граф дорог между сущностями карты, компоненты дорог по клеткам), `LaneNetwork` (полосы, подпись, round-robin по индексу гарнизона), `DungeonRooms`, `ResurfaceQueue`; доступ — `settlerRoads(w)`, `laneNetwork(w)`, `dungeonRooms(w)`, `resurfaceQueue(w)` (константные варианты не создают ресурс; вид, хэш и ИИ Bunker Wars читают только их). Поток сохранения и хэш пишут поля в прежнем порядке, версия сохранения не меняется. Объявления: каждая система, пишущая GameState, может писать и эти ресурсы, читающая — читать. В GameState не осталось контейнеров записей; `trig` (пул обработчиков и переменные скриптов) и поверхность планеты (`surface`, `authoredSurface`, `planetTerrainRevision`) пока поля GameState. |
 | E5.6 | `TriggerState` (пул обработчиков триггеров, переменные скриптов, тексты сообщений) — ресурс мира, а не поле `GameState::trig`; доступ `triggerState(w)` (константный вариант не создаёт ресурс). Поток сохранения пишет его на прежнем месте внутри блока GameState, хэш — в прежнем порядке. Объявления систем, пишущих или читающих GameState, включают и `TriggerState`. `scriptHud` принимает `TriggerState`. Клиент, редактор, сеть города, вид, ИИ Bunker Wars и тесты читают ресурс напрямую. |
 | Gate+ | `check_ecs.py` запрещает и `captured_host` (лямбда системы в `addSystem`/`insertSystem`/`wrapSystems` захватывает `this`, `*this`, `[=]` или `[&]`), и `gamestate_list` (контейнер записей среди полей `struct GameState`). Обе проверки на дереве дают ноль; `ecs_strict_gate` проверяет запрещённые и разрешённые формы. |
-| Gate | 2026-12-18, `main` 4f8862a3: `check_ecs.py` — ноль находок, файла допусков нет, любая находка проваливает `ecs_only_engine` и сборку (`aiverse_ecs_check`). Ветка agent-50-ecs-zero расширила `entity_map` на ключи `Entity` с любым пространством имён, `std::pmr` и multimap (сейчас ноль совпадений), `ecs_strict_gate` проверяет эти формы. Остаток вне регулярных выражений — в `docs/agent-handoffs/agent-50-ecs-zero.md`. |
+| Gate | 2026-12-18, `main` 4f8862a3: `check_ecs.py` — ноль находок, файла допусков нет, любая находка проваливает `ecs_only_engine` и сборку (`nemi_ecs_check`). Ветка agent-50-ecs-zero расширила `entity_map` на ключи `Entity` с любым пространством имён, `std::pmr` и multimap (сейчас ноль совпадений), `ecs_strict_gate` проверяет эти формы. Остаток вне регулярных выражений — в `docs/agent-handoffs/agent-50-ecs-zero.md`. |
 
 Счёт долга: `python3 tools/ecs/check_ecs.py --report`. Манифест: `docs/features/ecs-only-migration.json`.
 

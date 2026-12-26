@@ -7,7 +7,7 @@
     "engine/view/game/GameViewScript.cpp",
     "engine/view/game/GameViewScript.h",
     "tests/tests.cpp",
-    "skills/gameplay/aiverse-view/SKILL.md"
+    "skills/gameplay/nemi-view/SKILL.md"
   ],
   "traits": {
     "editable": true,
@@ -44,9 +44,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Existing aiverse-view recipe documents author/readback/Studio workflow, bounded generation-safe local requests and the browser/native-verified F7 demo. Catalog check validated 303 skills.",
+      "note": "Existing nemi-view recipe documents author/readback/Studio workflow, bounded generation-safe local requests and the browser/native-verified F7 demo. Catalog check validated 303 skills.",
       "evidence": [
-        "skills/gameplay/aiverse-view/SKILL.md",
+        "skills/gameplay/nemi-view/SKILL.md",
         "demos/client-command-controls/scripts/view/controls.lua",
         "docs/evidence/issues-client-controls-web-20261127/result.json"
       ]
@@ -157,7 +157,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-view"
+      "nemi-view"
     ],
     "mcp_tools": [
       "script_write",

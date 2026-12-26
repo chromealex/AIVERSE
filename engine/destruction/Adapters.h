@@ -8,7 +8,7 @@
 //     anchored pieces stay anchors, fracture grids become dormant children that activate when the piece breaks.
 //     StructureDamage maps to area damage. Differences: SHATTER falloff is (R^2 - d^2) / R^2 to the box (the legacy
 //     one is linear), and a piece with a grid splits when it BREAKS rather than on its first heavy hit.
-//   - Breakables (libraries/, lib::mechanics) adapt in libraries/include/aiverselib/mechanics/BreakablesShatter.h
+//   - Breakables (libraries/, lib::mechanics) adapt in libraries/include/nemilib/mechanics/BreakablesShatter.h
 //     (engine code must not include libraries/).
 // The legacy step functions stay unchanged for existing callers; new code uses SHATTER.
 //
@@ -20,7 +20,7 @@
 #include "engine/physis/PhysisFractureOutbox.h"
 #include <map>
 
-namespace aiverse::destruction {
+namespace nemi::destruction {
 
 // A key above every key the inbox has seen or holds (adapters have no ordered key source of their own).
 inline std::uint64_t allocateDamageKey(const World& world) {
@@ -155,4 +155,4 @@ inline bool applyStructureDamage(World& world, const lib::mechanics::StructureDa
     return applyAreaDamage(world, q);
 }
 
-}  // namespace aiverse::destruction
+}  // namespace nemi::destruction

@@ -10,7 +10,7 @@
 #include <limits>
 #include <span>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline bool modelCpuFiniteAffine(const mat4& matrix) noexcept {
     for(float x:matrix.m)if(!std::isfinite(x))return false;
     return matrix.at(3,0)==0.f&&matrix.at(3,1)==0.f&&
@@ -127,4 +127,4 @@ private:
     uint32_t firstVertex_=0,vertexCount_=0;
     bool ready_=false;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -11,7 +11,7 @@
 #include <cstring>
 #include <chrono>
 
-namespace aiverse::render::model_detail {
+namespace nemi::render::model_detail {
 struct MaterialUniforms { float base[4]; float emissive[4]; float pbr[4]; float misc[4]; float uv0[4]; float uv1[4]; float light[4]; float reveal[4]; float revealAxis[4]; };
 // Exact nine-vec4 material U2 pack shared by regular CPU draws and
 // per-command Metal ICB, without the actor reveal override (GPU ICB
@@ -103,14 +103,14 @@ struct ProfileTimer {
 inline bool transparentItem(uint32_t flags) { return (flags & kDrawTransparent) != 0; }
 
 // Shared threshold for both the cheap preflight and actual indirect encoding.
-// Tune with AIVERSE_METAL_MDI_MIN_COMMANDS=2..32; never let the two paths disagree.
+// Tune with NEMI_METAL_MDI_MIN_COMMANDS=2..32; never let the two paths disagree.
 // The 16-command default avoids Metal CPU-ICB overhead for undersized groups.
 // macOS fixed-camera A/B (110 vs 68 calls) showed 8-command batches slower
 // on both CPU and GPU; keep the threshold overridable for different devices.
 inline size_t indirectCommandThreshold() {
     static const size_t value = [] {
         const size_t fallback = 16u;
-        const char* raw = std::getenv("AIVERSE_METAL_MDI_MIN_COMMANDS");
+        const char* raw = std::getenv("NEMI_METAL_MDI_MIN_COMMANDS");
         if (!raw || !*raw) return fallback;
         char* end = nullptr;
         const long parsed = std::strtol(raw, &end, 10);
@@ -119,4 +119,4 @@ inline size_t indirectCommandThreshold() {
     }();
     return value;
 }
-} // namespace aiverse::render::model_detail
+} // namespace nemi::render::model_detail

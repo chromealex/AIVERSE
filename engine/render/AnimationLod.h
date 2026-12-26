@@ -1,7 +1,7 @@
 #pragma once
 #include "Math3D.h"
 #include <cmath>
-namespace aiverse::render {
+namespace nemi::render {
 struct AnimationLod { bool visible; float interval; };
 // Shared projected-size policy; unlike distance, this also works with orthographic cameras.
 inline AnimationLod projectedAnimationLod(const mat4& viewProj,float3 center,float3 top){

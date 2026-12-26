@@ -13,7 +13,7 @@
 #include <utility>
 #include "SpectraFxGpuParticleSlots.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 struct SpectraFxGpuImpact {
     SpectraFxGpuParticleHandle particle;
@@ -135,4 +135,4 @@ private:
     std::shared_ptr<State> state_=std::make_shared<State>();
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

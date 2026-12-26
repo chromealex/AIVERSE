@@ -5,7 +5,7 @@
 #include "engine/spatial/GpuMortonMaintenance.h"
 #include "engine/spatial/MortonSnapshotPolicy.h"
 #include <array>
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Explicit diagnostic-only borrowed inputs. The source owner must certify
 // one conservative world AABB for every original instance ordinal, enclosing
@@ -234,4 +234,4 @@ private:
     std::array<Lease,kStorageSlots> leases_{};
     std::array<StrataSpatialPrefilterSlot,kStorageSlots> slots_{};
 };
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

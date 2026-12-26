@@ -6,7 +6,7 @@
 #include <iostream>
 #include <random>
 
-using namespace aiverse::lib::algorithms;
+using namespace nemi::lib::algorithms;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM treelet failure: "<<what<<"\n";std::exit(1);}}
 using Box=SpatialGrid<3,uint32_t>::Bounds;
 using Row=BvhEntry<3,uint32_t>;
@@ -86,7 +86,7 @@ static void ploc(bool print){
     std::vector<uint32_t> every;pl.query(all,every);check(every.size()==rows.size(),"PLOC refit/repair keeps ids");
     auto ms=[](auto a,auto b){return std::chrono::duration<double,std::milli>(b-a).count();};
     if(print){
-        auto show=[](const char* name,aiverse::spatial::ExactU128 c,double t){std::cout<<"  "<<name<<" cost "<<c.low<<" build "<<t<<" ms\n";};
+        auto show=[](const char* name,nemi::spatial::ExactU128 c,double t){std::cout<<"  "<<name<<" cost "<<c.low<<" build "<<t<<" ms\n";};
         std::cout<<"Bvh"<<W<<" 40k clustered boxes:\n";
         show("median",med.cost(),ms(t0,t1));show("sah",sah.cost(),ms(t1,t2));show("ploc",pl.cost(),ms(t2,t3));
     }

@@ -18,7 +18,7 @@
 #include <string_view>
 #include <utility>
 
-namespace aiverse::storage {
+namespace nemi::storage {
 
 template<class T>
 struct PrefabCatalogBinding {
@@ -181,4 +181,4 @@ void registerPrefabStaticPersistence(Simulation& simulation,
         stableTypeId+".prefab_binding",version);
 }
 
-} // namespace aiverse::storage
+} // namespace nemi::storage

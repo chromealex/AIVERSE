@@ -1,4 +1,4 @@
-// AIVERSE VOICE · wire format. One VoicePacket carries one 20 ms Opus frame of one speaker.
+// Nemi VOICE · wire format. One VoicePacket carries one 20 ms Opus frame of one speaker.
 //
 // Voice is presentation only: it never enters the simulation, replays or saves, and it uses wall-clock time and
 // float freely. Packets travel as unreliable datagrams (Conn::sendDatagram) through the server's voice relay; the
@@ -15,7 +15,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 constexpr int kVoiceSampleRate = 48000;
 constexpr int kVoiceFrameMs = 20;
@@ -53,4 +53,4 @@ std::optional<VoicePacketHeader> peekVoicePacket(const uint8_t* data, size_t n);
 // Signed distance between two wrapping sequence numbers (b - a), in [-32768, 32767].
 inline int seqDelta(uint16_t a, uint16_t b) { return int16_t(uint16_t(b - a)); }
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::ecs_experiment {
+namespace nemi::ecs_experiment {
 
 struct GuardedSystem {
     SystemAccess access;
@@ -70,4 +70,4 @@ inline void addGuardedGroup(Simulation& simulation,
         });
 }
 
-} // namespace aiverse::ecs_experiment
+} // namespace nemi::ecs_experiment

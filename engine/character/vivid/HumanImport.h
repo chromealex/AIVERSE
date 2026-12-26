@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct HumanLodEntry {
     std::string meshName;
     std::string sourceMeshName;
@@ -51,4 +51,4 @@ HumanImportedAsset importHumanAsset(const HumanImportManifest& manifest,
 // targets:[{name:"jawOpen",deltas:[{vertex:0,position:[x,y,z],
 // normal:[x,y,z],tangent:[x,y,z]}]}]}.
 SparseMorphLibrary parseHumanMorphs(const Json& data,std::size_t vertices);
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

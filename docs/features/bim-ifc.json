@@ -11,7 +11,7 @@
     "tools/importers/bim/test_ifc_extract.py",
     "docs/bim-ifc.md",
     "docs/agent-handoffs/bim-ifc-stage1.md",
-    "skills/visuals/aiverse-assets-import/SKILL.md",
+    "skills/visuals/nemi-assets-import/SKILL.md",
     "tools/importers/bim/test_ifc_integration.py",
     "tools/importers/bim/test_ifc_boundaries.py",
     "docs/agent-handoffs/bim-ifc-stage2.md",
@@ -127,7 +127,7 @@
       "status": "not_run",
       "note": "Skill updated; generated skill catalog check pending.",
       "evidence": [
-        "skills/visuals/aiverse-assets-import/SKILL.md"
+        "skills/visuals/nemi-assets-import/SKILL.md"
       ]
     },
     "mcp": {
@@ -263,7 +263,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-assets-import"
+      "nemi-assets-import"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -266,16 +266,16 @@ TEST(routes_flying_send_offsets_fade_coverage) {
     CHECK(same);
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/RouteOps.h"
 TEST(routes_editor_ops) {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / ("aiverse_routes_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path root = fs::temp_directory_path() / ("nemi_routes_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::remove_all(root);
     fs::create_directories(root / "games");
-    fs::copy(fs::path(AIVERSE_TEMPLATES_DIR) / "sporelanes", root / "games" / "sporelanes", fs::copy_options::recursive);
+    fs::copy(fs::path(NEMI_TEMPLATES_DIR) / "sporelanes", root / "games" / "sporelanes", fs::copy_options::recursive);
     editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame((root / "games" / "sporelanes").string(), &err));
     auto ok = [](const Json& r) { if (r.has("error")) std::printf("  (op error) %s\n", r.getStr("error").c_str()); return !r.has("error"); };

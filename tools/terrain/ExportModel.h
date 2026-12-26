@@ -1,14 +1,14 @@
 #pragma once
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <filesystem>
 #include <fstream>
 #include <algorithm>
-namespace aiverse::terrain_export {
+namespace nemi::terrain_export {
 namespace fs=std::filesystem;
 static uint32_t u32(const std::string& s,size_t p){return uint32_t(uint8_t(s[p]))|uint32_t(uint8_t(s[p+1]))<<8|uint32_t(uint8_t(s[p+2]))<<16|uint32_t(uint8_t(s[p+3]))<<24;}
 static void write(const fs::path& p,const std::string& s){std::ofstream f(p,std::ios::binary);f.write(s.data(),std::streamsize(s.size()));if(!f)throw std::runtime_error("write failed: "+p.string());}
-static void save(const fs::path& out,const std::string& name,const aiverse::render::Model& model,const std::vector<std::string>& materials={},bool clamp=false){
-    const auto glb=aiverse::modeling::exportGlb(model);const auto n=u32(glb,12);auto doc=Json::parse(glb.substr(20,n));const size_t bh=20+n;
+static void save(const fs::path& out,const std::string& name,const nemi::render::Model& model,const std::vector<std::string>& materials={},bool clamp=false){
+    const auto glb=nemi::modeling::exportGlb(model);const auto n=u32(glb,12);auto doc=Json::parse(glb.substr(20,n));const size_t bh=20+n;
     doc.member("buffers").at(0).set("uri",Json::string(name+".bin"));
     if(!materials.empty()){
         auto images=Json::array(),textures=Json::array();int index=0;

@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 enum class ThermalState : uint8_t { Unknown, Nominal, Fair, Serious, Critical };
 
@@ -34,4 +34,4 @@ struct DeviceDescription {
 };
 DeviceDescription deviceDescription();
 
-}  // namespace aiverse::platform
+}  // namespace nemi::platform

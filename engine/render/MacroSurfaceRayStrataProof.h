@@ -6,7 +6,7 @@
 #include <map>
 #include <span>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 static_assert(maxSurfaceRayClusterFaces==maxSurfaceRayTriangleVirtualPatchFaces);
 using SurfaceRayStrataPatches=std::map<std::pair<uint32_t,uint32_t>,std::shared_ptr<const SurfaceRayTrianglePatch>>;
 inline bool buildSurfaceRayStrataLookup(const SurfaceRayTrianglePatch& source,SurfaceRayClusterIndexLookup& lookup)noexcept{
@@ -54,7 +54,7 @@ struct SurfaceRayStrataDrawRecord {
     std::shared_ptr<const SurfaceRayTrianglePatch> patch;
 };
 class SurfaceRayStrataAliasCatalog final {
-    friend class aiverse::render::strata::PortableSource;
+    friend class nemi::render::strata::PortableSource;
     SurfaceRayStrataAliasCatalog()=default;
     std::weak_ptr<const PortableImageAliasProof> sourceProof_;
     std::weak_ptr<const uint8_t> residencyEpoch_;
@@ -112,4 +112,4 @@ inline std::shared_ptr<const SurfaceRayTrianglePatch> selectedSurfaceRayStrataPa
     return catalog?catalog->selected(dev,alias,material,mesh,primitive,first,count,vertex,index,gpuFirst,gpuBase):
         std::shared_ptr<const SurfaceRayTrianglePatch>{};
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

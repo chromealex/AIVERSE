@@ -1,5 +1,5 @@
 // Tests of the Bunker Wars computer player (games/bunker-wars/native/bw-ai), outside the engine test suite.
-#define AIVERSE_TEST_PART 0
+#define NEMI_TEST_PART 0
 #include "tests/UnitTests.h"
 
 int g_failed = 0, g_checks = 0;

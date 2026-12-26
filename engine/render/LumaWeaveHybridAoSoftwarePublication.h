@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridAoSoftwareTrace.h"
 #include "LumaWeaveHybridSdfBvhUpload.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // The scene producer supplies these facts for exactly one upload version and
 // view. The SDF builder itself cannot certify AO coverage or material semantics.
 // Geometry revision must change when occluders, origin or semantics change.

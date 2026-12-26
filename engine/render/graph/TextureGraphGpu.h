@@ -14,7 +14,7 @@
 #include <limits>
 #include <string_view>
 
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 inline constexpr int maxPreviewSize=256,maxBakeSize=1024;
 inline constexpr size_t readbackBlockBytes=64*1024;
 inline std::string literal(float v){
@@ -486,4 +486,4 @@ inline MaterializedSources compileMaterializedDag(const Program& p,const std::ve
     for(auto target:targets)r.packs.push_back(residentRadianceBpp?packRadianceTextureKernel(n,residentRadianceBpp).source:rawRadiance?packRadianceFloatKernel(n):packMaterializedKernelAt(materializedValue(p.nodes[target].info->output),n,"tid",p.nodes[target].info->output==Kind::Radiance));
     return r;
 }
-} // namespace aiverse::render::texture_graph::gpu
+} // namespace nemi::render::texture_graph::gpu

@@ -1,6 +1,6 @@
 #pragma once
 #include "Meta.h"
-namespace aiverse::meta {
+namespace nemi::meta {
 namespace {
 inline Amount value(const Bundle &b, const std::string &k) {
     auto i = b.find(k);
@@ -26,4 +26,4 @@ inline bool validTime(Time t) {
     return t >= 0 && t <= kMaxAmount;
 }
 } // namespace
-} // namespace aiverse::meta
+} // namespace nemi::meta

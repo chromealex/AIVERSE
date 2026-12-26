@@ -2,7 +2,7 @@
 #include "engine/mechanics/LocomotionMap.h"
 #include "engine/core/FixedMath.h"
 
-namespace aiverse::actor {
+namespace nemi::actor {
 Vec3 direction(Real yaw,Real pitch) {
     auto cp=fxCosTurns(pitch);return {fxSinTurns(yaw)*cp,fxSinTurns(pitch),fxCosTurns(yaw)*cp};
 }

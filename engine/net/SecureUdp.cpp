@@ -7,7 +7,7 @@
 #include "LatestChannel.h"
 #include "Reliable.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 namespace {
 constexpr uint8_t kPing = 0xA0, kRequest = 0xA1, kChallenge = 0xA2, kResponse = 0xA3, kData = 0xA4, kPong = 0xA5;
@@ -484,5 +484,5 @@ std::unique_ptr<DatagramPort> openUdpPort(uint16_t port, int family, bool loopba
     return p;
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net
 #endif

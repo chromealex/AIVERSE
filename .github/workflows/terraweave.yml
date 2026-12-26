@@ -48,28 +48,28 @@ jobs:
         run: |
           cmake -S . -B build/terraweave-ci -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DAIVERSE_BUILD_TESTS=ON \
-            -DAIVERSE_BUILD_EDITOR=OFF \
-            -DAIVERSE_BUILD_CLIENT=OFF \
-            -DAIVERSE_BUILD_SERVER=OFF \
-            -DAIVERSE_BUILD_HEADLESS=OFF \
-            -DAIVERSE_BUILD_TOOLS=OFF \
-            -DAIVERSE_FBX=OFF
+            -DNEMI_BUILD_TESTS=ON \
+            -DNEMI_BUILD_EDITOR=OFF \
+            -DNEMI_BUILD_CLIENT=OFF \
+            -DNEMI_BUILD_SERVER=OFF \
+            -DNEMI_BUILD_HEADLESS=OFF \
+            -DNEMI_BUILD_TOOLS=OFF \
+            -DNEMI_FBX=OFF
       - name: Build TerraWeave tests
         run: |
           cmake --build build/terraweave-ci --parallel 2 --target \
-            aiverse_gpu_timing_router_test \
-            aiverse_terraweave_test \
-            aiverse_terraweave_arbor_test \
-            aiverse_terraweave_flora_test \
-            aiverse_terraweave_model_test \
-            aiverse_terraweave_heightmap_test \
-            aiverse_terraweave_ops_test \
-            aiverse_terraweave_preview_test \
-            aiverse_terraweave_forest_scene_test \
-            aiverse_terraweave_horizon_test \
-            aiverse_terraweave_micro_nutrient_test \
-            aiverse_terraweave_native_micro_compile_test
+            nemi_gpu_timing_router_test \
+            nemi_terraweave_test \
+            nemi_terraweave_arbor_test \
+            nemi_terraweave_flora_test \
+            nemi_terraweave_model_test \
+            nemi_terraweave_heightmap_test \
+            nemi_terraweave_ops_test \
+            nemi_terraweave_preview_test \
+            nemi_terraweave_forest_scene_test \
+            nemi_terraweave_horizon_test \
+            nemi_terraweave_micro_nutrient_test \
+            nemi_terraweave_native_micro_compile_test
       - name: Run TerraWeave CTest suite
         run: |
           ctest --test-dir build/terraweave-ci \

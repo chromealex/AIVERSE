@@ -2,7 +2,7 @@
 #include "Model.h"
 #include "LumaWeaveHybridAoAlphaRegistry.h"
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Resolve the exact live Image texture lease, not a decoded cache key or
 // a coarse virtual colour fallback. The registry itself is RHI-independent.
 class HybridAoAutoAlphaAtlas : public HybridAoAlphaRegistry {

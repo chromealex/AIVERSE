@@ -1,6 +1,6 @@
 #include "FixedMath.h"
 
-namespace aiverse {
+namespace nemi {
 
 namespace {
 // sin(i/1024 * pi/2) * 65536, rounded - python: round(math.sin(i/1024*math.pi/2)*65536)
@@ -169,4 +169,4 @@ FxVec3 fxNormalize(FxVec3 v) {
 
 FxVec3 fxCross(FxVec3 a, FxVec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 
-} // namespace aiverse
+} // namespace nemi

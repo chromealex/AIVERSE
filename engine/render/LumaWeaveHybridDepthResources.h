@@ -3,7 +3,7 @@
 #include "LumaWeaveTextureRetirement.h"
 #include "../gfx/Gfx.h"
 #include <array>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // One instance per view. Owner must retire resources after GPU completion.
 // No implicit destruction: device lifetime and fence are controlled by host.
 class DepthResources {

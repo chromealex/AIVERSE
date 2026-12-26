@@ -4,7 +4,7 @@
 #pragma once
 #include <algorithm>
 #include <cstddef>
-namespace aiverse::render {
+namespace nemi::render {
 struct ModelSamplingPlan {
     bool graph=false,virtualTexture=false,alphaR8=false,graphBudgetFallback=false;
     int graphSlot=13,atlasSlot=13,tableSlot=14,dynamicGiSlot=13;
@@ -52,4 +52,4 @@ inline int modelMacroUsedTextureSlots(int macroMode,bool macroGi,bool macroWind,
     if(macroGi)slots=std::max(slots,(macroWind?16:14)+1);
     return slots;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

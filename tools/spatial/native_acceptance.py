@@ -18,43 +18,43 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ["budgeted_buckets","candidate_mask","caverns","clip","dense_buckets","grid","migration","morton_bvh","morton_maintenance","performance_router","quantized_bvh","temporal_visibility","terrain_selection","terraweave","water_bvh","wide_bvh","morton_snapshot","morton_delta","morton_measured_route","legacy_clip_envelope","morton_batch_workload","morton_batch_trial_budget","device_background_budget","metal_icb_instance_rows","metal_icb_roster","metal_icb_reservations","metal_frame_cost","presentation_work_budget","ddgi_cell_range"]
-CPU = {f"spatium_{n}": f"aiverse_spatium_{n}_tests" for n in FIXTURES}
+CPU = {f"spatium_{n}": f"nemi_spatium_{n}_tests" for n in FIXTURES}
 CPU["spatium_morton_snapshot_policy"] = CPU.pop("spatium_morton_snapshot")
 CPU.update({
-    "spatium_base": "aiverse_spatium_base_tests",
-    "spatium_collision": "aiverse_spatium_collision_tests",
-    "spatium_gpu_contract": "aiverse_spatium_gpu_contract",
-    "aiverse_tests": "aiverse_tests",
-    "library_action_bots": "aiverse_library_action_bots_tests",
-    "library_navmesh": "aiverse_library_navmesh_tests",
-    "aiverse_replica_tests": "aiverse_replica_tests",
-    "ecs_scene_streaming_cells_test": "aiverse_ecs_scene_streaming_cells_test",
-    "spectrafx_functional_volume": "aiverse_spectrafx_functional_volume_test",
-    "lighting_gi_gpu_bvh_validator": "aiverse_lighting_gi_gpu_bvh_validator_test",
-    "lighting_gi_gpu_bvh_validation": "aiverse_lighting_gi_gpu_bvh_validation_test",
-    "lumaweave_hybrid_ao_gpu_layout": "aiverse_lumaweave_hybrid_ao_gpu_layout_test",
-    "editor_scene_picking": "aiverse_editor_scene_picking_tests",
-    "markup_session": "aiverse_markup_session_tests",
+    "spatium_base": "nemi_spatium_base_tests",
+    "spatium_collision": "nemi_spatium_collision_tests",
+    "spatium_gpu_contract": "nemi_spatium_gpu_contract",
+    "nemi_tests": "nemi_tests",
+    "library_action_bots": "nemi_library_action_bots_tests",
+    "library_navmesh": "nemi_library_navmesh_tests",
+    "nemi_replica_tests": "nemi_replica_tests",
+    "ecs_scene_streaming_cells_test": "nemi_ecs_scene_streaming_cells_test",
+    "spectrafx_functional_volume": "nemi_spectrafx_functional_volume_test",
+    "lighting_gi_gpu_bvh_validator": "nemi_lighting_gi_gpu_bvh_validator_test",
+    "lighting_gi_gpu_bvh_validation": "nemi_lighting_gi_gpu_bvh_validation_test",
+    "lumaweave_hybrid_ao_gpu_layout": "nemi_lumaweave_hybrid_ao_gpu_layout_test",
+    "editor_scene_picking": "nemi_editor_scene_picking_tests",
+    "markup_session": "nemi_markup_session_tests",
 })
 STUDIO = {
-    "studio_model_picking": "aiverse_studio_model_picking_tests",
-    "studio_visual_picking": "aiverse_studio_visual_picking_tests",
+    "studio_model_picking": "nemi_studio_model_picking_tests",
+    "studio_visual_picking": "nemi_studio_visual_picking_tests",
 }
 METAL = {
-    "spatium_gpu_metal": "aiverse_spatium_gpu_metal",
-    "strata_metal_spatium_parity": "aiverse_strata_metal_parity",
-    "strata_metal_spatium_icb_probe": "aiverse_strata_metal_parity",
-    **{f"strata_metal_spatium_pbr_{n}": "aiverse_strata_metal_raster_parity"
+    "spatium_gpu_metal": "nemi_spatium_gpu_metal",
+    "strata_metal_spatium_parity": "nemi_strata_metal_parity",
+    "strata_metal_spatium_icb_probe": "nemi_strata_metal_parity",
+    **{f"strata_metal_spatium_pbr_{n}": "nemi_strata_metal_raster_parity"
        for n in ("probe", "multi", "batched", "mixed_generic", "cost")},
 }
 VULKAN = {
-    "spatium_gpu_vulkan": "aiverse_spatium_gpu_vulkan",
-    "spatium_gpu_gles": "aiverse_spatium_gpu_gles",
-    "strata_vulkan_compile": "aiverse_strata_vulkan_kernel_tests",
-    "strata_vulkan_spatium_owner": "aiverse_strata_vulkan_kernel_tests",
-    "strata_vulkan_spatium_calibration": "aiverse_strata_vulkan_kernel_tests",
+    "spatium_gpu_vulkan": "nemi_spatium_gpu_vulkan",
+    "spatium_gpu_gles": "nemi_spatium_gpu_gles",
+    "strata_vulkan_compile": "nemi_strata_vulkan_kernel_tests",
+    "strata_vulkan_spatium_owner": "nemi_strata_vulkan_kernel_tests",
+    "strata_vulkan_spatium_calibration": "nemi_strata_vulkan_kernel_tests",
 }
-PERF = {"spatium_performance_bench": "aiverse_spatium_performance_bench"}
+PERF = {"spatium_performance_bench": "nemi_spatium_performance_bench"}
 
 def git(*args):
     return subprocess.check_output(["git", "-C", str(ROOT), *args], text=True).strip()
@@ -173,18 +173,18 @@ def main():
                 # Never substitute the legacy informational merge-tree output.
                 run("merge-probe", ["git", "merge-tree", "--write-tree", head, main_sha])
         config = ["cmake", "-S", ROOT, "-B", build, "-DCMAKE_BUILD_TYPE=Release",
-                  "-DAIVERSE_BUILD_TESTS=ON", "-DAIVERSE_BUILD_TOOLS=ON",
-                  "-DAIVERSE_BUILD_STUDIO_HTML5="+("OFF" if args.without_studio else "ON")]
+                  "-DNEMI_BUILD_TESTS=ON", "-DNEMI_BUILD_TOOLS=ON",
+                  "-DNEMI_BUILD_STUDIO_HTML5="+("OFF" if args.without_studio else "ON")]
         if not args.without_studio and args.studio_web_dist:
-            config.append("-DAIVERSE_STUDIO_WEB_DIST="+str(args.studio_web_dist.resolve()))
+            config.append("-DNEMI_STUDIO_WEB_DIST="+str(args.studio_web_dist.resolve()))
         if args.mode == "metal":
             config += ["-D"+name+"=ON" for name in (
-                "AIVERSE_STRATA_METAL_GPU_TESTS", "AIVERSE_SPATIUM_METAL_GPU_TESTS",
-                "AIVERSE_SPATIUM_METAL_ICB_PROBE_TESTS", "AIVERSE_SPATIUM_METAL_PBR_PROBE_TESTS",
-                "AIVERSE_SPATIUM_METAL_PBR_COST_TESTS")]
+                "NEMI_STRATA_METAL_GPU_TESTS", "NEMI_SPATIUM_METAL_GPU_TESTS",
+                "NEMI_SPATIUM_METAL_ICB_PROBE_TESTS", "NEMI_SPATIUM_METAL_PBR_PROBE_TESTS",
+                "NEMI_SPATIUM_METAL_PBR_COST_TESTS")]
         elif args.mode == "vulkan":
             config += ["-D"+name+"=ON" for name in (
-                "AIVERSE_VULKAN", "AIVERSE_SPATIUM_VULKAN_OWNER_TESTS", "AIVERSE_SPATIUM_VULKAN_CALIBRATION_TESTS")]
+                "NEMI_VULKAN", "NEMI_SPATIUM_VULKAN_OWNER_TESTS", "NEMI_SPATIUM_VULKAN_CALIBRATION_TESTS")]
         run("configure", config)
         test_group("cpu", CPU if args.without_studio else {**CPU, **STUDIO})
         if args.mode == "metal":

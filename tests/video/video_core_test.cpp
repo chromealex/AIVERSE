@@ -1,8 +1,8 @@
 // REEL stage V1 core tests: color conversion, MP4/MOV mux + demux, built-in Motion-JPEG/PCM codec, media clock,
 // CPU frame reader, hostile input. Also a small CLI used by tests/video/video_ffmpeg_interop.py:
-//   aiverse_video_core_test --write <out.mov|out.mp4> <frames> <width> <height> [rotation]   synthetic clip with sound
-//   aiverse_video_core_test --probe <file>                                       JSON summary of the container
-//   aiverse_video_core_test --frame <file> <index> <out.rgba>                     decoded picture as raw RGBA8
+//   nemi_video_core_test --write <out.mov|out.mp4> <frames> <width> <height> [rotation]   synthetic clip with sound
+//   nemi_video_core_test --probe <file>                                       JSON summary of the container
+//   nemi_video_core_test --frame <file> <index> <out.rgba>                     decoded picture as raw RGBA8
 #include "engine/video/Mp4.h"
 #include "engine/video/VideoClock.h"
 #include "engine/video/VideoCodec.h"
@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::video;
+using namespace nemi::video;
 
 namespace {
 int failures = 0;

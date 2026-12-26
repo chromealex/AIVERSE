@@ -2,13 +2,13 @@
 
 ## SpectraFX — universal graph frontend
 
-**AIVERSE SpectraFX** (`aiverse::spectra`) is the official name of the
+**Nemi SpectraFX** (`nemi::spectra`) is the official name of the
 genre-independent VFX system. The existing CPU `engine/fx/ParticleSystem`
 remains its first rendering backend; existing `fx/*.json` effects continue to
 work unchanged. SpectraFX adds versioned graphs (`fx/graphs/*.vfx.json`),
 exposed-parameter variants, an opt-in read-only ECS presentation bridge and a
 native C++ API. See [SpectraFX architecture and API](spectrafx.md), skill
-`skills/visuals/aiverse-spectrafx/SKILL.md` and its mandatory
+`skills/visuals/nemi-spectrafx/SKILL.md` and its mandatory
 `docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md` continuation log.
 
 **Current limits:** GPU particle simulation and full Niagara-like programmable
@@ -107,7 +107,7 @@ CPU like quads (no instancing), one draw per texture and blend.
 | medium | 2500 | 0.7x | 25% | yes | other phones/tablets |
 | high | 12000 | 1x | 45% | yes | desktop |
 
-`AIVERSE_PARTICLES=off|low|medium|high` overrides the GPU guess; the pause menu switches it in game.
+`NEMI_PARTICLES=off|low|medium|high` overrides the GPU guess; the pause menu switches it in game.
 What the renderer avoids on purpose: instancing, compute, transform feedback, depth reads (soft
 particles), `discard`, per-pixel fog, highp in the fragment shader. One-shot effects that start
 off-screen or beyond the tier's distance are not spawned. Emitters with `"minQuality": "medium"` drop
@@ -124,7 +124,7 @@ shows it) by shrinking `size`/`sizeOverLife` or the burst before anything else.
 
 Set `limits` in `fx/fx.json`, for example `{"limits":{"combatPerFrame":24,"particles":{"low":300,"medium":1800,"high":9000}}}`. Each optional field accepts an integer from 0 to 65536. Default capacities are 600, 2500 and 12000. Off stays disabled. The combat limit defaults to 48 attack, hit or miss events per presentation update across all queued ticks. Zero disables that group. Other event cues and persistent emitters are independent of the combat counter.
 
-`GameFx::skippedCombatEvents()` counts events over the limit since attach. Inspect `skippedCombat` in the client with `AIVERSE_FX_DEBUG=1`. Particle spawn failures remain in `FxStats::dropped`.
+`GameFx::skippedCombatEvents()` counts events over the limit since attach. Inspect `skippedCombat` in the client with `NEMI_FX_DEBUG=1`. Particle spawn failures remain in `FxStats::dropped`.
 
 ## Named model-node event anchors
 
@@ -142,7 +142,7 @@ Use a binding object such as `{"effect":"impact","node":"Chest","offset":[0,0.2,
 | `fx_bind` | `{effect, cue, type?, weapon?, ability?, category?, height, scale, teamColor, below, node?, offset?, inheritRotation?, inheritScale?, anchor?}` → `fx/fx.json` (`effect: null` = none, `remove: true` = back to the fallback) |
 | `fx_preview` | Linked HTML5 Studio: plays the effect in the Effects panel's own preview viewport (`loop`, `moving` circles it for trails, `speed` 0.1..2, `quality` off / low / medium / high, `stop`); returns a request, read the outcome with `editor_ui_state`, then `view_screenshot {window: "all"}` |
 
-Core ops live in `apps/editor/core/FxOps.cpp` (also work in `aiversemcp` without an editor), `fx_preview` in
+Core ops live in `apps/editor/core/FxOps.cpp` (also work in `nemimcp` without an editor), `fx_preview` in
 the Studio host (`apps/studio-native/StudioHost.cpp`, Effects panel). Every write notes `Change::Fx`: the editor reloads effects and textures.
 
 ## Unity import
@@ -203,7 +203,7 @@ LineRenderer are converted (below). Test material:
 `tests/data/unity_vfx` (synthetic, hand-written: `Assets/FX` = the classic modules, `Assets/Modules` = every
 other module, nested prefabs, variants, force fields, meshes, sprites); tests:
 `tools/importers/unity_vfx/test_import.py` (CTest `unity_vfx_importer`) and `fx_unity_importer_output_is_valid`
-in `aiverse_tests`.
+in `nemi_tests`.
 
 ### VFX Graph (`.vfx`)
 
@@ -267,7 +267,7 @@ range circles) are better as overlays (`overlay_set`): the report says so.
 Binding options (`engine/fx/GameFx.h`, `fx_bind`): `upright: true` plays along +Y instead of the attack
 direction (explosions), `clear: true` makes a projectile trail vanish with its projectile instead of fading out.
 
-`aiverse_tests fx_external_import_dir_loads` with `AIVERSE_FX_CHECK_DIR=<project>` loads every effect of an
+`nemi_tests fx_external_import_dir_loads` with `NEMI_FX_CHECK_DIR=<project>` loads every effect of an
 imported folder (dry runs kept outside the repo).
 
 

@@ -19,9 +19,9 @@
 #include <optional>
 #include <string>
 
-namespace aiverse::audio { struct Playlist; }
+namespace nemi::audio { struct Playlist; }
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 
 inline constexpr std::string_view SoundGenPacketMagic = "LPSGEN1\n";
 
@@ -165,4 +165,4 @@ private:
     SoundGenHost host_;
 };
 
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

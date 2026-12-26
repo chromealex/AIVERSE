@@ -6,7 +6,7 @@
 #include <cmath>
 #include <set>
 
-namespace aiverse::bake {
+namespace nemi::bake {
 namespace {
 constexpr float3 ground{0.30f, 0.28f, 0.24f};
 
@@ -133,4 +133,4 @@ CapturedBakeResult runCapturedBake(const CapturedBake& in, const ReadFn& read,
         saveLightmapData(in.folder, data, write, result.error);
     return result;
 }
-} // namespace aiverse::bake
+} // namespace nemi::bake

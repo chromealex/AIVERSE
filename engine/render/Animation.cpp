@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 constexpr float kPi = 3.14159265358979f;
@@ -571,4 +571,4 @@ void applyProcedural(const std::vector<ProcAnim>& mods, const ProcInputs& in, st
     }
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

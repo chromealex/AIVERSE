@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 enum class GiGeometrySource : uint8_t {
     WorldCollision = 0,
@@ -236,4 +236,4 @@ private:
     }
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

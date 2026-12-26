@@ -7,7 +7,7 @@
 #include <charconv>
 #include <cmath>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 // GPU-TWIN: exempt — bounded Studio projection of existing editor terrain colors
 // and document coordinates for a read-only diagnostic snapshot.
@@ -95,4 +95,4 @@ inline Json studioPulseMap(const editor::Workspace& ws, const Json& report, uint
     out.set("roads",std::move(roads));
     return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

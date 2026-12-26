@@ -3,7 +3,7 @@
 #include "engine/compute/GpuReal.h"
 #include "engine/spatial/GpuComputeKernel.h"
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 namespace flood_detail {
 struct alignas(16) Params {
     std::array<uint32_t, 4> count{};
@@ -47,4 +47,4 @@ public:
         return kernel_.encode(d, 0, {xyz,dst}, &p, sizeof p, n);
     }
 };
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

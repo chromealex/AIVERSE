@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::test {
+namespace nemi::test {
 
 struct Rgba8Image { int width=0,height=0; std::vector<uint8_t> pixels; };
 
@@ -95,4 +95,4 @@ struct PairStats {
     double deviation()const {if(!n)return 0;const double m=sa/n;return std::sqrt(std::max(saa/n-m*m,0.0));}
 };
 
-} // namespace aiverse::test
+} // namespace nemi::test

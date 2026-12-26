@@ -1,7 +1,7 @@
 #include "engine/render/graph/TextureGraphGroupProfile.h"
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::graph_gpu_profile;
+using namespace nemi::graph_gpu_profile;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     TextureGroupScope meta{2,1,256,"root",{"noise","invert","root"}};

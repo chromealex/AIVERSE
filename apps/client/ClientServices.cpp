@@ -28,7 +28,7 @@ extern "C" {
 #include "engine/services/Social.h"
 #include "engine/ui/UiLua.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 namespace {
 
 struct Ctx {
@@ -332,4 +332,4 @@ void ClientServices::detach() {
     impl_.reset();
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

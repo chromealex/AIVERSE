@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 // Read the canonical position through the host's real ECS component owner.
 // Do not synchronize or manufacture an alternative Transform for characters.
@@ -246,4 +246,4 @@ public:
     }
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

@@ -16,7 +16,7 @@
 #include "engine/core/FixedMath.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 std::shared_ptr<const SphereHpaTopo> buildTopo(const Surface& S) {
@@ -136,4 +136,4 @@ bool MapGrid::sphereCellPath(int s, int g, uint8_t layer, bool hpa, std::vector<
     return astarSphere(search, s, g, layer, maxNodes, cells);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

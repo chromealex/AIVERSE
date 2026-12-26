@@ -1,5 +1,5 @@
 // TerraWeave + NEREID: portable, bounded, versioned save of authoritative
-// sparse terrain/grass/root/erosion state. Uses the existing AIVERSE Archive
+// sparse terrain/grass/root/erosion state. Uses the existing Nemi Archive
 // (explicit little-endian fields, no struct memcpy or float).
 // Game must persist same exact procedural base recipe/asset digest separately:
 // terrain overrides are only meaningful relative to THAT baseline.
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 inline void io(Archive& a,EarthVertex& v){a(v.x,v.z);}
 inline void io(Archive& a,RootProfile& p){
@@ -185,4 +185,4 @@ inline void restoreTerraWeaveState(
     water.exchangeSnapshotState(stagedWater);
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

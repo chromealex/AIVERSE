@@ -4,8 +4,8 @@
 #include <map>
 #include <stdexcept>
 
-using namespace aiverse;
-using namespace aiverse::fluid;
+using namespace nemi;
+using namespace nemi::fluid;
 
 static void check(bool valid, const char* message) {
     if (!valid) throw std::runtime_error(message);

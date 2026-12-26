@@ -2,7 +2,7 @@
 #include "ActorSystems.h"
 #include <set>
 
-namespace aiverse::actor {
+namespace nemi::actor {
 // ActorHost projectile target keys are NOT ECS handles: a character is
 // (slot, life), a vehicle is (201 + object ID, 0), a unit of a shared match is
 // (kGridTargetBit | entity index, generation + 1). Historical hit keys may

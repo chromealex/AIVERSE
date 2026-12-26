@@ -17,7 +17,7 @@ support → debris → owners update collision, navigation, rendering, VFX/audio
 | Destruction assets | modeling library exports data (D2) | `engine/` never includes `libraries/`. |
 
 Older destruction code stays as adapters with its current API: `engine/mechanics/StructureDestruction.h`,
-`aiverselib/mechanics/Breakables.h`, `engine/buildings/BuildingDestruction*.h`. New work goes into SHATTER.
+`nemilib/mechanics/Breakables.h`, `engine/buildings/BuildingDestruction*.h`. New work goes into SHATTER.
 
 No genre: SHATTER knows nothing about weapons, buildings of a particular game or damage rules. Damage arrives as data.
 
@@ -40,7 +40,7 @@ cosmetic debris never enters the hash.
 | Sever rounds within a tick (`Destruction.h` `loadStage`: worst overloaded joints first, solve again) | D10 | exempt: control loop around the twinned load kernels, runs only when the structure changed | — |
 | Deterministic debris tick (`Debris.h` `debrisTickReference`: integrate with rotation, contacts, apply) | D4, contacts 2026-12-14 | `GpuDestructionDebris.h` (three kernels), catalog `destruction.debris` | bit for bit in both modes (int32 kinematics, Q14 quaternions, bitwise isqrt) |
 | Debris islands, spawn/expiry (`Destruction.h` `debrisStage`) | D4 | exempt: bookkeeping, part of `destruction.core` | — |
-| Adapters: PHYSIS outbox delivery, StructureDestruction/BuildingDestruction import, breakables (`Adapters.h`, `aiverselib/mechanics/BreakablesShatter.h`) | D7 | exempt: I/O and control glue, once per event / import | — |
+| Adapters: PHYSIS outbox delivery, StructureDestruction/BuildingDestruction import, breakables (`Adapters.h`, `nemilib/mechanics/BreakablesShatter.h`) | D7 | exempt: I/O and control glue, once per event / import | — |
 | Headless asset preview (`Preview.h`), MCP `destruction_inspect` / `destruction_preview` | D8 | exempt: tool glue around the twinned tick | — |
 | Network: damage commands, server view/diff (`Net.h`) | D8b | exempt: I/O packing | — |
 | Box3D debris bridge, float mode (`engine/destruction/DestructionDebris.h`) | D4 | exempt: I/O glue between owners; motion is Box3D's | — |
@@ -85,7 +85,7 @@ cosmetic debris never enters the hash.
   the top chunks of a destructible) into break damage and acknowledges them; other entities' events stay pending.
   `importStructure` converts a `StructureState` (also what BuildingDestruction builds) into a destructible: touching
   pieces bonded, fracture grids as dormant children; `applyStructureDamage` maps legacy damage spheres to area damage.
-  `aiverselib/mechanics/BreakablesShatter.h` maps breakables (scale, threshold, stages read from health). Keys come
+  `nemilib/mechanics/BreakablesShatter.h` maps breakables (scale, threshold, stages read from health). Keys come
   from `allocateDamageKey`. Legacy step functions are unchanged; whether to deprecate them in 4.3 is the user's call.
 - **D8a (2026-12-14)**: tools. Asset key `runtimeFracture` (optional, v1 stays), applied by `instantiate`.
   `engine/destruction/Preview.h` (`inspectAsset`, `previewAsset`: throwaway Simulation, same install + tick as a game)
@@ -96,7 +96,7 @@ cosmetic debris never enters the hash.
   preview with a chunk hit or a blast, optional runtime split; ordinary widgets, no pointer actions. `Net.h`: lockstep
   damage commands (`damageCommand`, `areaDamageCommand`, `registerDamageCommands` on a reserved command type; keys from
   `allocateDamageKey` in command order) and the authoritative-server view (`makeView`, `diffView`, Archive io).
-- **D9 demo (2026-12-14)**: `examples/destruction/wall_demo.cpp` (target `aiverse_shatter_wall_demo`, ctest
+- **D9 demo (2026-12-14)**: `examples/destruction/wall_demo.cpp` (target `nemi_shatter_wall_demo`, ctest
   `destruction_demo`): a brick gate built as an `Asset` (running bond, face bonds, weak lintel joints, `runtimeFracture`),
   two blasts at the foot of one pillar, frames from the CPU capture backend with fixed framing. The run checks that the
   lintel snapped and fell. Frames/video: `docs/devlog/media/2026-12-14-shatter-destruction/`. The deterministic
@@ -115,7 +115,7 @@ cosmetic debris never enters the hash.
   turn a modeling fracture piece into a convex shape with its cut faces interior, `shardMesh` emits exterior and
   interior triangles with flat normals and planar UVs, `chunkPose` gives the debris pose. Float, presentation only.
   PR #565's mesh slicer can still replace the clipper later; the interface stays.
-- **Demo v2 (2026-12-14)**: `examples/destruction/gate_demo.cpp` (target `aiverse_shatter_gate_demo`, ctest
+- **Demo v2 (2026-12-14)**: `examples/destruction/gate_demo.cpp` (target `nemi_shatter_gate_demo`, ctest
   `destruction_demo`) replaces the brick wall: a stone gate cut by `fractureDocument` (38 irregular pieces), two blasts
   at one pillar foot, runtime shards, collapse with tumbling debris; frames in
   `docs/devlog/media/2026-12-14-shatter-destruction/`. Tuning notes: lintel joints 60 per m², pillar joints 250 per m²,
@@ -134,7 +134,7 @@ cosmetic debris never enters the hash.
   and GLES). It stands in for the missing torque so slabs and panels do not end standing on edge. All default off;
   saved (old saves with debris settings fail to load). `renderHeadlessModelFrame` gained an explicit-camera overload
   (first-person and cinematic captures).
-- **Building demo (2026-12-14)**: `examples/destruction/building_demo.cpp` (target `aiverse_shatter_building_demo`,
+- **Building demo (2026-12-14)**: `examples/destruction/building_demo.cpp` (target `nemi_shatter_building_demo`,
   ctest `destruction_building_demo`, 330 ticks, fails without a collapse and a broken car). Eight-storey house from
   `generateDocument("building")` plus floor slabs, cut into 521 structural regions (two rows of wall panels per floor,
   8 x 6 columns, 3 x 3 slab pieces per floor, a plinth); generator boxes are clipped to the regions, so the intact
@@ -150,7 +150,7 @@ cosmetic debris never enters the hash.
   `tools/renderbench/shatter_street.py <dir> --shatter [--frame]` builds the street (procedural PBR textures, shops,
   neighbours) and writes the hero building's boxes (`hero_solids.json`), `layout.json` and `materials.json`;
   `tools/renderbench/fetch_street_car.py` fetches the Khronos CarConcept (CC-BY 4.0, logos blanked).
-  `aiverse_shatter_building_demo --layout <dir>/layout.json --export <dir>/export.json <out> 330 0 0` runs SHATTER on
+  `nemi_shatter_building_demo --layout <dir>/layout.json --export <dir>/export.json <out> 330 0 0` runs SHATTER on
   that building and car (`--layout` places them; `"frame"` builds a column frame: perimeter and interior columns per
   floor, health 420, slabs between the column lines, non-bearing infill panels, open front ground floor; `"debris"`
   overrides scatter/tumble/topple/brittle) and exports every drawn chunk's cell planes and parent and per tick the view,
@@ -187,11 +187,11 @@ cosmetic debris never enters the hash.
     CPU and GPU twin). Frame demo uses 3 Voronoi sites per split: with 5 the 4096-chunk budget ran out mid-collapse
     and unsplit slabs stacked 5-7 storeys high (Mac video); with 3 the heap is ~2 storeys. Checksum 17540257671741035078.
   - Native/MCP/skill: `applySettingsJson` (Asset.h) for `Settings`/`DebrisSettings`, MCP `destruction_preview`
-    `"settings"`, skill `skills/world/aiverse-shatter/SKILL.md`.
+    `"settings"`, skill `skills/world/nemi-shatter/SKILL.md`.
 
 - **D10 A lost column drops only its bay (2026-12-15, user: "Где вороной? Почему снова здание все падает кубами?
   Почему из-за одной колонны падает все здание?")**. Causes found with the demo's static replay
-  (`AIVERSE_SHATTER_ANALYZE=<region id>[,...]` on `aiverse_shatter_building_demo --layout`): (1) a slab that lost a
+  (`NEMI_SHATTER_ANALYZE=<region id>[,...]` on `nemi_shatter_building_demo --layout`): (1) a slab that lost a
   column still stood on the far column as a cantilever (supports are topological, no moment); (2) columns of the
   storey above "stood" on infill panels of the same height, so a lost bay hung its whole column on the walls of
   the neighbouring bays; (3) all overloaded bonds of a tick were cut at once, so the load of a slab whose own joints

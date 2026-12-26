@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct BspVisibility {
     struct Plane { float3 normal; float distance; };
     struct Branch { uint32_t plane; int32_t child[2]; };
@@ -41,4 +41,4 @@ struct BspVisibility {
         return false;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

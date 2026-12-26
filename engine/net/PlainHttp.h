@@ -12,7 +12,7 @@
 #include "Socket.h"
 #include "engine/pack/http/HttpRequest.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 struct UrlParts { std::string scheme, host, path; uint16_t port = 0; };
 bool parseUrl(const std::string& url, UrlParts& out);   // http://host[:port]/path
@@ -56,5 +56,5 @@ private:
 // "HTTP/1.1 200 OK\r\n..." -> response (Content-Length or read-to-close bodies; chunked bodies are decoded).
 bool parseHttpResponse(const std::string& raw, pack::HttpReply& out, bool complete);
 
-} // namespace aiverse::net
+} // namespace nemi::net
 #endif

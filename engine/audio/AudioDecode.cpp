@@ -3,7 +3,7 @@
 #include <algorithm>
 #include "AudioMixer.h"
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 namespace {
 
@@ -80,4 +80,4 @@ int StreamDecoder::read(float* stereo, int frames) {
     return int(got);
 }
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

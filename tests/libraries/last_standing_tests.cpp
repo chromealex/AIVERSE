@@ -5,7 +5,7 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
-using namespace aiverse;using namespace aiverse::lib::mechanics;
+using namespace nemi;using namespace nemi::lib::mechanics;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 namespace {
 template<class State> void roundtrip(const State& s){
@@ -159,7 +159,7 @@ void golden(){
     auto d=safeZoneDef();auto s=beginSafeZone(2026);stepSafeZone(d,s,500);
     InsertionFlightDef fd;auto f=*planInsertionFlight(fd,{v(-1000,-1000),v(1000,1000)},2026,0);
     std::cout<<"golden zone "<<lastStandingHash(s)<<" flight "<<lastStandingHash(f)<<"\n";
-    CHECK(aiverse::test::goldenEq(lastStandingHash(s),13358533664497283348ull));CHECK(aiverse::test::goldenEq(lastStandingHash(f),5352959581620080163ull));
+    CHECK(nemi::test::goldenEq(lastStandingHash(s),13358533664497283348ull));CHECK(nemi::test::goldenEq(lastStandingHash(f),5352959581620080163ull));
 }
 }
 int main(int argc,char** argv){

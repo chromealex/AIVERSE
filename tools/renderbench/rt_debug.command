@@ -1,5 +1,5 @@
 #!/bin/bash
-# Ray tracing debug view on a Mac (Metal) or Linux (Vulkan): builds aiverse_renderbench on the build volume
+# Ray tracing debug view on a Mac (Metal) or Linux (Vulkan): builds nemi_renderbench on the build volume
 # (macOS) and renders a scene with the TLAS debug views (ray query per pixel).
 #   tools/renderbench/rt_debug.command                     built-in smoke scene (sculpt.glb), all views
 #   tools/renderbench/rt_debug.command <scene.json>        any renderbench scene, all views
@@ -16,7 +16,7 @@
 # Views: instance = colour per TLAS instance (userId), distance = hit distance, mask = opaque (grey) /
 # alpha-tested (green) / transparent (blue), primitive = colour per triangle. Miss = dark blue.
 # Captures + report go to $OUT/captures (printed at the end). Same switches in any app:
-# AIVERSE_RT_DEBUG=<view> (or AIVERSE_RT_SCENE=1 for the scene only); scene key
+# NEMI_RT_DEBUG=<view> (or NEMI_RT_SCENE=1 for the scene only); scene key
 # "rayTracing": {"scene": true, "debugView": "instance"}.
 set -u
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -27,13 +27,13 @@ VIEWS="${2:-all}"
 if [ "$(uname)" = Darwin ]; then
   K=""
   . "$SRC/tools/env/build_volume.sh"   # BUILD_VOLUME, ~/.config/aiverse/build-volume or the only mounted volume with AIVERSE-builds/
-  v="$(aiverse_build_volume || true)"
+  v="$(nemi_build_volume || true)"
   if [ -n "$v" ] && [ -d "$v" ] && [ -w "$v" ]; then K="$v"; fi
   if [ -z "$K" ]; then echo "The build volume is not mounted or not writable (set BUILD_VOLUME) - stopping (no internal-disk fallback)."; exit 1; fi
   OUT="$K/AIVERSE-builds/rt-accel"
 else
   OUT="${RT_OUT:-$SRC/build/rt-accel}"
-  export AIVERSE_GFX="${AIVERSE_GFX:-vulkan}"
+  export NEMI_GFX="${NEMI_GFX:-vulkan}"
 fi
 # Apple silicon: build arm64 even when cmake/the shell run under Rosetta (an Intel Homebrew cmake in
 # /usr/local otherwise produces x86_64 binaries: slow builds, slow CPU work such as STRATA cooks).
@@ -52,14 +52,14 @@ echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) views: $VIEWS"
 NINJA="$(command -v ninja 2>/dev/null || ls /opt/homebrew/bin/ninja /usr/local/bin/ninja 2>/dev/null | head -1)"
 GEN=(); [ -n "$NINJA" ] && GEN=(-G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA")
 if [ ! -f "$BUILD/CMakeCache.txt" ]; then
-  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} ${ARCH[@]+"${ARCH[@]}"} -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
-    -DAIVERSE_BUILD_TESTS=ON || exit 1
+  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} ${ARCH[@]+"${ARCH[@]}"} -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_RENDERBENCH=ON \
+    -DNEMI_BUILD_TESTS=ON || exit 1
 fi
-cmake --build "$BUILD" --config Release --target aiverse_renderbench --parallel || exit 1
+cmake --build "$BUILD" --config Release --target nemi_renderbench --parallel || exit 1
 # The test target exists only where glslang/Vulkan tests are configured (not on a plain macOS build).
-cmake --build "$BUILD" --config Release --target aiverse_rt_scene_contract_tests --parallel >/dev/null 2>&1 || echo "(aiverse_rt_scene_contract_tests not built here - skipped)"
-BENCH="$BUILD/aiverse_renderbench"; [ -x "$BENCH" ] || BENCH="$BUILD/Release/aiverse_renderbench"
-"$BUILD/aiverse_rt_scene_contract_tests" 2>/dev/null | tail -1 || true
+cmake --build "$BUILD" --config Release --target nemi_rt_scene_contract_tests --parallel >/dev/null 2>&1 || echo "(nemi_rt_scene_contract_tests not built here - skipped)"
+BENCH="$BUILD/nemi_renderbench"; [ -x "$BENCH" ] || BENCH="$BUILD/Release/nemi_renderbench"
+"$BUILD/nemi_rt_scene_contract_tests" 2>/dev/null | tail -1 || true
 
 if [ -z "$SCENE_IN" ]; then   # built-in smoke scene: one model, one camera
   mkdir -p "$OUT/scene"
@@ -77,13 +77,13 @@ fi
 status=0
 for view in $VIEWS; do
   if [ -n "${RT_PREVIEW:-}" ]; then
-    AIVERSE_BENCH_QUICK=1 "$BENCH" --scene "$SCENE_IN" --camera 0 --preview-seconds "$RT_PREVIEW" \
+    NEMI_BENCH_QUICK=1 "$BENCH" --scene "$SCENE_IN" --camera 0 --preview-seconds "$RT_PREVIEW" \
       --rt-scene 1 --rt-debug "$view" --warmup 5 --samples 1 --output "$CAP/rt-$view.json" || status=1
   else
     EXTRA=()
     [ -n "${RT_PROFILE:-}" ] && EXTRA+=(--profile "$RT_PROFILE")
     [ "$view" = reflection ] && EXTRA+=(--rt-reflections "${RT_MODE:-full}")
-    AIVERSE_BENCH_QUICK=1 "$BENCH" --scene "$SCENE_IN" --camera "${RT_CAMERA:-0}" --rt-scene 1 --rt-debug "$view" \
+    NEMI_BENCH_QUICK=1 "$BENCH" --scene "$SCENE_IN" --camera "${RT_CAMERA:-0}" --rt-scene 1 --rt-debug "$view" \
       ${EXTRA[@]+"${EXTRA[@]}"} --warmup 10 --samples 3 --output "$CAP/rt-$view.json" --capture "$CAP/rt-$view.ppm" || status=1
     if command -v sips >/dev/null 2>&1 && [ -f "$CAP/rt-$view.ppm" ]; then
       sips -s format png "$CAP/rt-$view.ppm" --out "$CAP/rt-$view.png" >/dev/null 2>&1 || true

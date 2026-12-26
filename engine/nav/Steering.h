@@ -10,7 +10,7 @@
 #include <vector>
 #include "engine/core/Fixed.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 struct SteerParams {
     Real maxSpeed = Real::fromInt(4), maxAccel = Real::fromInt(8), slowRadius = Real::fromInt(2);
@@ -84,4 +84,4 @@ inline void steerAgents(std::vector<SteerAgent>& agents, const std::vector<uint3
     }
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

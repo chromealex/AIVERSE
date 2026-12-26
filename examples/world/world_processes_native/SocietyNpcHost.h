@@ -2,7 +2,7 @@
 // The authoritative ECS World contains knowledge and trigger outcomes;
 // this adapter does not create a second reputation or behavior blackboard.
 #pragma once
-#include "aiverselib/world/SocietyNpcTriggers.h"
+#include "nemilib/world/SocietyNpcTriggers.h"
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 struct NpcKnowledgeAction {
     Entity trigger=kNullEntity,person=kNullEntity;
     std::uint32_t actionId=0,transition=0,changedTick=0;
@@ -60,4 +60,4 @@ private:
     Dispatch dispatch_;
     std::map<std::uint64_t,std::uint32_t> acknowledged_;
 };
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

@@ -7,7 +7,7 @@
 #include <limits>
 #include <map>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct VirtualShadowLightRegistryStats {
     size_t submitted=0,eligible=0,selectedLights=0,selectedFaces=0;
     size_t duplicateKeys=0,invalid=0,budgetDeclined=0,retainedFaces=0;
@@ -154,4 +154,4 @@ private:
     uint64_t worldEpoch_=0,revision_=0;
     VirtualShadowLightRegistryStats stats_{};
 };
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -3,7 +3,7 @@
 #include <string>
 
 // An authored functional effect, not a new special-purpose fire renderer.
-namespace aiverse::spectra::functional::presets {
+namespace nemi::spectra::functional::presets {
 inline Definition fire(){
     Definition d;
     d.transport={.19f,3.8f,2.4f,.78f,.66f,.49f,.65f,.72f};
@@ -165,4 +165,4 @@ inline bool make(const std::string& name,SceneFunctionalAsset& out){
     if(!a.valid())return false;
     out=a;return true;
 }
-} // namespace aiverse::spectra::functional::presets
+} // namespace nemi::spectra::functional::presets

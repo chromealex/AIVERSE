@@ -10,7 +10,7 @@
 #include "engine/mechanics/world/OrientedBox.h"
 #include <stdexcept>
 
-namespace aiverse::actor {
+namespace nemi::actor {
 namespace {
 int64_t integer(const Json& j,const char* key,int64_t fallback,int64_t lo,int64_t hi) {
     if(j.has(key)&&(!j[key].isNumber()||q16(j[key].fx())%kQ16One))throw JsonError(std::string("actor.")+key+": expected integer");

@@ -4,7 +4,7 @@
 #include "GpuRadixSort.h"
 #include <string>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU clustered light assignment (SPATIUM stage 44), same algorithm and test
 // as ClusteredLightGrid.h. Deterministic two-pass CSR, no atomics:
@@ -125,7 +125,7 @@ inline constexpr char kBody[]=R"S(
 inline std::string source(bool metal){
     std::string s;
     if(metal){
-        s=AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+        s=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 struct Box { float4 lo,hi; };
 struct Light { float4 sphere,apex,axis,cone; };
@@ -222,4 +222,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

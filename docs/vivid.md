@@ -1,4 +1,4 @@
-# AIVERSE VIVID — universal digital-human framework
+# Nemi VIVID — universal digital-human framework
 
 Status: DESIGN / staged implementation; created 2026-11-19.
 Owner / branch: VIVID agent, `feature/vivid-digital-humans`.
@@ -34,7 +34,7 @@ or `human_look_get` to include the derived `measurements` object. The source
 height must be positive and at most 1000 cm. Omitting it keeps the original
 response. Changing it rescales the reported heights without changing the preset.
 
-The first stage uses AIVERSE's existing body field, serialization, renderer
+The first stage uses Nemi's existing body field, serialization, renderer
 and editor. It includes no Humanoit code, models or other third-party assets.
 Marker sculpting, hair painting, sewing patterns and export remain separate
 work under this roadmap item. Review the upstream component and asset licenses
@@ -52,13 +52,13 @@ own or a lower one; `tools/layers/check_layers.py` checks it in CI from the file
 
 | Layer | CMake | Contents | May include |
 |---|---|---|---|
-| core | `AIVERSE::vivid_core` (`aiverse_vivid`) | 52 face channels (`Face.h`), sparse morphs, shape binding | std only, nothing else from the repository |
-| asset | `AIVERSE::vivid_asset` | versioned data contract: `HumanDNA`, rig, materials, appearance, face shape, groom and its collisions, hair fringe, mouth, scalp skinning, presentation settings | core, engine render data (`Model`, `Json`, ShaderGraph) |
-| runtime | `AIVERSE::vivid_runtime` (INTERFACE over `vivid_gpu`, `vivid_mesh`, `vivid_actor`, `vivid_render`, `vivid_motionweave`, `vivid_asset`) | GPU/CPU actor streams, sparse-morph compute, `MorphBinding`, MotionWeave bridge, actor hair/mouth, idle face, preview animation settings, renderer quality | core, asset, engine render/gfx/animation |
-| authoring | `AIVERSE::vivid_authoring` (= `aiverse_vivid_human`) | procedural preview figure, Creator session and workbench, import, wardrobe, LOD build, MetaHuman adapter, sculpt picking, skin/morph LOD transfer, retirement of preview characters | everything below |
+| core | `NEMI::vivid_core` (`nemi_vivid`) | 52 face channels (`Face.h`), sparse morphs, shape binding | std only, nothing else from the repository |
+| asset | `NEMI::vivid_asset` | versioned data contract: `HumanDNA`, rig, materials, appearance, face shape, groom and its collisions, hair fringe, mouth, scalp skinning, presentation settings | core, engine render data (`Model`, `Json`, ShaderGraph) |
+| runtime | `NEMI::vivid_runtime` (INTERFACE over `vivid_gpu`, `vivid_mesh`, `vivid_actor`, `vivid_render`, `vivid_motionweave`, `vivid_asset`) | GPU/CPU actor streams, sparse-morph compute, `MorphBinding`, MotionWeave bridge, actor hair/mouth, idle face, preview animation settings, renderer quality | core, asset, engine render/gfx/animation |
+| authoring | `NEMI::vivid_authoring` (= `nemi_vivid_human`) | procedural preview figure, Creator session and workbench, import, wardrobe, LOD build, MetaHuman adapter, sculpt picking, skin/morph LOD transfer, retirement of preview characters | everything below |
 
-A game that only plays VIVID characters links `AIVERSE::vivid_runtime`; Studio, `aiversemcp` and the tools link
-`AIVERSE::vivid_authoring`. `aiverse_vivid_human` keeps its name so existing links stay valid.
+A game that only plays VIVID characters links `NEMI::vivid_runtime`; Studio, `nemimcp` and the tools link
+`NEMI::vivid_authoring`. `nemi_vivid_human` keeps its name so existing links stay valid.
 
 **Human Creator facade.** Studio reaches the authoring layer through one seam on each side:
 - native: every `studio.human*` request goes from `StudioSession::dispatchImplCore` to
@@ -81,7 +81,7 @@ plugin those tabs say the plugin is missing; install it from Plugins. The plugin
 and `studio.components` (`NativeViewport`, `AssetReferencePicker`) from Studio, and pins one engine revision in its
 `engine.lock.json` for the few Studio helpers it bundles and for the contract files its tests check (plugin API, typed
 methods, native facade). When you add or change a `studio.human*` method, change the window code in the plugin, then
-re-lock it (`AIVERSE_ROOT=<checkout> python3 tools/engine.py lock`) and release.
+re-lock it (`NEMI_ROOT=<checkout> python3 tools/engine.py lock`) and release.
 
 **GPU twin and numeric mode.** The layer split moves no algorithm. Sparse-morph evaluation keeps its GPU path
 (`GpuMorph`, Metal/Vulkan/GLES from one shader body) and CPU reference (`CpuActorStream`). VIVID is presentation in the
@@ -102,7 +102,7 @@ Branch `museum/vivid`, handoff [museum-vivid](handoffs/museum-vivid-2026-11-29.m
 - `HumanIdleFace.h`: deterministic blinks, saccades with fixations, an emotion/viseme cycle into
   `FaceController`, and `humanBustIdleClip` (head turns, breathing) for busts.
 - `HumanCreatorWorkbench::buildPreview` returns the complete asset (rest channels baked, document
-  routes compiled); `applyHumanCreatorEdit` is the human_edit transaction shared by aiversemcp
+  routes compiled); `applyHumanCreatorEdit` is the human_edit transaction shared by nemimcp
   (`apps/editor/core/HumanCreatorOps.cpp`) and native hosts (renderbench `VividHumans.h`).
 
 ## Generated walk preview on modular humans — 2026-11-23
@@ -130,7 +130,7 @@ not yet implemented.
 The current Ada preview derives pelvis motion from leg length, adds a small
 lateral weight shift, delayed arm swing and elbow bend, and lowers the swing
 foot arc. The Creator diagnostic sets `rootBob` as a proportion of leg length.
-Code ownership: `engine/character/vivid/`, `tests/vivid/`, `docs/vivid.md`, `skills/visuals/aiverse-vivid/`.
+Code ownership: `engine/character/vivid/`, `tests/vivid/`, `docs/vivid.md`, `skills/visuals/nemi-vivid/`.
 Cross-cutting render, animation and build changes must be small and coordinated with their owners; avoid editing their in-progress features.
 
 ## Ada groom/head binding correction — 2026-11-20
@@ -227,10 +227,10 @@ not establish production-human quality or Studio WKWebView parity.
 
 ## Purpose and non-goals
 
-VIVID provides believable, customisable digital humans for any AIVERSE game genre: cinematic characters, gameplay avatars, NPCs, crowds, first-person hands, dialogue portraits and user-created avatars. The core MUST NOT depend on RTS, FPS, specific game rules or proprietary Unreal runtime code.
+VIVID provides believable, customisable digital humans for any Nemi game genre: cinematic characters, gameplay avatars, NPCs, crowds, first-person hands, dialogue portraits and user-created avatars. The core MUST NOT depend on RTS, FPS, specific game rules or proprietary Unreal runtime code.
 
 Three independent levels of support:
-1. **Interchange character:** import licensed generic glTF/FBX characters, skeletons, animations, textures and morphs; provide standard AIVERSE materials and scalable quality.
+1. **Interchange character:** import licensed generic glTF/FBX characters, skeletons, animations, textures and morphs; provide standard Nemi materials and scalable quality.
 2. **MetaHuman-compatible runtime:** handle permitted character exports and optional MetaHuman DNA/rig data through a separately audited adapter (e.g. OpenRigLogic). No dependency on Unreal Engine at game runtime.
 3. **VIVID Creator:** editor-side procedural character editing, presets, morphable body/face, skin, eyes, hair, accessories, outfit fitting and non-destructive saved recipes. This is a much later product milestone, NOT an implemented feature.
 
@@ -254,7 +254,7 @@ external character assets (glTF/FBX/DNA/groom/audio/tracking)
  dynamic deformation (GPU compute/vertex; CPU fallback for tooling)
              | bounded LOD/culling/streaming policies
              v
- AIVERSE renderer/RHI (skin/eyes/teeth/hair shaders, hair geometry)
+ Nemi renderer/RHI (skin/eyes/teeth/hair shaders, hair geometry)
 ```
 
 - **Presentation vs simulation:** VIVID facial state, animation and hair motion are visual presentation state, not authoritative fixed-point gameplay or net checksum. Gameplay/UI/ECS actors may provide commands or compact semantic replicas; network/replay wire contracts must be explicit and versioned if added later.
@@ -268,7 +268,7 @@ external character assets (glTF/FBX/DNA/groom/audio/tracking)
 ### Geometry, rig and import
 - glTF 2.0/FBX skeletal meshes, body and facial meshes; named shapes, corrective shapes, clip names, sockets, eyes, oral cavity, teeth and tongue; attachment hierarchy and blend-shape tangents if present.
 - Support >8 facial morph targets per mesh and >4 skin influences where required **without** raising unrelated uniform/vertex ABI limits silently. Define sparse/corrective GPU morph buffers, 8-influence optional vertex streams and palette strategies; preserve legacy formats and performance.
-- MetaHuman DNA LOD mapping, GUI controls and rig logic via optional runtime adapter only after license/API verification. Support multiple rig generations, failure reporting and source-version metadata. FBX blend shapes currently ignored by AIVERSE — implement their conversion before claiming end-to-end FBX facial import.
+- MetaHuman DNA LOD mapping, GUI controls and rig logic via optional runtime adapter only after license/API verification. Support multiple rig generations, failure reporting and source-version metadata. FBX blend shapes currently ignored by Nemi — implement their conversion before claiming end-to-end FBX facial import.
 - Retarget from different skeleton layouts, scale/axes validation and lossless reference pose; offline mesh/skin LOD preserving morph correspondence, face/head attachment remaps.
 - Assets carry schemaVersion, import warnings, material slots, texture colour space, dependencies, provenance and character identity-independent asset IDs.
 
@@ -297,7 +297,7 @@ external character assets (glTF/FBX/DNA/groom/audio/tracking)
 |---|---|---|
 | 0 | Architecture and handoff contract | This document, owner-scope and durable status; no runtime claims |
 | 1 | Facial semantic core | 52 channels, finite validation, tracking/expressions/viseme source mixing, time smoothing; isolated native unit tests |
-| 2 | AIVERSE pose bridge | Explicit mapping to existing render::Pose morph slots (0..7), missing names/errors; no source ABI change |
+| 2 | Nemi pose bridge | Explicit mapping to existing render::Pose morph slots (0..7), missing names/errors; no source ABI change |
 | 3 | Extended GPU deform | Arbitrary named blend shapes, sparse/compute deformation, multiple skin weight streams; GL+Metal comparison incl shadows |
 | 4 | Asset import | FBX blend shapes/glTF morph preservation, normal/tangent delta paths, metadata and export-validation CLI |
 | 5 | DNA/OpenRigLogic | Optional guarded adapter and licensing audit; version coverage, controlled baseline asset |
@@ -309,7 +309,7 @@ Stages may split into smaller bounded implementation units; after **every** unit
 
 ## First-stage public contract
 
-Prefer public headers under `engine/character/vivid/`, namespace `aiverse::vivid`; C++ usable from any native project module. Keep the pure facial core free of render/OS/engine imports. Expose a constant semantic channel order, safe named lookups, an instance-owned input mixer and an explicit `advance(dt)` method. Never silently truncate unknown channels to eight; only the legacy render adapter is temporarily eight-target-limited.
+Prefer public headers under `engine/character/vivid/`, namespace `nemi::vivid`; C++ usable from any native project module. Keep the pure facial core free of render/OS/engine imports. Expose a constant semantic channel order, safe named lookups, an instance-owned input mixer and an explicit `advance(dt)` method. Never silently truncate unknown channels to eight; only the legacy render adapter is temporarily eight-target-limited.
 
 ## Required test matrix (do not claim passed until run)
 - Native semantic channel unique-name/lookup, all 52, NaN/Inf/negative input rejection, clamping and saturation.
@@ -320,25 +320,25 @@ Prefer public headers under `engine/character/vivid/`, namespace `aiverse::vivid
 - 1/10/100 character CPU/GPU costs with LOD, crowd performance, memory peak and mobile/desktop fallback.
 
 ## Status truth (2026-11-19)
-At design creation no VIVID runtime, editor, DNA, skin or groom features were implemented/validated. Existing AIVERSE supports up to 8 GPU morphs per primitive and up to 80 joints per primitive palette, and FBX import ignores blend shapes; these are **blockers for full MetaHuman fidelity**, not bugs to remove blindly. This file is the design contract, not completion evidence.
+At design creation no VIVID runtime, editor, DNA, skin or groom features were implemented/validated. Existing Nemi supports up to 8 GPU morphs per primitive and up to 80 joints per primitive palette, and FBX import ignores blend shapes; these are **blockers for full MetaHuman fidelity**, not bugs to remove blindly. This file is the design contract, not completion evidence.
 
 ## Implemented stage 1 — portable facial channels (2026-11-19)
 
 Available now (source implemented; full native build **NOT RUN**):
 - `engine/character/vivid/Face.h/.cpp`: typed 52-channel ARKit-compatible semantic API, strict names and lookup, instance-owned track/emotion/speech source layering, optional per-layer crossfade, source clearing, safety clamp, exponential smoothing, instant snap and reset.
 - `setEmotion(Neutral/Happy/Sad/Angry/Surprise/Disgust/Fear)` and `setViseme(Silence/Aa/Ee/Oh/Fv/Mbp)` are simple *authoring presets*, **not** speech recognition, lip-sync extraction or MetaHuman DNA solving.
-- `AIVERSE::vivid` CMake alias, `vivid_face` CTest unit target; no renderer, importer or gameplay coupling.
+- `NEMI::vivid` CMake alias, `vivid_face` CTest unit target; no renderer, importer or gameplay coupling.
 
 Usage from native code:
 
 ```cpp
 #include "engine/character/vivid/Face.h"
-aiverse::vivid::FaceController face(0.08f);
-face.set(aiverse::vivid::Layer::Tracking, "eyeBlinkLeft", 1.0f);
-face.setEmotion(aiverse::vivid::Emotion::Happy, 0.6f);
-face.setViseme(aiverse::vivid::Viseme::Aa);
+nemi::vivid::FaceController face(0.08f);
+face.set(nemi::vivid::Layer::Tracking, "eyeBlinkLeft", 1.0f);
+face.setEmotion(nemi::vivid::Emotion::Happy, 0.6f);
+face.setViseme(nemi::vivid::Viseme::Aa);
 face.advance(dt);
-const float jaw = face.frame().value(aiverse::vivid::Channel::JawOpen);
+const float jaw = face.frame().value(nemi::vivid::Channel::JawOpen);
 ```
 
 The `face.frame()` result is a semantic vector only. **Nothing applies it to meshes or draws a face yet.** No save format, ECS registry or network schema was added. Stage 2 will bridge this data to existing `render::Pose` morph slots while leaving their current 8-target limit explicit.
@@ -347,20 +347,20 @@ The `face.frame()` result is a semantic vector only. **Nothing applies it to mes
 
 Source available, **native build/test not yet executed**.
 
-- `engine/character/vivid/MorphBinding.h/.cpp` adds `aiverse::vivid::MorphRoute` and `MorphBinding::compile(model, routes)`. Compile-time validation checks the face channel, owning model node, target slot and actual mesh primitive morph count, finite scale and duplicate destinations.
+- `engine/character/vivid/MorphBinding.h/.cpp` adds `nemi::vivid::MorphRoute` and `MorphBinding::compile(model, routes)`. Compile-time validation checks the face channel, owning model node, target slot and actual mesh primitive morph count, finite scale and duplicate destinations.
 - `MorphBinding::apply(frame, pose, influence, MorphApply::Override | Additive)` composes a facial frame **after** `render::Animator::evaluate` or `AnimationGraphInstance::evaluate`, maintaining unrelated bone transforms and morph slots. Invalid input/pose length returns false **without partial modifications**.
-- Target `AIVERSE::vivid_render` links the pure semantic core and existing `aiverse_models`; `vivid_morph_binding` CTest source covers rejected routes, interpolation, additive clamping, preservation and invalid inputs.
+- Target `NEMI::vivid_render` links the pure semantic core and existing `nemi_models`; `vivid_morph_binding` CTest source covers rejected routes, interpolation, additive clamping, preservation and invalid inputs.
 - Only the **already supported 0..7 pose morph slots** are writable; binding 52 semantic controls to different slots is possible in data, but it does not give a mesh 52 simultaneously usable morph targets. This adapter is *not* the Stage 3 extended GPU morph deformer.
 
 Native host example:
 
 ```cpp
 #include "engine/character/vivid/MorphBinding.h"
-std::vector<aiverse::vivid::MorphRoute> routes {
-    {aiverse::vivid::Channel::JawOpen, faceNodeIndex, jawMorphSlot, 1.0f}
+std::vector<nemi::vivid::MorphRoute> routes {
+    {nemi::vivid::Channel::JawOpen, faceNodeIndex, jawMorphSlot, 1.0f}
 };
-auto binding = aiverse::vivid::MorphBinding::compile(model, routes);
-aiverse::render::Pose pose;
+auto binding = nemi::vivid::MorphBinding::compile(model, routes);
+nemi::render::Pose pose;
 animGraphInstance.evaluate(pose);
 face.advance(dt);
 binding.apply(face.frame(), pose); // before model renderer consumes pose
@@ -386,16 +386,16 @@ This stage does **not** replace the legacy `render::Model` eight-target path, im
 - `FaceShapeBinding.h/.cpp`: immutable `ShapeRoute{Channel,targetName,gain}` compiled against a `SparseMorphLibrary`. Many distinct morph targets may be controlled by one semantic channel; unknown names and duplicate destination names rejected, with explicit finite/clamped scales. This bypasses the *semantic* 8-target bottleneck without modifying the existing renderer.
 - `FaceShapeBinding::evaluate(face, weights, influence)`: per-character weight buffer must be sized to all packed targets; all mapped weights updated in one pass, unused targets zero, invalid input leaves output unmodified. No heap allocations during evaluation.
 - `tests/vivid/shape_binding.cpp` test exercises 97 routes (96 jaw corrections + one smile), 97 named shapes in one library, full `FaceController -> FaceShapeBinding -> SparseMorphLibrary::evaluate` chain, parameter validation and instance isolation.
-- `aiverse_vivid_shape_tests` and CTest `vivid_shape_binding` registered. **These tests are authored, not yet run**.
+- `nemi_vivid_shape_tests` and CTest `vivid_shape_binding` registered. **These tests are authored, not yet run**.
 
 Example:
 
 ```cpp
-std::vector<aiverse::vivid::ShapeRoute> routes{
-    {aiverse::vivid::Channel::JawOpen, "jawOpen_primary", 1.0f},
-    {aiverse::vivid::Channel::JawOpen, "jawOpen_corrective", 0.4f}
+std::vector<nemi::vivid::ShapeRoute> routes{
+    {nemi::vivid::Channel::JawOpen, "jawOpen_primary", 1.0f},
+    {nemi::vivid::Channel::JawOpen, "jawOpen_corrective", 0.4f}
 };
-auto shapeBinding = aiverse::vivid::FaceShapeBinding::compile(library, routes);
+auto shapeBinding = nemi::vivid::FaceShapeBinding::compile(library, routes);
 std::vector<float> shapeWeights(library.targets());
 shapeBinding.evaluate(face.frame(), shapeWeights);
 library.evaluate(baseMesh, shapeWeights, deformedMesh); // CPU reference only
@@ -421,7 +421,7 @@ End-to-end renderer changes remain pending. The existing 8-target `render::Model
 
 ## Native verification checkpoint — 2026-11-19
 
-**User-confirmed macOS validation at commit `31d04c986ada3ff4602d303d28fa4cdc08686de8`.** Configured successfully on macOS, built targets `aiverse_vivid_face_tests`, `aiverse_vivid_morph_tests`, `aiverse_vivid_sparse_tests`, and `aiverse_vivid_shape_tests`. User-shared CTest output reports **4/4 passed, 0 failed** in **0.71 s**: `vivid_face` (0.03 s), `vivid_sparse_morph` (0.03 s), `vivid_shape_binding` (0.61 s), `vivid_morph_binding` (0.03 s). No warning/error diagnostics appear in the shared post-fix build output. These results validate the current CPU facial core, sparse morph/gather reference and routing tests, **not** a GPU morph deformer, Metal/Vulkan/OpenGL integration, DNA import, or visual output. Tests were executed by the user on Mac, not independently by this agent. Full suite and other configurations remain unverified.
+**User-confirmed macOS validation at commit `31d04c986ada3ff4602d303d28fa4cdc08686de8`.** Configured successfully on macOS, built targets `nemi_vivid_face_tests`, `nemi_vivid_morph_tests`, `nemi_vivid_sparse_tests`, and `nemi_vivid_shape_tests`. User-shared CTest output reports **4/4 passed, 0 failed** in **0.71 s**: `vivid_face` (0.03 s), `vivid_sparse_morph` (0.03 s), `vivid_shape_binding` (0.61 s), `vivid_morph_binding` (0.03 s). No warning/error diagnostics appear in the shared post-fix build output. These results validate the current CPU facial core, sparse morph/gather reference and routing tests, **not** a GPU morph deformer, Metal/Vulkan/OpenGL integration, DNA import, or visual output. Tests were executed by the user on Mac, not independently by this agent. Full suite and other configurations remain unverified.
 
 ## Stage 4A — opt-in GPU morph compute dispatcher (2026-11-19)
 
@@ -429,51 +429,51 @@ End-to-end renderer changes remain pending. The existing 8-target `render::Model
 
 - `engine/character/vivid/GpuMorph.h/.cpp` adds `GpuMorphDeformer::initialize(gfx::Device&, SparseMorphLibrary, baseVertices)`, `dispatch(weights)`, `outputBuffer()`, `download()` (diagnostic-only between frames), `release()`. Six RHI storage buffers: 48B GPU-packed base vertices, 64B deltas, uint CSR offsets, 8B links, float weights and a 48B packed output stream. A 32B aligned uniform block supplies counts and normalization mode.
 - `VividComputeShaders.h` supplies paired Metal/GLSL compute shaders. Each GPU invocation gathers every sparse morph contribution for one vertex, using the CSR table with no floating-point atomics. Position, normal and tangent are accumulated; normal/tangent normalization is optional. It runs over the existing RHI compute interface; Metal has a concrete compute implementation. GL/Vulkan support depends on actual backend capability and has **not** been proven by simply supplying GLSL source.
-- Independent link target `AIVERSE::vivid_gpu`, linked to `aiverse_vivid` + `aiverse_engine`. `vivid_gpu_contract` CTest uses a fake gfx device to verify buffer allocations, uniforms, dispatch/bindings and failure cleanup. **The fake device does not execute GPU code or validate MSL compilation.**
+- Independent link target `NEMI::vivid_gpu`, linked to `nemi_vivid` + `nemi_engine`. `vivid_gpu_contract` CTest uses a fake gfx device to verify buffer allocations, uniforms, dispatch/bindings and failure cleanup. **The fake device does not execute GPU code or validate MSL compilation.**
 - `GpuMorphDeformer` memory allocation is capped to 512 MiB and rejects nonfinite vertices/weights, invalid counts and unsupported compute backends. GPU resources own their device lifetime; do not destroy device before VIVID deformer. `initialize` and `release` are device-thread-only, `dispatch` must run inside a GPU frame but outside render passes.
 - **Missing before production**: actual Apple Metal GPU dispatch/readback numerical parity, GPU-to-Model skinning integration, output vertex format use in existing render passes, buffer synchronization across frame slots, tested GLES/GL/Vulkan fallback, complex-body/facial corrective graph and LOD.
 
 ### MotionWeave integration policy (2026-11-19)
 
-MotionWeave is on `feature/universal-ecs-animation-pipeline` (inspected at **`2ae54740331d7ed6ba8d8e01e6c39e753391852f`**), with `AIVERSE::MotionWeave`, `"engine/animation/MotionWeave.h"` and presentation ECS World. Its branch is **913 commits ahead of main**, substantially divergent from the current VIVID branch (913 ahead, 46 behind on GitHub compare). Its ongoing animation feature scope includes `render::Pose`, resource/lifetime/retargeting and shared RHI files. **No MotionWeave commits have been merged into VIVID during Stage 4A**: a wholesale merge would introduce unrelated evolving renderer changes before the GPU morph adapter needs those interfaces.
+MotionWeave is on `feature/universal-ecs-animation-pipeline` (inspected at **`2ae54740331d7ed6ba8d8e01e6c39e753391852f`**), with `NEMI::MotionWeave`, `"engine/animation/MotionWeave.h"` and presentation ECS World. Its branch is **913 commits ahead of main**, substantially divergent from the current VIVID branch (913 ahead, 46 behind on GitHub compare). Its ongoing animation feature scope includes `render::Pose`, resource/lifetime/retargeting and shared RHI files. **No MotionWeave commits have been merged into VIVID during Stage 4A**: a wholesale merge would introduce unrelated evolving renderer changes before the GPU morph adapter needs those interfaces.
 
-Future adapter must consume MotionWeave's *final presentation pose* (after animation-graph IK, retargeting and authoring adjustments), blend VIVID face semantics as a clearly ordered post-graph stage and feed a separate *extended morph GPU stream*. Keep MotionWeave as authoritative producer of skeleton pose and prevent competing pose writers, preserve presentation-only ECS isolation and transfer only safe GPU buffers to the render thread. Once MotionWeave is stable/merged into main, integrate via public `AIVERSE::MotionWeave` rather than copy its animation algorithms. Recheck HEAD before cherry-picks; tests in MotionWeave documentation are deferred and are not evidence of production readiness.
+Future adapter must consume MotionWeave's *final presentation pose* (after animation-graph IK, retargeting and authoring adjustments), blend VIVID face semantics as a clearly ordered post-graph stage and feed a separate *extended morph GPU stream*. Keep MotionWeave as authoritative producer of skeleton pose and prevent competing pose writers, preserve presentation-only ECS isolation and transfer only safe GPU buffers to the render thread. Once MotionWeave is stable/merged into main, integrate via public `NEMI::MotionWeave` rather than copy its animation algorithms. Recheck HEAD before cherry-picks; tests in MotionWeave documentation are deferred and are not evidence of production readiness.
 
 ## MotionWeave integration — merged on 2026-11-19
 
 The earlier Stage 4A sentence saying MotionWeave is "not merged" is superseded by this section. MotionWeave branch snapshot `548f75f0ce824db6f468f6577da95387d388ea0b` was merged into VIVID using **real two-parent merge commit `f27c076410a5cb0aa7d12cc689d83c7eff302928`**, with VIVID parent `dfd4f3fab67cd573da4322ddad2f108a27f7cb38`. The merge tree starts from MotionWeave's full snapshot, adds the complete original VIVID source and tests, and deliberately combines the two overlapping files `AGENTS.md` and `CMakeLists.txt`; no features were intentionally dropped.
 
-The resulting branch exposes `AIVERSE::MotionWeave`, `aiverse::motionweave::MotionWeave::update`, `AnimationPoseComponent`, the shared animation graph/retarget pipeline and the original VIVID `AIVERSE::vivid`, `AIVERSE::vivid_render`, `AIVERSE::vivid_gpu` targets. Source-branch MotionWeave and `main` remain untouched. This is a source-level integration, **not** a green combined native build or verified renderer path: macOS CMake, MotionWeave's tests and GPU readback tests remain outstanding on this merged revision.
+The resulting branch exposes `NEMI::MotionWeave`, `nemi::motionweave::MotionWeave::update`, `AnimationPoseComponent`, the shared animation graph/retarget pipeline and the original VIVID `NEMI::vivid`, `NEMI::vivid_render`, `NEMI::vivid_gpu` targets. Source-branch MotionWeave and `main` remain untouched. This is a source-level integration, **not** a green combined native build or verified renderer path: macOS CMake, MotionWeave's tests and GPU readback tests remain outstanding on this merged revision.
 
-VIVID shall **reuse** MotionWeave's presentation World, scheduler, finished `AnimationPoseComponent` and managed rig; it must not add a second skeleton graph, retargeting system, IK solver, animation worker scheduler or LOD manager. The order is: `MotionWeave::update` finishes (including worker joins) → VIVID samples inputs and computes facial weights → VIVID creates a derived render pose/morph stream **without modifying MotionWeave's cached pose** → the existing AIVERSE renderer consumes the result. Read and use `engine/animation/MotionWeave.h` and `engine/animation/EcsAnimationSystems.h`.
+VIVID shall **reuse** MotionWeave's presentation World, scheduler, finished `AnimationPoseComponent` and managed rig; it must not add a second skeleton graph, retargeting system, IK solver, animation worker scheduler or LOD manager. The order is: `MotionWeave::update` finishes (including worker joins) → VIVID samples inputs and computes facial weights → VIVID creates a derived render pose/morph stream **without modifying MotionWeave's cached pose** → the existing Nemi renderer consumes the result. Read and use `engine/animation/MotionWeave.h` and `engine/animation/EcsAnimationSystems.h`.
 
 ## Stage 4B — explicit VIVID / MotionWeave pose bridge (2026-11-19)
 
-**Implemented in source; combined native build/CTest NOT RUN yet.** New `AIVERSE::vivid_motionweave` target depends on `AIVERSE::MotionWeave` and `AIVERSE::vivid_render`. Root CMake registers VIVID **after** the MotionWeave target is declared, avoiding unresolved CMake alias references.
+**Implemented in source; combined native build/CTest NOT RUN yet.** New `NEMI::vivid_motionweave` target depends on `NEMI::MotionWeave` and `NEMI::vivid_render`. Root CMake registers VIVID **after** the MotionWeave target is declared, avoiding unresolved CMake alias references.
 
-Public function `composeFaceAfterMotionWeave(source, facial, binding, output, scratch, influence, mode)` in `engine/character/vivid/MotionWeaveBridge.h` consumes `aiverse::motionweave::AnimationPoseComponent`. Call only **after** `MotionWeave::update` and its worker-join barrier. It retains a single owner for AnimationGraph and the bone skeleton (MotionWeave). VIVID only applies the legacy-morph facial layer onto a **derived** render pose; neither the cached MotionWeave pose nor the matrix array is mutated. `output` and `scratch` are caller-owned reusable `render::Pose` buffers; the function uses scratch + swap to avoid a second copy and protect previously rendered output if an input is invalid. A repeated frame never accumulates additive face weights into a cached MotionWeave frame.
+Public function `composeFaceAfterMotionWeave(source, facial, binding, output, scratch, influence, mode)` in `engine/character/vivid/MotionWeaveBridge.h` consumes `nemi::motionweave::AnimationPoseComponent`. Call only **after** `MotionWeave::update` and its worker-join barrier. It retains a single owner for AnimationGraph and the bone skeleton (MotionWeave). VIVID only applies the legacy-morph facial layer onto a **derived** render pose; neither the cached MotionWeave pose nor the matrix array is mutated. `output` and `scratch` are caller-owned reusable `render::Pose` buffers; the function uses scratch + swap to avoid a second copy and protect previously rendered output if an input is invalid. A repeated frame never accumulates additive face weights into a cached MotionWeave frame.
 
 ```cpp
 #include "engine/animation/MotionWeave.h"
 #include "engine/character/vivid/MotionWeaveBridge.h"
 
 // MotionWeave is the ONE animation scheduler.
-aiverse::motionweave::MotionWeave::update(presentation, dt);
-const auto& source = presentation.get<aiverse::motionweave::AnimationPoseComponent>(actor);
+nemi::motionweave::MotionWeave::update(presentation, dt);
+const auto& source = presentation.get<nemi::motionweave::AnimationPoseComponent>(actor);
 face.advance(dt);
-aiverse::vivid::composeFaceAfterMotionWeave(
+nemi::vivid::composeFaceAfterMotionWeave(
     source, face.frame(), morphBinding, renderPose, scratchPose);
 ```
 
 The adapter covers only legacy `render::Pose` morph indices 0..7 because that is the format that MotionWeave/Renderer3D currently exposes. Extended 52+ shape weights are handled separately by VIVID's `FaceShapeBinding` / GPU CSR morph stream, pending real GPU numerical parity and renderer consumption. This is **not** a fork of MotionWeave, nor a replacement of the rig/retargeting pipeline.
 
-New headless CTest source: `tests/vivid/motionweave_bridge.cpp`, registered as `vivid_motionweave_bridge` / target `aiverse_vivid_motionweave_tests`. The fixture uses real MotionWeave presentation ECS World and a bind-pose AnimationGraph and checks source isolation, repeat-frame additive stability, morph preservation and invalid-input rejection. Native compilation and execution **NOT RUN** in this stage.
+New headless CTest source: `tests/vivid/motionweave_bridge.cpp`, registered as `vivid_motionweave_bridge` / target `nemi_vivid_motionweave_tests`. The fixture uses real MotionWeave presentation ECS World and a bind-pose AnimationGraph and checks source isolation, repeat-frame additive stability, morph preservation and invalid-input rejection. Native compilation and execution **NOT RUN** in this stage.
 
 ## Stage 4D — real macOS Metal compute parity test (2026-11-19)
 
 **Test source added; native Metal execution NOT RUN on this new commit.** This stage validates the GPU kernel directly, not yet the engine's complete model renderer.
 
-- New macOS-only `tests/vivid/metal_gpu.mm`, target `aiverse_vivid_metal_gpu_tests`, CTest `vivid_metal_gpu`. It compiles the *actual* `kVividMorphMSL` kernel from `VividComputeShaders.h` at runtime using Apple's Metal framework and dispatches 64-thread workgroups, with an intentionally non-multiple-of-64 **137-vertex** mesh and **160 independent morph targets**.
+- New macOS-only `tests/vivid/metal_gpu.mm`, target `nemi_vivid_metal_gpu_tests`, CTest `vivid_metal_gpu`. It compiles the *actual* `kVividMorphMSL` kernel from `VividComputeShaders.h` at runtime using Apple's Metal framework and dispatches 64-thread workgroups, with an intentionally non-multiple-of-64 **137-vertex** mesh and **160 independent morph targets**.
 - Test builds the same `SparseMorphLibrary`/CSR and `GpuMorphVertex`/uniform buffer layout that the VIVID GPU adapter uses. It uploads all six buffers (base, sparse deltas, vertex offsets, links, weights, output), dispatches and waits for completion, then compares all resulting vertex positions/normals/tangents against `SparseMorphLibrary::evaluateGather` within a maximum absolute difference of `0.0005`.
 - Three real Metal passes: authored weights with normalized directions, authored weights without normalization, and all-zero weights. Non-finite outputs or a shader/pipeline/command failure cause a failing CTest. A machine without a Metal-capable device exits with skip code 77 and is reported **Skipped**, not Passed.
 - CMake enables Objective-C++ only for macOS when tests are enabled and links Foundation + Metal. No changes to `engine/gfx` or MotionWeave source files, public C++ API, saved games or network formats.
@@ -481,17 +481,17 @@ New headless CTest source: `tests/vivid/motionweave_bridge.cpp`, registered as `
 
 The user's earlier **7/7 native tests Passed** on the pre-Stage-4D merged source. No real Metal GPU comparison has yet been executed, and do not transfer those passes to this new test.
 
-## Stage 4F — real AIVERSE Metal RHI end-to-end compute validation (2026-11-19)
+## Stage 4F — real Nemi Metal RHI end-to-end compute validation (2026-11-19)
 
-**Code committed; new native test NOT RUN on the Mac yet.** Stage 4D's direct Metal compute test `vivid_metal_gpu` was reported **Passed (1/1, 0.68 s total)** by the user at source SHA `424e8382144511c1b453ce9d3234cc813734356c`. Its CMake/Objective-C++ issue is resolved. This proves the kernel/CSR ABI numerically on real Apple hardware but not the AIVERSE GPU resource path.
+**Code committed; new native test NOT RUN on the Mac yet.** Stage 4D's direct Metal compute test `vivid_metal_gpu` was reported **Passed (1/1, 0.68 s total)** by the user at source SHA `424e8382144511c1b453ce9d3234cc813734356c`. Its CMake/Objective-C++ issue is resolved. This proves the kernel/CSR ABI numerically on real Apple hardware but not the Nemi GPU resource path.
 
-New `tests/vivid/metal_rhi.mm` calls the engine's actual `aiverse::gfx::createMetalDevice` using a headless CAMetalLayer and drives `GpuMorphDeformer::initialize/dispatch/download/release`, using `gfx::Device::beginFrame/endFrame` between multiple submissions. It constructs **160 sparse morph targets / 79 vertices**, reads the actual output RHI storage buffer and compares all position/normal/tangent components to `SparseMorphLibrary::evaluateGather` with 0.0005 absolute tolerance. Four consecutive GPU frames vary morph weights and normalization and verify that deformation never accidentally accumulates across frames.
+New `tests/vivid/metal_rhi.mm` calls the engine's actual `nemi::gfx::createMetalDevice` using a headless CAMetalLayer and drives `GpuMorphDeformer::initialize/dispatch/download/release`, using `gfx::Device::beginFrame/endFrame` between multiple submissions. It constructs **160 sparse morph targets / 79 vertices**, reads the actual output RHI storage buffer and compares all position/normal/tangent components to `SparseMorphLibrary::evaluateGather` with 0.0005 absolute tolerance. Four consecutive GPU frames vary morph weights and normalization and verify that deformation never accidentally accumulates across frames.
 
-The macOS-only `aiverse_vivid_metal_rhi_tests` binary links `engine/gfx/metal/GfxMetal.mm` in the standalone test rather than linking all of `aiverse_runtime`; a minimal `platform::readContentFile` stub replaces the runtime's optional shader-archive content hook for this test only. CMake target uses Objective-C++20, ARC, Foundation, QuartzCore and Metal frameworks. CTest entry is `vivid_metal_rhi` with return code 77 treated as Skipped only if no physical Metal device exists; shader/RHI failures must fail.
+The macOS-only `nemi_vivid_metal_rhi_tests` binary links `engine/gfx/metal/GfxMetal.mm` in the standalone test rather than linking all of `nemi_runtime`; a minimal `platform::readContentFile` stub replaces the runtime's optional shader-archive content hook for this test only. CMake target uses Objective-C++20, ARC, Foundation, QuartzCore and Metal frameworks. CTest entry is `vivid_metal_rhi` with return code 77 treated as Skipped only if no physical Metal device exists; shader/RHI failures must fail.
 
 This does **not** yet connect the GPU-computed 48B `GpuMorphVertex` stream to `ModelVertex` drawing/skin vertex buffers or the final MotionWeave skinned pose. Render integration will require careful frame ownership, barriers, LOD and shadow parity.
 
-User Mac runner: `cmake --build build/vivid --target aiverse_vivid_metal_rhi_tests -j 4` then `ctest --test-dir build/vivid --output-on-failure -R '^vivid_metal_rhi$'`. Record exact compile errors, warnings and GPU parity numbers in the next stage handoff; until then **new RHI test is NOT RUN**.
+User Mac runner: `cmake --build build/vivid --target nemi_vivid_metal_rhi_tests -j 4` then `ctest --test-dir build/vivid --output-on-failure -R '^vivid_metal_rhi$'`. Record exact compile errors, warnings and GPU parity numbers in the next stage handoff; until then **new RHI test is NOT RUN**.
 
 ## Stage 5A — render-compatible 60-byte GPU morph stream (2026-11-19)
 
@@ -501,7 +501,7 @@ The renderer consumes a **60-byte** `render::ModelVertex` with float3 position/n
 
 VIVID now has a second, **optional GPU compute stage**, `GpuMorphMeshStream` in `engine/character/vivid/GpuMorphMeshStream.h/.cpp` backed by matching Metal and GLSL compute kernels in `GpuMorphMeshShaders.h`. It consumes the original 60-byte vertex buffer + the morphed 48-byte stream and produces a packed 60-byte vertex stream. A GPU thread handles exactly one vertex and copies the original 15 uint32 words, replacing only the bit patterns for position (0–2), normal (3–5), and tangent.xyz (8–10); UV (6–7), tangent handedness (11), colour (12), joints (13) and weights (14) are preserved **bit-for-bit**. This means existing Renderer3D skinning semantics remain intact: morph deformation precedes skinning and no skeleton algorithms are duplicated.
 
-Public API: `AIVERSE::vivid_mesh`, `GpuMorphMeshStream::initialize(device, span<ModelVertex>)`, `dispatch(deformedGpuBuffer, vertexCount)`, `vertexBuffer()`, `download(span<ModelVertex>)`, `release()`. A 512 MiB combined source/destination budget prevents unbounded GPU allocation. The full model stream (same indexed/global vertex space) is required, not a primitive-local partial stream.
+Public API: `NEMI::vivid_mesh`, `GpuMorphMeshStream::initialize(device, span<ModelVertex>)`, `dispatch(deformedGpuBuffer, vertexCount)`, `vertexBuffer()`, `download(span<ModelVertex>)`, `release()`. A 512 MiB combined source/destination budget prevents unbounded GPU allocation. The full model stream (same indexed/global vertex space) is required, not a primitive-local partial stream.
 
 The real Metal RHI test `vivid_metal_rhi` was **extended (source only)** to dispatch VIVID's sparse gather then stream conversion in one GPU frame across four weight profiles; compare all deformed position/normal/tangent components against `SparseMorphLibrary::evaluateGather` and require UV, tangent.w, colour, joint IDs and joint weights to match the original 60-byte vertices byte-for-byte. The previous `vivid_metal_rhi` passed on user Mac at `22b60c471`, **before this extension**; therefore extended vertex-stream test is NOT YET VERIFIED.
 
@@ -515,13 +515,13 @@ The new `kVividMeshStreamMSL` kernel incorrectly used `vertex` as a C++/Metal pa
 
 The real `tests/vivid/metal_rhi.mm` error path now emits `GpuMorphMeshStream::lastError()` and `gfx::Device::lastError()` when `initialize` fails, making any remaining shader compile or allocation error actionable instead of hiding the cause behind a generic assertion. Further MSL/API compiler behavior must be verified by the next macOS run; **this is a root-cause hypothesis supported by source inspection, not yet proof of a passing shader compile**.
 
-Run `aiverse_vivid_metal_rhi_tests` and `aiverse_vivid_metal_gpu_tests` on Mac again before changing `Renderer3D`. No changes were made to `MotionWeave`, `ModelVertex`, the general RHI or game save/network data.
+Run `nemi_vivid_metal_rhi_tests` and `nemi_vivid_metal_gpu_tests` on Mac again before changing `Renderer3D`. No changes were made to `MotionWeave`, `ModelVertex`, the general RHI or game save/network data.
 
 ## Stage 5C — opt-in Renderer3D dynamic vertex-stream override (2026-11-19)
 
 **Source authored and committed; native build / renderer colour-shadow visual tests NOT RUN yet.** A production VIVID actor must not be enabled until compile and visual validation are green.
 
-The AIVERSE renderer now accepts **per-`ModelDraw` opt-in fields**, `vertexOverride` (`gfx::BufferHandle`) and `vertexOverrideCount` (`uint32_t`). They default to an invalid handle/zero, preserving the legacy path. Pass `GpuMorphMeshStream::vertexBuffer()` and `vertexCount()` only after VIVID compute submissions in the **same GPU frame before render passes**. The buffer must belong to the exact gfx device and remain alive through all shadow/colour/reflection/depth draws, GPU command completion and any captures.
+The Nemi renderer now accepts **per-`ModelDraw` opt-in fields**, `vertexOverride` (`gfx::BufferHandle`) and `vertexOverrideCount` (`uint32_t`). They default to an invalid handle/zero, preserving the legacy path. Pass `GpuMorphMeshStream::vertexBuffer()` and `vertexCount()` only after VIVID compute submissions in the **same GPU frame before render passes**. The buffer must belong to the exact gfx device and remain alive through all shadow/colour/reflection/depth draws, GPU command completion and any captures.
 
 The header-only `engine/render/ModelVertexStreamOverride.h` policy validates that the stream is a full, model-relative **60-byte `ModelVertex`** array, long enough for all primitive vertex ranges, matches a retained CPU `model.vertices.size()` when that data exists, and is never used with pooled geometry, nonzero model base-vertex/index offsets or specialized geometry clusters. Invalid opt-ins are rejected; they never silently render the original unmorphed mesh.
 
@@ -554,19 +554,19 @@ New headless `vivid_vertex_override` test verifies public default-off behavior, 
 
 **Preview executable authored; GUI build, pixel capture, colour/shadow visual parity and renderer link NOT RUN by this agent.** Prior 3/3 Mac test evidence was for Stage 5C pre-preview source, and must not be attributed to this new program.
 
-The new macOS-only `aiverse_vivid_renderer_preview` is linked to the full platform-owned `aiverse_runtime`, `AIVERSE::vivid_mesh` and **existing `AIVERSE::MotionWeave`**, rather than creating an alternate animation system. It has its own test-only `aiverseMain` entry and runs a small procedural sphere/head and floor under real `Renderer3D` shadow + colour passes, using the actual Metal gfx device supplied by the platform.
+The new macOS-only `nemi_vivid_renderer_preview` is linked to the full platform-owned `nemi_runtime`, `NEMI::vivid_mesh` and **existing `NEMI::MotionWeave`**, rather than creating an alternate animation system. It has its own test-only `nemiMain` entry and runs a small procedural sphere/head and floor under real `Renderer3D` shadow + colour passes, using the actual Metal gfx device supplied by the platform.
 
 It composes one reusable presentation World/AnimationGraph clip for gentle vertical node motion, and VIVID's semantic `FaceController`/`FaceShapeBinding` for two exaggerated facial target regions (jaw stretch and right-side displacement) to make visual differences measurable. Each frame, before calling `Renderer3D::drawModel`, it dispatches the sparse 48B CSR morph deformer and 60B mesh stream packer. The original model path renders the baseline, while the later frames explicitly assign `ModelDraw::vertexOverride` / `vertexOverrideCount`. Both paths use the same material and existing `nodeWorld` matrices. For this deliberately isolated fixture, global geometry pooling and the new model's LOD and instancing/MDI features are disabled; no production configuration is changed.
 
-It requests three actual RGBA screen captures from `gfx::Device::captureNextFrame`, writing `/tmp/aiverse-vivid-baseline.ppm`, `/tmp/aiverse-vivid-morph.ppm`, and `/tmp/aiverse-vivid-motionweave.ppm` by default. Set `AIVERSE_VIVID_PREVIEW_PREFIX` to change the path prefix. The fixture checks that the render profile submitted both a shadow and a colour pass, model shaders report no error, the three captures are full-sized, a meaningful number of pixels differ between base and morphed render, and a later MotionWeave-driven node motion causes another visible change. This is a **diagnostic threshold test**, not a photographic/perceptual proof of realistic facial animation or exact shadow-map parity.
+It requests three actual RGBA screen captures from `gfx::Device::captureNextFrame`, writing `/tmp/nemi-vivid-baseline.ppm`, `/tmp/nemi-vivid-morph.ppm`, and `/tmp/nemi-vivid-motionweave.ppm` by default. Set `NEMI_VIVID_PREVIEW_PREFIX` to change the path prefix. The fixture checks that the render profile submitted both a shadow and a colour pass, model shaders report no error, the three captures are full-sized, a meaningful number of pixels differ between base and morphed render, and a later MotionWeave-driven node motion causes another visible change. This is a **diagnostic threshold test**, not a photographic/perceptual proof of realistic facial animation or exact shadow-map parity.
 
 The program is intentionally **not registered as CTest**, because it opens a real macOS GUI Metal window and requires drawable/present/capture. It terminates with exit code 0 only after successful capture/comparison, otherwise 1. GPU resources are released only after a real idle barrier and after finishing all render passes. The default legacy renderer code path is unchanged.
 
 Run on the user's Mac from any directory with a GUI session:
 ```sh
-cmake --build ~/Projects/AIVERSE-vivid/build/vivid --target aiverse_vivid_renderer_preview -j 4
-AIVERSE_VIVID_PREVIEW_PREFIX=/tmp/aiverse-vivid \
-  ~/Projects/AIVERSE-vivid/build/vivid/aiverse_vivid_renderer_preview
+cmake --build ~/Projects/Nemi-vivid/build/vivid --target nemi_vivid_renderer_preview -j 4
+NEMI_VIVID_PREVIEW_PREFIX=/tmp/nemi-vivid \
+  ~/Projects/Nemi-vivid/build/vivid/nemi_vivid_renderer_preview
 ```
 The executable may be an app bundle on some CMake generators; inspect the generated target for its actual path rather than assuming. Keep all model, VIVID GPU stream and MotionWeave resources alive until rendering finishes. **NOT RUN** on the current coding host.
 
@@ -574,7 +574,7 @@ The executable may be an app bundle on some CMake generators; inspect the genera
 
 **Source fixes committed; new native GUI run NOT RUN after these changes.**
 
-The user's macOS `aiverse_vivid_renderer_preview` built and printed `ready: 925 vertices, 2 GPU shapes`. It delivered the initial baseline PPM but stopped with `missing shadow/colour model submissions: 0/0` and `model vertex override: rejected invalid/pooled 60B stream`. The `[metal-assets]` report had 11 source misses, 15 pipelines and zero compilation failures. This is not a passing visual preview.
+The user's macOS `nemi_vivid_renderer_preview` built and printed `ready: 925 vertices, 2 GPU shapes`. It delivered the initial baseline PPM but stopped with `missing shadow/colour model submissions: 0/0` and `model vertex override: rejected invalid/pooled 60B stream`. The `[metal-assets]` report had 11 source misses, 15 pipelines and zero compilation failures. This is not a passing visual preview.
 
 Inspection found that `render::modelFromParts` had populated `Primitive.firstIndex`, `Primitive.indexCount`, and appended CPU vertices, but left both `Primitive.firstVertex` and `Primitive.vertexCount` at **zero**. The strict `modelVertexOverrideStatus` correctly rejected the procedurally generated head because no usable primitive vertex range could be established. `engine/render/Model.cpp` now populates both fields for each procedural part using the model-relative vertex base and count. A separate regression checks two distinct parts, checks the override before and after CPU vertex eviction and retains rejection of genuinely invalid / pooled geometry. We deliberately **did not weaken** `Renderer3D`'s safety checks or permit an unknown vertex stream length.
 
@@ -582,13 +582,13 @@ First-time Metal model shader compilation can also leave zero submitted draws fo
 
 **Test status:** these modifications have not yet been compiled or visually run on the user's Mac. The earlier CTest 3/3 GPU/vertex-policy passes were on an earlier commit. The test-only preview requires a macOS GUI / Metal drawable and is not a CTest. The ordinary renderer path and MotionWeave ECS skeletal-pose ownership are unchanged.
 
-Run `aiverse_vivid_vertex_override_tests` and the GUI preview after pulling the new branch. Inspect three PPM files and the printed pixel differences; until they exist and both model pass counters become nonzero, do not declare this stage complete.
+Run `nemi_vivid_vertex_override_tests` and the GUI preview after pulling the new branch. Inspect three PPM files and the printed pixel differences; until they exist and both model pass counters become nonzero, do not declare this stage complete.
 
 ## Stage 5F — per-character GPU stream isolation and frame ownership (2026-11-19)
 
 **Code committed; real Metal multi-actor test NOT RUN yet.** Stage 5E's real macOS visual preview **passed** on user-checked SHA `53e5f0cb069dff8d4c173001947ffce3b4791a98`: all three captured frames, real shadow and colour model submissions, 81,988 baseline-to-morph changed pixels, and 66,972 additional MotionWeave-pose changed pixels. User's selected CTests were 2/2 PASS. Handoff verification commit: `4dea755d192b70abe2501a63eba553d4230ffd06`.
 
-Next, VIVID gains **`AIVERSE::vivid_actor`**, a per-character GPU presentation helper (`GpuActorStream.h/.cpp`). It owns one `GpuMorphDeformer`, one `GpuMorphMeshStream` and one instance-local semantic morph weight vector. Each actor has **independent mutable GPU weight and output buffers**. It may refer to the same immutable authored `SparseMorphLibrary` and uploaded `render::Model` metadata as other actors, but each actor owns its own RHI allocations in this initial implementation. Sharing pipelines and immutable CSR uploads without compromising per-instance output ownership is a later optimization.
+Next, VIVID gains **`NEMI::vivid_actor`**, a per-character GPU presentation helper (`GpuActorStream.h/.cpp`). It owns one `GpuMorphDeformer`, one `GpuMorphMeshStream` and one instance-local semantic morph weight vector. Each actor has **independent mutable GPU weight and output buffers**. It may refer to the same immutable authored `SparseMorphLibrary` and uploaded `render::Model` metadata as other actors, but each actor owns its own RHI allocations in this initial implementation. Sharing pipelines and immutable CSR uploads without compromising per-instance output ownership is a later optimization.
 
 Public workflow:
 
@@ -617,9 +617,9 @@ The existing real macOS `vivid_metal_rhi` test has been **extended (not yet exec
 
 **Implementation committed; Stage 5G CTests and native Mac GPU test NOT RUN yet.**
 
-The user supplied a native macOS test log for Stage 5F: `aiverse_vivid_actor` compiled successfully; `vivid_metal_gpu`, `vivid_metal_rhi` and `vivid_vertex_override` all passed (3/3, 3.29 seconds). The real RHI test includes two independent actors over three frames. This result is recorded in the agent handoff and predates the new code below.
+The user supplied a native macOS test log for Stage 5F: `nemi_vivid_actor` compiled successfully; `vivid_metal_gpu`, `vivid_metal_rhi` and `vivid_vertex_override` all passed (3/3, 3.29 seconds). The real RHI test includes two independent actors over three frames. This result is recorded in the agent handoff and predates the new code below.
 
-VIVID now adds `GpuActorRetirementQueue` (`engine/character/vivid/GpuActorRetirement.h/.cpp`) built inside `AIVERSE::vivid_actor`. The implementation deliberately reuses **`render::AsyncResourceRetirementQueue<std::unique_ptr<GpuActorStream>>`** from the renderer. There is no second retirement state machine or a new scheduler. A batch of actors queued after the GPU frame has been committed receives one backend `gfx::Device::beginResourceRetirement()` completion marker. `collect()` polls the ordered tokens and only releases actor GPU memory when `resourceRetirementComplete()` confirms success. A `Pending` or `Failed` token does not authorize release. Unsupported tokens require `waitForResourceIdle()` fallback; failed fences may only be bypassed by a successful full idle barrier on explicit `drain()`. Normal token-supported frame progression is **nonblocking** and never stalls per retired actor.
+VIVID now adds `GpuActorRetirementQueue` (`engine/character/vivid/GpuActorRetirement.h/.cpp`) built inside `NEMI::vivid_actor`. The implementation deliberately reuses **`render::AsyncResourceRetirementQueue<std::unique_ptr<GpuActorStream>>`** from the renderer. There is no second retirement state machine or a new scheduler. A batch of actors queued after the GPU frame has been committed receives one backend `gfx::Device::beginResourceRetirement()` completion marker. `collect()` polls the ordered tokens and only releases actor GPU memory when `resourceRetirementComplete()` confirms success. A `Pending` or `Failed` token does not authorize release. Unsupported tokens require `waitForResourceIdle()` fallback; failed fences may only be bypassed by a successful full idle barrier on explicit `drain()`. Normal token-supported frame progression is **nonblocking** and never stalls per retired actor.
 
 Actor GPU resource teardown is refactored through the private `GpuActorStream::releaseAfterGpuCompletion()`, accessible only to `GpuActorRetirementQueue` and invoked after token completion or a successful shutdown idle barrier. Normal `GpuActorStream::shutdownAfterIdle()` remains supported. Both paths release the two actor-owned compute pipelines and output/input/weight GPU allocations, preserving per-actor ownership and not touching shared `render::Model` resources. MotionWeave still owns body animation.
 
@@ -665,7 +665,7 @@ Explicit limitations: the cache does not currently deduplicate CPU-authoring met
 **Automation authored, not a substitute for actually successful tests.** `tools/vivid-validate.sh` is the supported macOS one-command acceptance runner. Call it from the existing VIVID source tree:
 
 ```sh
-bash ~/Projects/AIVERSE-vivid/tools/vivid-validate.sh
+bash ~/Projects/Nemi-vivid/tools/vivid-validate.sh
 ```
 
 It aborts rather than switching a dirty tracked worktree, fetches `origin/feature/vivid-digital-humans`, records the exact detached Git SHA, configures a separate `build/vivid-onepass` tree with tests, builds every VIVID test binary and the MotionWeave API test and real GUI preview, runs `ctest -R '^(vivid_|motionweave_api$)'` sequentially (avoiding concurrent Metal GPU resource contention), then opens the macOS Metal Renderer3D/MotionWeave 3-frame visual preview. It requires three nonempty screenshots and a logged `pass=1` report before declaring one-pass acceptance. Detailed configure/build/test/preview logs, screenshots, revision and a summary are retained under `build/vivid-onepass/vivid-validation`. The shell uses `set -Eeuo pipefail` so any failed compilation, test or visual capture halts the command.
@@ -678,11 +678,11 @@ Current requirements for release-quality MetaHuman-like humans that remain outsi
 
 ## Stage 5J — multi-actor visual acceptance (2026-11-19)
 
-The existing asset-free Metal GUI `aiverse_vivid_renderer_preview` now also supports a crowd mode through `AIVERSE_VIVID_PREVIEW_ACTORS=1..32`. The preview creates one `GpuMorphAssetCache` and obtains one shared immutable GPU CSR/compute program set for all actors. Each instance holds a separate `GpuActorStream` with its own writable weights and 48B/60B deformation buffers. Scene snapshots still use the original three-stage baseline → expression morph → MotionWeave node pose pipeline and verify real shadow/colour draws, screenshot presence and visible pixel changes. For multiple actors, expressions vary independently while the shared skeleton pose remains authored/sampled once by MotionWeave.
+The existing asset-free Metal GUI `nemi_vivid_renderer_preview` now also supports a crowd mode through `NEMI_VIVID_PREVIEW_ACTORS=1..32`. The preview creates one `GpuMorphAssetCache` and obtains one shared immutable GPU CSR/compute program set for all actors. Each instance holds a separate `GpuActorStream` with its own writable weights and 48B/60B deformation buffers. Scene snapshots still use the original three-stage baseline → expression morph → MotionWeave node pose pipeline and verify real shadow/colour draws, screenshot presence and visible pixel changes. For multiple actors, expressions vary independently while the shared skeleton pose remains authored/sampled once by MotionWeave.
 
 During preview teardown, all actors are moved into one `GpuActorRetirementQueue` and released after **one successful GPU idle barrier**. Only then are the final shared asset reference, source geometry and renderer freed. This is a shutdown-only barrier, not a stall within each frame. The original single-character preview remains the default if the environment variable is absent.
 
-`tools/vivid-validate.sh` now automatically launches the preview **twice** after all VIVID and MotionWeave CTests: once with the original single-character default and once with **12 actors** (`AIVERSE_VIVID_CROWD_ACTORS` overrides the count). Each pass must save three nonempty PPMs and print `pass=1`; one failed capture or missing actor output fails the entire one-command acceptance. The script retains both log streams and all six screenshots under `build/vivid-onepass/vivid-validation`.
+`tools/vivid-validate.sh` now automatically launches the preview **twice** after all VIVID and MotionWeave CTests: once with the original single-character default and once with **12 actors** (`NEMI_VIVID_CROWD_ACTORS` overrides the count). Each pass must save three nonempty PPMs and print `pass=1`; one failed capture or missing actor output fails the entire one-command acceptance. The script retains both log streams and all six screenshots under `build/vivid-onepass/vivid-validation`.
 
 The new code and GUI paths have **NOT** been built or executed on the user's Mac after this change. The prior successful 3-frame GUI preview (81,988 morph-changed pixels / 66,972 MotionWeave-changed pixels) was for one actor on Stage 5E; it does **not** certify the 12-actor preview. Likewise a queued GitHub Actions job has not passed until the test runner reports successful completion. This stage is about visual consistency and lifetime at small crowd scale, not production performance, geometry LOD/ICB acceleration, authored realistic faces or hair.
 
@@ -698,7 +698,7 @@ The Mac runner saved the full results under `build/vivid-onepass/vivid-validatio
 
 ## Stage 6A — editable versioned HumanDNA assets (2026-11-19)
 
-Added `HumanDNA.h/.cpp` and `AIVERSE::vivid_human`. A single versioned JSON recipe describes facial/body proportions, skin/melanin/hemoglobin/scattering/pore parameters, iris/cornea/tear film, groom density/length/curl/wind, semantic rig naming and the 52 expression rest weights. Four built-in presets are available. Import is bounded, strict and rejects unknown fields, nonfinite floats, invalid resources/rig names and unsupported versions; export produces a canonical JSON document. This data is presentation-only, not authoritative simulation or network state. A `vivid_human_dna` headless regression tests canonical JSON roundtrip, presets, bounds, malformed inputs and missing optional sections. It does not yet import proprietary MetaHuman DNA.
+Added `HumanDNA.h/.cpp` and `NEMI::vivid_human`. A single versioned JSON recipe describes facial/body proportions, skin/melanin/hemoglobin/scattering/pore parameters, iris/cornea/tear film, groom density/length/curl/wind, semantic rig naming and the 52 expression rest weights. Four built-in presets are available. Import is bounded, strict and rejects unknown fields, nonfinite floats, invalid resources/rig names and unsupported versions; export produces a canonical JSON document. This data is presentation-only, not authoritative simulation or network state. A `vivid_human_dna` headless regression tests canonical JSON roundtrip, presets, bounds, malformed inputs and missing optional sections. It does not yet import proprietary MetaHuman DNA.
 
 **Source committed, new Mac tests NOT RUN**. Other creator/shading/groom work is in progress; see next stage handoffs for precise tested status.
 
@@ -706,7 +706,7 @@ Added `HumanDNA.h/.cpp` and `AIVERSE::vivid_human`. A single versioned JSON reci
 
 New `HumanRig` binds the DNA-named root/head/jaw/eye joints to any existing `render::Model` hierarchy and produces a **separate** node-matrix overlay on top of MotionWeave's pose. It rejects invalid/nonfinite facial inputs without altering MotionWeave state. Missing jaw/eye bones are accepted for morph-only imports; required head/root must exist.
 
-`HumanMaterials` compiles material ShaderGraphs using AIVERSE's shared GLSL/MSL generator. Skin includes pigment/hemoglobin and inexpensive view-dependent scattering with pore noise, roughness and wetness response; iris includes pupil/limbal ring and coloured fibres; sclera, cornea (separate alpha-blended surface), hair cards, lashes and teeth use the same PBR renderer. This is a real shader-graph integration but **not** diffusion-profile physically-correct SSS, ray-traced eyes or an offline hair scattering solution.
+`HumanMaterials` compiles material ShaderGraphs using Nemi's shared GLSL/MSL generator. Skin includes pigment/hemoglobin and inexpensive view-dependent scattering with pore noise, roughness and wetness response; iris includes pupil/limbal ring and coloured fibres; sclera, cornea (separate alpha-blended surface), hair cards, lashes and teeth use the same PBR renderer. This is a real shader-graph integration but **not** diffusion-profile physically-correct SSS, ray-traced eyes or an offline hair scattering solution.
 
 `HumanGroomRuntime` creates deterministic hair/scalp guides, generates multi-LOD indexed PBR card meshes, simulates bounded Verlet secondary motion with simple scalp exclusion and populates a full `render::ModelVertex` stream. `generateHumanPreview` creates an asset-free procedural reference head with layered eyes, eyelids, brows, jaw, cheeks, mouth, teeth, groom and five named corrective morphs. All are ordinary `render::Model` assets, and the main model/morph path remains unchanged unless a caller opts in. An imported scanned glTF/FBX human may reuse the DNA and shader/rig APIs, but the procedural face does not reproduce MetaHuman scan quality.
 
@@ -714,9 +714,9 @@ New `HumanRig` binds the DNA-named root/head/jaw/eye joints to any existing `ren
 
 ## Stage 6C — standalone VIVID Creator UI (2026-11-19)
 
-The project now has a standalone, interactive C++20/ImGui **`aiverse_vivid_creator`** built against the existing AIVERSE `Renderer3D`, `gfx::Device`, `render::Model` and MotionWeave libraries, instead of introducing a parallel engine. Its DNA panels cover head/jaw/nose/cheek/eye/lip proportions, skin pigment and scattering, iris/limbus/cornea/tear film, hair colour/guide count/segments/length/curl/clumping/stiffness/damping/gravity/wind, facial controls (jaw/blink/smile), model/groom LOD, camera and animation. A `HumanCreatorSession` owns validated transactional changes with undo/redo and versioned recipe JSON save/load. GUI font uses the engine's native asset path. The program is not embedded as a tab in the main editor; it is a standalone character-creation tool with ordinary public native C++ APIs.
+The project now has a standalone, interactive C++20/ImGui **`nemi_vivid_creator`** built against the existing Nemi `Renderer3D`, `gfx::Device`, `render::Model` and MotionWeave libraries, instead of introducing a parallel engine. Its DNA panels cover head/jaw/nose/cheek/eye/lip proportions, skin pigment and scattering, iris/limbus/cornea/tear film, hair colour/guide count/segments/length/curl/clumping/stiffness/damping/gravity/wind, facial controls (jaw/blink/smile), model/groom LOD, camera and animation. A `HumanCreatorSession` owns validated transactional changes with undo/redo and versioned recipe JSON save/load. GUI font uses the engine's native asset path. The program is not embedded as a tab in the main editor; it is a standalone character-creation tool with ordinary public native C++ APIs.
 
-The Creator renders a real editable head via VIVID GPU compute streams with MotionWeave's skeletal/node pose, layer-separated cornea/iris/sclera/PBR skin and a deformable hair-card mesh. During preview, card vertices can be updated through `gfx::Usage::Dynamic`. `--smoke` creates a real GPU capture from a GUI Metal session and checks both shadow and colour submissions and nonempty PPM output. The script `tools/vivid-validate.sh` builds the creator and runs `aiverse_vivid_creator --smoke`, saving `vivid-creator.ppm` and diagnostics. It also keeps the previous single/12-actor facial preview tests.
+The Creator renders a real editable head via VIVID GPU compute streams with MotionWeave's skeletal/node pose, layer-separated cornea/iris/sclera/PBR skin and a deformable hair-card mesh. During preview, card vertices can be updated through `gfx::Usage::Dynamic`. `--smoke` creates a real GPU capture from a GUI Metal session and checks both shadow and colour submissions and nonempty PPM output. The script `tools/vivid-validate.sh` builds the creator and runs `nemi_vivid_creator --smoke`, saving `vivid-creator.ppm` and diagnostics. It also keeps the previous single/12-actor facial preview tests.
 
 **Stage 6C native tests/UI compile/GPU screenshot NOT RUN yet.** This tool is a functional source implementation, not yet a certified production character artist interface or MetaHuman-level renderer.
 
@@ -724,7 +724,7 @@ The Creator renders a real editable head via VIVID GPU compute streams with Moti
 
 The existing `render::Material::shading` enum now adds explicit `Skin`, `Eye` and `Hair` modes while leaving legacy `Pbr` and `Unlit` values intact. `humanProfile` provides two surface-specific float parameters; `GpuMaterialState.h` includes them in exact batching equivalence/hashes, so different skin/eye/hair shaders cannot be merged accidentally. `Renderer3DModels.cpp` passes the opt-in shading mode/profile through the existing U2 material layout without changing shader ABI size. Paired MSL and GLSL `ModelShaders.h` fragment branches add approximate skin wrapped/transmitted diffuse, tear-film/cornea highlights and tangent-directed hair glints. The shared `HumanMaterials` layer creates the matching graphs and maps DNA fields into these PBR profiles.
 
-This is an **efficient physically inspired approximation**, not measured multi-layer skin diffusion, a spectral eye refraction model or physically accurate Marschner strand scattering. It runs through ordinary AIVERSE colour/shadow/material pipelines and does not change legacy PBR unless `HumanSurface` opts in. The renderer, new BRDF shader permutations and eye/hair screenshots **are not yet compiled or GPU-tested** on Mac after these changes.
+This is an **efficient physically inspired approximation**, not measured multi-layer skin diffusion, a spectral eye refraction model or physically accurate Marschner strand scattering. It runs through ordinary Nemi colour/shadow/material pipelines and does not change legacy PBR unless `HumanSurface` opts in. The renderer, new BRDF shader permutations and eye/hair screenshots **are not yet compiled or GPU-tested** on Mac after these changes.
 
 ## Stage 6E — open glTF/FBX/OBJ human interchange (2026-11-19)
 
@@ -744,7 +744,7 @@ This stage closes several source-level correctness gaps in the new human authori
 - A small original manifest/OBJ/CSR package under `tests/vivid/assets` allows the Creator GUI to smoke-test actual **external asset import** without bundling proprietary scans.
 - The one-shot `tools/vivid-validate.sh` now builds and executes **16 VIVID/MotionWeave CTests**, then GUI-renders original 1-actor, 12-actor, procedural human Creator, warm-preset human Creator and imported external head Creator. It checks all required PPM captures and the screenshot test's render-pass results; `tools/vivid-creator/compare_ppm.py` compares neutral/warm materials **only outside the GUI inspector** to validate actual 3D viewport changes. All logs/screenshots remain under `build/vivid-onepass/vivid-validation`.
 
-**Important:** Stage 6A–6F have been implemented in GitHub but the new native C++ test targets, shader programs, real Creator GUI and imported-head captures have **NOT RUN on the user's Mac yet**. The previous Stage 5J 11/11 passes on SHA `fa5504a9f2e1f64087ef73139525e5bde31976b4` predate all of these changes. We do not claim physically measured MetaHuman skin/groom/eye parity or release readiness; real authored high-resolution human scans, proprietary asset licensing, complete body rig/groom/LOD streaming, GPU time measurements, Vulkan parity and full AIVERSE regression remain independent gates.
+**Important:** Stage 6A–6F have been implemented in GitHub but the new native C++ test targets, shader programs, real Creator GUI and imported-head captures have **NOT RUN on the user's Mac yet**. The previous Stage 5J 11/11 passes on SHA `fa5504a9f2e1f64087ef73139525e5bde31976b4` predate all of these changes. We do not claim physically measured MetaHuman skin/groom/eye parity or release readiness; real authored high-resolution human scans, proprietary asset licensing, complete body rig/groom/LOD streaming, GPU time measurements, Vulkan parity and full Nemi regression remain independent gates.
 
 
 ## Stage 6G — groom collision respects head DNA (2026-11-19)
@@ -995,7 +995,7 @@ This is **not** legacy morph-atlas or material/shadow batching rebake. Those pat
 
 The seam splitting authoring transaction now handles an additional previously rejected class of imported skinned assets: unuploaded legacy `Primitive::morphTargets/morphDeltas`. When a primitive is cloned, its legacy per-target position/normal delta array is validated against the original primitive's contiguous vertex interval and rebuilt in the new clone interval's local vertex order. Its `morphTexel` is reset; the **existing** `render::uploadModel` path constructs a fresh morph atlas after candidate publication. Independently, extended VIVID sparse morph CSR deltas are replicated to every cloned global vertex, as before.
 
-Any cached shadow/material batch descriptors belonging to a seam-affected mesh are invalidated, preventing a stale batch draw from referring to the old primitive layout. This is safe for skinned meshes, which normal AIVERSE batch preparation intentionally excludes; it is **not** a rebuild of optimized material/shadow batches. Resident morph textures, shared GPU geometry pages, index-range aliasing and multi-owner skinned meshes are still refused.
+Any cached shadow/material batch descriptors belonging to a seam-affected mesh are invalidated, preventing a stale batch draw from referring to the old primitive layout. This is safe for skinned meshes, which normal Nemi batch preparation intentionally excludes; it is **not** a rebuild of optimized material/shadow batches. Resident morph textures, shared GPU geometry pages, index-range aliasing and multi-owner skinned meshes are still refused.
 
 A regression source case checks legacy morph data, batch invalidation and rejection of malformed morph strides without input mutation. **Native compilation, CTest and actual GPU atlas/skinning parity were NOT RUN**. See `docs/agent-handoffs/vivid.md` Stage 7U for implementation SHAs, API contracts and next-agent instructions.
 
@@ -1119,7 +1119,7 @@ palettes or inverse bind matrices require an explicit workspace
 `reset()` by the owning editor.
 
 `tools/vivid-creator/sculpt_pick_bench.cpp` is an optional standalone
-CMake target (`AIVERSE_VIVID_SCULPT_BENCH=ON`), **not a CTest**, with
+CMake target (`NEMI_VIVID_SCULPT_BENCH=ON`), **not a CTest**, with
 three synthetic rigid-mesh sizes (10,000 / 100,489 / 1,000,000 model
 vertices). It captures cold + median warm click time, one legacy linear
 reference time, BVH node/triangle counts and true hit-source/ray-distance
@@ -1565,7 +1565,7 @@ and check its MSL shader contract. Metal GPU fixture sources add a
 two-joint position-shift / inverse world-shift pixel oracle and reject
 stale sampled-mask UVs before GPU submission. Static source review
 checks passed on the GitHub branch. **Native C++/ObjC++ compile,
-Metal shader generation, GPU pixel capture, CTest and full AIVERSE
+Metal shader generation, GPU pixel capture, CTest and full Nemi
 regression: NOT RUN.** These source checks cannot establish actual
 numerical/pixel parity until the hardware suite executes.
 
@@ -1640,7 +1640,7 @@ still disagree. See
 
 Stage 7AW proved only that the normal Renderer3D **encoded** an eligible
 colour draw. Stage 7AX adds a real Metal **GPU pixel test source** to the
-existing macOS `aiverse_vivid_renderer_preview` acceptance. Its
+existing macOS `nemi_vivid_renderer_preview` acceptance. Its
 one-actor normal renderer screenshot and the optional VIVID RGBA8
 triangle-ID target are now sampled at the **same projected head-centre
 pixel in the same render frame** for (1) GPU facial morph and
@@ -1726,7 +1726,7 @@ without breaking existing callers. `Completed` exposes
 RGBA8 and depth callbacks have arrived. GPU scratch buffers are
 retained until those callbacks or a verified GPU-idle barrier on
 failed submission/shutdown. The one-actor Metal
-`aiverse_vivid_renderer_preview` now gets **both** the native
+`nemi_vivid_renderer_preview` now gets **both** the native
 Renderer3D main-screen Depth32Float and the independent GPU ID
 depth for the same source frame and projected head-centre pixel.
 Normal colour is also copied **during the exact source frame**
@@ -1802,7 +1802,7 @@ The same GPU-written 60-byte `ModelVertex` source of the mask actor
 is passed into the existing 7AY GPU-ID zero-ID occluder compute
 path. The immutable CPU bind mesh is not rewritten with the
 per-frame delta. Only the test fixture enables this opt-in mode
-via `AIVERSE_VIVID_MASK_PARITY=1`; normal Creator and crowd
+via `NEMI_VIVID_MASK_PARITY=1`; normal Creator and crowd
 rendering remain unchanged.
 
 `Renderer3D::trackModelSubmissions(selected, occluder)` now accepts
@@ -1846,7 +1846,7 @@ texel, and measured same-depth comparison all validate.
 This does not make unrelated unknown occluders positive hits.
 
 `tools/vivid-validate.sh` adds a separate GUI process
-with `AIVERSE_VIVID_MASK_PARITY=1`, three actual
+with `NEMI_VIVID_MASK_PARITY=1`, three actual
 Renderer3D screenshots and required `stage=1
 mask=alpha-hole` / `stage=2 mask=solid-occlusion`
 GPU coverage/depth log entries. The original single-actor
@@ -1938,7 +1938,7 @@ included in this stage.
 
 The existing GUI preview now routes its real GPU Mask actor
 through the collector, not manually constructed source metadata.
-`AIVERSE_VIVID_MASK_PARITY=2` is a new opt-in native Metal
+`NEMI_VIVID_MASK_PARITY=2` is a new opt-in native Metal
 mode: one selected human and **two independently GPU-compute-written
 Mask Models** are all submitted to normal Renderer3D. Their
 individual original GPU buffers are collected and passed to the
@@ -1991,7 +1991,7 @@ VIVID Appearance → Студийное освещение provides eight origin
 neutral, portrait, warm, cool, dramatic, rim, gel and catalog. Each combines a
 shadowed directional key and three point lights, with hemisphere fill. Rotate
 the rig, adjust overall brightness, or toggle the smooth floor/wall cyclorama.
-These are AIVERSE rigs inspired by the environment-switching workflow, not copies
+These are Nemi rigs inspired by the environment-switching workflow, not copies
 of Epic assets, UE area lights, Lumen or ray tracing. Point sources use the existing
 High light tier and do not each cast independent shadows. The cyclorama is real
 smooth-normal geometry, scaled to the imported character's bind bounds.
@@ -2036,7 +2036,7 @@ highlights. Medium/high evaluate up to eight actual point/spot-light directions 
 low keeps directional/environment reflection and skips point glints/parallax. This is a bounded real-time approximation,
 not a ray-traced volumetric cornea or a claim of Unreal visual parity.
 
-Material glTF `extras.aiverseEye` v1 stores `optics:[u,v,radius,depth]`, `ior` and
+Material glTF `extras.nemiEye` v1 stores `optics:[u,v,radius,depth]`, `ior` and
 `tearFilm`; import bounds invalid values and falls back with a warning. Export
 and character assembly preserve these settings plus portable PBR colour textures.
 The appended GPU uniform participates in material equality/hash and merge checks.
@@ -2076,21 +2076,21 @@ The existing standalone VIVID Creator now stages a full replacement human before
 
 Versioned DNA JSON saving on the VIVID base already uses failure-safe atomic rename without deleting the previous file. The `vivid_human_creator` regression now exercises a deliberately nonreplaceable target with a sentinel to ensure an unsuccessful save cannot erase existing user content. An isolated branch, `feature/vivid-human-safe-publication`, keeps these integration hardening changes separate from parallel new appearance and human importer commits.
 
-**Native tests and GUI screenshots on this branch are still NOT RUN.** Current procedural skin/eye/groom is a preview reference, not photorealistic MetaHuman scan quality. HumanCreator and MotionWeave share established runtime modules; no proprietary DNA parser was introduced. Validate the existing 16-test VIVID suite and four real GUI capture modes on the Mac before promoting this branch, and run full AIVERSE regression before merging into main.
+**Native tests and GUI screenshots on this branch are still NOT RUN.** Current procedural skin/eye/groom is a preview reference, not photorealistic MetaHuman scan quality. HumanCreator and MotionWeave share established runtime modules; no proprietary DNA parser was introduced. Validate the existing 16-test VIVID suite and four real GUI capture modes on the Mac before promoting this branch, and run full Nemi regression before merging into main.
 ## Stage 6F — Creator transaction and last-good save protection (2026-11-19)
 
 The existing full VIVID Creator (`tools/vivid-creator/main.cpp`, not a second editor) now uses a two-phase publication transaction. DNA edits, imported glTF/FBX material changes and groom-LOD adjustments first generate a complete CPU model, bind its MotionWeave graph, allocate/upload new head and hair GPU geometry and initialize the GPU morph actor. Only after the whole candidate is valid and the GPU has confirmed prior work idle does the Creator release and replace the previous visible character. A failed candidate upload/rig/ShaderGraph initialization leaves the last-good character rendered. Staged GPU resources are cleaned up behind an explicit idle barrier. This is an edit-time barrier only; the normal frame loop remains nonblocking.
 
 The versioned `HumanCreatorSession::saveFile` no longer removes the target DNA recipe when atomic `rename` fails. If a platform cannot replace an existing destination atomically, it reports an error and leaves the previous destination intact; the `.vivid.tmp` staging file remains recoverable. The `vivid_human_creator` regression now verifies that a directory/sentinel destination survives a failed save.
 
-Work is isolated on `feature/vivid-human-creator-ui`, because `feature/vivid-digital-humans` has progressed through other agents' Stage 6A–6E edits. This branch intentionally uses their existing full Creator, HumanDNA/Rig/Materials/Groom/Import, not a duplicate implementation. The macOS native CI workflow `.github/workflows/vivid-human-creator-validation.yml` builds the existing Creator and all 16 VIVID/MotionWeave focused test binaries and runs CTest. `AIVERSE_VIVID_REF=feature/vivid-human-creator-ui` selects this branch in `tools/vivid-validate.sh` (the branch default is changed within this branch only). That script also runs real Renderer3D one/12 actor and procedural/imported human Creator GPU GUI previews on a graphical Mac.
+Work is isolated on `feature/vivid-human-creator-ui`, because `feature/vivid-digital-humans` has progressed through other agents' Stage 6A–6E edits. This branch intentionally uses their existing full Creator, HumanDNA/Rig/Materials/Groom/Import, not a duplicate implementation. The macOS native CI workflow `.github/workflows/vivid-human-creator-validation.yml` builds the existing Creator and all 16 VIVID/MotionWeave focused test binaries and runs CTest. `NEMI_VIVID_REF=feature/vivid-human-creator-ui` selects this branch in `tools/vivid-validate.sh` (the branch default is changed within this branch only). That script also runs real Renderer3D one/12 actor and procedural/imported human Creator GPU GUI previews on a graphical Mac.
 
 **Status:** changes are committed, but the CI job was pending at last inspection and no user Mac test for this isolated branch has been reported. The earlier 11/11 CTest and one/12 actor GUI passes apply to older Stage 5J source only. Production-grade photorealism still requires authored licensed/scanned geometry, high-quality skin/eye/hair maps, rig corrective authoring, physically evaluated performance/lighting and actual end-to-end visual asset QA. Do not claim MetaHuman parity from the procedural reference.
 
 ## Studio Human Creator — Studio window, MCP tools (2026-11-21)
 
 The `tools/vivid-creator` authoring sections are available in the HTML5 Studio as the **Human Creator** window
-(centre dock, panel `human_creator`) and to agents as `aiversemcp` tools. One shared core:
+(centre dock, panel `human_creator`) and to agents as `nemimcp` tools. One shared core:
 
 - `engine/character/vivid/HumanCreatorWorkbench.h` — `vivid::HumanCreatorWorkbench`: `HumanCreatorSession` (DNA, undo/redo),
   `RigAuthoring`, `SkinWeightAuthoring` and facial `ShapeRoute`s as one validated document. `schema()` lists 10 sections
@@ -2107,11 +2107,11 @@ The `tools/vivid-creator` authoring sections are available in the HTML5 Studio a
   corrections to node world matrices at submit and draws the hair cards with the head framing.
 - Studio web: Human Creator plugin (AIVERSE-SDK-HumanCreator) `src/web/panels/generated/HumanCreatorPanel.tsx`, helpers `src/web/panels/humanCreatorSchema.ts`.
 - MCP: `human_schema`, `human_list`, `human_get`, `human_create`, `human_edit`, `human_validate`
-  (`apps/editor/core/HumanCreatorOps.cpp`, GPU-free). Recipe: `skills/editor/aiverse-human-creator`.
+  (`apps/editor/core/HumanCreatorOps.cpp`, GPU-free). Recipe: `skills/editor/nemi-human-creator`.
 
 Limits of this stage: the Studio preview is static (no groom simulation; hair follows the head framing, not the
 animated scalp); viewport brush painting, scalp collision meshes and imported glTF/FBX/OBJ packages remain in
-`tools/vivid-creator`; `aiversemcp` cannot capture the Studio viewport.
+`tools/vivid-creator`; `nemimcp` cannot capture the Studio viewport.
 
 Tests: `studio_human_creator` (workbench: schema, validated edits, routes, rig/skin, rest bake moves vertices,
 document round trip, atomic storage, traversal rejection) and new `studio.humanCreator*` checks in
@@ -2153,8 +2153,8 @@ baked with the character build. Each stroke re-imports the preview model (second
   `textureSize`; "В игру" = `studio.humanPlaceInGame {type, path}` merges an RTS type with `view.model` and places one unit.
 - Pose & light tab: expression chips, pose segments, light preset cards (8 rigs) applied on click.
 - MCP: `human_look_schema`, `human_look_list`, `human_look_get`, `human_look_save` (`HumanCreatorOps.cpp`).
-- Second pass: agent snapshot handshake (`studio_character_snapshot` writes `.aiverse/agent-requests/character-snapshot.json`,
-  Studio's tick answers with `.aiverse/agent-snapshots/<id>.png`); makeup layers `makeup.*` (UV ellipses in the skin
+- Second pass: agent snapshot handshake (`studio_character_snapshot` writes `.nemi/agent-requests/character-snapshot.json`,
+  Studio's tick answers with `.nemi/agent-snapshots/<id>.png`); makeup layers `makeup.*` (UV ellipses in the skin
   graph, only compiled when used); hairstyle library (models with hair/hairstyle in the path go into the outfit's
   `hair` slot and hide the model's own hair meshes, shared try-on via `useOutfit`); age control (`ageLook`); crowd
   variants (N looks, optionally built + placed as unit types); model clips in "Поза и свет" (`HumanPreviewAnimation.clip`,
@@ -2184,7 +2184,7 @@ Surfaces: Studio Character Creator > Пресеты > "MetaHuman" (`studio.human
 meshes to the look); MCP `human_metahuman_check {path, save_look?}`.
 
 Verification (Mac build, ctest `vivid_metahuman_adapter` PASS): synthetic fixture plus two real local
-MetaHuman exports (not vendored) via `AIVERSE_METAHUMAN_SAMPLES`: Ada (`VIVID-Look-Lab/content/Ada/model.gltf`):
+MetaHuman exports (not vendored) via `NEMI_METAHUMAN_SAMPLES`: Ada (`VIVID-Look-Lab/content/Ada/model.gltf`):
 detected, score 5, head bone `head`, 2 face meshes, 10 material roles, 4 hidden, ARKit 51/52 (missing `tongueOut`),
 843 FACIAL joints, 271 corrective joints, 5 skins; Bruce (`Characters/Bruce-Full/model.gltf`): detected with >=40
 ARKit channels (assertion). The original `bruce.glb` is Draco-compressed and is rejected by the importer.

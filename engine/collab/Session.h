@@ -21,7 +21,7 @@
 #include <vector>
 #include "engine/collab/Document.h"
 
-namespace aiverse::collab {
+namespace nemi::collab {
 
 constexpr int kProtocol = 1;
 using ActorId = uint32_t;
@@ -174,4 +174,4 @@ private:
     static constexpr size_t kMaxRecent = 64;
 };
 
-} // namespace aiverse::collab
+} // namespace nemi::collab

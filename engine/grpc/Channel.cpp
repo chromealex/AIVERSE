@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <chrono>
 
-namespace aiverse::grpc {
+namespace nemi::grpc {
 namespace detail {
 
 struct CallCore : StreamSink {
@@ -388,4 +388,4 @@ void Channel::poll() {
     polling_ = false;
 }
 
-} // namespace aiverse::grpc
+} // namespace nemi::grpc

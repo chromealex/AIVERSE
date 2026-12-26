@@ -13,7 +13,7 @@
     "tools/studio-plugins/manager.py",
     "tests/studio_plugin_manager.py",
     "tests/studio_plugins/loader_test.cpp",
-    "skills/workflow/aiverse-editor-extension/SKILL.md",
+    "skills/workflow/nemi-editor-extension/SKILL.md",
     "docs/api-versioning.md",
     "docs/handoff/studio-html5/plugin-extensions.md",
     "docs/devlog/systems.json",
@@ -90,11 +90,11 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-editor-extension documents manifest opt-in, runtime output, legacy behavior and validation.",
+      "note": "nemi-editor-extension documents manifest opt-in, runtime output, legacy behavior and validation.",
       "evidence": [
         "docs/agent-handoffs/api-version-policy-plugins.md",
         "docs/evidence/api-version-policy-plugins.json",
-        "skills/workflow/aiverse-editor-extension/SKILL.md"
+        "skills/workflow/nemi-editor-extension/SKILL.md"
       ]
     },
     "mcp": {
@@ -249,7 +249,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-editor-extension"
+      "nemi-editor-extension"
     ],
     "mcp_tools": [
       "studio_plugin_runtime"

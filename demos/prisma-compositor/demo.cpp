@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <memory>
 
-using namespace aiverse;
+using namespace nemi;
 namespace {
 constexpr int width = 640, height = 320;
 std::unique_ptr<gfx::Device> device;

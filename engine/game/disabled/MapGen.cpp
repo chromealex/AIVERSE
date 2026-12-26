@@ -1,10 +1,10 @@
 // Map generator adapter for packaged clients built without the "mapgen" engine module
-// (packaging.engineModules, CMake AIVERSE_GAME_WITH_MAPGEN=OFF). Maps without a "generate" block (top
+// (packaging.engineModules, CMake NEMI_GAME_WITH_MAPGEN=OFF). Maps without a "generate" block (top
 // level or on a world body) load unchanged, as with the full module; generated maps fail with a
 // readable error before the match starts.
 #include "../gen/MapGen.h"
 
-namespace aiverse::gen {
+namespace nemi::gen {
 namespace {
 bool wantsGenerator(const Json& map) {
     if (map["generate"].isObject()) return true;
@@ -26,4 +26,4 @@ bool applyGenerate(Json& map, const game::Rules&, const Json&, uint64_t, int, st
     return wantsGenerator(map) ? missingModule(err) : true;
 }
 
-} // namespace aiverse::gen
+} // namespace nemi::gen

@@ -3,7 +3,7 @@
 // Persisted runtime identity remains FieldRuntimeState or RuntimeFieldRegistry.
 #pragma once
 #include <cstdint>
-namespace aiverse::physis {
+namespace nemi::physis {
 enum class AuthoredFieldMode : std::uint8_t {
     Static = 1,
     Tracked = 2,
@@ -12,4 +12,4 @@ enum class AuthoredFieldMode : std::uint8_t {
 struct AuthoredFieldInstallMode {
     AuthoredFieldMode mode = AuthoredFieldMode::Static;
 };
-} // namespace aiverse::physis
+} // namespace nemi::physis

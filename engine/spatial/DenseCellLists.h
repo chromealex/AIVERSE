@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Dense bounded-map cell lists: every item sits in exactly one cell of a
 // w x h grid (the owner clamps its coordinates). Members of a cell are
@@ -64,4 +64,4 @@ private:
     std::vector<std::size_t> used_;
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -5,9 +5,9 @@
 // Vulkan uses the same body with an explicit push-constant specialization.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
-inline constexpr const char* kVividMorphMSL = AIVERSE_MSL_SOURCE(R"MSL(
+inline constexpr const char* kVividMorphMSL = NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Vertex {float4 position; float4 normal; float4 tangent;};
@@ -103,4 +103,4 @@ void main() {
 }
 )GLSL";
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

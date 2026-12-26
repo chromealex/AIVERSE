@@ -5,7 +5,7 @@
 #include <array>
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr int kLocalShadowResolution=kLocalShadowTiles*kVirtualShadowPageTexels;
 struct alignas(16) LocalShadowSampleFace {
     float4 right{},up{},forward{},params{}; // near,far,halfTangent,layer (-1 absent)
@@ -133,4 +133,4 @@ float localShadowVisibility(const LocalShadowSampleUniforms& u,float3 world,floa
     }
     return weight>0?result/weight:-1;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

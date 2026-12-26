@@ -9,7 +9,7 @@
 
 #include "engine/atlas/AtlasFormat.h"
 
-namespace aiverse::atlas {
+namespace nemi::atlas {
 
 // ------------------------------------------------------------------ MaxRects (BSSF)
 MaxRects::MaxRects(int width, int height) : w_(width), h_(height) { free_.push_back({0, 0, width, height}); }
@@ -560,4 +560,4 @@ PackedPages packRects(const std::vector<PackItem>& items, const PackSettings& s)
     return area(tight) < area(rects) || (area(tight) == area(rects) && tight.pages.size() < rects.pages.size()) ? tight : rects;
 }
 
-} // namespace aiverse::atlas
+} // namespace nemi::atlas

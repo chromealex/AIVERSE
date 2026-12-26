@@ -3,7 +3,7 @@
 #include "LumaWeaveHybridAoGpuBuild.h"
 #include "../spatial/MortonKeyMergeShader.h"
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Spatially ordered balanced BVH, using 10 Morton bits per axis. This is
 // not a radix-tree/Karras LBVH: preserve the existing 48-byte node ABI and
 // complete heap, but group nearby triangle centroids into adjacent leaves.
@@ -36,7 +36,7 @@ struct alignas(16) HybridAoGpuMortonParams {
 };
 static_assert(sizeof(HybridAoGpuMortonParams)==32);
 
-inline constexpr auto& hybridAoGpuMortonMath=aiverse::spatial::kMortonKeyMergeShader;
+inline constexpr auto& hybridAoGpuMortonMath=nemi::spatial::kMortonKeyMergeShader;
 inline constexpr char hybridAoGpuMortonKeyBody[]=R"S(
  if(i>=counts.x)return;
  Triangle t=rawTriangles[offsets.x+i];Node root=nodes[offsets.y];
@@ -124,7 +124,7 @@ layout(std430,binding=2) writeonly buffer Output{Triangle triangles[];};
  return s+"}";
 }
 inline std::string hybridAoGpuMortonMsl(HybridAoGpuMortonPass pass){
- std::string s=AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ std::string s=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4
@@ -135,29 +135,29 @@ struct Triangle{float4 a,b,c;};struct Node{float4 lo,hi;uint4 links;};
 struct Params{uint4 counts,offsets;};
 )S");
  s+=hybridAoGpuMortonMath;
- if(pass==HybridAoGpuMortonPass::Keys)s+=AIVERSE_MSL_SOURCE(R"S(
+ if(pass==HybridAoGpuMortonPass::Keys)s+=NEMI_MSL_SOURCE(R"S(
 kernel void cs_main(const device Triangle* rawTriangles [[buffer(0)]],
  const device Node* nodes [[buffer(1)]],device uint2* outputKeys [[buffer(2)]],
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts,offsets=p.offsets;
 )S");
- else if(pass==HybridAoGpuMortonPass::Merge)s+=AIVERSE_MSL_SOURCE(R"S(
+ else if(pass==HybridAoGpuMortonPass::Merge)s+=NEMI_MSL_SOURCE(R"S(
 kernel void cs_main(const device uint2* inputKeys [[buffer(0)]],
  device uint2* outputKeys [[buffer(1)]],constant Params& p [[buffer(8)]],
  uint i [[thread_position_in_grid]]){uint4 counts=p.counts,offsets=p.offsets;
 )S");
- else if(pass==HybridAoGpuMortonPass::Compact)s+=AIVERSE_MSL_SOURCE(R"S(
+ else if(pass==HybridAoGpuMortonPass::Compact)s+=NEMI_MSL_SOURCE(R"S(
 kernel void cs_main(const device uint2* inputKeys [[buffer(0)]],
  device uint* permutation [[buffer(1)]],constant Params& p [[buffer(8)]],
  uint i [[thread_position_in_grid]]){uint4 counts=p.counts,offsets=p.offsets;
 )S");
- else if(pass==HybridAoGpuMortonPass::OrdinalScatter)s+=AIVERSE_MSL_SOURCE(R"S(
+ else if(pass==HybridAoGpuMortonPass::OrdinalScatter)s+=NEMI_MSL_SOURCE(R"S(
 kernel void cs_main(const device Triangle* rawTriangles [[buffer(0)]],
  const device uint* permutation [[buffer(1)]],device Triangle* triangles [[buffer(2)]],
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts,offsets=p.offsets;
 )S");
- else s+=AIVERSE_MSL_SOURCE(R"S(
+ else s+=NEMI_MSL_SOURCE(R"S(
 kernel void cs_main(const device Triangle* rawTriangles [[buffer(0)]],
  const device uint2* inputKeys [[buffer(1)]],device Triangle* triangles [[buffer(2)]],
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){

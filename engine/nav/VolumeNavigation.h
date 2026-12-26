@@ -19,7 +19,7 @@
 #include "BestFirstSearch.h"
 #include "GridLinks.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 struct VolumeGrid {
     Vec3 origin{};
@@ -188,4 +188,4 @@ inline std::optional<VolumePath> findVolumePath(const VolumeGrid& g, Vec3 start,
     return out;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

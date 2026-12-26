@@ -18,7 +18,7 @@
   "links": [
     {
       "title": "Release build",
-      "href": "skills/workflow/aiverse-release-build/SKILL.md"
+      "href": "skills/workflow/nemi-release-build/SKILL.md"
     }
   ],
   "author": "build",

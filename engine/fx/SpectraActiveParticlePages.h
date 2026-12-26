@@ -8,7 +8,7 @@
 #include <set>
 #include <vector>
 #include <cassert>
-namespace aiverse::spectra {
+namespace nemi::spectra {
 class ActiveParticlePages {
 public:
     void reset(uint32_t capacity){

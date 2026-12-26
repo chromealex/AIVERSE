@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::fx::vfx2 {
+namespace nemi::fx::vfx2 {
 
 inline bool valueNodeType(std::string_view type) {
     for (const char* n : {
@@ -498,4 +498,4 @@ private:
     std::size_t* steps_=&ownedSteps_;
 };
 
-} // namespace aiverse::fx::vfx2
+} // namespace nemi::fx::vfx2

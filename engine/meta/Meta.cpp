@@ -4,7 +4,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace aiverse::meta {
+namespace nemi::meta {
 bool Condition::matches(const Context &c) const {
     for (auto &[k, v] : minimum) {
         auto i = c.values.find(k);
@@ -289,4 +289,4 @@ Json resolveSettings(Json base, const Context &c, std::vector<Variant> variants)
             merge(base, v.patch);
     return base;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

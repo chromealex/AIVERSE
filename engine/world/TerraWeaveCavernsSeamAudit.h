@@ -10,7 +10,7 @@
 #include <map>
 #include <stdexcept>
 #include <utility>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct SeamPoint {
     int64_t x=0,y=0,z=0;
     constexpr bool operator==(const SeamPoint&)const=default;
@@ -92,4 +92,4 @@ inline CaveSeamAudit auditCaveSameLodSeam(
     }
     return result;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

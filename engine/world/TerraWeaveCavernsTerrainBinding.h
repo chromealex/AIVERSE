@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveTerrainSurfaceBinding {
 public:
     // Native cave volume must already be staged/committed at the matching
@@ -122,4 +122,4 @@ private:
     const TerrainMutationCoordinator* owner_=nullptr;
     uint64_t authorRevision_=0,surfaceEpoch_=0;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

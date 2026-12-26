@@ -2,7 +2,7 @@
 #include "GpuComputeKernel.h"
 #include "SdfPrimitiveBvh.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of SdfPrimitiveBvh (SPATIUM stage 45): one thread per query point
 // (distance + closest primitive) or per ray (sphere trace), same traversal,
@@ -104,4 +104,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

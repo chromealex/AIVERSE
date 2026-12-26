@@ -9,7 +9,7 @@
 #include <limits>
 #include <utility>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 namespace {
 
 #if !defined(__EMSCRIPTEN__)
@@ -544,4 +544,4 @@ bool GpuScreenEvaluator::shutdown(gfx::Device& dev){
     if(featherPipeline_.valid())dev.destroyCompute(featherPipeline_);
     pipeline_={};resolvePipeline_={};capturePipeline_={};compositePipeline_={};featherPipeline_={};lease_={};return true;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -24,7 +24,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::branding {
+namespace nemi::branding {
 
 namespace {
 
@@ -421,4 +421,4 @@ std::string encodeIcns(const std::vector<std::pair<std::string, Image>>& entries
     return out + body;
 }
 
-} // namespace aiverse::branding
+} // namespace nemi::branding

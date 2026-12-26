@@ -15,7 +15,7 @@
 #include <optional>
 #include <string>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 inline constexpr std::size_t kLookPatchMaxBytes = 64u * 1024u;
 
 inline std::optional<std::string> parseLookAddress(std::string_view s) {
@@ -125,14 +125,14 @@ private:
     };
     LookPatchHost host_;
 };
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch
 
 // ---------------------------------------------------------------- one object's look (presentation only)
 // Target entity-look:INDEX:GENERATION. Payload {"type": TYPE_ID|null, "variant": N|null, "scale": [x,y,z]|null}:
 // show the object with another rules type's model, pick one of the shown type's model choices, scale it. A key that
 // is absent keeps its value, null clears it. The owner is the view's per-entity look table: the simulation (stats,
 // footprint, collision) is untouched, so this is the object's appearance only. Rollback restores the previous entry.
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 struct EntityLookValue {
     int type = -1, variant = -1;
     float scale[3] = {1, 1, 1};
@@ -257,4 +257,4 @@ private:
     };
     EntityLookHost host_;
 };
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

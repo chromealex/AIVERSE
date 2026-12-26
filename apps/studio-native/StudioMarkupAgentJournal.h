@@ -12,7 +12,7 @@
 #include <random>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioMarkupAgentJournal {
 public:
     enum class State { Prepared, Submitted, Refused, Exited };
@@ -394,4 +394,4 @@ private:
         return out;
     }
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

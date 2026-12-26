@@ -5,18 +5,18 @@
 #include "apps/server/GameData.h"
 #include "engine/net/server/ServerExtension.h"
 #include "engine/sim/Replay.h"
-#include <aiverselib/BehaviorLlmHostPump.h>
-#include <aiverselib/BehaviorLlmSpoolTransport.h>
+#include <nemilib/BehaviorLlmHostPump.h>
+#include <nemilib/BehaviorLlmSpoolTransport.h>
 #include <array>
 #include <filesystem>
 #include <iostream>
 #include <map>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::lib;
+using namespace nemi;
+using namespace nemi::lib;
 using namespace ai_gather_demo;
-namespace net=aiverse::net;
+namespace net=nemi::net;
 namespace fs=std::filesystem;
 constexpr const char* gameId="org.aiverse.universal_ai.gather";
 constexpr const char* mapFile="maps/gather.json";
@@ -163,5 +163,5 @@ public:
         };
     }
 };
-AIVERSE_SERVER_EXTENSION("community-llm",CommunityLlmServer);
+NEMI_SERVER_EXTENSION("community-llm",CommunityLlmServer);
 }

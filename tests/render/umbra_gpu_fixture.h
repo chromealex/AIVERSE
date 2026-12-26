@@ -2,7 +2,7 @@
 #include "engine/mechanics/GpuUmbra.h"
 #include "spatium_gpu45_common.h"
 
-namespace aiverse::lib::mechanics::umbra::test {
+namespace nemi::lib::mechanics::umbra::test {
 
 template<class S> void run(gfx::Device& d) {
     using namespace spatial::test45;
@@ -92,4 +92,4 @@ template<class S> void run(gfx::Device& d) {
     std::cout << "UMBRA " << (exact ? "fixed" : "float") << " triangles " << count
               << " max error in metres " << maxError << '\n';
 }
-} // namespace aiverse::lib::mechanics::umbra::test
+} // namespace nemi::lib::mechanics::umbra::test

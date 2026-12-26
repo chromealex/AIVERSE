@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <map>
 
-namespace aiverse::client {
+namespace nemi::client {
 class ProjectCursors {
     struct State {
         std::vector<std::string> frames;
@@ -70,4 +70,4 @@ public:
         installed_ = path; installedX_ = x; installedY_ = y;
     }
 };
-} // namespace aiverse::client
+} // namespace nemi::client

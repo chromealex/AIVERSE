@@ -1,10 +1,10 @@
 #pragma once
 #include "compute_gpu_common.h"
-#include "libraries/include/aiverselib/algorithms/GpuNoise.h"
+#include "libraries/include/nemilib/algorithms/GpuNoise.h"
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace noise {
-using namespace aiverse::lib::algorithms;
+using namespace nemi::lib::algorithms;
 template<std::size_t N> std::vector<std::array<int64_t,N>> points(uint64_t seed,size_t count){
     Rng r(seed);
     std::vector<std::array<int64_t,N>> out(count);
@@ -48,7 +48,7 @@ template<std::size_t N> void runCase(gfx::Device& d,GpuNoise& gpu,const GpuNoise
 } // namespace noise
 
 inline void runNoise(gfx::Device& d){
-    using namespace aiverse::lib::algorithms;
+    using namespace nemi::lib::algorithms;
     if(!GpuNoise::supported(d)){std::cout<<"COMPUTE GPU noise SKIP\n";return;}
     GpuNoise gpu;require(gpu.initialize(d),"compile noise kernels",d);
     size_t total=0,valid=0;
@@ -90,4 +90,4 @@ inline void runNoise(gfx::Device& d){
     gpu.shutdown(d);
     std::cout<<"COMPUTE GPU integer noise parity PASS ("<<total<<" points, "<<valid<<" valid, all bit-identical)\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

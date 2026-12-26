@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 // One directory of names only. The asset catalog owns imports and content metadata.
 inline Json studioProjectDirectory(const std::string& project,const std::string& folder){
@@ -37,4 +37,4 @@ inline Json studioProjectDirectory(const std::string& project,const std::string&
     result.set("entries",std::move(entries));
     return result;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

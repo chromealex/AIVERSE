@@ -5,7 +5,7 @@
 // minPlayers during the countdown it is cancelled. The owner adds bots to fill empty seats on Start when
 // it wants full matches (botFill tells how many). Join / leave validation stays with the session owner.
 #include "engine/mechanics/laststanding/Common.h"
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct LastStandingLobbyDef{uint32_t minPlayers=2,fillPlayers=100,maxPlayers=100,maxWaitTicks=1800,countdownTicks=300;bool fillWithBots=true;};
 enum class LastStandingLobbyStage:uint8_t{Gathering,Countdown,Started};
 struct LastStandingLobbyState{LastStandingLobbyStage stage=LastStandingLobbyStage::Gathering;uint32_t opened=0,countdownFrom=0,lastTick=0;bool initialized=false;bool operator==(const LastStandingLobbyState&)const=default;};

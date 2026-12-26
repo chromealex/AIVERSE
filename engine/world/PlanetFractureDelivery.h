@@ -5,7 +5,7 @@
 #include "engine/world/MorphPhysisGravity.h"
 #include "engine/physis/PhysisFractureOutbox.h"
 
-namespace aiverse::fracture {
+namespace nemi::fracture {
 struct PlanetCollapseDelivery {
     Event event{};
     lib::worldprocess::SurfaceFrame frame{};
@@ -55,4 +55,4 @@ inline bool planetCollapseReceipt(const World& world,const Event& event){
         box->eventKey==event.key&&box->detachedTick==event.tick&&
         (!nature||nature->delivery==physis::NatureFractureDelivery::Empty);
 }
-} // namespace aiverse::fracture
+} // namespace nemi::fracture

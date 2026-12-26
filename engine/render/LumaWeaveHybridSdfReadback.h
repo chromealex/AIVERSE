@@ -3,7 +3,7 @@
 #include "LumaWeaveHybridSdfPublicationQueue.h"
 #include <memory>
 #include <cstring>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfPageReadback {
  struct State {uint64_t snapshot{};uint32_t count{};bool done{},failed{};std::vector<SdfGpuPage> pages;};
  std::shared_ptr<State> state_;

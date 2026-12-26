@@ -8,7 +8,7 @@
 #include <set>
 #include <tuple>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 struct PlanetMorphNodeProxyRequest {
     uint64_t instance=0;
     Entity owner=kNullEntity,node=kNullEntity;
@@ -116,4 +116,4 @@ private:
     std::map<Key,Entry> entries_;
     physics::Scene* scene_=nullptr;
 };
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

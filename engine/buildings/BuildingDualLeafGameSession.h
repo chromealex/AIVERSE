@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 struct BuildingDualLeafSessionCheckpoint {
     uint64_t lastTick=0;
@@ -324,4 +324,4 @@ private:
     std::vector<BuildingApertureCommand> queue_;
 };
 
-} // namespace aiverse::building
+} // namespace nemi::building

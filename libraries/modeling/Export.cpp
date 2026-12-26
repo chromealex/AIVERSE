@@ -1,4 +1,4 @@
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include "engine/render/Subsurface.h"
 // PNG for embedded GLB textures: same stb_image_write encoder as tools/branding (default level), static copy.
 // The static copy leaves the unused writers (BMP, TGA, HDR, JPG) unreferenced: keep -Werror builds quiet.
@@ -14,7 +14,7 @@
 #endif
 #include <bit>
 #include <cstring>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 Json num(int64_t n) {
     return Json::number(n);
@@ -34,7 +34,7 @@ void f32(std::string &s, float v) {
 }
 struct Writer {
     Json root = Json::parse(
-        R"({"asset":{"version":"2.0","generator":"AIVERSE modeling"},"scene":0,"scenes":[],"nodes":[],"meshes":[],"materials":[],"skins":[],"animations":[],"bufferViews":[],"accessors":[],"buffers":[]})");
+        R"({"asset":{"version":"2.0","generator":"Nemi modeling"},"scene":0,"scenes":[],"nodes":[],"meshes":[],"materials":[],"skins":[],"animations":[],"bufferViews":[],"accessors":[],"buffers":[]})");
     std::string bin;
     int accessor(const std::vector<float> &v, int comps, const char *type, bool bounds = false) {
         std::string data;
@@ -163,20 +163,20 @@ std::string exportGlb(const Model &m, const Json& assetExtras) {
             eye.set("optics",floats({mt.eyeOptics.x,mt.eyeOptics.y,mt.eyeOptics.z,mt.eyeOptics.w}));
             eye.set("ior",Json::number(double(mt.humanProfile.x),8));
             eye.set("tearFilm",Json::number(double(mt.humanProfile.y),8));
-            extras.set("aiverseEye",eye);j.set("extras",extras);
+            extras.set("nemiEye",eye);j.set("extras",extras);
         }
         j.set("pbrMetallicRoughness", pbr);
         j.set("emissiveFactor", floats({mt.emissive.x, mt.emissive.y, mt.emissive.z}));
         j.set("doubleSided", Json::fromBool(mt.doubleSided));
-        if(mt.thinTransmission>0){auto extras=Json::object();extras.set("aiverseThinTransmission",Json::number(double(mt.thinTransmission),8));j.set("extras",extras);}
+        if(mt.thinTransmission>0){auto extras=Json::object();extras.set("nemiThinTransmission",Json::number(double(mt.thinTransmission),8));j.set("extras",extras);}
         if (mt.shadowDiffusion > 0)
-            j.member("extras").set("aiverseShadowDiffusion",Json::number(double(mt.shadowDiffusion),8));
+            j.member("extras").set("nemiShadowDiffusion",Json::number(double(mt.shadowDiffusion),8));
         // Universal subsurface block (thickness textures are not exported; the factor is).
         if(mt.subsurface.mode!=render::SubsurfaceMode::None)j.member("extras").set("aiverseSubsurface",render::subsurfaceToJson(mt.subsurface));
         if (alphaBlended(mt.alpha))
             j.set("alphaMode", Json::string("BLEND"));
         if(mt.alpha==AlphaMode::Additive || mt.alpha==AlphaMode::AdditiveUnweighted)
-            j.member("extras").set("aiverseBlend",Json::string(mt.alpha==AlphaMode::Additive ? "additive" : "additive-unweighted"));
+            j.member("extras").set("nemiBlend",Json::string(mt.alpha==AlphaMode::Additive ? "additive" : "additive-unweighted"));
         w.root.member("materials").push(j);
     }
     for (auto &mesh : m.meshes) {
@@ -308,4 +308,4 @@ std::string exportGlb(const Model &m, const Json& assetExtras) {
     out += w.bin;
     return out;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

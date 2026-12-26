@@ -37,7 +37,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-namespace aiverse::video {
+namespace nemi::video {
 
 bool VideoFrame::makeRgba() {
     if (layout == PixelLayout::Rgba8) return rgba.size() >= size_t(width) * size_t(height);
@@ -186,16 +186,16 @@ std::unique_ptr<AudioEncoder> builtinAudioEncoder(Codec c) {
 
 // Platform backends first (one #if block per platform file, VideoCodecPlatform.h), the built-in one last.
 constexpr CodecBackend kBackends[] = {
-#if defined(__APPLE__) && defined(AIVERSE_VIDEO_APPLE)
+#if defined(__APPLE__) && defined(NEMI_VIDEO_APPLE)
     {"videotoolbox", &appleVideoDecoder, &appleAudioDecoder, &appleVideoEncoder, &appleAudioEncoder},
 #endif
-#if defined(__ANDROID__) && defined(AIVERSE_VIDEO_ANDROID)
+#if defined(__ANDROID__) && defined(NEMI_VIDEO_ANDROID)
     {"mediacodec", &androidVideoDecoder, &androidAudioDecoder, &androidVideoEncoder, &androidAudioEncoder},
 #endif
-#if defined(__EMSCRIPTEN__) && defined(AIVERSE_VIDEO_WEB)
+#if defined(__EMSCRIPTEN__) && defined(NEMI_VIDEO_WEB)
     {"webcodecs", &webVideoDecoder, nullptr, &webVideoEncoder, &webAudioEncoder},
 #endif
-#if defined(_WIN32) && defined(AIVERSE_VIDEO_WINDOWS)
+#if defined(_WIN32) && defined(NEMI_VIDEO_WINDOWS)
     {"mediafoundation", &windowsVideoDecoder, &windowsAudioDecoder, &windowsVideoEncoder, &windowsAudioEncoder},
 #endif
     {"builtin", &builtinVideoDecoder, &builtinAudioDecoder, &builtinVideoEncoder, &builtinAudioEncoder},
@@ -230,4 +230,4 @@ std::unique_ptr<AudioEncoder> createAudioEncoder(Codec preferred, std::string* e
     return nullptr;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

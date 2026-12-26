@@ -3,7 +3,7 @@
 #include <limits>
 #include <optional>
 #include <utility>
-namespace aiverse::lib::runtime {
+namespace nemi::lib::runtime {
 // Presentation/tool settings only. Gameplay config changes must be replicated Commands.
 template<class T> class HotReload {
     T live_;

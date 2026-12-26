@@ -19,9 +19,9 @@
 #include "../core/ECS.h"
 #include "../core/Fixed.h"
 
-namespace aiverse { class Simulation; class Hasher; class Archive; struct Command; }
+namespace nemi { class Simulation; class Hasher; class Archive; struct Command; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 
@@ -107,4 +107,4 @@ bool raidGive(Simulation& sim, GameCore& m, uint8_t player, int item, int count,
 // objectives and extracts. Pure function of the state; submits Commands like a human.
 void raidBotThink(Simulation& sim, GameCore& m, uint8_t player);
 
-} // namespace aiverse::game
+} // namespace nemi::game

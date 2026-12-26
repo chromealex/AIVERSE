@@ -1,10 +1,10 @@
 // Local reflection probes on a real backend (engine/render/Renderer3DProbes.cpp).
-//   aiverse_reflection_probes_gpu OUTPUT_PREFIX
+//   nemi_reflection_probes_gpu OUTPUT_PREFIX
 // A closed room (red unlit ceiling, grey walls) with a mirror-like metal floor model; the camera
 // looks down at the floor, no post-processing (no SSR). With the probe the floor must reflect the
 // red ceiling (box-projected probe); with the probes removed the same pixel shows the global
 // hemisphere (sky colour set to blue). Writes OUTPUT_PREFIX-probe.ppm and -off.ppm.
-// Backend: the platform default (GL / GLES); AIVERSE_GFX=vulkan selects Vulkan where available.
+// Backend: the platform default (GL / GLES); NEMI_GFX=vulkan selects Vulkan where available.
 #include "engine/render/Renderer3D.h"
 #include "engine/render/Model.h"
 #include "engine/render/CameraRig.h"
@@ -16,8 +16,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 std::unique_ptr<Model> floorModel() {
@@ -51,7 +51,7 @@ std::unique_ptr<Model> floorModel() {
 }
 } // namespace
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     if (argc != 2) { std::fprintf(stderr, "usage: reflection_probes_gpu OUTPUT_PREFIX\n"); return 2; }
     const std::string prefix = argv[1];
     constexpr int W = 640, H = 360;
@@ -134,7 +134,7 @@ int aiverseMain(int argc, char** argv) {
         // fail here, or a failed check would still exit 0 there.
         std::printf("reflection_probes gpu (%s): %s\n", backend.c_str(), failed || !finished ? "FAILED" : "ok");
         std::fflush(stdout);
-        AIVERSE_TEST_CHECK(!failed && finished);
+        NEMI_TEST_CHECK(!failed && finished);
     };
     platform::run(cfg, cb);
     return failed || !finished ? 1 : 0;

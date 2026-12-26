@@ -82,7 +82,7 @@
       "note": "Existing STRATA skill and its device verification reference cover the model workload. No new authoring step. Existing STRATA workload and device measurement instructions.",
       "evidence": [
         "docs/strata.md",
-        "skills/visuals/aiverse-strata/SKILL.md"
+        "skills/visuals/nemi-strata/SKILL.md"
       ]
     },
     "mcp": {
@@ -231,7 +231,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-strata"
+      "nemi-strata"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -9,8 +9,8 @@
 #include "engine/world/TerraWeaveCavernsGraphSolvers.h"
 #include <stdexcept>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::terraweave::caverns;
+using namespace nemi;
+using namespace nemi::terraweave::caverns;
 static void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 // The native position reader may depend on both a local component and a
 // World resource. Exercise an actual route so discovery observes both calls.

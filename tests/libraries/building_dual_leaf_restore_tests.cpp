@@ -3,15 +3,15 @@
 #include "engine/buildings/BuildingGraphMonitor.h"
 #include <cstdio>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::building;
+using namespace nemi;
+using namespace nemi::building;
 #define REQUIRE(x) do {if(!(x)) throw std::runtime_error(\
     std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 
 // Minimal CPU geometry/socket fixture: exercise the real aperture owner
 // and SpatialWorld without a style file or GPU dependency.
 static void testAuthoredSingleLeaf() {
-    using namespace aiverse::lib::systems;
+    using namespace nemi::lib::systems;
     RuntimeBuildingResult generated;
     generated.building.mesh.vertices.emplace_back();
     generated.building.constructionSize.width=16.f;

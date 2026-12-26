@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 struct PhysisSceneOverlayState {
     bool enabled = false;
@@ -14,7 +14,7 @@ struct PhysisSceneOverlayState {
     physis::DebugPalette palette = physis::DebugPalette::Thermal;
     bool drawVolumes = true;
     bool dirty = true;
-    const aiverse::World* lastWorld = nullptr; // identity comparison only, never dereferenced
+    const nemi::World* lastWorld = nullptr; // identity comparison only, never dereferenced
     std::uint64_t lastTick = ~std::uint64_t(0);
     std::int32_t lastX = 0, lastZ = 0;
     int lastRadius = 0, lastStride = 0;
@@ -86,4 +86,4 @@ inline void eachPhysisOverlayVolume(const World& world, std::uint64_t tick, Ring
     });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

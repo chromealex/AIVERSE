@@ -4,7 +4,7 @@
 #include "GameState.h"
 #include "Script.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 struct TriggerSet;
 struct RulesConfig { std::shared_ptr<const Rules> rules; };
 inline const Rules* gameRules(const World& w) {
@@ -30,4 +30,4 @@ Real laneLength(const World& world, Entity from, Entity to);
 bool matchScreen(const World& world, Vec3& center, Vec2& size);
 bool withinScreen(const World& world, Vec3 point);
 int territoryCellCount(const World& world, uint8_t player);
-} // namespace aiverse::game
+} // namespace nemi::game

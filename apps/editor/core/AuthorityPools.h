@@ -22,7 +22,7 @@
 #endif
 #endif
 
-namespace aiverse::editor {
+namespace nemi::editor {
 // GPU-TWIN: exempt — process supervision, pipes and lifecycle timers only.
 // One registry per Workspace. No worker thread reads mutable project documents.
 class AuthorityPools {
@@ -180,7 +180,7 @@ class AuthorityPools {
     uint64_t serial_=0;
     static std::filesystem::path binary(){
         auto host=platform::hostExecutablePath(nullptr);
-        return host.empty()?host:host.parent_path()/"aiverse_actor_server";
+        return host.empty()?host:host.parent_path()/"nemi_actor_server";
     }
 public:
     Json status(const std::string& project){

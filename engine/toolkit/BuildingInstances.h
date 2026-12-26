@@ -5,7 +5,7 @@
 #include "CachedRuntimeBuildingGenerator.h"
 #include <limits>
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 struct BuildingInstanceTemplate {
     CachedRuntimeBuildingGenerator::Lease local;
     std::string modelKey;
@@ -88,4 +88,4 @@ inline bool placeBuildingInstance(const BuildingInstanceTemplate& resource,const
     for(auto& a:next.anchors)a.outside=buildingInstancePoint(a.outside,w,d,p);
     out=std::move(next);return true;
 }
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

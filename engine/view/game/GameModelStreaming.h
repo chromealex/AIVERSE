@@ -12,7 +12,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::game::view_adapter {
+namespace nemi::game::view_adapter {
 
 template<class AlreadyCached,class Append>
 void discoverModelPaths(const Json& source,bool geometry,
@@ -71,4 +71,4 @@ inline GameModelPreparationService::PreparedModel prepareModelCpu(
     return result;
 }
 
-} // namespace aiverse::game::view_adapter
+} // namespace nemi::game::view_adapter

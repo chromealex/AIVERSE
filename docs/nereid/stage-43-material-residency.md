@@ -14,7 +14,7 @@
 
 ## Changed files
 
-`engine/render/NereidSurfaceResident.h`; `engine/world/NereidWaterScene.h`; `docs/nereid/HANDOFF.md`; `docs/nereid/ARCHITECTURE.md`; `skills/gameplay/aiverse-nereid-water/SKILL.md`; and this document.
+`engine/render/NereidSurfaceResident.h`; `engine/world/NereidWaterScene.h`; `docs/nereid/HANDOFF.md`; `docs/nereid/ARCHITECTURE.md`; `skills/gameplay/nemi-nereid-water/SKILL.md`; and this document.
 
 ## Validation status and next steps
 

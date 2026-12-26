@@ -15,7 +15,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor::wiz {
+namespace nemi::editor::wiz {
 
 namespace {
 Json num(int64_t v) { return Json::number(v); }
@@ -42,7 +42,7 @@ void copyKit(GameMaker::Ctx& c) {
         if (r.rfind("ui/screens/", 0) == 0 && c.spec.tutorial == "none" && false) continue;
         const fs::path to = fs::path(c.dir) / rel;
         fs::create_directories(to.parent_path(), ec);
-        aiverse::pack::copyFileReplaceOrThrow(it->path(), to);
+        nemi::pack::copyFileReplaceOrThrow(it->path(), to);
         ++n;
     }
     // menus: ui/main.lua loads the wizard's meta first (an existing main.lua keeps its code after it)
@@ -450,7 +450,7 @@ void verifyGame(Workspace& ws, GameMaker::Ctx& c) {
 }
 
 void writeReport(GameMaker::Ctx& c) {
-    std::string md = "# " + c.spec.title + "\n\nСделано мастером «Сделать игру» (AIVERSE). Шаблон: **" + c.plan.getStr("templateName") +
+    std::string md = "# " + c.spec.title + "\n\nСделано мастером «Сделать игру» (Nemi). Шаблон: **" + c.plan.getStr("templateName") +
                      "** (`" + c.templ + "`) — " + c.plan.getStr("reason") + ".\n\n" +
                      (c.plan.getStr("warning").empty() ? std::string() : "> " + c.plan.getStr("warning") + "\n\n") + "## Что сделано\n\n";
     for (auto& d : c.done.items()) md += "- " + d.str() + "\n";
@@ -528,4 +528,4 @@ void applyAiTexts(GameMaker::Ctx& c) {
     if (n) c.did("ИИ: " + std::to_string(n) + " текстов игры (слоган, приветствие, валюты, улучшения, уровни)");
 }
 
-} // namespace aiverse::editor::wiz
+} // namespace nemi::editor::wiz

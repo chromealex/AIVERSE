@@ -1,7 +1,7 @@
 #pragma once
 #include "UnifiedCheckpointPublisher.h"
 #include <limits>
-namespace aiverse::world {
+namespace nemi::world {
 class UnifiedCheckpointLoader {
 public:
     // Called on the loading thread; false cancels before publication.

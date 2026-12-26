@@ -16,7 +16,7 @@
 #include <TargetConditionals.h>
 #endif
 
-namespace aiverse::game {
+namespace nemi::game {
 
 fluid::LiquaPreset liquidLookGuess(const fluid::BasicLiquaMaterial<Real>& m) {
     using fluid::LiquaPreset;
@@ -41,7 +41,7 @@ int liquidResolutionScale(uint8_t resolution) {
 static void collectLiquids(const World&, float, uint32_t, LiquidSceneFrame&, std::optional<bool>);
 
 void liquidsFromWorld(const World& world, float alpha, uint32_t tickRate, LiquidSceneFrame& out) {
-    const char* mode = world.countExisting<fluid::LiquaVolume>() ? std::getenv("AIVERSE_LIQUA_MESH") : nullptr;
+    const char* mode = world.countExisting<fluid::LiquaVolume>() ? std::getenv("NEMI_LIQUA_MESH") : nullptr;
     std::optional<bool> overrideMesh;
     if (mode && (mode[0]=='1' || mode[0]=='0') && !mode[1]) overrideMesh = mode[0]=='1';
     collectLiquids(world,alpha,tickRate,out,overrideMesh);
@@ -406,4 +406,4 @@ void GameLiquidsView::shutdown() {
     dev_ = nullptr;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

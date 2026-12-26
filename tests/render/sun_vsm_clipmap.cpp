@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <stdexcept>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 namespace {
 void require(bool v, const char* why) { if (!v) throw std::runtime_error(why); }
 
@@ -41,7 +41,7 @@ void addressing() {
 }
 
 void feedback() {
-    using namespace aiverse::gfx;
+    using namespace nemi::gfx;
     const auto f = SunVsmFrame::at(0, 0, 1);
     const auto page = f.pageAt(-0.1, 0.1, 0);
     const uint32_t id = encodeVirtualTextureFeedback(page.key());
@@ -65,7 +65,7 @@ void feedback() {
 }
 
 void cache() {
-    using namespace aiverse::gfx;
+    using namespace nemi::gfx;
     SunVsmPageCache c;
     require(c.initialize(2), "bounded two page pool");
     const auto f = SunVsmFrame::at(0, 0, 1);
@@ -162,7 +162,7 @@ void pendingAlias() {
             !c.resolve(p).valid(), "new alias safely published");
 }
 void localSharedPool(){
-    using namespace aiverse::gfx;
+    using namespace nemi::gfx;
     LocalShadowFrame f;
     const VirtualShadowMapIdentity spot{1,1,1,VirtualShadowLightKind::Spot,0};
     const VirtualShadowMapIdentity point0{2,1,1,VirtualShadowLightKind::Point,0};

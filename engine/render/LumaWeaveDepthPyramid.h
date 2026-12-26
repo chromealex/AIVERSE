@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct DepthRange { float nearDepth, farDepth; };
 struct DepthLevel {
     uint32_t width{}, height{};

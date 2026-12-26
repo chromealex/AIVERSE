@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); std::exit(1); } } while (0)
-using namespace aiverse::town;
+using namespace nemi::town;
 int main() {
     Town t;
     for (int i = 0; i < 120; ++i) t.update(1 / 60.);

@@ -1,7 +1,7 @@
 # Careers (paths with ranks and perks)
 
 Rules block `"careers"`. Code: `modules/rts/RtsCareer.{h,cpp}`, Lua table `career` (`CareerApi.cpp`), tests
-`aiverse_tests career`.
+`nemi_tests career`.
 
 A career is a ladder of ranks. A rank is reached at a number of points and brings perks: plain names that
 scripts and other systems ask about (`career.has_perk(player, "hotwire")`). A player may follow several careers

@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <map>
 
-namespace aiverse::net {
+namespace nemi::net {
 
 struct SmoothingConfig {
     float halfLifeMs = 50.0f;      // the offset halves every this many ms
@@ -49,4 +49,4 @@ private:
     std::map<uint64_t, Offset> offsets_;
 };
 
-} // namespace aiverse::net
+} // namespace nemi::net

@@ -39,7 +39,7 @@
 #include "MacroSurfaceRayPlanarSchedule.h"
 #include "Renderer3D.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 class RtReflectionPass;   // RtReflections.h (ray-traced reflections kernel)
 class RtDenoisePass;      // RtDenoise.h (reflection denoiser)
 struct RtFrameResources; // RtReflections.h
@@ -519,7 +519,7 @@ public:
     void clearViewDepthOfField(uint64_t viewId);
     bool viewDepthOfField(uint64_t viewId, DepthOfFieldOverride& out) const;
     // Optional macro lens, independent of geometry/LOD. A view override
-    // takes priority over AIVERSE_PRISMA_MACRO_FOCUS=1; explicit
+    // takes priority over NEMI_PRISMA_MACRO_FOCUS=1; explicit
     // enabled=false disables that view, including the global opt-in.
     using MacroFocusSettings=macro::MacroFocusSettings;
     void setViewMacroFocus(uint64_t id,MacroFocusSettings settings){
@@ -541,16 +541,16 @@ public:
     // Optional subpixel jitter for a COPY of the current render camera.
     // Call after setViewId/applyCameraVolumes and BEFORE Renderer3D::beginScene;
     // retain the original camera for gameplay picking and 2D overlays.
-    // Active only with HDR temporalResolve + AIVERSE_PRISMA_JITTER=1.
+    // Active only with HDR temporalResolve + NEMI_PRISMA_JITTER=1.
     // Pass the INTERNAL render resolution, not the final display dimensions.
     Camera jitteredCamera(Camera camera, int width, int height);
     // Host query BEFORE beginScene(): returns internal 3D resolution while
     // leaving the output texture/UI at the caller's full output resolution.
     // The host must call it every rendered frame for offscreen output metadata.
     // The default is unchanged. Upscaling requires temporalResolve, HDR/High,
-    // an explicit renderScale < 1 and AIVERSE_PRISMA_UPSCALE=1.
+    // an explicit renderScale < 1 and NEMI_PRISMA_UPSCALE=1.
     std::pair<int,int> renderSizeForOutput(int width, int height);
-    // Opt-in native presentation request. Zero uses AIVERSE_MACRO_SSAA
+    // Opt-in native presentation request. Zero uses NEMI_MACRO_SSAA
     // (2 or 4 samples per axis), 1 disables. Existing temporal/upscale
     // owners take priority; sample and target budgets can lower the rate.
     bool setMacroRasterSampling(uint32_t samplesPerAxis,
@@ -583,7 +583,7 @@ public:
         }
     }
     PrismaQuality quality() const { return quality_; }
-    static PrismaQuality defaultQualityFor(const gfx::Device& dev, bool mobile);   // AIVERSE_POSTFX overrides
+    static PrismaQuality defaultQualityFor(const gfx::Device& dev, bool mobile);   // NEMI_POSTFX overrides
     void setEnabled(bool on) {
         if (enabled_ != on) { enabled_ = on; liveTuning_.invalidateObservation(); resetAutoExposure(); resetMotionHistory(); }
     }          // editor: preview on / off
@@ -860,7 +860,7 @@ private:
     bool hdrFailed_ = false;
     std::vector<std::pair<int,int>> hdrFailedSizes_;
     std::string hdrFailedError_;
-    // Authored HDR mode with the AIVERSE_HDR override (off/0, on/1, auto).
+    // Authored HDR mode with the NEMI_HDR override (off/0, on/1, auto).
     static HdrMode hdrModeWithEnv(HdrMode authored);
     gfx::BufferHandle triangle_;
     gfx::TextureHandle black_;
@@ -1005,4 +1005,4 @@ private:
 };
 
 
-} // namespace aiverse::render
+} // namespace nemi::render

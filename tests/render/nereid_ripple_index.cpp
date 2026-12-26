@@ -4,7 +4,7 @@
 #include <limits>
 #include <stdexcept>
 #include <vector>
-using namespace aiverse::world;
+using namespace nemi::world;
 void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 int main(){
     std::vector<NereidRippleIndexEntry> entries;

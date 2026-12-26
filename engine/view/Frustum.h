@@ -6,7 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-namespace aiverse::view {
+namespace nemi::view {
 struct SideFrustum {
     std::array<render::float4,4> planes{};
     std::array<float,4> normalLengths{};
@@ -56,4 +56,4 @@ struct SideFrustum {
         return true;
     }
 };
-} // namespace aiverse::view
+} // namespace nemi::view

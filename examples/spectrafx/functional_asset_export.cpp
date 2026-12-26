@@ -3,8 +3,8 @@
 #include "engine/fx/SpectraFunctionalPresets.h"
 #include <fstream>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::spectra::functional;
+using namespace nemi;
+using namespace nemi::spectra::functional;
 int main(int argc,char** argv){
     if(argc!=4){std::cerr<<"usage: functional_asset_export <fire|smoke|explosion|fog|cloud|magic> <asset|graph> <output>\n";return 2;}
     SceneFunctionalAsset asset;Json doc;std::string error;

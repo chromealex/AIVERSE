@@ -21,7 +21,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 
@@ -272,19 +272,19 @@ void registerVideoOps(Workspace& ws) {
             fs::path out = resolveIn(ws, outRel);
             out.replace_extension();
             fs::create_directories(out.parent_path());
-            const fs::path tmp = fs::temp_directory_path() / ("aiverse-clip-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+            const fs::path tmp = fs::temp_directory_path() / ("nemi-clip-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
             fs::create_directories(tmp / "save");
             // Game time (1/60 s per frame) makes the run independent of the machine's speed. With a map the clip starts
             // when the match is on screen (after loading); the client quits once the clip is saved. The frame cap only
             // stops a run whose map never loads.
             const int frames = int(std::ceil(seconds * 60.0)) + 3600;
             std::vector<std::pair<std::string, std::string>> env = {
-                {"AIVERSE_CLIP", out.string()}, {"AIVERSE_CLIP_SECONDS", std::to_string(seconds)}, {"AIVERSE_CLIP_FPS", std::to_string(fps)},
-                {"AIVERSE_CLIP_WAIT_MATCH", p.has("map") ? "1" : "0"}, {"AIVERSE_CLIP_QUIT", "1"},
-                {"AIVERSE_EXIT_AFTER_FRAMES", std::to_string(frames)}, {"AIVERSE_SCREENSHOT", (tmp / "last.ppm").string()},
-                {"AIVERSE_UI_SAVE_DIR", (tmp / "save").string()}, {"AIVERSE_SPLASH", "off"}, {"AIVERSE_AUDIO", "off"}};
+                {"NEMI_CLIP", out.string()}, {"NEMI_CLIP_SECONDS", std::to_string(seconds)}, {"NEMI_CLIP_FPS", std::to_string(fps)},
+                {"NEMI_CLIP_WAIT_MATCH", p.has("map") ? "1" : "0"}, {"NEMI_CLIP_QUIT", "1"},
+                {"NEMI_EXIT_AFTER_FRAMES", std::to_string(frames)}, {"NEMI_SCREENSHOT", (tmp / "last.ppm").string()},
+                {"NEMI_UI_SAVE_DIR", (tmp / "save").string()}, {"NEMI_SPLASH", "off"}, {"NEMI_AUDIO", "off"}};
             if (p.has("replay_seconds"))
-                env.push_back({"AIVERSE_CLIP_REPLAY", std::to_string(std::clamp(p["replay_seconds"].toDouble(5), 0.5, 60.0))});
+                env.push_back({"NEMI_CLIP_REPLAY", std::to_string(std::clamp(p["replay_seconds"].toDouble(5), 0.5, 60.0))});
             std::vector<std::string> args = {"--size", std::to_string(w) + "x" + std::to_string(h)};
             if (p.has("map")) { args.push_back("--map"); args.push_back(std::to_string(p.getInt("map", 0))); }
             int rc = 0;
@@ -424,4 +424,4 @@ void registerVideoOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

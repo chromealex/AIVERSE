@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 
 // ---------- shaders ----------
 VkShaderModule VulkanDevice::createModule(const std::vector<uint32_t>& code) {
@@ -687,7 +687,7 @@ VkPipeline VulkanDevice::pipelineFor(
     struct Count { PipelineBuildStats& s; std::chrono::steady_clock::time_point t0;
                    ~Count() { ++s.pipelines; s.pipelineMs += msSince(t0); } } count{buildStats_, std::chrono::steady_clock::now()};
     VkShaderModule vert = s->vert, frag = s->frag;
-    if (hdr) {   // RGBA16F pass, LDR pipeline: the same GLSL with AIVERSE_HDR=1 (as the GL backend)
+    if (hdr) {   // RGBA16F pass, LDR pipeline: the same GLSL with NEMI_HDR=1 (as the GL backend)
         if (!s->hdrVert && !s->hdrFailed) {
             SpirvProgram prog;
             if (compileProgram(s->vs, s->fs, true, prog)) { s->hdrVert = createModule(prog.vertex); s->hdrFrag = createModule(prog.fragment); }
@@ -1168,4 +1168,4 @@ bool VulkanDevice::copyColor(TextureHandle from, TextureHandle to) {
     return true;
 }
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

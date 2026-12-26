@@ -1,12 +1,12 @@
 // Native Studio adapter: authored flat-map sources -> existing ECS presenter.
 // Device and frame ownership remain with StudioScene.
 #pragma once
-#include "libraries/include/aiverselib/mechanics/SpectraSourceMirror.h"
+#include "libraries/include/nemilib/mechanics/SpectraSourceMirror.h"
 #include "engine/fx/SpectraFX.h"
 #include "engine/fx/SpectraSceneVolumetricParticles.h"
 #include "engine/fx/SpectraSdfFileIO.h"
 #include "engine/fx/SpectraScenePoolEmission.h"
-#include "libraries/include/aiverselib/mechanics/SpectraGpuAttachmentEcsAdapter.h"
+#include "libraries/include/nemilib/mechanics/SpectraGpuAttachmentEcsAdapter.h"
 #include "engine/fx/FxModelMesh.h"
 #include "engine/render/TextureCache.h"
 #include "apps/studio-native/StudioDocumentIds.h"
@@ -17,7 +17,7 @@
 #include <memory>
 #include <set>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioSpectraSources {
 public:
     void shutdown(){

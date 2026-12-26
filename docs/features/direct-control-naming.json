@@ -101,9 +101,9 @@
     "engine/view/game/TopDownControls.h",
     "engine/view/game/TopDownPrediction.h",
     "skills/catalog.json",
-    "skills/gameplay/aiverse-driving/SKILL.md",
-    "skills/gameplay/aiverse-special-modes/SKILL.md",
-    "skills/workflow/aiverse-capability-audit/SKILL.md",
+    "skills/gameplay/nemi-driving/SKILL.md",
+    "skills/gameplay/nemi-special-modes/SKILL.md",
+    "skills/workflow/nemi-capability-audit/SKILL.md",
     "tests/libraries/enhanced_rts_input_tests.cpp",
     "tests/net_mobile/battle_tests.cpp",
     "tests/tests_arsenal.inc",
@@ -218,7 +218,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac direct_control (272 checks), hero (86), raid (65) and aiverse_battle_tests passed. The original Linux run is recorded separately.",
+      "note": "Mac direct_control (272 checks), hero (86), raid (65) and nemi_battle_tests passed. The original Linux run is recorded separately.",
       "evidence": [
         "docs/evidence/layers-direct-control-rc5.json",
         "docs/agent-handoffs/direct-control-naming-initial.md"
@@ -246,7 +246,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-action-bots"
+      "nemi-action-bots"
     ],
     "mcp_tools": [],
     "studio_panels": [],

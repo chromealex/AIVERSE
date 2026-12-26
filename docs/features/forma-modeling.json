@@ -20,7 +20,7 @@
     "docs/features/forma-modeling.json",
     "docs/modeling.md",
     "examples/modeling/stand.forma",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "tests/modeling/forma_import.py",
     "tests/modeling/stand.glb",
     "tools/models/forma.py"
@@ -49,7 +49,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Native modeling_create, modeling_edit and modeling_export called via aiverse_modeling.",
+      "note": "Native modeling_create, modeling_edit and modeling_export called via nemi_modeling.",
       "evidence": [
         "tools/models/forma.py",
         "docs/evidence/forma-main-sync-1210.log.txt"
@@ -59,7 +59,7 @@
       "status": "pass",
       "note": "Updated the registered modeling workflow and verified the skill audit.",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md",
+        "skills/visuals/nemi-modeling/SKILL.md",
         "docs/agent-handoffs/forma-modeling-initial.md"
       ]
     },
@@ -170,7 +170,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "studio_panels": [
       "modeling"

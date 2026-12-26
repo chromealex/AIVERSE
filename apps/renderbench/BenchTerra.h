@@ -16,10 +16,10 @@
 //
 // The authored ground (a polar height grid around the origin, float32 metres, ring-major) owns the near terrain:
 // Horizon removes its proxy ground there and welds to it; beyond the last ring the height blends into the
-// engine's alpine massifs. AIVERSE_TERRA=0 disables (before/after captures).
+// engine's alpine massifs. NEMI_TERRA=0 disables (before/after captures).
 #pragma once
 #include "engine/render/SunShadowRigidPose.h"
-#ifdef AIVERSE_BENCH_TERRA
+#ifdef NEMI_BENCH_TERRA
 #include "engine/world/TerraWeaveForestManifest.h"
 #include "engine/world/TerraWeaveHorizonManifest.h"
 #include "engine/world/TerraWeaveAlpine.h"
@@ -46,7 +46,7 @@
 #include <vector>
 #include <utility>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 
 struct BenchTerra {
     bool enabled = false, deferHiddenUploads = false;
@@ -56,7 +56,7 @@ struct BenchTerra {
     mutable bool forestSunVsmPrepared=false;
     std::shared_ptr<const terraweave::HorizonSurfaceSources> surface;   // what Horizon bakes from (diagnostics)
     // Detailed ground: engine Earthworks patches (bakeEarthworksTerrainPatch -> makeEarthworksTerrainModel ->
-    // appendTerrainPatchLods, the aiverse_terraweave_landscape recipe) baked on a worker, uploaded a few per frame.
+    // appendTerrainPatchLods, the nemi_terraweave_landscape recipe) baked on a worker, uploaded a few per frame.
     struct Tile { std::unique_ptr<render::Model> model; render::mat4 world; bool uploaded = false; };
     std::future<std::vector<Tile>> tilesJob;
     std::vector<Tile> tiles;
@@ -86,7 +86,7 @@ struct BenchTerra {
     void configure(const Json& config, const std::function<bool(const std::string&, std::string&)>& read) {
         const Json& t = config["terra"];
         if(!t.isObject()) return;
-        if(const char* e = std::getenv("AIVERSE_TERRA"); e && std::string(e) == "0") return;
+        if(const char* e = std::getenv("NEMI_TERRA"); e && std::string(e) == "0") return;
         auto land = std::make_shared<Land>();
         const Json& near = t["nearGround"];
         if(near.isObject()) {
@@ -483,5 +483,5 @@ private:
     }
 };
 
-}  // namespace aiverse::bench
+}  // namespace nemi::bench
 #endif

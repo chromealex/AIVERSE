@@ -5,9 +5,9 @@
 #include <iostream>
 #include <memory>
 
-using namespace aiverse;
-using namespace aiverse::lib;
-namespace g=aiverse::game;
+using namespace nemi;
+using namespace nemi::lib;
+namespace g=nemi::game;
 namespace {
 constexpr std::int64_t restEvent=8101,challengeEvent=8102;
 struct DirectorModule {
@@ -34,16 +34,16 @@ struct DirectorModule {
         world.add<AiDispatchComponent>(director);
         addAiDirectorSystem(sim,"ai.director");
         sim.addSystem("test.director.commit",[director](Simulation& current){
-            AIVERSE_TEST_CHECK(g::encounterConfig(current.world())!=nullptr);
+            NEMI_TEST_CHECK(g::encounterConfig(current.world())!=nullptr);
             const auto permit=[&](const World&,Entity e,std::uint8_t player,std::uint64_t){
                 return e==director&&player==1;
             };
             const auto result=ai_waypoint_demo::dispatchDirectorToEncounter(
                 current,director,1,3,restEvent,challengeEvent,permit);
             if(current.tick()==0||current.tick()>=4)
-                AIVERSE_TEST_CHECK(result==AiDispatchStatus::Accepted);
-            else AIVERSE_TEST_CHECK(result==AiDispatchStatus::Refused);
-            AIVERSE_TEST_CHECK(ai_waypoint_demo::dispatchDirectorToEncounter(
+                NEMI_TEST_CHECK(result==AiDispatchStatus::Accepted);
+            else NEMI_TEST_CHECK(result==AiDispatchStatus::Refused);
+            NEMI_TEST_CHECK(ai_waypoint_demo::dispatchDirectorToEncounter(
                 current,director,1,3,restEvent,challengeEvent,permit)==AiDispatchStatus::Duplicate);
         });
     }
@@ -71,28 +71,28 @@ unsigned events(const Simulation& sim,std::int64_t code){
 }
 int main(){
     auto sim=make(true),peer=make(false),legacy=make(false,false);
-    AIVERSE_TEST_CHECK(!g::encRequestWaveRest(*legacy,1,3)&&g::encWavesAllowed(*legacy,1));
-    AIVERSE_TEST_CHECK(g::encWavesAllowed(*sim,1)&&!g::encRequestWaveRest(*sim,0,3));
+    NEMI_TEST_CHECK(!g::encRequestWaveRest(*legacy,1,3)&&g::encWavesAllowed(*legacy,1));
+    NEMI_TEST_CHECK(g::encWavesAllowed(*sim,1)&&!g::encRequestWaveRest(*sim,0,3));
     sim->step();peer->step();
-    AIVERSE_TEST_CHECK(sim->checksum()==peer->checksum()&&events(*sim,restEvent)==1);
-    AIVERSE_TEST_CHECK(!g::encWavesAllowed(*sim,1)&&g::encWavesAllowed(*sim,2));
-    AIVERSE_TEST_CHECK(!g::encWaveChallengeAllowed(*sim,1)&&!g::encRequestWaveRest(*sim,1,3));
+    NEMI_TEST_CHECK(sim->checksum()==peer->checksum()&&events(*sim,restEvent)==1);
+    NEMI_TEST_CHECK(!g::encWavesAllowed(*sim,1)&&g::encWavesAllowed(*sim,2));
+    NEMI_TEST_CHECK(!g::encWaveChallengeAllowed(*sim,1)&&!g::encRequestWaveRest(*sim,1,3));
     SimSnapshot snap;sim->saveState(snap);
     const auto bytes=sim->serialize();const auto digest=sim->checksum();
-    AIVERSE_TEST_CHECK(!bytes.empty());
+    NEMI_TEST_CHECK(!bytes.empty());
     auto loaded=make(false);std::string error;
-    AIVERSE_TEST_CHECK(loaded->deserialize(bytes,&error)&&loaded->checksum()==digest);
+    NEMI_TEST_CHECK(loaded->deserialize(bytes,&error)&&loaded->checksum()==digest);
     const auto finish=[](Simulation& s){
         for(int i=1;i<=4;++i){
             s.step();
-            AIVERSE_TEST_CHECK(events(s,challengeEvent)==(i==4?1u:0u));
+            NEMI_TEST_CHECK(events(s,challengeEvent)==(i==4?1u:0u));
         }
-        AIVERSE_TEST_CHECK(g::encWavesAllowed(s,1));
+        NEMI_TEST_CHECK(g::encWavesAllowed(s,1));
         return s.checksum();
     };
     const auto expected=finish(*sim);
-    AIVERSE_TEST_CHECK(finish(*peer)==expected&&finish(*loaded)==expected);
+    NEMI_TEST_CHECK(finish(*peer)==expected&&finish(*loaded)==expected);
     sim->loadState(snap);
-    AIVERSE_TEST_CHECK(sim->checksum()==digest&&finish(*sim)==expected);
+    NEMI_TEST_CHECK(sim->checksum()==digest&&finish(*sim)==expected);
     std::cout<<"PASS actual encounter director gate, events, save/load and COW\n";
 }

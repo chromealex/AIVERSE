@@ -5,7 +5,7 @@
 // Only the driver's input drives the vehicle (vehicleDriver); gunners aim mounted weapons through their owners.
 #include "engine/mechanics/VehicleDamage.h"
 #include <map>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr std::size_t kVehicleMaxSeats=32,kVehicleMaxExits=16,kVehicleMaxSeatRequests=256;
 enum class VehicleSeatRole:uint8_t{Driver,Passenger,Gunner};
 enum class VehicleSeatAction:uint8_t{Enter,Exit,Switch,Eject,Lock,Unlock};

@@ -4,12 +4,12 @@
     "version": "0.2.0",
     "layer": "tools",
     "status": "cpp-subsystem",
-    "source": "libraries/include/aiverselib/app/Genre.h",
+    "source": "libraries/include/nemilib/app/Genre.h",
     "skill": "docs/ai-skills/rts-genre-kits/SKILL.md",
     "summary": "Sixteen genre recipes with family classification and explicit integration requirements",
     "notes": "Use genreKit to select existing library packages and acceptance scenarios. Configure engine rules and templates before adding code. Kits are composition recipes, not complete generated games. Implement the named acceptance scenarios for the actual project and verify them.",
     "verifiedPlatforms": [],
-    "cmakeTarget": "AIVERSE::libraries"
+    "cmakeTarget": "NEMI::libraries"
   },
   {
     "id": "board-games",
@@ -21,7 +21,7 @@
     "summary": "Deterministic card duels and match3 with commands, bots, snapshots and binary saves",
     "notes": "Standalone GameModule; use the reference client or integrate a host. Editor data window and standalone Play; packaged client selected by game.module. See docs/genres.md for platform and coverage limits.",
     "verifiedPlatforms": [],
-    "cmakeTarget": "AIVERSE::board"
+    "cmakeTarget": "NEMI::board"
   },
   {
     "id": "motion-games",
@@ -33,6 +33,6 @@
     "summary": "Platformer motor reuse and arcade racing with collision, checkpoints and saves",
     "notes": "Standalone GameModule; use the reference client or integrate a host. Editor data window and standalone Play; packaged client selected by game.module. See docs/genres.md for platform and coverage limits.",
     "verifiedPlatforms": [],
-    "cmakeTarget": "AIVERSE::motion"
+    "cmakeTarget": "NEMI::motion"
   }
 ]

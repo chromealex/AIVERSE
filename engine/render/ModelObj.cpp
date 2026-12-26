@@ -11,7 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 
@@ -220,4 +220,4 @@ std::unique_ptr<Model> loadObj(const std::string& path, const std::string& text,
     return model;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

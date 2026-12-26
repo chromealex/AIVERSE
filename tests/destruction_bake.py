@@ -17,7 +17,7 @@ CLI = Path(sys.argv[1]).resolve()
 def run(project, operation, arguments):
     request = json.dumps({"op": operation, "arguments": arguments}) + "\n"
     result = subprocess.run([CLI, project, ROOT], input=request, text=True, capture_output=True, timeout=60,
-                            env=dict(os.environ, AIVERSE_TEMPLATES_DIR=str(project.parent)))
+                            env=dict(os.environ, NEMI_TEMPLATES_DIR=str(project.parent)))
     if result.returncode:
         raise RuntimeError(result.stderr or result.stdout)
     return json.loads(result.stdout.splitlines()[-1])
@@ -42,7 +42,7 @@ def bake(project, name, revision, seed):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="aiverse-destruction-") as temp:
+    with tempfile.TemporaryDirectory(prefix="nemi-destruction-") as temp:
         project = Path(temp) / "game"
         project.mkdir()
         (project / "game.json").write_text('{"name":"Destruction","id":"destruction","maps":[]}')

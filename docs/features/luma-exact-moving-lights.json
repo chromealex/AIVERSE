@@ -38,7 +38,7 @@
     "engine/render/LumaWeaveVulkanShaders.h",
     "engine/render/RenderLightingSettings.h",
     "engine/render/StaticLightGrid.h",
-    "skills/visuals/aiverse-lighting/SKILL.md",
+    "skills/visuals/nemi-lighting/SKILL.md",
     "tests/editor/scene_entity_mcp.py",
     "tests/render/LumaScene.h",
     "tests/render/StaticLightGrid.cpp",
@@ -86,9 +86,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-lighting skill: 'Many moving lights (Luma Exact)' section.",
+      "note": "nemi-lighting skill: 'Many moving lights (Luma Exact)' section.",
       "evidence": [
-        "skills/visuals/aiverse-lighting/SKILL.md"
+        "skills/visuals/nemi-lighting/SKILL.md"
       ]
     },
     "mcp": {
@@ -205,7 +205,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lighting"
+      "nemi-lighting"
     ],
     "mcp_tools": [
       "scene_render_lighting_get",

@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Presentation-only budgets: independent of authoritative entity counts.
 // Compact snapshot budget excludes the enclosing RPC message.
 inline constexpr size_t kPlanetLivePayloadBytes=768*1024;

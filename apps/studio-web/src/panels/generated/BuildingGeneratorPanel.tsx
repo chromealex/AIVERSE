@@ -887,12 +887,12 @@ export default function BuildingGeneratorPanel({
         </div>
     </div>}>
     <div className="au-stack abg__root" ref={workspaceRoot}>
-      {!nativeConnected()&&<StudioAlert tone="warning">Open native AIVERSE Studio to generate and save 3D models. Browser demo cannot write project assets.</StudioAlert>}
+      {!nativeConnected()&&<StudioAlert tone="warning">Open native Nemi Studio to generate and save 3D models. Browser demo cannot write project assets.</StudioAlert>}
       {error&&<StudioAlert tone="danger" title="Generator error">{error}</StudioAlert>}
       {status&&!error&&<StudioAlert tone="success">{status}</StudioAlert>}
       {loading&&<StudioAlert>Loading available building styles…</StudioAlert>}
       {!loading&&styles.length===0&&<StudioEmptyState title="No building styles"
-        icon={<Building2 size={22}/>} description="Install engine/assets/building-styles or open native AIVERSE Studio."/>}
+        icon={<Building2 size={22}/>} description="Install engine/assets/building-styles or open native Nemi Studio."/>}
       {activeError&&<StudioAlert tone="warning" title="Parameters">{activeError}</StudioAlert>}
       <StudioTabs<typeof page> label="Building workspace" selected={page} onChange={setPage} items={[
         {id:'recipe',label:'Recipe'},{id:'features',label:'Features'},{id:'materials',label:'Materials'},

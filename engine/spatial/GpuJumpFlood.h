@@ -4,7 +4,7 @@
 #include "GpuQuery.h"
 #include <string>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU Jump Flooding (SPATIUM stage 44): the passes of jumpFloodReference on
 // Metal/Vulkan/GLES 3.1 compute, ping-ponging two id buffers.
@@ -76,7 +76,7 @@ inline std::string source(Pass pass,bool metal){
     const char* body=pass==Pass::Clear?kClearBody:pass==Pass::Seed?kSeedBody:pass==Pass::Step?kStepBody:kDistBody;
     std::string s;
     if(metal){
-        s=AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+        s=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define uvec4 uint4
 struct Params { uint4 dims,info; };
@@ -175,4 +175,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

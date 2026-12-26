@@ -7,7 +7,7 @@
 #include <map>
 #include <set>
 #include <string>
-namespace aiverse::lib::bots {
+namespace nemi::lib::bots {
 // Static AABB collision is the current actor-host geometry source. Polygons are conservative raster cells,
 // with separate layers for stacked floors; no floating point or unordered traversal is used.
 struct NavBuildConfig {

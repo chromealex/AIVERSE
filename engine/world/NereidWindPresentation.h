@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct NereidVisualWind {
     float east=0.f;      // horizontal world X velocity (m/s)
@@ -39,4 +39,4 @@ inline NereidVisualWind nereidVisualWindFromSample(
         float(gust.toDouble()),
         float(coupling.toDouble())});
 }
-} // namespace aiverse::world
+} // namespace nemi::world

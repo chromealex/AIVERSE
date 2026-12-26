@@ -7,7 +7,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace aiverse::modelview {
+namespace nemi::modelview {
 
 using namespace render;
 using namespace game;
@@ -153,4 +153,4 @@ void Gallery::draw(Renderer3D& r, double time) {
     if (recent_.size() > 8) recent_.erase(recent_.begin(), recent_.end() - 8);
 }
 
-} // namespace aiverse::modelview
+} // namespace nemi::modelview

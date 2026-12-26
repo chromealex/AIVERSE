@@ -11,7 +11,7 @@ mount | grep -F " on $VOLUME_REAL (" >/dev/null || die "BUILD_VOLUME is not a mo
 [[ -n "${BUILD_ROOT:-}" ]] || die "set BUILD_ROOT under BUILD_VOLUME"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 cd "$ROOT"
-BUILD="${AIVERSE_NEREID_BUILD_DIR:-$BUILD_ROOT/nereid-governor-metal}"
+BUILD="${NEMI_NEREID_BUILD_DIR:-$BUILD_ROOT/nereid-governor-metal}"
 case "$BUILD/" in /*/../*|/*/./*) die "use a normalized build directory";; esac
 case "$BUILD/" in "$VOLUME_REAL/"*) ;; *) die "build directory must be under BUILD_VOLUME";; esac
 # Resolve the nearest existing parent before creating a directory.
@@ -22,7 +22,7 @@ case "$parent/" in "$VOLUME_REAL/"*) ;; *) die "build directory resolves outside
 mkdir -p "$BUILD"
 BUILD="$(cd "$BUILD" && pwd -P)"
 case "$BUILD/" in "$VOLUME_REAL/"*) ;; *) die "build directory resolves outside BUILD_VOLUME";; esac
-JOBS="${AIVERSE_NEREID_JOBS:-4}"
+JOBS="${NEMI_NEREID_JOBS:-4}"
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "invalid job count"
 LOG="$BUILD/nereid-metal-acceptance"
 mkdir -p "$LOG"
@@ -40,9 +40,9 @@ run_stage(){
     return "$rc"
 }
 run_stage configure cmake -S . -B "$BUILD" -DCMAKE_BUILD_TYPE=Release \
-    -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_RENDERBENCH=ON \
-    -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF \
-    -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF
-run_stage build cmake --build "$BUILD" --config Release --parallel "$JOBS" --target aiverse_renderbench
+    -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_RENDERBENCH=ON \
+    -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TOOLS=OFF \
+    -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_SERVER=OFF
+run_stage build cmake --build "$BUILD" --config Release --parallel "$JOBS" --target nemi_renderbench
 run_stage native-metal ctest --test-dir "$BUILD" -C Release --output-on-failure --no-tests=error -R '^nereid_governor_metal_dual$'
 printf 'PASS NEREID native Metal dual acceptance. Merged-tree Mac quick gate remains separate.\n'

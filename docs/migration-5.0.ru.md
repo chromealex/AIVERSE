@@ -13,15 +13,15 @@
 Из каталога проекта запустите новую версию утилиты. Сверьте версию движка, API и формат проекта.
 
 ```sh
-aiversebuild --version --json
-aiversebuild --project . --migrate --dry-run --json
+nemibuild --version --json
+nemibuild --project . --migrate --dry-run --json
 ```
 
 Просмотрите изменения карт, подключённых правил, профилей ввода и сценариев сборки. Если в одном блоке есть и `royale`, и `lastStanding`, выберите нужные настройки, уберите дубликат и повторите проверку. Устраните совпадения имён контекстов и идентификаторов привязок ввода.
 
 ```sh
-aiversebuild --project . --migrate
-aiversebuild --project . --migrate --dry-run --json
+nemibuild --project . --migrate
+nemibuild --project . --migrate --dry-run --json
 ```
 
 При повторной проверке список правок должен быть пустым. Предупреждения об устаревших функциях останутся до переноса кода. В Studio сохраните правки, завершите игру и сборку. Откройте **File → Migrate Project…**, проверьте список, подтвердите наличие копии и нажмите **Apply and reopen**. Подключённый к Studio клиент MCP запрашивает предпросмотр через `project_migrate`. Подтверждение выполняйте в Studio. В автономном MCP изменения применяются по булеву параметру `dryRun: false`.
@@ -35,7 +35,7 @@ aiversebuild --project . --migrate --dry-run --json
 В проектах C++ и SDK замените префикс `engine/systems/` в директивах подключения
 и сценариях сборки на `engine/toolkit/`. Например, используйте
 `#include "engine/toolkit/Reservations.h"`. Вложенные каталоги и пространства
-имён C++ сохранились. Оставьте подключения из `aiverselib/systems/` без изменений.
+имён C++ сохранились. Оставьте подключения из `nemilib/systems/` без изменений.
 Если проект также собирается со старым движком, выберите доступный заголовок через `__has_include`.
 
 Уберите наследование от `GameModule` и соответствующие пометки `override`.
@@ -48,12 +48,12 @@ aiversebuild --project . --migrate --dry-run --json
 
 ## Редактируйте в HTML5 Studio
 
-Редактор ImGui (`aiverse_editor`, `AiverseEditor.app`) удалён. Открывайте проекты в HTML5 Studio
-(`aiverse_studio`; `studio_mac.command`, `studio_windows.cmd`). Уберите `-DAIVERSE_BUILD_EDITOR=ON` из скриптов
-сборки: конфигурация остановится с ошибкой и подскажет `-DAIVERSE_BUILD_STUDIO_HTML5=ON`. Значение `OFF` по-прежнему
-допустимо. Studio открывает те же файлы `.aiverse`, карты и раскладки; старые идентификаторы окон открывают
-соответствующие панели Studio. Агенты подключаются через `aiversemcp`, как и раньше; живым хостом служит запущенная
-Studio. Общее ядро редактора (`aiverse_editor_core`, `apps/editor/core`) не меняется, поэтому нативные инструменты,
+Редактор ImGui (`nemi_editor`, `NemiEditor.app`) удалён. Открывайте проекты в HTML5 Studio
+(`nemi_studio`; `studio_mac.command`, `studio_windows.cmd`). Уберите `-DNEMI_BUILD_EDITOR=ON` из скриптов
+сборки: конфигурация остановится с ошибкой и подскажет `-DNEMI_BUILD_STUDIO_HTML5=ON`. Значение `OFF` по-прежнему
+допустимо. Studio открывает те же файлы `.nemi`, карты и раскладки; старые идентификаторы окон открывают
+соответствующие панели Studio. Агенты подключаются через `nemimcp`, как и раньше; живым хостом служит запущенная
+Studio. Общее ядро редактора (`nemi_editor_core`, `apps/editor/core`) не меняется, поэтому нативные инструменты,
 которые с ним линкуются, собираются как прежде.
 
 ## Проверьте код и игру

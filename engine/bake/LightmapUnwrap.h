@@ -7,10 +7,10 @@
 #include <vector>
 #include "../render/LightmapUv.h"
 
-namespace aiverse::bake {
+namespace nemi::bake {
 
 // `texelsPerUnit`: expected lightmap density (charts get `padding` texels at that density).
 // Returns the number of meshes unwrapped (0 = nothing to do); `sidecar` is empty then.
 int unwrapLightmapUvs(render::Model& m, float texelsPerUnit, int padding, std::string& sidecar, std::string& error);
 
-} // namespace aiverse::bake
+} // namespace nemi::bake

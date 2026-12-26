@@ -5,7 +5,7 @@
 #include "engine/core/Hash.h"
 #include <algorithm>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetEnvironmentEpoch {
     uint64_t revision=0,fingerprint=0,policyRevision=0;
     Real sphereSeconds{};
@@ -212,4 +212,4 @@ inline std::shared_ptr<CavePlanetCanonicalNavigationSources> installCanonicalCav
         });
     return sources;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

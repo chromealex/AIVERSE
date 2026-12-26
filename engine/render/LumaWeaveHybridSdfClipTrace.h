@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfClipLookup.h"
 #include "LumaWeaveHybridSdfGpuVolumeTrace.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfClipTraceParams {
  uint32_t counts[4]; // rays, levels, pages, slots
  uint32_t limits[4]; // steps, words, expected revision low/high
@@ -72,7 +72,7 @@ layout(std140,binding=8) uniform Params{uvec4 counts,limits;vec4 settings;};
 )S")+sdfUnifiedSampleGLSL()+sdfClipLookupGLSL()+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+sdfClipTraceBody+"}";
 }
 inline std::string sdfClipTraceMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 struct Ray{float4 originMax,directionEpsilon;};
 struct Hit{float4 distanceValue;uint4 status;};
@@ -80,7 +80,7 @@ struct Level{float4 originVoxel;uint4 layout;};
 struct Page{uint4 identity,metadata;};
 struct Params{uint4 counts,limits;float4 settings;};
 #define FLOAT(x) as_type<float>(x)
-)S"))+sdfUnifiedSampleMetal()+sdfClipLookupMetal()+AIVERSE_MSL_SOURCE(R"S(
+)S"))+sdfUnifiedSampleMetal()+sdfClipLookupMetal()+NEMI_MSL_SOURCE(R"S(
 #define vec3 float3
 #define vec4 float4
 #define uvec2 uint2

@@ -11,7 +11,7 @@
 #include <sys/file.h>
 #include <cerrno>
 #endif
-namespace aiverse::world {
+namespace nemi::world {
 enum class RegionWorldLockResult { Ok, Busy, IoError, Unsupported };
 class RegionWorldSessionLock {
 public:

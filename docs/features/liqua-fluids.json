@@ -103,7 +103,7 @@
     "engine/view/game/GameView.cpp",
     "engine/view/game/GameView.h",
     "skills/catalog.json",
-    "skills/world/aiverse-liqua/SKILL.md",
+    "skills/world/nemi-liqua/SKILL.md",
     "tests/fluid/liqua_box3d_test.cpp",
     "tests/fluid/liqua_data_test.cpp",
     "tests/fluid/liqua_ecs_test.cpp",
@@ -168,7 +168,7 @@
       "status": "pass",
       "note": "Shared LIQUA skill covers volume setup, rendering and port exchange. Catalog and skill audits passed.",
       "evidence": [
-        "skills/world/aiverse-liqua/SKILL.md",
+        "skills/world/nemi-liqua/SKILL.md",
         "docs/evidence/liqua-authoring-f26.json"
       ]
     },
@@ -311,7 +311,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-liqua"
+      "nemi-liqua"
     ],
     "mcp_tools": [
       "liqua_presets",

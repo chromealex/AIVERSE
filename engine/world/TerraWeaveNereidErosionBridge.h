@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // The host derives this probe from the previous completed ECS water tick.
 // For a shoreline sample, sample NEREID on the water side of the bank;
@@ -206,4 +206,4 @@ private:
     bool tickStarted_=false;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

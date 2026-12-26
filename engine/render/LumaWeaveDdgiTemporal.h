@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveDdgiAtlas.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) DdgiTemporalUniforms {
  uint32_t extent[4]{}; // width,height,reset,visibility mode
  uint32_t tile[4]{}; // stride,columns,first updated,updated count
@@ -9,7 +9,7 @@ struct alignas(16) DdgiTemporalUniforms {
 };
 static_assert(sizeof(DdgiTemporalUniforms)==48);
 inline std::string ddgiTemporalSource(bool metal){
- return std::string(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 #define V4 float4
@@ -30,7 +30,7 @@ FN V4 ddgiBlend(V4 old,V4 fresh,V4 p,bool reset,bool visibility){
  if(visibility){result.x=clamp(result.x,0.0,1.0);result.y=clamp(result.y,result.x*result.x,1.0);}
  return result;
 }
-)S"+(metal?AIVERSE_MSL_SOURCE(R"S(
+)S"+(metal?NEMI_MSL_SOURCE(R"S(
 struct U {uint4 extent,tile;float4 params;};
 kernel void ddgiTemporal(texture2d<float,access::write> dst [[texture(0)]],
  texture2d<float,access::read> history [[texture(4)]],

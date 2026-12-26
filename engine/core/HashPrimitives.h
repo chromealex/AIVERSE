@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace aiverse {
+namespace nemi {
 
 inline constexpr uint32_t kFnv32Offset = 2166136261u;
 inline constexpr uint32_t kFnv32Prime = 16777619u;
@@ -55,4 +55,4 @@ constexpr uint64_t splitMix64(uint64_t x) { return splitMix64Finalize(x + kSplit
 // Advances a SplitMix64 generator state and returns the next output.
 constexpr uint64_t splitMix64Next(uint64_t& state) { state += kSplitMix64Gamma; return splitMix64Finalize(state); }
 
-} // namespace aiverse
+} // namespace nemi

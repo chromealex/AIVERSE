@@ -107,7 +107,7 @@
     "engine/character/vivid/ActorHair.h",
     "engine/character/vivid/HumanGroom.cpp",
     "engine/character/vivid/HumanGroom.h",
-    "skills/editor/aiverse-human-creator/SKILL.md",
+    "skills/editor/nemi-human-creator/SKILL.md",
     "tests/vivid/hair_geometry.py",
     "tests/vivid/human_appearance.cpp",
     "tools/vivid-dna-import/README.md",
@@ -157,7 +157,7 @@
       "status": "pass",
       "note": "Actor roles and optional content workflow.",
       "evidence": [
-        "skills/editor/aiverse-human-creator/SKILL.md",
+        "skills/editor/nemi-human-creator/SKILL.md",
         "docs/evidence/vivid-hair-motion-mac.log.txt"
       ]
     },
@@ -318,7 +318,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-human-creator"
+      "nemi-human-creator"
     ],
     "mcp_tools": [
       "human_look_schema",

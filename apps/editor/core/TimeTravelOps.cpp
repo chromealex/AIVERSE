@@ -12,11 +12,11 @@
 #include "engine/net/lockstep/TimeTravel.h"
 #include "engine/sim/Simulation.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 namespace fs = std::filesystem;
-using namespace aiverse::net::lockstep;
+using namespace nemi::net::lockstep;
 
 // One debugger per workspace: replay A (the one being inspected) and optionally replay B (the one compared with).
 struct Debugger {
@@ -146,7 +146,7 @@ uint32_t tickParam(const Json& p, const char* key, uint32_t def) {
 
 void registerTimeTravelOps(Workspace& ws) {
     ws.registerOp({"timetravel_open",
-        "Open a project replay (.rpl: a lockstep server replay, a client recording, a desync replay or an aiverse_headless "
+        "Open a project replay (.rpl: a lockstep server replay, a client recording, a desync replay or an nemi_headless "
         "--record file) in the time-travel debugger, at tick 0. 'compare' opens a second replay of the same match (same data "
         "and seed) to find where the two runs part (timetravel_find_divergence). Returns the status and the timeline "
         "(recorded checkpoints, ticks with commands). Refuses replays this build cannot reproduce. Nothing is saved.",
@@ -363,4 +363,4 @@ void registerTimeTravelOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

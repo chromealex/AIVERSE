@@ -6,10 +6,10 @@
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
-using namespace aiverse;
-namespace tw=aiverse::terraweave;
-namespace ev=aiverse::evolve;
-namespace wp=aiverse::lib::worldprocess;
+using namespace nemi;
+namespace tw=nemi::terraweave;
+namespace ev=nemi::evolve;
+namespace wp=nemi::lib::worldprocess;
 static void check(bool ok,const char* msg){if(!ok)throw std::runtime_error(msg);}
 int main(){
     try{

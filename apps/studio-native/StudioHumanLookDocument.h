@@ -1,7 +1,7 @@
 #pragma once
 #include "apps/studio-native/StudioFacialRigDocument.h"
 #include "engine/character/vivid/HumanFaceShape.h"
-namespace aiverse::studio {
+namespace nemi::studio {
 inline bool validStudioHumanLookName(const std::string& name){return validStudioFacialRigName(name);}
 inline bool validStudioHumanLookDraft(const Json& doc,std::string* error){try{(void)vivid::HumanLookPreset::read(doc);return true;}catch(const std::exception& ex){if(error)*error=ex.what();return false;}}
 inline std::filesystem::path studioHumanLookFolder(
@@ -178,4 +178,4 @@ inline Json readStudioHumanLookThumbnails(const std::string& projectRoot) {
     return out;
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

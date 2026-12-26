@@ -32,7 +32,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct ModelVirtualTextureSource {
     std::string material;   // Material::name whose base colour streams
@@ -265,4 +265,4 @@ private:
     std::string error_;
 };
 
-}  // namespace aiverse::render
+}  // namespace nemi::render

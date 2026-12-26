@@ -24,15 +24,15 @@
 // at least 1.4x over the absolute bound may take the resolution step after one slow window instead of two, and
 // jumps to the level whose pixel count brings the mean under the bound (fill-bound estimate), so a weak phone in a
 // heavy scene settles within seconds.
-// A manual choice by the player (lock()) stops it. AIVERSE_ADAPTIVE=off disables it,
-// AIVERSE_ADAPTIVE_FAKE_MS=<ms> adds load to every frame, AIVERSE_ADAPTIVE_MIN_FPS=<fps> overrides setMinFps
+// A manual choice by the player (lock()) stops it. NEMI_ADAPTIVE=off disables it,
+// NEMI_ADAPTIVE_FAKE_MS=<ms> adds load to every frame, NEMI_ADAPTIVE_MIN_FPS=<fps> overrides setMinFps
 // (0 = no absolute bound; testing).
 #pragma once
 #include "../gfx/GpuTier.h"
 #include <cstdint>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Native VSM reference work bound, not an atlas size or shadow quality tier.
 inline constexpr int kSunVsmMaxPageJobs=32;
@@ -162,4 +162,4 @@ private:
     bool primed_ = false, locked_ = false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

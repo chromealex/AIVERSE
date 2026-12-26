@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSdfCertificateCache.h"
 #include <filesystem>
 #include <fstream>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfCertificateStore {
  std::filesystem::path directory_;
  std::filesystem::path path(const SdfCertificateKey& key)const{

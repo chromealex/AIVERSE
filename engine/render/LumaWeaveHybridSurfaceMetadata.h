@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridAttributionBvh.h"
 #include "LumaWeaveHybridSurfaceMaterials.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridTriangleMetadata {
  float uv01[4],uv2[4],normal0[4],normal1[4],normal2[4];
  uint32_t entity[4],geometry[4],material[4],materialIdentity[4];
@@ -45,7 +45,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridMetadataBody+"}";
 }
 inline std::string hybridMetadataMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3

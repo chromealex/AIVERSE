@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <vector>
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 
 TextureTableCaps VulkanDevice::textureTableCaps() const {
     TextureTableCaps caps;
@@ -143,4 +143,4 @@ bool VulkanDevice::bindComputeTextureTable(TextureTableHandle handle) {
     return true;
 }
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

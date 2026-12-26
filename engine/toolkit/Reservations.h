@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <map>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 using Quantities=std::map<std::int64_t,std::int64_t>;
 struct Reservation {std::int64_t owner=0;Quantities amounts;bool operator==(const Reservation&)const=default;};
 struct ReservationBook {std::map<std::int64_t,Reservation> tickets;};

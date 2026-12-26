@@ -4,7 +4,7 @@
 #include "UnifiedComponentSection.h"
 #include "UnifiedResourceSection.h"
 
-namespace aiverse::actor {
+namespace nemi::actor {
 // Owner-scoped persistence for the explicitly supported actor
 // projection. All callbacks operate on private ECS state until publication.
 class ActorPersistentSession {
@@ -23,7 +23,7 @@ class ActorPersistentSession {
     uint64_t compactThrough_=0;
     size_t compactLimit_=0;
     static bool coverage(const World& w,const world::RegionEntityLedger& ledger){
-        using namespace aiverse::detail;
+        using namespace nemi::detail;
         const std::set<uint32_t> components{
             componentTypeId<CharacterId>(),componentTypeId<CharacterBody>(),componentTypeId<CharacterHealth>(),
             componentTypeId<CharacterWeapons>(),componentTypeId<CharacterInventory>(),componentTypeId<CharacterControl>(),

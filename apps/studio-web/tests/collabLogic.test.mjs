@@ -15,7 +15,7 @@ test('invite validation accepts the host format and rejects damaged invites', ()
   assert.deepEqual(parseInvite(` aiverse-collab:1:10.0.0.2:47390#${KEY}\n`), {ok:true, address:'10.0.0.2:47390'});
   assert.deepEqual(parseInvite(`aiverse-collab:1:[::1]:5#${KEY}`), {ok:true, address:'[::1]:5'});
   assert.equal(parseInvite('').ok, false);
-  assert.match(parseInvite('https://example.com').error, /not an AIVERSE/);
+  assert.match(parseInvite('https://example.com').error, /not a Nemi/);
   assert.match(parseInvite(`aiverse-collab:1:#${KEY}`).error, /no address/);
   assert.match(parseInvite(`aiverse-collab:1:host#${KEY.slice(2)}`).error, /damaged/);
   assert.match(parseInvite(`aiverse-collab:1:ho st#${KEY}`).error, /not valid/);

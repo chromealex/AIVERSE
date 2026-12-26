@@ -17,7 +17,7 @@
 #include <vector>
 #include <utility>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct NereidCascadeSource {
     uint64_t id=0; // stable positive ID; 0 gets a legacy index ID
@@ -507,4 +507,4 @@ private:
     uint32_t maxUploadsPerFrame_=2;
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

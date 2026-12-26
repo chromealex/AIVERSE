@@ -9,7 +9,7 @@
 
 #include <string>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 namespace gpu_splat_proxy_detail {
 inline constexpr char kParams[] = "vec4 frame; vec4 shape; uvec4 info;";
@@ -65,4 +65,4 @@ public:
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
 };
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

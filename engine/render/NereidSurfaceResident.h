@@ -9,7 +9,7 @@
 #include <optional>
 #include <cstddef>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct NereidSurfaceKey {
     uint64_t sourceRevision=0; // host increments after body/geometry edits or rollback
@@ -356,4 +356,4 @@ private:
     uint8_t gpuDiscStep_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

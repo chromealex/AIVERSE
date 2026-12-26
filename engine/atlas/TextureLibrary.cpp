@@ -2,7 +2,7 @@
 
 #include <cstdio>
 
-namespace aiverse::atlas {
+namespace nemi::atlas {
 
 namespace {
 bool allOpaque(const Image& img) {
@@ -93,4 +93,4 @@ bool TextureLibrary::loadImage(const std::string& path, Image& out) {
     return images_.loadImage(path, out);
 }
 
-} // namespace aiverse::atlas
+} // namespace nemi::atlas

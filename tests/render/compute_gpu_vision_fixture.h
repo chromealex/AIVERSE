@@ -2,9 +2,9 @@
 #include "compute_gpu_common.h"
 #include "engine/game/GpuVision.h"
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace vision {
-using namespace aiverse::game;
+using namespace nemi::game;
 struct Map { int W, H; std::vector<int64_t> occ, base; std::vector<int8_t> level; };
 // Rolling ground (corner sums in 1/64 units), cliff levels, scattered blockers and smoke discs.
 inline Map makeMap(int W, int H, uint64_t seed, int64_t amplitude) {
@@ -69,7 +69,7 @@ inline void runCase(gfx::Device& d, GpuVisionFlat& gpu, const Map& m, int e2, in
 } // namespace vision
 
 inline void runVision(gfx::Device& d) {
-    using namespace aiverse::game;
+    using namespace nemi::game;
     if (!GpuVisionFlat::supported(d)) { std::cout << "COMPUTE GPU vision SKIP\n"; return; }
     GpuVisionFlat gpu; require(gpu.initialize(d), "compile vision kernel", d);
     const auto a = vision::makeMap(96, 80, 3, 64 * 3);
@@ -84,4 +84,4 @@ inline void runVision(gfx::Device& d) {
     gpu.shutdown(d);
     std::cout << "COMPUTE GPU flat vision PASS\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

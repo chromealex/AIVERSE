@@ -18,7 +18,7 @@
 #include <windows.h>
 #endif
 
-namespace aiverse::physis::remote {
+namespace nemi::physis::remote {
 
 class JournalProcessLock {
 public:
@@ -241,4 +241,4 @@ private:
 #endif
 };
 
-} // namespace aiverse::physis::remote
+} // namespace nemi::physis::remote

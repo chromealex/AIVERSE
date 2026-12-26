@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfGpuCsg.h"
 #include <limits>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfGpuVolumePacket {std::vector<SdfGpuVolume> volumes;};
 inline std::optional<SdfGpuVolumePacket> packSdfGpuVolumes(
  const SdfVolumeSnapshot& snapshot,uint64_t world,uint64_t region,

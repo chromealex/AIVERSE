@@ -21,7 +21,7 @@
 #include "../core/FixedMath.h"
 #include "../sim/Command.h"
 
-namespace aiverse {
+namespace nemi {
 
 namespace direct_control {
 constexpr int64_t kAngleSteps = 65536;
@@ -169,4 +169,4 @@ struct HeroInputQuantizer {
 };
 
 } // namespace net
-} // namespace aiverse
+} // namespace nemi

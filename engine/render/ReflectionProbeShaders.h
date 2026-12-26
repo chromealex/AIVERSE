@@ -1,5 +1,5 @@
 // Shader side of the local reflection probes (ReflectionProbes.h).
-//  * Model shaders (ModelShaders.h, GLSL + MSL kept in sync): with AIVERSE_REFLECTION_PROBES the
+//  * Model shaders (ModelShaders.h, GLSL + MSL kept in sync): with NEMI_REFLECTION_PROBES the
 //    frame block U1 carries the active probes after trace3 (reflection_probe::packUniforms layout)
 //    and the probe atlas is one extra sampler at the first texture slot the permutation leaves free
 //    (REFLECTION_PROBE_ATLAS / REFLECTION_PROBE_SLOT, chosen by Renderer3D::modelReflectionProbeSlot).
@@ -14,31 +14,31 @@
 #include "Shaders.h"
 #include <string>
 
-namespace aiverse::render::reflection_probe {
+namespace nemi::render::reflection_probe {
 
-// U1 of the model shaders: AIVERSE_GLSL_FRAME / AIVERSE_MSL_FRAME plus the probe constants.
+// U1 of the model shaders: NEMI_GLSL_FRAME / NEMI_MSL_FRAME plus the probe constants.
 // tests/render/reflection_probes.cpp checks that the members before u_reflectionProbe are the same.
-#define AIVERSE_GLSL_MODEL_FRAME \
-    "#if defined(AIVERSE_REFLECTION_PROBES)\n" \
+#define NEMI_GLSL_MODEL_FRAME \
+    "#if defined(NEMI_REFLECTION_PROBES)\n" \
     "layout(std140) uniform U1 { mat4 u_viewProj; mat4 u_lightViewProj; mat4 u_invViewProj; vec4 u_sunDir; vec4 u_sunColor;\n" \
     "  vec4 u_skyColor; vec4 u_groundColor; vec4 u_fog; vec4 u_camPos; vec4 u_shadow; vec4 u_quality;\n" \
     "  vec4 u_trace0; vec4 u_trace1; vec4 u_trace2; vec4 u_trace3; mat4 u_sunFarViewProj; vec4 u_sunFar; vec4 u_reflectionProbe[25]; };\n" \
     "#else\n" \
-    AIVERSE_GLSL_FRAME \
+    NEMI_GLSL_FRAME \
     "#endif\n"
-#define AIVERSE_MSL_MODEL_FRAME AIVERSE_MSL_SOURCE( \
-    "#if defined(AIVERSE_REFLECTION_PROBES)\n" \
+#define NEMI_MSL_MODEL_FRAME NEMI_MSL_SOURCE( \
+    "#if defined(NEMI_REFLECTION_PROBES)\n" \
     "struct U1 { float4x4 viewProj; float4x4 lightViewProj; float4x4 invViewProj; float4 sunDir; float4 sunColor;\n" \
     "  float4 skyColor; float4 groundColor; float4 fog; float4 camPos; float4 shadow; float4 quality;\n" \
     "  float4 trace0; float4 trace1; float4 trace2; float4 trace3; float4x4 sunFarViewProj; float4 sunFar; float4 reflectionProbe[25]; };\n" \
     "#else\n" \
-    AIVERSE_MSL_FRAME \
+    NEMI_MSL_FRAME \
     "#endif\n")
 
 // Model fragment functions. [0] = (count, atlas columns, 1/width, 1/height); probe k:
 // [1+3k] boxMin + intensity, [2+3k] boxMax + blend distance, [3+3k] capture position + tile.
-#define AIVERSE_GLSL_REFLECTION_PROBES \
-    "#if defined(AIVERSE_REFLECTION_PROBES)\n" \
+#define NEMI_GLSL_REFLECTION_PROBES \
+    "#if defined(NEMI_REFLECTION_PROBES)\n" \
     "vec3 reflectionProbeBand(vec3 d,float band,float tile){\n" \
     "    float u=fract(atan(d.z,d.x)/6.28318530718+0.5);\n" \
     "    float v=acos(clamp(d.y,-1.0,1.0))/3.14159265359;\n" \
@@ -78,8 +78,8 @@ namespace aiverse::render::reflection_probe {
     "}\n" \
     "#endif\n"
 
-#define AIVERSE_MSL_REFLECTION_PROBES AIVERSE_MSL_SOURCE( \
-    "#if defined(AIVERSE_REFLECTION_PROBES) && !defined(AIVERSE_ICB_PBR)\n" \
+#define NEMI_MSL_REFLECTION_PROBES NEMI_MSL_SOURCE( \
+    "#if defined(NEMI_REFLECTION_PROBES) && !defined(NEMI_ICB_PBR)\n" \
     "static float3 reflectionProbeBand(constant U1& f,texture2d<float> atlas,float3 d,float band,float tile){\n" \
     "    constexpr sampler smp(coord::normalized,address::clamp_to_edge,filter::linear);\n" \
     "    float u=fract(atan2(d.z,d.x)/6.28318530718f+0.5f);\n" \
@@ -127,7 +127,7 @@ inline std::string glslAtlasDeclaration(int slot) {
     return "uniform highp sampler2D " + name + ";\n#define REFLECTION_PROBE_ATLAS " + name + "\n";
 }
 inline std::string defines(int slot) {
-    return "#define AIVERSE_REFLECTION_PROBES 1\n#define REFLECTION_PROBE_SLOT " + std::to_string(slot) + "\n";
+    return "#define NEMI_REFLECTION_PROBES 1\n#define REFLECTION_PROBE_SLOT " + std::to_string(slot) + "\n";
 }
 
 // ---- prefilter: six cube faces -> one atlas tile (130 x 264, GGX bands 0..3)
@@ -139,7 +139,7 @@ out vec2 v_uv;
 void main(){ v_uv=a_pos*0.5+0.5; gl_Position=vec4(a_pos,0.0,1.0); }
 )";
 
-#define AIVERSE_PROBE_FILTER_COMMON \
+#define NEMI_PROBE_FILTER_COMMON \
     "float radical(uint b){\n" \
     "    b=(b<<16)|(b>>16);\n" \
     "    b=((b&0x55555555u)<<1)|((b&0xaaaaaaaau)>>1);\n" \
@@ -203,17 +203,17 @@ inline const char* kPrefilterFS =
     "#define V3 vec3\n#define V2 vec2\n#define PARAMS u_params\n#define FACE_ARGS\n#define FACE_PASS\n"
     "#define FACE0(t) textureLod(tex0,t,0.0).rgb\n#define FACE1(t) textureLod(tex1,t,0.0).rgb\n#define FACE2(t) textureLod(tex2,t,0.0).rgb\n"
     "#define FACE3(t) textureLod(tex3,t,0.0).rgb\n#define FACE4(t) textureLod(tex4,t,0.0).rgb\n#define FACE5(t) textureLod(tex5,t,0.0).rgb\n"
-    AIVERSE_PROBE_FILTER_COMMON
+    NEMI_PROBE_FILTER_COMMON
     "void main(){ o_color=vec4(tileTexel(v_uv),1.0); }\n";
 
 inline const char* kPrefilterMSL =
-    AIVERSE_MSL_SOURCE("#include <metal_stdlib>\nusing namespace metal;\n"
+    NEMI_MSL_SOURCE("#include <metal_stdlib>\nusing namespace metal;\n"
     "#define V3 float3\n#define V2 float2\n#define PARAMS params\n"
     "#define FACE_ARGS texture2d<float> tex0,texture2d<float> tex1,texture2d<float> tex2,texture2d<float> tex3,texture2d<float> tex4,texture2d<float> tex5,sampler smp,float4 params,\n"
     "#define FACE_PASS tex0,tex1,tex2,tex3,tex4,tex5,smp,params,\n"
     "#define FACE0(t) tex0.sample(smp,t,level(0.0)).rgb\n#define FACE1(t) tex1.sample(smp,t,level(0.0)).rgb\n#define FACE2(t) tex2.sample(smp,t,level(0.0)).rgb\n"
     "#define FACE3(t) tex3.sample(smp,t,level(0.0)).rgb\n#define FACE4(t) tex4.sample(smp,t,level(0.0)).rgb\n#define FACE5(t) tex5.sample(smp,t,level(0.0)).rgb\n"
-    AIVERSE_PROBE_FILTER_COMMON
+    NEMI_PROBE_FILTER_COMMON
     "struct VIn { float2 p [[attribute(0)]]; };\n"
     "struct VOut { float4 pos [[position]]; float2 uv; };\n"
     "vertex VOut vs_main(VIn in [[stage_in]]) { VOut o; o.pos=float4(in.p,0.0,1.0); o.uv=in.p*0.5+0.5; return o; }\n"
@@ -224,4 +224,4 @@ inline const char* kPrefilterMSL =
     "    return float4(tileTexel(FACE_PASS in.uv),1.0);\n"
     "}\n");
 
-} // namespace aiverse::render::reflection_probe
+} // namespace nemi::render::reflection_probe

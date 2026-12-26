@@ -3,7 +3,7 @@
 #include "engine/toolkit/BuildingGen.h"
 #include <cstdio>
 #include <stdexcept>
-using namespace aiverse;using namespace aiverse::lib::systems;
+using namespace nemi;using namespace nemi::lib::systems;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 namespace {
 bool overlap(const BuildingBox& a,const BuildingBox& b){return a.min.x<b.max.x&&b.min.x<a.max.x&&a.min.y<b.max.y&&b.min.y<a.max.y&&a.min.z<b.max.z&&b.min.z<a.max.z;}

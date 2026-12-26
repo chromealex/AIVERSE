@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::atlas {
+namespace nemi::atlas {
 
 namespace {
 
@@ -178,4 +178,4 @@ std::vector<float> buildMesh(const Image& img, int maxVertices, float minSaving)
     return out;
 }
 
-} // namespace aiverse::atlas
+} // namespace nemi::atlas

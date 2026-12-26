@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSurfaceMetadata.h"
 #include "LumaWeaveHybridPbrEvaluate.h"
 #include "LumaWeaveHybridDiffuseTransport.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridSurfaceShadingBuffers {
  HybridLightingBuffer triangles,nodes,rays,hits,metadata,attributes,pbrInputs,pbrOutputs,diffuseInputs,radiance;
 };

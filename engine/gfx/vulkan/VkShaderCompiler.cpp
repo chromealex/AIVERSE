@@ -18,7 +18,7 @@
 #include <mutex>
 #include <unordered_map>
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 namespace {
 
 std::once_flag g_init;
@@ -35,12 +35,12 @@ uint64_t fnv(const std::string& a, const std::string& b, bool linear) {
 } // namespace
 
 
-// AIVERSE_SHADER_CORPUS_DIR=<dir>: every GLSL program this compiler builds is written there
+// NEMI_SHADER_CORPUS_DIR=<dir>: every GLSL program this compiler builds is written there
 // as <fnv>.<stage>.glsl + <fnv>.<stage>.spv (stage = vert, frag, comp, rq). Offline input
 // of the WGSL translator (tools/webgpu/wgsl_corpus.py, WebGPU web backend, docs/webgpu.md).
 // Off unless the variable is set; costs one getenv per process.
 void dumpCorpus(const std::string& glsl, const char* stage, const std::vector<uint32_t>& spirv) {
-    static const char* dir = std::getenv("AIVERSE_SHADER_CORPUS_DIR");
+    static const char* dir = std::getenv("NEMI_SHADER_CORPUS_DIR");
     if (!dir || !*dir || spirv.empty()) return;
     const uint64_t h = glslTextHash(glsl);
     char base[1100];
@@ -49,13 +49,13 @@ void dumpCorpus(const std::string& glsl, const char* stage, const std::vector<ui
     if (std::FILE* f = std::fopen((std::string(base) + ".spv").c_str(), "wb")) { std::fwrite(spirv.data(), 4, spirv.size(), f); std::fclose(f); }
 }
 
-// AIVERSE_VK_SPV_DIR=<dir> (experiment): every program's SPIR-V is written there as
+// NEMI_VK_SPV_DIR=<dir> (experiment): every program's SPIR-V is written there as
 // <key>.vert.spv / <key>.frag.spv; when <key>.vert.opt.spv and <key>.frag.opt.spv exist
 // (e.g. made offline with spirv-opt -O) they are used instead.
 // Graphics programs also leave an empty <vertex fnv>-<fragment fnv>.pair marker: the WGSL translator links
 // the two stages of each pair so varying locations match (tools/webgpu/wgsl_corpus.py).
 void dumpCorpusPair(const std::string& vs, const std::string& fs) {
-    static const char* dir = std::getenv("AIVERSE_SHADER_CORPUS_DIR");
+    static const char* dir = std::getenv("NEMI_SHADER_CORPUS_DIR");
     if (!dir || !*dir) return;
     char path[1100];
     std::snprintf(path, sizeof path, "%s/%016llx-%016llx.pair", dir, static_cast<unsigned long long>(glslTextHash(vs)),
@@ -64,7 +64,7 @@ void dumpCorpusPair(const std::string& vs, const std::string& fs) {
 }
 
 void exchangeSpirv(uint64_t key, SpirvProgram& p) {
-    static const char* dir = std::getenv("AIVERSE_VK_SPV_DIR");
+    static const char* dir = std::getenv("NEMI_VK_SPV_DIR");
     if (!dir || !*dir) return;
     char base[1024];
     std::snprintf(base, sizeof base, "%s/%016llx", dir, static_cast<unsigned long long>(key));
@@ -153,9 +153,9 @@ bool compileProgram(const std::string& vertexBody, const std::string& fragmentBo
     const uint64_t key = fnv(vertexBody, fragmentBody, linearTarget);
     std::lock_guard<std::mutex> lock(g_mutex);
     if (auto it = g_cache.find(key); it != g_cache.end()) { out = *it->second; return out.error.empty(); }
-    static const bool optimize = [] { const char* e = std::getenv("AIVERSE_VK_SPV_OPT"); return ENABLE_OPT && !(e && e[0] == '0'); }();
+    static const bool optimize = [] { const char* e = std::getenv("NEMI_VK_SPV_OPT"); return ENABLE_OPT && !(e && e[0] == '0'); }();
     // Corpus recording must see every program, so it bypasses the disk cache like the SPIR-V exchange.
-    const std::string cached = std::getenv("AIVERSE_VK_SPV_DIR") || std::getenv("AIVERSE_SHADER_CORPUS_DIR") ? std::string() : cachePath(key, optimize);
+    const std::string cached = std::getenv("NEMI_VK_SPV_DIR") || std::getenv("NEMI_SHADER_CORPUS_DIR") ? std::string() : cachePath(key, optimize);
     if (SpirvProgram hit; loadCached(cached, hit)) {
         g_cache.emplace(key, std::make_shared<SpirvProgram>(hit));
         out = std::move(hit);
@@ -193,8 +193,8 @@ bool compileProgram(const std::string& vertexBody, const std::string& fragmentBo
         }
         if (result.error.empty()) {
             glslang::SpvOptions opt;
-            // SPIRV-Tools performance passes when built in (ENABLE_OPT, AIVERSE_SPIRV_OPT);
-            // AIVERSE_VK_SPV_OPT=0 turns them off at run time for comparisons.
+            // SPIRV-Tools performance passes when built in (ENABLE_OPT, NEMI_SPIRV_OPT);
+            // NEMI_VK_SPV_OPT=0 turns them off at run time for comparisons.
             opt.disableOptimizer = !optimize;
             opt.optimizePerformance = !opt.disableOptimizer;
             opt.validate = false;
@@ -234,9 +234,9 @@ bool compileComputeBody(const std::string& glslBody, std::vector<uint32_t>& spir
     }
     std::lock_guard<std::mutex> lock(g_mutex);
     std::call_once(g_init, [] { glslang::InitializeProcess(); });
-    std::string source="#version 460\n#define AIVERSE_VULKAN 1\n";
-    if (!rayQuery) source="#version 450\n#define AIVERSE_VULKAN 1\n";
-    else source+="#extension GL_EXT_ray_query : require\n#define AIVERSE_RAY_QUERY 1\n";
+    std::string source="#version 460\n#define NEMI_VULKAN 1\n";
+    if (!rayQuery) source="#version 450\n#define NEMI_VULKAN 1\n";
+    else source+="#extension GL_EXT_ray_query : require\n#define NEMI_RAY_QUERY 1\n";
     if (glslBody.find("local_size_x") == std::string::npos)
         source+="layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n";
     source+=glslBody;
@@ -319,4 +319,4 @@ bool compileComputeProgram(const std::string& source,
 }
 
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

@@ -14,7 +14,7 @@ extern "C" {
 #include <new>
 #include <string>
 
-namespace aiverse::services {
+namespace nemi::services {
 namespace {
 namespace json = plugins::json;
 
@@ -211,4 +211,4 @@ void openServicesLua(lua_State* L, std::shared_ptr<bool> alive) {
     lua_pop(L, 1);
 }
 
-} // namespace aiverse::services
+} // namespace nemi::services

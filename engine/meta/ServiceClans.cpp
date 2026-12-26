@@ -1,5 +1,5 @@
 #include "ServicePolicy.h"
-namespace aiverse::meta {
+namespace nemi::meta {
 using namespace detail;
 using namespace policy;
 namespace {
@@ -169,4 +169,4 @@ void modules::clans(Modules &m) {
     m.handlers["clan"] = handle;
     m.views.push_back(project);
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

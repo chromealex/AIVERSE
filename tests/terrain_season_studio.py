@@ -22,7 +22,7 @@ def verify(studio, server, capture, root):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])
-    env = dict(os.environ, AIVERSE_BACKGROUND="1", AIVERSE_NO_FOCUS="1", CFFIXED_USER_HOME=str(root))
+    env = dict(os.environ, NEMI_BACKGROUND="1", NEMI_NO_FOCUS="1", CFFIXED_USER_HOME=str(root))
     host = subprocess.Popen([studio, "--background", "--listen", port, "--project", str(game)], env=env)
     client = None
     try:

@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 struct BuildingReplicaLeaf {
     uint16_t physicalPermille=0;
     bool open=false,moving=false;
@@ -194,4 +194,4 @@ private:
     std::weak_ptr<BuildingWorldRuntime> runtime_;
     uint16_t command_,state_;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

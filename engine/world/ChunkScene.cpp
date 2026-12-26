@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <limits>
 
-namespace aiverse::world {
+namespace nemi::world {
 namespace {
 int64_t integer(const Json& object,const char* key,int64_t fallback,int64_t low,int64_t high) {
     if(!object.has(key))return fallback;

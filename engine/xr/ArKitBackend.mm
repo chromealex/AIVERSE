@@ -1,4 +1,4 @@
-// AIVERSE XR · ARKit backend for iOS (roadmap xr-ar, stage X8). Built only with CMake AIVERSE_ARKIT=ON (iOS; links
+// Nemi XR · ARKit backend for iOS (roadmap xr-ar, stage X8). Built only with CMake NEMI_ARKIT=ON (iOS; links
 // ARKit.framework). The app's Info.plist needs NSCameraUsageDescription; keep "arkit" out of
 // UIRequiredDeviceCapabilities so devices without ARKit still install (makeNativeArBackend then returns nullptr).
 //
@@ -23,7 +23,7 @@
 #error "ArKitBackend.mm needs ARC (-fobjc-arc)"
 #endif
 
-namespace aiverse::xr {
+namespace nemi::xr {
 namespace {
 
 XrPose poseOf(const simd_float4x4& t) {
@@ -307,4 +307,4 @@ void nativeArSetDisplay(ArBackend& backend, int, int width, int height) {
     if (backend.native) backend.native->setDisplay(width, height);
 }
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

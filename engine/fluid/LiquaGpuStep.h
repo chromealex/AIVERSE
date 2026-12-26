@@ -19,7 +19,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 class LiquaGpuStepper {
 public:
@@ -215,4 +215,4 @@ private:
     uint64_t batches_ = 0, steps_ = 0;
 };
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

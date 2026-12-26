@@ -1,6 +1,6 @@
 #include "VoiceFormat.h"
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 bool encodeVoicePacket(const VoicePacket& p, std::vector<uint8_t>& out) {
     if (p.payload.size() > kVoiceMaxPayload) return false;
@@ -41,4 +41,4 @@ std::optional<VoicePacket> decodeVoicePacket(const uint8_t* d, size_t n) {
     return p;
 }
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

@@ -18,7 +18,7 @@
 #include <cmath>
 #include <optional>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 struct LandmarkImportOptions {
     float fps = 30;                  // used when the file has no timestamps
@@ -30,7 +30,7 @@ struct LandmarkImportOptions {
 struct LandmarkImportResult {
     bool ok = false;
     std::string error;
-    std::string detected;            // "aiverse", "landmarks", "mediapipe", "openpose"
+    std::string detected;            // "nemi", "landmarks", "mediapipe", "openpose"
     CaptureTrack track;
 };
 
@@ -92,7 +92,7 @@ inline LandmarkImportResult parseLandmarkJson(const Json& doc, const LandmarkImp
     const std::string format = doc.isObject() ? doc["format"].str() : std::string();
 
     if (format == "aiverse.landmarks") {
-        r.detected = "aiverse";
+        r.detected = "nemi";
         t.space = doc["space"].str() == "image" ? CaptureSpace::Image : CaptureSpace::World;
         t.fps = num(doc["fps"], opt.fps);
         t.source = doc["source"].str();
@@ -286,4 +286,4 @@ inline Json toJson(const CaptureTrack& t) {
     return j;
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

@@ -12,7 +12,7 @@
 #include <bit>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 class LumaGpuTerrainReliefPacket final : public LumaTerrainReliefWire {
 public:
     LumaGpuTerrainReliefPacket(LumaGpuTerrainReliefPacket&&)=default;
@@ -359,4 +359,4 @@ private:
     GiGpuBvh geometry_;
     std::vector<GiGpuBvhNode> nodes_;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

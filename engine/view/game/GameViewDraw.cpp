@@ -16,7 +16,7 @@
 #include <cstring>
 #include <cstdlib>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -152,8 +152,8 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
     // time/FX variants, planets, construction and LOD switches.
     static const bool cacheEnabled = [] {
         // On by default (owner run: ~14,205 hits, 0 misses after warmup);
-        // AIVERSE_RTS_PLACEMENT_CACHE=0 rebuilds every placement.
-        const char* setting = std::getenv("AIVERSE_RTS_PLACEMENT_CACHE");
+        // NEMI_RTS_PLACEMENT_CACHE=0 rebuilds every placement.
+        const char* setting = std::getenv("NEMI_RTS_PLACEMENT_CACHE");
         return !(setting && std::strcmp(setting, "0") == 0);
     }();
     const mat4 identity{};
@@ -201,7 +201,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
     // V1 suspension: the sprung body's pitch / roll about its centre of gravity and its drop below the rest height
     // (presentation of the authoritative VehicleState, interpolated in sceneFromSim). Flat maps only: planet
     // placements keep their frame.
-    if (o.vehicleBody.active && !o.parented && !placement) base = ::aiverse::view::vehicleBodyFrame(o.vehicleBody, p, o.facing, o.vehicleUnitsPerMetre) * base;
+    if (o.vehicleBody.active && !o.parented && !placement) base = ::nemi::view::vehicleBodyFrame(o.vehicleBody, p, o.facing, o.vehicleUnitsPerMetre) * base;
     if (o.posed && !o.parented) base = authoredPoseFrame(o, st.yaw, p) * base;
     if (o.parented && !placement) base = o.parentFrame * mat4::scale({k, k * (t.structure ? grow : 1.f), k});
     if (placement) base = *placement * base;   // flat maps: untouched (bit-identical)
@@ -212,7 +212,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
     d.persistentId = o.persistentKey ? o.persistentKey :
         (o.entity.valid() ? o.entity.packed() : 0);
     d.model = show->model;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(o.entity.valid()&&!tintOverride)d.markupEntity=o.entity.packed();
 #endif
     if (!tintOverride && o.modelType() < actorRevealTypes_.size() && actorRevealTypes_[o.modelType()]) d.flags |= kDrawActorReveal;
@@ -286,14 +286,14 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
             d.baked = &bs;
         } else if (ch.needsPose && !st.world.empty()) {
             // Reuse the exact same explicit retarget rules as native
-            // aiverse::View. New target-local matrices respect its authored
+            // nemi::View. New target-local matrices respect its authored
             // bind pose instead of copying unrelated source world matrices.
             if(ch.model && lod->compiledPoseRetarget) {
                 // Use the plan's precomputed validation/target bind data.
                 // A stale source or visual generation must NEVER fall back
                 // to copying old node matrices into a replacement skeleton.
                 if(st.pose.size()==ch.model->nodes.size() &&
-                   ::aiverse::view::retargetCompiledModelPose(
+                   ::nemi::view::retargetCompiledModelPose(
                        *ch.model,*lod->model,
                        ch.modelGeneration,lod->modelGeneration,
                        std::span<const NodePose>(
@@ -408,7 +408,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
                                  o.deformation,t.view["deformation"],o.hp,d);
     }
     const bool checkVsm=sunVsmActorFrame_&&r.wantsSunVsmCasterSources();
-    const ::aiverse::view::View::FinalModelCheck checkFinal=[&](ModelDraw& finalDraw,bool exactPose){
+    const ::nemi::view::View::FinalModelCheck checkFinal=[&](ModelDraw& finalDraw,bool exactPose){
         if(!checkVsm)return;
         if(!finalDraw.vertexOverride.valid()&&!finalDraw.vertexOverrideCount)
             finalDraw.sunVsmSourceGeneration=show->modelGeneration;
@@ -427,7 +427,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
         // This is an adapter: the unit module builds its authored draw packet,
         // while the engine View owns generic model+pose submission.
         // Never submit twice or mutate an already-updated pose here.
-        ::aiverse::view::Object packet;
+        ::nemi::view::Object packet;
         packet.id=st.genericViewId;
         // Mirror the source identity published to genericView_->update().
         // Without generation + publication epoch, submitOne rejects its
@@ -445,7 +445,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
         // procedurally posed objects) submit through the SAME generic
         // View path, without running a second AnimationGraph.
         if(checkVsm)checkFinal(d,true);
-        ::aiverse::View::submitModel(r,d);
+        ::nemi::View::submitModel(r,d);
     }
 
     // ---- attachments on sockets (weapons, cargo, banners)
@@ -470,7 +470,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
             ModelDraw parentAnchor = d;
             parentAnchor.world = st.drawn; // source model, not this frame's selected visual LOD
             ModelDraw attached;
-            const bool composed=ch.model && ::aiverse::view::composeAttachment(
+            const bool composed=ch.model && ::nemi::view::composeAttachment(
                     parentAnchor,*ch.model,
                     std::span<const mat4>(st.world.data(),st.world.size()),
                     ad,at.node,at.local,attached);
@@ -493,7 +493,7 @@ void GameView::drawObject(Renderer3D& r, EntityAnim& st, const SceneObject& o, f
                     else attached.sunVsmSourceGeneration=at.modelGeneration;
                 }catch(...){r.rejectSunVsmCasterSource();}
             }
-            if(composed)::aiverse::View::submitModel(r,attached);
+            if(composed)::nemi::View::submitModel(r,attached);
         }
         // ---- effect anchors
         if (!tintOverride)
@@ -523,11 +523,11 @@ void GameView::drawTracers(Renderer3D& r, float dt, const MapGrid* grid) {
         float3 side = cross(b - a, camPos_ - tip);
         if (length(side) < 1e-5f) side = {0, 1, 0};
         side = normalize(side) * .035f;
-        ::aiverse::View::submitTriangle(r,{
+        ::nemi::View::submitTriangle(r,{
             back-side,tip-side,tip+side,rgba(255,180,65,180)});
-        ::aiverse::View::submitTriangle(r,{
+        ::nemi::View::submitTriangle(r,{
             back-side,tip+side,back+side,rgba(255,180,65,180)});
-        ::aiverse::View::submitLine(r,{back,tip,rgba(255,249,205,255)});
+        ::nemi::View::submitLine(r,{back,tip,rgba(255,249,205,255)});
         shot.age += dt;
         if (shot.age >= duration) shot.age = 1;
     }
@@ -617,17 +617,17 @@ void GameView::drawProjectile(Renderer3D& r, uint64_t key, const SceneObject& o,
             draw.pose=&ps.pose;
             draw.nodeWorld=&ps.world;
         }
-        ::aiverse::View::submitModel(r,draw);
+        ::nemi::View::submitModel(r,draw);
         return;
     }
     if(size>0) {
-        ::aiverse::view::MeshObject packet;
+        ::nemi::view::MeshObject packet;
         packet.mesh=&projectile_;
         packet.world=mat4::translate(point)*
                      mat4::scale({size,size,size});
         packet.color={1,0.95f,0.8f,1};
         packet.flags=kDrawUnlit;
-        ::aiverse::View::submitMesh(r,packet);
+        ::nemi::View::submitMesh(r,packet);
     }
 }
 
@@ -654,7 +654,7 @@ void GameView::drawGhost(Renderer3D& r, uint16_t type, float3 pos, bool ok, cons
                look,rules_->types[type],playerColor(1),spec)) {
             const auto description=
                 view_adapter::makeGhostPresentation(type,pos,ok,time);
-            ::aiverse::view::Object packet;
+            ::nemi::view::Object packet;
             if(view_adapter::buildStaticGhostPacket(
                    spec,description.position,
                    heightAt(grid,pos.x,pos.z),
@@ -776,4 +776,4 @@ const std::vector<render::Material>* GameView::entityScreenMaterials(const Scene
     }
     return &s.materials;
 }
-} // namespace aiverse::game
+} // namespace nemi::game

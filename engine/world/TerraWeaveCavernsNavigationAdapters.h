@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveSharedNavSource final {
 public:
     CaveSharedNavSource(
@@ -77,4 +77,4 @@ private:
     CaveNavConfig config_{};
     CaveAgentProfile agent_{};
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

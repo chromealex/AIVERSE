@@ -8,10 +8,10 @@
 #include "engine/game/GameCore.h"
 #include "engine/game/SoftlockMap.h"
 #include "tests/AlwaysCheck.h"
-#define CHECK AIVERSE_TEST_CHECK
+#define CHECK NEMI_TEST_CHECK
 
-using namespace aiverse;
-using namespace aiverse::game;
+using namespace nemi;
+using namespace nemi::game;
 
 namespace {
 const char* const kRules = R"({

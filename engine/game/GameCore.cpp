@@ -33,7 +33,7 @@
 #include <cstdlib>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 const TriggerSet& triggerSet(const World& w) {
     static const TriggerSet kNone;
@@ -285,7 +285,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     if (g.bigMap())
         for (auto& t : rules_->types)
             if (t.speed > Real{} && (!(t.layer & kLayerAir) || g.airSolid)) g.prepareHpa(t.pathLayer);
-    // planets: HPA* on bodies above the cell threshold (MapHpaSphere.cpp). AIVERSE_PLANET_HPA=1 / 0 forces it on / off
+    // planets: HPA* on bodies above the cell threshold (MapHpaSphere.cpp). NEMI_PLANET_HPA=1 / 0 forces it on / off
     // (testing and benchmarks only: every peer of a match must use the same setting)
     g.sphereHpaMinCells = rules_->movement.planetHpaCells;
     g.flowMaxFields = rules_->movement.flow.maxFields;
@@ -296,7 +296,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
         for (auto& t : rules_->types)
             if (t.speed > Real{} && (!(t.layer & kLayerAir) || g.airSolid)) g.prepareNavMesh(t.pathLayer);
     g.flowBudgetBytes = size_t(rules_->movement.flow.budgetMB) << 20;
-    if (const char* f = std::getenv("AIVERSE_PLANET_HPA"); f && *f) g.sphereHpaMinCells = *f == '0' ? (1 << 30) : 0;
+    if (const char* f = std::getenv("NEMI_PLANET_HPA"); f && *f) g.sphereHpaMinCells = *f == '0' ? (1 << 30) : 0;
     if (g.surf)   // planets: bodies above the cell threshold (MapHpaSphere.cpp)
         for (auto& t : rules_->types)
             if (t.speed > Real{} && !(t.layer & kLayerAir)) g.prepareHpaSphere(t.pathLayer);
@@ -2279,9 +2279,9 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     if (trafficData(sim.world())) hashTraffic(sim, h);   // games with rules "traffic" only
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game
 
-namespace aiverse::game {
+namespace nemi::game {
 // "gameplay_scale" in [0, 1): an accumulator (variable "gameplay_scale_acc") lets that share of ticks through, so
 // 0 freezes the battle and 0.5 runs it at half speed (a tween 1 -> 0 slows it down on the way).
 void GameCore::gameplayClock(Simulation& sim) {
@@ -2296,4 +2296,4 @@ void GameCore::gameplayClock(Simulation& sim) {
     gameplayRun_ = acc >= Real::fromInt(1);
     if (gameplayRun_) acc -= Real::fromInt(1);
 }
-} // namespace aiverse::game
+} // namespace nemi::game

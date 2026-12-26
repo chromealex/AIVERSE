@@ -7,7 +7,7 @@
 #include <cmath>
 #include <string>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct HallSpace {
     bool valid = false;
     render::float3 origin{}, forward{0, 0, 1}, right{1, 0, 0};

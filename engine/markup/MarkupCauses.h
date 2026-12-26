@@ -4,7 +4,7 @@
 #include "engine/sim/ExecutionTrace.h"
 #include <span>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 
 // A value snapshot of the local diagnostics. No reader or World reference escapes a pause.
 struct CauseReport {
@@ -117,4 +117,4 @@ struct CauseReport {
     }
 };
 
-} // namespace aiverse::markup
+} // namespace nemi::markup

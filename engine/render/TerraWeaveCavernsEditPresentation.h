@@ -6,7 +6,7 @@
 #include "engine/world/TerraWeaveCavernsEditRuntime.h"
 #include <stdexcept>
 #include <vector>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 inline CaveBatchPrepared prepareCaveEditPresentation(
     const std::vector<CavePreparedEdit>& candidates,
     uint64_t generatorVersion,
@@ -39,4 +39,4 @@ inline CaveBatchPrepared prepareCaveEditPresentation(
 //     return host.stageAndCommit(std::move(prepared),candidates);
 // });
 // Never return true just because CPU staging succeeded.
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

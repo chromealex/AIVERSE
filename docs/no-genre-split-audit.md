@@ -1,7 +1,7 @@
 # No genre split: audit of features and skills (2026-11-21)
 
 Owner rule (AGENTS.md "NO GENRE SPLIT — EVER"): no feature depends on a genre. A genre exists only as a
-template / wizard label (`templates/*`, `game.json` `genre`, `libraries/include/aiverselib/app/Genre.h` kits).
+template / wizard label (`templates/*`, `game.json` `genre`, `libraries/include/nemilib/app/Genre.h` kits).
 Engine, libraries, editor, tools and skills describe capabilities enabled by data.
 
 Audited: `origin/main` 7f3a9fbb4 (2026-11-21), all 236 skills, `engine/`, `libraries/`, `modules/`, `apps/`,
@@ -13,11 +13,11 @@ renaming it.
 - Skills category `skills/genres/` removed; its 11 skills moved to `skills/gameplay/` (`CATEGORIES` in
   `tools/skills/catalog.py` updated).
 - Genre / module-named skill ids renamed (package ids and CMake targets unchanged, see G7):
-  `rts-generation` -> `aiverse-map-generation`, `rts-navigation` -> `aiverse-pathfinding`,
-  `rts-spatial` -> `aiverse-spatial-queries`, `rts-flow-war` -> `aiverse-flow-economy-warfare`,
-  `rts-bunkerwars-skills` -> `aiverse-bunkerwars-skills`, `rts-bots-rts` -> `aiverse-bots-commander`,
-  `aiverse-bots-fps` -> `aiverse-bots-combatant`, `aiverse-genre-bots` -> `aiverse-action-bots`,
-  `aiverse-genre-kits` -> `aiverse-template-kits`.
+  `rts-generation` -> `nemi-map-generation`, `rts-navigation` -> `nemi-pathfinding`,
+  `rts-spatial` -> `nemi-spatial-queries`, `rts-flow-war` -> `nemi-flow-economy-warfare`,
+  `rts-bunkerwars-skills` -> `nemi-bunkerwars-skills`, `rts-bots-rts` -> `nemi-bots-commander`,
+  `nemi-bots-fps` -> `nemi-bots-combatant`, `nemi-genre-bots` -> `nemi-action-bots`,
+  `nemi-genre-kits` -> `nemi-template-kits`.
 - 36 skills rewritten from "use for top-down / GTA-like / RTS / FPS projects", "needs a top-down hero game",
   "FPS projects get it from `fps.*`", "stays authoritative in RTS games" to: the capability, the data block that
   enables it, the one-owner-per-state rule, and the current legacy host as debt (G-id).
@@ -68,18 +68,18 @@ streaming (`FpsStreaming`), animation modes (`actor.visual.*`), ECS authority sw
 - Bots: `ComputerPlayer` (side commander), `FpsBots` (combatant), `bots/` action bots.
 - Match end: RTS victory, FPS rounds (`actor.mode`), `match-rules` objectives.
 - Movement / combat: FPS `moveActor` and RTS `sysMovement`, RTS `sysProjectiles` vs FPS projectiles — partly
-  moved onto shared ECS policies (see `aiverse-ecs-*` skills), not finished.
+  moved onto shared ECS policies (see `nemi-ecs-*` skills), not finished.
 
 ### G6. Genre-named configuration
 Rules blocks `fps.*` (`mode`, `royale`, `gear`, `vehicleTypes`, `visual`, `ecsAuthority`, ...), `topDown`
 (means direct control, not a camera), `motion.kind: platformer|racing`. Branch
-`feature/aiv20261121_racing` (5fb186599, not on main) adds `actor.mode "race"` and `skills/genres/aiverse-racing` —
+`feature/aiv20261121_racing` (5fb186599, not on main) adds `actor.mode "race"` and `skills/genres/nemi-racing` —
 both violate the rule and must be reworked before merge (race rules as a shared session usable by any vehicle
 host; the skill goes to `skills/gameplay/` because the `genres` category no longer exists).
 
 ### G7. Genre names in shared code and docs (no behaviour, rename with compatibility)
-`libraries/include/aiverselib/mechanics/` (135 headers), namespace `aiverse::lib::genre`, target `AIVERSE::genre`,
-CMake `aiverse_native_use_genre`, `aiverse_native_use_bots(... RTS FPS)`, packages `bots-rts`, `bots-fps`,
+`libraries/include/nemilib/mechanics/` (135 headers), namespace `nemi::lib::genre`, target `NEMI::genre`,
+CMake `nemi_native_use_genre`, `nemi_native_use_bots(... RTS FPS)`, packages `bots-rts`, `bots-fps`,
 `genre-bots`, `genre-kits`, `lib_bots_rts`/`lib_bots_fps`, `docs/genre-packages.md`,
 `docs/genre-implementation.json`, test names `genre_*`, `ecs_cross_genre_*`.
 
@@ -95,11 +95,11 @@ editor, server, headless; `tools/citygen` writes only the flat grid format.
 
 | Stage | State |
 |---|---|
-| 1 Naming (G7) | done (stage 10): `aiverselib/mechanics` only (forwarders and the `lib::genre` alias deleted); packages `bots-commander`, `bots-combatant`, `action-bots`, `template-kits`; game.json `module` `game` / `actor`, rules block `actor`, Lua `core`, i18n `actor.*` |
+| 1 Naming (G7) | done (stage 10): `nemilib/mechanics` only (forwarders and the `lib::genre` alias deleted); packages `bots-commander`, `bots-combatant`, `action-bots`, `template-kits`; game.json `module` `game` / `actor`, rules block `actor`, Lua `core`, i18n `actor.*` |
 | 2a Capability queries (G2) | done (stages 02, 09, 10): `isFps()`, `worldSpaceMaps()`, `gridMaps()` removed; `Project::actorSession()` (game.json `module` `actor`) is the one query left |
 | E One scene document (G2) | built + tested (stage 09): `MapData::fps` replaced by `worldSpace`; a world-space map is one document kept whole |
 | A FPS host on ECS only | built + tested (stage 03): `modules/fps` ECS only, races ported |
-| B One vehicle system (G5) | built + tested (stage 04; CTest 365/367, checksums 95/96, road_race identical): `engine/vehicles` (`AIVERSE::vehicles`: `VehicleDrive` / `VehicleOccupant` components, `stepVehicles` over a `VehicleHost` world query, autopilot / lock API, one race adapter `VehicleRace` + `RaceState`); `RtsDriving` = grid-map world query + enter key + race seats, `FpsVehicles` = metre-map world query + seat-list glue + race seats; `DrivingStore`, `RtsRace.h`, `FpsRace.cpp`, `fps::VehicleDrive`, `CharacterRacer`, `State::race` and the road forwarders deleted. Left: rules `driving` and `vehicleTypes` are still two blocks (one parser each, one `DriveRules` result); getting in on foot keeps two seat models (driver's door vs seat list) inside the shared components |
+| B One vehicle system (G5) | built + tested (stage 04; CTest 365/367, checksums 95/96, road_race identical): `engine/vehicles` (`NEMI::vehicles`: `VehicleDrive` / `VehicleOccupant` components, `stepVehicles` over a `VehicleHost` world query, autopilot / lock API, one race adapter `VehicleRace` + `RaceState`); `RtsDriving` = grid-map world query + enter key + race seats, `FpsVehicles` = metre-map world query + seat-list glue + race seats; `DrivingStore`, `RtsRace.h`, `FpsRace.cpp`, `fps::VehicleDrive`, `CharacterRacer`, `State::race` and the road forwarders deleted. Left: rules `driving` and `vehicleTypes` are still two blocks (one parser each, one `DriveRules` result); getting in on foot keeps two seat models (driver's door vs seat list) inside the shared components |
 | C Shared systems out of `modules/rts` (G3) | done (stages 06-12): `modules/` is gone. Every system in `engine/game` (incl. the Bunker Wars computer player `BwAI*`, `GameExtensions.cpp`, `Strategic`), view `engine/view/game`, audio / fx `engine/audio` / `engine/fx`, actor systems `engine/actor`, voxel `engine/voxel`, native-module CMake `engine/game/native/Build.cmake`. GTA2 migration is separate work |
 | 5 Shared blocks (G6) | partly: actor-session host reads `royale`, `gear`, `crate`, `vehicleTypes`, `bots`, `weapons`, `weapon` from the top level of rules |
 | D One simulation (G1) | done (stages 10-11): one `GameModule`, `game::GameCore`. Whole-match systems chosen by data (`HostSystems`): actor systems on world-space maps (`actor::host(sim)`), voxel worlds on rules `voxelGame` (`voxelgame::host(sim)`, `engine/voxel`). The unbuilt Board / Motion prototypes (`modules/genres`) are deleted; Strategic already runs on GameCore |
@@ -129,7 +129,7 @@ D. **One simulation (G1).** `GameCore` and `fps::Module` dissolve into one ECS s
 E. **One scene document (G2b).** Grid and world-space maps become one entity document; `worldSpaceMaps()` /
    `actorSessionPlay()` capability queries are deleted with the second format.
 F. **Names (G7 rest).** Package ids `bots-rts` -> `bots-commander`, `bots-fps` -> `bots-combatant`, `genre-bots` ->
-   `action-bots`, `genre-kits` -> `template-kits`; remove the `aiverselib/genre` forwarders and the `lib::genre`
+   `action-bots`, `genre-kits` -> `template-kits`; remove the `nemilib/genre` forwarders and the `lib::genre`
    alias once no code uses them.
 
 ## Stage C, revised order (2026-11-21, owner: "full refactoring")
@@ -195,7 +195,7 @@ It now also counts genre identifiers, concrete game names and the word "genre" i
 `tools/genre/engine_genre_debt.json` (the limits only shrink, `--lower` after a cleanup).
 
 Remaining debt, grouped:
-1. Genre lists outside Studio: `libraries/include/aiverselib/app/Genre.h` (`enum Genre`, kits),
+1. Genre lists outside Studio: `libraries/include/nemilib/app/Genre.h` (`enum Genre`, kits),
    `engine/assets/lang/*.json` `hub.genre.*`, `engine/game/gen/MapGen.cpp` presets with `genre` and game-titled
    presets, `libraries/presets/*-rts.json`. Move to Studio templates.
 2. Concrete games in the engine: Bunker Wars computer player (`engine/game/BwAI*`, `disabled/BwAI.cpp`), Kingston

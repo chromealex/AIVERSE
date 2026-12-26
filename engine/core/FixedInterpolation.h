@@ -1,7 +1,7 @@
 #pragma once
 #include "Fixed.h"
 #include <optional>
-namespace aiverse {
+namespace nemi {
 // Bounded endpoints prevent signed overflow in differences and interpolation.
 inline std::optional<Real> fxLerpBounded(Real a,Real b,Real t){
     constexpr int64_t limit=int64_t(1)<<60;

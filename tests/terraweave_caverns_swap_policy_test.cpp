@@ -1,7 +1,7 @@
 #include "engine/render/TerraWeaveCavernsSwapPolicy.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 int main() {
     assert(caveCanStageScene(0,0,1,0,8));
     assert(caveCanStageScene(4,0,5,3,8));

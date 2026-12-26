@@ -1,6 +1,6 @@
 # DeviceLink · connect any wireless device
 
-DeviceLink is a header-only library (`AIVERSE::lib_devicelink`, `aiverselib/devices/DeviceLink.h`) that turns
+DeviceLink is a header-only library (`NEMI::lib_devicelink`, `nemilib/devices/DeviceLink.h`) that turns
 uploads from Bluetooth LE gateways, scanners and phone bridges into normalized readings, and readings into
 room-level zones. It is vendor-neutral: standard formats are built in, every vendor-specific format is a JSON
 profile. It has no I/O, clock or global state; projects own transport, registry, authority and storage.
@@ -20,11 +20,11 @@ Phones and some tags rotate their address; give such devices an identity frame o
 
 ## Profiles
 
-See [the skill](../skills/core/aiverse-devicelink/SKILL.md) for every key. Shipped in `libraries/devices/profiles/`:
+See [the skill](../skills/core/nemi-devicelink/SKILL.md) for every key. Shipped in `libraries/devices/profiles/`:
 
 | Profile | Kind | Source |
 |---|---|---|
-| `generic-json` | envelope | AIVERSE bridge format: array of `mac`, `rssi`, `rawData`, `timestamp` (ms), `gateway` |
+| `generic-json` | envelope | Nemi bridge format: array of `mac`, `rssi`, `rawData`, `timestamp` (ms), `gateway` |
 | `ruuvi-gateway-http` | envelope | Ruuvi Gateway firmware documentation (time-stamped HTTP/MQTT format) |
 | `ruuvi-rawv2` | frame | RuuviTag data format 5; test vector from the Ruuvi documentation |
 | `app` | envelope (readings) | Watch or phone app and vendor clouds: stable `device` ID and measured values, e.g. Apple Watch through a companion app |

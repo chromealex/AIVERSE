@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 struct SedimentTransportCell {
     int64_t gridX=0,gridZ=0;
@@ -182,4 +182,4 @@ inline void io(Archive& a,WaterBankSedimentTransportComponent& c){
     a(c.carryMicroCm,c.lastTransportTick);
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

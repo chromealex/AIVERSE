@@ -12,10 +12,10 @@
 #include <optional>
 #include <stdexcept>
 
-using namespace aiverse;
-namespace pn = aiverse::physis;
-namespace tw = aiverse::terraweave;
-namespace host = aiverse::world;
+using namespace nemi;
+namespace pn = nemi::physis;
+namespace tw = nemi::terraweave;
+namespace host = nemi::world;
 
 static void require(bool b,const char* msg) {
     if(!b)throw std::runtime_error(msg);
@@ -191,7 +191,7 @@ static void nativeWindCausesRealTreeFall(bool cow) {
 // immutable terrain + authoritative World resource. The companion tests
 // above cover authentic wind -> fallen root -> Box3D and Simulation saves.
 static void nativeNereidFourMetreNutrientReplay(bool cow) {
-    namespace nw=aiverse::lib::nereid;
+    namespace nw=nemi::lib::nereid;
     World ecs;
     if(cow)ecs.enableCowSnapshots(true);
     pn::Settings physis;

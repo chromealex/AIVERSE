@@ -11,7 +11,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::spectra::volume {
+namespace nemi::spectra::volume {
 // Main renderer plus a bounded set of isolated secondary view renderers.
 // Releasing a renderer uses its existing fence-retired allocation ledger.
 class VolumeViewRenderers {

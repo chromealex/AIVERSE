@@ -7,8 +7,8 @@
 #include <limits>
 #include <random>
 
-using namespace aiverse::lib::algorithms;
-namespace sp=aiverse::spatial;
+using namespace nemi::lib::algorithms;
+namespace sp=nemi::spatial;
 
 static void check(bool ok,const char* what){
     if(!ok){std::cerr<<"SPATIUM exact metric failure: "<<what<<"\n";std::exit(1);}

@@ -21,7 +21,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class GiGpuSmallScene {
 public:
@@ -29,7 +29,7 @@ public:
     static constexpr size_t kMaxLights = 16;
     static constexpr size_t kMaxJobs = 32;
     static constexpr int kMaxSamples = 64;
-#if defined(__EMSCRIPTEN__) && !defined(AIVERSE_WITH_WEBGPU)
+#if defined(__EMSCRIPTEN__) && !defined(NEMI_WITH_WEBGPU)
     static constexpr bool kWebGpuKernel = false;
 #else
     static constexpr bool kWebGpuKernel = true;
@@ -75,7 +75,7 @@ public:
         return (backend==gfx::Backend::Metal || backend==gfx::Backend::Vulkan) && device.supportsCompute();
     }
     bool initialize(gfx::Device& device, size_t probeCount) {
-#if defined(__EMSCRIPTEN__) && !defined(AIVERSE_WITH_WEBGPU)
+#if defined(__EMSCRIPTEN__) && !defined(NEMI_WITH_WEBGPU)
         shutdown();
         (void)device;(void)probeCount;
         return false; // WebGL2-only build: preserve the existing CPU GI fallback.
@@ -418,4 +418,4 @@ private:
     GiEnvironmentLight environment_{};
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

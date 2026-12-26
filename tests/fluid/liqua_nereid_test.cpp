@@ -13,8 +13,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::fluid;
+using namespace nemi;
+using namespace nemi::fluid;
 
 static void check(bool ok, const std::string& why) { if (!ok) throw std::runtime_error(why); }
 
@@ -60,7 +60,7 @@ static std::unique_ptr<Simulation> make() {
     return s;
 }
 
-namespace nw = aiverse::lib::nereid;
+namespace nw = nemi::lib::nereid;
 struct FloodHost final {
     Entity volume, lake, link;
     std::string name() const { return "liqua-flood-test"; }
@@ -203,12 +203,12 @@ int main() {
         fullFloodGrid();
         floodExchangeTest();
         auto sim = make();
-        aiverse::runtime_test::traceAccess(*sim);
+        nemi::runtime_test::traceAccess(*sim);
         auto& host = sim->module().as<Host>();
         World& w = sim->world();
         const size_t start = w.get<LiquaVolume>(host.volume).solver.size();
         for (int t = 0; t < 60; ++t) sim->step();
-        aiverse::runtime_test::checkAccess(*sim, {"liqua.step", "liqua.nereid"});
+        nemi::runtime_test::checkAccess(*sim, {"liqua.step", "liqua.nereid"});
         const auto& l = w.get<LiquaNereidLink>(host.link);
         const auto& vol = w.get<LiquaVolume>(host.volume);
         const auto& lakeBody = w.get<lib::nereid::WaterBodyComponent>(host.lake);

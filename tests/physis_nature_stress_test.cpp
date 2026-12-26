@@ -6,8 +6,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-namespace pn = aiverse::physis;
+using namespace nemi;
+namespace pn = nemi::physis;
 static void require(bool ok, const char* reason) {
     if (!ok) throw std::runtime_error(reason); // enabled in Release
 }

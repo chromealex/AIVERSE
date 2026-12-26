@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace luma_vsm_kernel {
 inline bool replaceOnce(std::string& s,std::string_view from,std::string_view to){
     const auto at=s.find(from);
@@ -117,7 +117,7 @@ layout(set=0,binding=10) uniform sampler2DArray lumaVsmTable;
     return result;
 }
 inline std::string metal(bool pbr,bool diagnostics=false){
-    std::string s=pbr?AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR:AIVERSE_MSL_LUMAWEAVE_FULLSCREEN;
+    std::string s=pbr?NEMI_MSL_LUMAWEAVE_SCREEN_PBR:NEMI_MSL_LUMAWEAVE_FULLSCREEN;
     const auto helper=metalLookup(diagnostics);
     if(helper.empty()||!replaceOnce(s,"kernel void cs_main(",helper+"\nkernel void cs_main(")||
        !replaceOnce(s,"constant LumaScreenParams& p [[buffer(8)]],",
@@ -195,4 +195,4 @@ inline std::string glsl(bool pbr,bool diagnostics=false){
     return s;
 }
 } // namespace luma_vsm_kernel
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -5,7 +5,7 @@
 #include "../Systems.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 DirectControlRules parseDirectControl(const Json& j, const std::vector<std::string>&) {
     if (j.isObject()) throw std::runtime_error("rules.directControl: direct-control is not in this build; add direct-control (or auto) to packaging.engineModules");
     return {};
@@ -32,4 +32,4 @@ bool directControlEscapeAllowed(Simulation&, GameCore&, uint8_t, Vec3, std::stri
 uint32_t directControlEscapeReadyAt(Simulation&, uint8_t) { return 0; }
 Vec3 directControlSquadSlot(Simulation&, GameCore&, Vec3 centre, int32_t, int, int, Real) { return centre; }
 std::vector<DirectControlAimCandidate> directControlAimCandidates(Simulation&, GameCore&, uint8_t, Real) { return {}; }
-} // namespace aiverse::game
+} // namespace nemi::game

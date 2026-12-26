@@ -3,7 +3,7 @@
 #pragma once
 #include "Json.h"
 
-namespace aiverse::project_keys {
+namespace nemi::project_keys {
 
 inline constexpr char directControl[] = "directControl";
 inline constexpr char oldControl[] = "topDown";
@@ -35,4 +35,4 @@ inline std::string actorMode(const Json& actor) {
     auto mode = actor.getStr("mode", "deathmatch");
     return mode == oldMode ? lastStanding : mode;
 }
-} // namespace aiverse::project_keys
+} // namespace nemi::project_keys

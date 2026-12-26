@@ -6,12 +6,12 @@ tracks the original acceptance criteria separately from package delivery.
 
 | Package | Public include | Implemented contract | Remaining scope |
 |---|---|---|---|
-| turn-scheduler | `aiverselib/strategy/Turns.h` | Stable initiative order, owner/AP checks, nested LIFO reactions, round resets | Initiative changes, reaction eligibility, actual effects, tactical grid/UI and planning AI belong to integration |
-| card-runtime | `aiverselib/strategy/Cards.h` | Deck/hand/board/discard/exile, instances, priority passing, response stack, five ordered effect kinds, private projections | Arbitrary trigger/replacement language, creature targeting, automatic triggers, deck builder and authoritative transport |
-| grid-puzzles | `aiverselib/strategy/Puzzles.h` | Sokoban movement, sorted boxes, undo/redo, bounded shortest-path BFS; 0.2.0: dead cells, freeze deadlocks, A* with node budget, hints | Other puzzle families, move numbering and the puzzle bot are `puzzle-solvers` ([mechanics-packages.md](mechanics-packages.md#puzzle-solvers-puzzle-solvers-010)); generator, editor and hint UI |
-| big-numbers | `aiverselib/strategy/BigNumber.h` | Exact nonnegative integers (BigNumber); 0.2.0: deterministic signed BigFloat (18-digit mantissa, exponent up to 10^15, pow/root/log10/floor) and localized UI formatting (suffix, scientific, engineering, letters, full) | Tetration/hyper-operators, arbitrary-precision mantissa; layered prestige is the separate `prestige-layers` package (`aiverselib/mechanics/prestige/`) |
-| offline-production | `aiverselib/strategy/Offline.h` | Exact simultaneous affine chains by matrix exponentiation, atomic failure | Caps, consumption, unlock transitions and event-driven piecewise laws; existing LiveOps tier rewards remain authoritative |
-| production-networks | `aiverselib/strategy/Production.h` | Atomic multi-input recipes, buffers/capacity, deterministic contention and one-hop transfers | Pressure, heat, electrical networks, rail dispatch, routing UI and physical transport |
+| turn-scheduler | `nemilib/strategy/Turns.h` | Stable initiative order, owner/AP checks, nested LIFO reactions, round resets | Initiative changes, reaction eligibility, actual effects, tactical grid/UI and planning AI belong to integration |
+| card-runtime | `nemilib/strategy/Cards.h` | Deck/hand/board/discard/exile, instances, priority passing, response stack, five ordered effect kinds, private projections | Arbitrary trigger/replacement language, creature targeting, automatic triggers, deck builder and authoritative transport |
+| grid-puzzles | `nemilib/strategy/Puzzles.h` | Sokoban movement, sorted boxes, undo/redo, bounded shortest-path BFS; 0.2.0: dead cells, freeze deadlocks, A* with node budget, hints | Other puzzle families, move numbering and the puzzle bot are `puzzle-solvers` ([mechanics-packages.md](mechanics-packages.md#puzzle-solvers-puzzle-solvers-010)); generator, editor and hint UI |
+| big-numbers | `nemilib/strategy/BigNumber.h` | Exact nonnegative integers (BigNumber); 0.2.0: deterministic signed BigFloat (18-digit mantissa, exponent up to 10^15, pow/root/log10/floor) and localized UI formatting (suffix, scientific, engineering, letters, full) | Tetration/hyper-operators, arbitrary-precision mantissa; layered prestige is the separate `prestige-layers` package (`nemilib/mechanics/prestige/`) |
+| offline-production | `nemilib/strategy/Offline.h` | Exact simultaneous affine chains by matrix exponentiation, atomic failure | Caps, consumption, unlock transitions and event-driven piecewise laws; existing LiveOps tier rewards remain authoritative |
+| production-networks | `nemilib/strategy/Production.h` | Atomic multi-input recipes, buffers/capacity, deterministic contention and one-hop transfers | Pressure, heat, electrical networks, rail dispatch, routing UI and physical transport |
 
 ## Huge numbers and prestige layers (capability I2)
 
@@ -20,7 +20,7 @@ integer-only arithmetic, so every platform produces the same bits. `formatNumber
 UI in suffix, scientific, engineering, letters or full notation; `numberFormatFor(language)` gives
 separators and short suffixes, `applyNumberOverrides` takes them from the game's language tables.
 
-`prestige-layers` (`aiverselib/mechanics/prestige/PrestigeLayers.h`, JSON in `PrestigeData.h`,
+`prestige-layers` (`nemilib/mechanics/prestige/PrestigeLayers.h`, JSON in `PrestigeData.h`,
 saves in `Persistence.h`) is an ordered graph of prestige layers: a layer's gain comes from a lower
 layer's value (root or log10 formula), and its prestige drops the lower layers it lists except what
 keep rules preserve (whole layer, single values or the reset counter, optionally after N resets).
@@ -30,14 +30,14 @@ Tests: `strategy_libraries`, `prestige_layers`, `idle_numbers_mcp`.
 ## Connect from a game's native folder
 
 ```cmake
-aiverse_native_module(ID my_rules VERSION 1 ENTRY createMyRules SOURCES Rules.cpp)
-target_link_libraries(aiverse_native_my_rules PRIVATE AIVERSE::strategy)
+nemi_native_module(ID my_rules VERSION 1 ENTRY createMyRules SOURCES Rules.cpp)
+target_link_libraries(nemi_native_my_rules PRIVATE NEMI::strategy)
 ```
 
 The target is defined before game-native CMake runs. It adds headers only: no Lua,
-dynamic loader, renderer or circular dependency on `aiverse_game`. Pure policies
-can also be used with `AIVERSE::libraries`; Persistence needs the engine include
-root provided by `AIVERSE::strategy`.
+dynamic loader, renderer or circular dependency on `nemi_game`. Pure policies
+can also be used with `NEMI::libraries`; Persistence needs the engine include
+root provided by `NEMI::strategy`.
 
 Copy `examples/native/strategy` into a project native folder for a complete
 registration/lifecycle example. Its `strategy_demo` module now uses all ten packages.
@@ -56,7 +56,7 @@ inventory owners. Do not run a second health/inventory model for RTS entities.
 
 ## Persistence and authority
 
-Include `aiverselib/strategy/Persistence.h`, then use
+Include `nemilib/strategy/Persistence.h`, then use
 `storeState(nativeState, "key", typedState, definitionRevision)` and
 `restoreState(...)`. The envelope contains a magic, codec version, type ID and
 definition revision. Loading is transactional and rejects trailing, truncated,
@@ -118,7 +118,7 @@ python3 tests/libraries/strategy_native.py
 The strategy-native check builds and executes an external game using the real
 engine registration. It exercises commands, saves pending reactions/card frames,
 loads into a fresh simulation, and compares 200 subsequent checksums. It repeats
-after copying the actual aiversebuild source-export layout and deleting the
+after copying the actual nemibuild source-export layout and deleting the
 original game, checking that includes/linkage do not depend on original paths.
 
 These are headless runtime checks. No visual UX, production multiplayer deployment,

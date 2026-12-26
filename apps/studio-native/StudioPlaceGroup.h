@@ -16,7 +16,7 @@
 #include <sys/stat.h>
 #endif
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // GPU-TWIN: exempt — native process ownership and local control-file I/O.
 class StudioPlaceGroup {
 public:
@@ -28,9 +28,9 @@ public:
 
     static Path executable(const Path& directory) {
 #ifdef _WIN32
-        return directory/"aiverse_place.exe";
+        return directory/"nemi_place.exe";
 #else
-        return directory/"aiverse_place";
+        return directory/"nemi_place";
 #endif
     }
 
@@ -274,7 +274,7 @@ private:
         if(!ec&&root.is_absolute()){
             std::random_device random;
             for(int i=0;i<8;++i){
-                auto path=root/("aiverse-place-"+std::to_string(random())+"-"+std::to_string(random()));
+                auto path=root/("nemi-place-"+std::to_string(random())+"-"+std::to_string(random()));
 #ifdef _WIN32
                 if(std::filesystem::create_directory(path,ec))return path;
 #else

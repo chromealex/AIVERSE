@@ -13,8 +13,8 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace aiverse;
-using namespace aiverse::render::hybrid;
+using namespace nemi;
+using namespace nemi::render::hybrid;
 namespace {
 void require(bool ok,const char* why,const gfx::Device* d=nullptr){
  if(!ok)throw std::runtime_error(std::string(why)+(d?": "+d->lastError():""));

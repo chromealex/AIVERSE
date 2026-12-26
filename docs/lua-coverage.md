@@ -1,4 +1,4 @@
-# Lua в AIVERSE: правило и исторический аудит
+# Lua в Nemi: правило и исторический аудит
 
 ## 0. Правило (решение владельца, 2026-12-05)
 
@@ -6,7 +6,7 @@
 
 | Что | Где и на чём |
 |---|---|
-| Правила матча, условия победы, реакции на события, команды игрока, ИИ, экономика проекта | C++-модуль проекта в `native/` (`rules.json` → `"nativeModules"`), [docs/native-modules.md](native-modules.md). Сначала — готовые механики движка и библиотек (данные `rules.json`, `AIVERSE::libraries`), свой код — только поверх них |
+| Правила матча, условия победы, реакции на события, команды игрока, ИИ, экономика проекта | C++-модуль проекта в `native/` (`rules.json` → `"nativeModules"`), [docs/native-modules.md](native-modules.md). Сначала — готовые механики движка и библиотек (данные `rules.json`, `NEMI::libraries`), свой код — только поверх них |
 | Команды игрока с кнопкой, клавишей, кликом по карте или `send()` из HUD | `rules.json` → `"commands"` с `"native": "<id модуля>"`, обработчик `NativeModule::scriptCommand` ([docs/native-modules.md](native-modules.md#rules-commands-handled-in-c)) |
 | Действия, которые раньше делал `game.*` (приказы, победа, переменные, баффы, сообщения, смена типа и владельца) | `GameCore::unitsOf`, `orderUnits`, `declareVictory`, `setVar`, `addBuff`, `transformUnit`, `setUnitOwner`, `postMessage` (`engine/game/GameplayActions.cpp`) — одна реализация, Lua-привязки вызывают её же |
 | Логика интерфейса: HUD, меню, кнопки, подписи, показ событий | Lua в `ui/` (RML-документы и их скрипты) и view-скрипты, которые только показывают события (`viewScripts`) |
@@ -89,7 +89,7 @@
 | ИИ | `AIConfig` (сложность) | универсальный C++ ИИ подстраивается под данные, кидает способности по `smart` | свой ИИ на Lua, подсказки ИИ для script-способностей |
 | Карты | `maps/*.json`, `generate` | ручные и генерируемые (шум, эрозия, реки, биомы, симметрия), планеты, 2D-тайлы | генератор на Lua; изменение рельефа в матче (кроме копания и воронок-укрытий) |
 | Сеть, сохранения | — | lockstep + откаты, реплеи, `serialize()` всего мира (включая `state`) | асинхронный / пошаговый мультиплеер, снимки мира из Lua |
-| MCP / редактор | `aiversemcp`, окна | ≈ 70 операций: правила, карты, скрипты (`script_write` / `script_check`), матчи, оверлеи, fx, постэффекты, генерация, кампании, скриншоты | — (достаточно для агентов) |
+| MCP / редактор | `nemimcp`, окна | ≈ 70 операций: правила, карты, скрипты (`script_write` / `script_check`), матчи, оверлеи, fx, постэффекты, генерация, кампании, скриншоты | — (достаточно для агентов) |
 
 Вывод по слою: **симуляция расширяема хорошо, представление и ввод — почти никак**. Почти
 каждая «невозможная» игра в §3 упирается в то, что у неё *свой интерфейс* или *своя
@@ -156,7 +156,7 @@
 ## 4. Прототипы (`tests/checksums/games/lua_lab`)
 
 Игра «Iron and Gold» (как `templates/scripted`) + пять механик, которых нет в C++. Только
-публичный Lua API (плюс данные). Запуск: `build/lin/aiverse_headless --project tests/checksums/games/lua_lab --seed 3`.
+публичный Lua API (плюс данные). Запуск: `build/lin/nemi_headless --project tests/checksums/games/lua_lab --seed 3`.
 
 | № | Механика | Файл | Результат (seed 3, боты, матч до победы) | Где API не хватило |
 |---|---|---|---|---|
@@ -303,9 +303,9 @@ C++-ядро и только параметры из данных/Lua, у виз
 
 ```sh
 cmake -S . -B build/lin -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/lin -j3
-build/lin/aiverse_headless --project tests/checksums/games/lua_lab --seed 3            # прототипы, лог script: fire/attrition/...
-build/lin/aiverse_tests | grep lua_lab                                      # тест прототипов + детерминизм
-build/lin/aiverse_headless --project tests/checksums/games/lua_lab/bench --map maps/n1000_read.json --max-seconds 60
+build/lin/nemi_headless --project tests/checksums/games/lua_lab --seed 3            # прототипы, лог script: fire/attrition/...
+build/lin/nemi_tests | grep lua_lab                                      # тест прототипов + детерминизм
+build/lin/nemi_headless --project tests/checksums/games/lua_lab/bench --map maps/n1000_read.json --max-seconds 60
 ```
 
 Карты бенча: `maps/n{100,1000,5000}_{idle,read,unit,state,order}.json`, `maps/n100_field.json`

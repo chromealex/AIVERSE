@@ -1,6 +1,6 @@
 #include "LiveOpsInternal.h"
 #include "Modules.h"
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 Json quests(Call &c) {
     const auto &a = c.args();
     auto action = c.req.action;
@@ -86,10 +86,10 @@ Json quests(Call &c) {
     c.self.set(c.id, current);
     return current;
 }
-} // namespace aiverse::meta::live
-namespace aiverse::meta {
+} // namespace nemi::meta::live
+namespace nemi::meta {
 void modules::quests(Modules &m) {
     m.features.insert("quests");
     m.live["quests"] = live::quests;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct SunVsmReceiverFeedbackStats {
     uint64_t capturedFence=0,consumedFence=0,preparedFence=0;
     size_t receiverRequests=0,expandedRequests=0,staleRequests=0;
@@ -412,4 +412,4 @@ private:
     uint64_t maxAge_=kSunVsmMaxFeedbackAgeFences;
     bool attempted_=false,ready_=false;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

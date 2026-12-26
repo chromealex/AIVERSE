@@ -1,4 +1,4 @@
-# Общие C++20 библиотеки AIVERSE
+# Общие C++20 библиотеки Nemi
 
 Каталог: `libraries/catalog.json`. Репозиторные инструкции AI:
 `skills/<category>/<skill>/SKILL.md`. Эти инструкции не являются установленными персональными
@@ -9,8 +9,8 @@
 В `<project>/native/CMakeLists.txt`:
 
 ```cmake
-aiverse_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
-target_link_libraries(aiverse_native_my_game PRIVATE AIVERSE::libraries)
+nemi_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
+target_link_libraries(nemi_native_my_game PRIVATE NEMI::libraries)
 ```
 
 В `<project>/native/MyGame.cpp`:
@@ -20,7 +20,7 @@ target_link_libraries(aiverse_native_my_game PRIVATE AIVERSE::libraries)
 #include "engine/core/Graphs.h"
 
 // For example, inside setup():
-// auto route = aiverse::lib::bfs({{1}, {2}, {}}, 0);
+// auto route = nemi::lib::bfs({{1}, {2}, {}}, 0);
 // if (route) state.values["distance"] = static_cast<int64_t>(route->distance[2]);
 ```
 
@@ -40,22 +40,22 @@ Target определён до чтения CMake игрового проект�
 Пример использует BFS, оплату рецепта и FSM, хранит состояние только в NativeState.
 После добавления C++ пересоберите проектный редактор/клиент/headless штатным механизмом.
 
-При экспорте iOS/Android/Windows `aiversebuild` переносит `libraries/` вместе с остальными
+При экспорте iOS/Android/Windows `nemibuild` переносит `libraries/` вместе с остальными
 исходниками движка; native CMake работает и в перемещённой копии. Тест проверяет
 эту структуру на хосте, а не сборку всеми SDK целевых платформ.
 
 Для отдельной утилиты вне движка:
 
 ```cmake
-add_subdirectory(/path/to/AIVERSE/libraries rts-libraries)
-target_link_libraries(my_tool PRIVATE AIVERSE::libraries)
+add_subdirectory(/path/to/Nemi/libraries rts-libraries)
+target_link_libraries(my_tool PRIVATE NEMI::libraries)
 ```
 
 В игровом native проекте повторно add_subdirectory вызывать не нужно.
 
 ## API версии 0.2.0
 
-Namespace: `aiverse::lib`; визуальные функции: `aiverse::lib::presentation`.
+Namespace: `nemi::lib`; визуальные функции: `nemi::lib::presentation`.
 Индексы вершин, ресурсов и клеток — с нуля. Ссылки на сущности движка не являются
 этими индексами: преобразовывайте их явно. Worker ID должен быть положительным.
 
@@ -119,7 +119,7 @@ Poisson sampling; визуальные последовательности/пр
 
 Сторонние кандидаты HFSM2, nanoflann, Tweeny, FastNoiseLite, meshoptimizer пока не включены.
 Перед интеграцией нужны pinned revision, разрешённая лицензия, адаптер и проверки.
-MCP library_* и автоматическая проверка lock в aiversebuild остаются отдельными задачами.
+MCP library_* и автоматическая проверка lock в nemibuild остаются отдельными задачами.
 
 ## Проверено в этой версии
 
@@ -130,7 +130,7 @@ engine CMake и переносимый source-export layout. CLI pin/verify пр
 Native-пример прошёл snapshot, serialized и fresh-serialized восстановление по 200 тиков;
 штатный check_headless_restore.py также прошёл. Все 26 шаблонов seed=3 завершились
 без аварий: 25 с победителем, fourages по лимиту 1800 игровых секунд без победителя.
-Полный aiverse_tests: 5771 проверка, 0 ошибок; сборка AppleClang без предупреждений.
+Полный nemi_tests: 5771 проверка, 0 ошибок; сборка AppleClang без предупреждений.
 Проверки Windows, Metal, iOS, Android и web ещё не выполнены.
 
 ## Игровые подсистемы
@@ -164,7 +164,7 @@ round/capture rules and narrative graphs, with validated settings and native sta
 
 See [strategy-libraries.md](../strategy-libraries.md) for initiative/reactions, card zones/priority,
 Sokoban/undo/solver, exact big integers, affine offline progress and production networks.
-All six packages provide agent skills and share `AIVERSE::strategy`.
+All six packages provide agent skills and share `NEMI::strategy`.
 `examples/native/strategy` and `tests/libraries/strategy_native.py` exercise real native
 commands, save/restore and a relocated source-export build.
 [capability-status.json](../capability-status.json) tracks the remaining audit scope.
@@ -172,4 +172,4 @@ commands, save/restore and a relocated source-export build.
 The subsequent strategy extension adds zone softlock proofs, rhythm timing, seeded runs
 and a bounded puzzle machine, each with its catalog skill and native restore scenario.
 Host-only [session admission and local network acceptance](../local-network.md) supplies
-`AIVERSE::session` / `aiverse_native_use_session` and real HTTP/UDP acceptance tests.
+`NEMI::session` / `nemi_native_use_session` and real HTTP/UDP acceptance tests.

@@ -19,7 +19,7 @@
     "docs/agent-handoffs/agent-feature-reach-initial.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
-    "skills/workflow/aiverse-game-wizard/SKILL.md",
+    "skills/workflow/nemi-game-wizard/SKILL.md",
     "docs/evidence/integrated-v50-simd-wizard-619.json",
     "docs/evidence/v50-simd-wizard-619.log.txt"
   ],
@@ -51,7 +51,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/catalog.json regenerated; function-word aliases removed from 10 entries. aiverse-game-wizard gains the data-block-first step.",
+      "note": "skills/catalog.json regenerated; function-word aliases removed from 10 entries. nemi-game-wizard gains the data-block-first step.",
       "evidence": [
         "docs/agent-handoffs/agent-feature-reach-initial.md"
       ]
@@ -141,7 +141,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-game-wizard"
+      "nemi-game-wizard"
     ],
     "mcp_tools": [],
     "studio_panels": [],

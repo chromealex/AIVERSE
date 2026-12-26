@@ -28,7 +28,7 @@
 #include "GridLinks.h"
 #include "GridPathfinding.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 inline constexpr uint32_t kMapfTransit = 0xfffffffeu;
 
@@ -280,4 +280,4 @@ inline MapfResult conflictBasedSearch(const NavGrid& g, const std::vector<MapfAg
     return r;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

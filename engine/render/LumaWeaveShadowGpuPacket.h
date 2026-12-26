@@ -7,7 +7,7 @@
 #include <limits>
 #include <type_traits>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr uint32_t kLumaVsmNoMap=UINT32_MAX;
 inline constexpr uint32_t kLumaVsmPacketVersion=1;
 struct alignas(16) LumaVsmGpuSource {
@@ -158,4 +158,4 @@ inline bool packLumaVsmGpuPacket(const LumaWeaveRegistry& certifiedSources,
         out=std::move(next);return true;
     }catch(...){return false;}
 }
-} // namespace aiverse::render
+} // namespace nemi::render

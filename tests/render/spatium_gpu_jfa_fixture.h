@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 inline void jfaRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
@@ -60,4 +60,4 @@ inline void runJumpFlood(gfx::Device& d){
     jfa.shutdown(d);
     std::cout<<"SPATIUM native GPU jump flood parity PASS (2D/3D, all variants, bit-exact ids and dist2)\n";
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

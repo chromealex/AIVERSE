@@ -21,8 +21,8 @@ class Pipeline(unittest.TestCase):
         data = subprocess.check_output([RECORDER, "--emit"], timeout=15)
         self.trace.write_bytes(data)
         self.digest = hashlib.sha256(data).hexdigest()
-        self.env = dict(os.environ, AIVERSE_PULSE_CAPTURE=str(self.trace),
-                        AIVERSE_PULSE_BASELINE=str(self.trace), AIVERSE_PYTHON=sys.executable)
+        self.env = dict(os.environ, NEMI_PULSE_CAPTURE=str(self.trace),
+                        NEMI_PULSE_BASELINE=str(self.trace), NEMI_PYTHON=sys.executable)
 
     def experiment(self):
         file = self.trace.with_name("report.json")
@@ -32,12 +32,12 @@ class Pipeline(unittest.TestCase):
                           "summary": {"frames": 32, "p95Ms": ms, "gpuSamples": 0}}
                          for variant, ms in zip("ABBA", [24, 21, 20, 23])]}
         file.write_text(json.dumps(data))
-        self.env["AIVERSE_PULSE_EXPERIMENT"] = str(file)
+        self.env["NEMI_PULSE_EXPERIMENT"] = str(file)
         return file
 
     def test_experiment_snapshot(self):
         file = self.experiment()
-        del self.env["AIVERSE_PULSE_CAPTURE"]
+        del self.env["NEMI_PULSE_CAPTURE"]
         command = [sys.executable, "-I", "-B", ROOT / "tools/pulse/query.py", "experiment", "60", "16", "5"]
         report = json.loads(subprocess.check_output(command, env=self.env, timeout=15))
         self.assertNotIn("ignored", json.dumps(report))
@@ -90,7 +90,7 @@ class Pipeline(unittest.TestCase):
             {"row": 0, "startX": 1, "endX": 2, "z": 4, "frames": 120, "p95Ms": 11,
              "peakMs": 24, "worstFrame": 33, "overBudget": 1, "lostMs": 7,
              "captureSha256": self.digest, "private": "do not forward"}]}))
-        self.env["AIVERSE_PULSE_SURVEY"] = str(survey)
+        self.env["NEMI_PULSE_SURVEY"] = str(survey)
         reproduction = self.trace.with_name("reproduction.json")
         data = dict(schema=1, view="reproduction", replaySha256=None, gpuMode="isolated",
                     summary=dict(row=0, frame=33, tick=10, ms=25, frames=120, budgetMs=16,
@@ -99,7 +99,7 @@ class Pipeline(unittest.TestCase):
                                captureSha256=str(i)*64, private="ignored") for i,c in enumerate("ABBA")])
         data.update({key+"Sha256": self.digest for key in ("client", "candidate", "route", "gameJson", "profile", "capture")})
         reproduction.write_text(json.dumps(data))
-        self.env["AIVERSE_PULSE_REPRODUCTION"] = str(reproduction)
+        self.env["NEMI_PULSE_REPRODUCTION"] = str(reproduction)
         calls = [("summary", {}), ("hotspots", {"cellSize": 5}), ("situations", {}),
                  ("frame", {"frame": 3}), ("compare", {}), ("experiment_report", {}),
                  ("survey_report", {}), ("reproduction_report", {}), ("reproduction_report", {"path":"ignored"}), ("survey_report", {"limit": 1}),

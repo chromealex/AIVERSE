@@ -24,7 +24,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace aiverse {
+namespace nemi {
 
 struct Entity {
     uint32_t index = UINT32_MAX;
@@ -770,4 +770,4 @@ private:
     std::vector<Entity> pendingDestroy_;
 };
 
-} // namespace aiverse
+} // namespace nemi

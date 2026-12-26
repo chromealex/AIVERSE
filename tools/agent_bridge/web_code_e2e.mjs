@@ -1,5 +1,5 @@
 // livepatch-web-code end-to-end check (docs/livepatch.md "Web: code:<id> through side modules"): a web Debug build of
-// the dynamic flavour (AIVERSE_NATIVE_HOT_RELOAD=ON on Emscripten) runs in headless Chromium against a running
+// the dynamic flavour (NEMI_NATIVE_HOT_RELOAD=ON on Emscripten) runs in headless Chromium against a running
 // Agent Bridge; the MARKUP acceptance driver pauses, marks and sends; the scripted agent (e2e_agent.py --module)
 // uploads the rebuilt side module and proposes code:<id>; the device fetches the module by hash, previews, accepts and
 // resumes. Prints the driver's [markup-e2e] lines and exits 0 only when the receipt was accepted.
@@ -27,7 +27,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
 }, []));
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(args.dir ?? 'build/web');
-const home = path.resolve(args.home ?? path.join(process.env.HOME ?? '.', '.aiverse', 'agent-bridge'));
+const home = path.resolve(args.home ?? path.join(process.env.HOME ?? '.', '.nemi', 'agent-bridge'));
 const port = Number(args.port ?? 8444);
 const out = path.resolve(args.out ?? 'web-code-e2e');
 const target = args.target ?? 'code:income';
@@ -36,19 +36,19 @@ fs.mkdirSync(out, { recursive: true });
 if (!args.module || !fs.existsSync(args.module)) { console.error('web_code_e2e: --module <side module .wasm> needed'); process.exit(2); }
 
 const env = {
-  AIVERSE_MARKUP_E2E: '1',
-  AIVERSE_MARKUP_E2E_RESUME: '1',
-  AIVERSE_MARKUP_E2E_DELAY_FRAMES: args.delay ?? '300',
-  AIVERSE_MARKUP_E2E_COMMENT: args.comment ?? `Gold comes in too slowly. Change the module's code (${target}).`,
-  AIVERSE_BRIDGE_PAIR_CODE: execFileSync('python3', [path.join(here, 'run_bridge.py'), '--home', home, 'pair', '--code-file',
+  NEMI_MARKUP_E2E: '1',
+  NEMI_MARKUP_E2E_RESUME: '1',
+  NEMI_MARKUP_E2E_DELAY_FRAMES: args.delay ?? '300',
+  NEMI_MARKUP_E2E_COMMENT: args.comment ?? `Gold comes in too slowly. Change the module's code (${target}).`,
+  NEMI_BRIDGE_PAIR_CODE: execFileSync('python3', [path.join(here, 'run_bridge.py'), '--home', home, 'pair', '--code-file',
     path.join(out, 'pair-code')], { encoding: 'utf8' }) && fs.readFileSync(path.join(out, 'pair-code'), 'utf8').trim().split('\n')[0],
 };
 fs.rmSync(path.join(out, 'pair-code'), { force: true });
 
 // index.html with the driver's environment handed to Emscripten's ENV before main() runs.
 const shell = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const inject = `<script>window.__aiverseE2eEnv=${JSON.stringify(env)};</script>`;
-const page0 = shell.replace(/var Module = \{/, (m) => `${m}\n    preRun: [function (m) { Object.assign((m && m.ENV) || Module.ENV, window.__aiverseE2eEnv); }],`);
+const inject = `<script>window.__nemiE2eEnv=${JSON.stringify(env)};</script>`;
+const page0 = shell.replace(/var Module = \{/, (m) => `${m}\n    preRun: [function (m) { Object.assign((m && m.ENV) || Module.ENV, window.__nemiE2eEnv); }],`);
 if (page0 === shell) { console.error('web_code_e2e: shell has no "var Module = {"'); process.exit(2); }
 const html = page0.replace('<head>', `<head>${inject}`);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.data': 'application/octet-stream' };

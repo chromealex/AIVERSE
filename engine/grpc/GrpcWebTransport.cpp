@@ -13,7 +13,7 @@
 #include "Transport.h"
 #include <algorithm>
 
-namespace aiverse::grpc::detail {
+namespace nemi::grpc::detail {
 namespace {
 
 constexpr const char *kBridgeProtocol = "cs-grpc-bridge-v1";
@@ -388,5 +388,5 @@ std::unique_ptr<Transport> makeGrpcWebTransport(const ChannelConfig &cfg, const 
     return std::make_unique<WebTransport>(cfg, target);
 }
 
-} // namespace aiverse::grpc::detail
+} // namespace nemi::grpc::detail
 #endif

@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridProbeClipmap.h"
 #include <queue>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridProbeTask {uint32_t index,level;double position[3];uint64_t revision;uint32_t age;bool missing;double distance;};
 inline bool hybridProbePriority(const HybridProbeTask& a,const HybridProbeTask& b){
  if(a.missing!=b.missing)return a.missing;

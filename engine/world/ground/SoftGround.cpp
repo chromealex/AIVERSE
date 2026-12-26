@@ -4,7 +4,7 @@
 #include <numeric>
 #include <stdexcept>
 
-namespace aiverse::ground {
+namespace nemi::ground {
 using simd::SimdBackend;
 namespace {
 // Chosen so that a person of 80 kg on one boot sinks as in life: powder to the knee, settled snow over the ankle, wet mud a hand, sand two fingers.
@@ -50,20 +50,20 @@ void slideScalar(const int32_t* c, ptrdiff_t wide, int32_t straight, int32_t cor
 void carryScalar(const int32_t* h, const int32_t* top, const int32_t* bottom, int n, int32_t& cells, int64_t& depth) {
     for (int x = 0; x < n; ++x) carryCell(h[x], top[x], bottom[x], cells, depth);
 }
-#define AIVERSE_KERNELS "engine/world/ground/GroundKernels.inl"
+#define NEMI_KERNELS "engine/world/ground/GroundKernels.inl"
 #include "engine/core/simd/Int32Kernels.inl"
 
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
 #define GROUND_SSE2(name) case SimdBackend::Sse2: return sse2::name;
 #else
 #define GROUND_SSE2(name)
 #endif
-#if defined(AIVERSE_SIMD_AVX2)
+#if defined(NEMI_SIMD_AVX2)
 #define GROUND_AVX2(name) case SimdBackend::Avx2: return avx2::name;
 #else
 #define GROUND_AVX2(name)
 #endif
-#if defined(AIVERSE_SIMD_NEON) || defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_NEON) || defined(NEMI_SIMD_WASM128)
 #define GROUND_WIDE(name) case SimdBackend::Neon: case SimdBackend::Wasm128: return wide::name;
 #else
 #define GROUND_WIDE(name)
@@ -286,4 +286,4 @@ uint64_t GroundField::checksum() const {
     return h ^ uint64_t(packed_);
 }
 
-} // namespace aiverse::ground
+} // namespace nemi::ground

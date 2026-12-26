@@ -3,7 +3,7 @@
 #include <limits>
 #include <random>
 
-using namespace aiverse::render::hybrid;
+using namespace nemi::render::hybrid;
 namespace {
 // CPU reference of the straight-ray scalar sheet model. Deliberately
 // independent of shader execution; compare float bounds to sampled doubles.

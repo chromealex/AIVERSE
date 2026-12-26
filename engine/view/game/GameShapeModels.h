@@ -9,6 +9,6 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 std::vector<std::pair<std::string, std::unique_ptr<render::Model>>> buildRtsShapeModels();
 }

@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::platform::haptics {
+namespace nemi::platform::haptics {
 
 constexpr int kMaxGamepadDevices = 4;
 constexpr int kPhoneDevice = 4;
@@ -103,4 +103,4 @@ void setBackend(const Backend* backend);
 const Backend& backend();
 } // namespace detail
 
-} // namespace aiverse::platform::haptics
+} // namespace nemi::platform::haptics

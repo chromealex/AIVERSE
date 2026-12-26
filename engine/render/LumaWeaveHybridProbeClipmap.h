@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridDirectionalRadiance.h"
 #include <array>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridProbeLevel {std::array<int64_t,3> origin{};double spacing{};uint32_t side{},offset{};};
 struct HybridProbeRemap {uint32_t source,destination;};
 class HybridProbeClipmap {

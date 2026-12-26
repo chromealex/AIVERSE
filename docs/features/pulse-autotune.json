@@ -33,7 +33,7 @@
     "docs/features/pulse-autotune.json",
     "docs/handoff/studio-html5/difficulty-pulse-5.md",
     "docs/pulse.md",
-    "skills/verification/aiverse-pulse/SKILL.md",
+    "skills/verification/nemi-pulse/SKILL.md",
     "tests/pulse/test_autotune.py",
     "tools/pulse/autotune.py"
   ],
@@ -67,7 +67,7 @@
       "status": "pass",
       "note": "Existing verification recipe describes the CLI.",
       "evidence": [
-        "skills/verification/aiverse-pulse/SKILL.md"
+        "skills/verification/nemi-pulse/SKILL.md"
       ]
     },
     "mcp": {
@@ -179,7 +179,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-pulse"
+      "nemi-pulse"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -1,5 +1,5 @@
 #pragma once
-// aiverse_tests helpers: effect definition parsing, particle runs.
+// nemi_tests helpers: effect definition parsing, particle runs.
 #include "UnitTests.h"
 #include "engine/fx/ParticleSystem.h"
 namespace {

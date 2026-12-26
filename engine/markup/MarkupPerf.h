@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 
 // Local clip diagnostics: payload and host wall times only; not GPU timings,
 // process RSS, or a release-performance comparison. No allocations or new readbacks.
@@ -88,4 +88,4 @@ inline std::string perfReport(const PerfFrame& f) {
     return s;
 }
 
-} // namespace aiverse::markup
+} // namespace nemi::markup

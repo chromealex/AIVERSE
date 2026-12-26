@@ -4,8 +4,8 @@
 // decoder or material blend. No partial candidate on exhaustion.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::render::macro {
-#define AIVERSE_GLSL_MACRO_BOUNDED_RELIEF_SEARCH R"GLSL(
+namespace nemi::render::macro {
+#define NEMI_GLSL_MACRO_BOUNDED_RELIEF_SEARCH R"GLSL(
 // x=complete ray limit, y=residual Lipschitz bound, z=absolute
 // evaluation error allowance, w=maximum accepted root-envelope width.
 bool macroPrepareBoundedRelief(float bound,float slope,float rise,float travelRate,
@@ -63,8 +63,8 @@ bool macroSplitBoundedRelief(inout MacroBoundedReliefSearch s,float mid,float f)
     s.current=vec4(mid,i.y,f,i.w);return true;
 }
 )GLSL"
-inline constexpr const char* kBoundedReliefSearchGlsl=AIVERSE_GLSL_MACRO_BOUNDED_RELIEF_SEARCH;
-#define AIVERSE_MSL_MACRO_BOUNDED_RELIEF_SEARCH AIVERSE_MSL_SOURCE( \
+inline constexpr const char* kBoundedReliefSearchGlsl=NEMI_GLSL_MACRO_BOUNDED_RELIEF_SEARCH;
+#define NEMI_MSL_MACRO_BOUNDED_RELIEF_SEARCH NEMI_MSL_SOURCE( \
     "\n" \
     "// x=complete ray limit, y=residual Lipschitz bound, z=absolute\n" \
     "// evaluation error allowance, w=maximum accepted root-envelope width.\n" \
@@ -123,6 +123,6 @@ inline constexpr const char* kBoundedReliefSearchGlsl=AIVERSE_GLSL_MACRO_BOUNDED
     "    s.current=float4(mid,i.y,f,i.w);return true;\n" \
     "}\n")
 
-inline constexpr const char* kBoundedReliefSearchMsl=AIVERSE_MSL_MACRO_BOUNDED_RELIEF_SEARCH;
+inline constexpr const char* kBoundedReliefSearchMsl=NEMI_MSL_MACRO_BOUNDED_RELIEF_SEARCH;
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

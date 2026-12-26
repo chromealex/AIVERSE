@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """WGSL translation coverage of the engine shader corpus (WebGPU web backend, stage W0).
 
-Input: a directory written by a native Vulkan run with AIVERSE_SHADER_CORPUS_DIR=<dir>
+Input: a directory written by a native Vulkan run with NEMI_SHADER_CORPUS_DIR=<dir>
 (engine/gfx/vulkan/VkShaderCompiler.cpp): <fnv>.<stage>.glsl + <fnv>.<stage>.spv per program,
 stage = vert | frag | comp | rq.
 
@@ -157,7 +157,7 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--tint', required=True)
     ap.add_argument('--jobs', type=int, default=os.cpu_count() or 2)
-    ap.add_argument('--glsl-tool', help='aiverse_glsl_webgpu_spv: recompile each .glsl with the WebGPU prelude first')
+    ap.add_argument('--glsl-tool', help='nemi_glsl_webgpu_spv: recompile each .glsl with the WebGPU prelude first')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     spvs = sorted(f for f in os.listdir(a.corpus) if f.endswith('.spv'))

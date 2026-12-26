@@ -1,4 +1,4 @@
-// AIVERSE LENS: presentation-only camera rigs, lens and rail sampling.
+// Nemi LENS: presentation-only camera rigs, lens and rail sampling.
 // Reads one ECS snapshot AFTER SceneHierarchy update. Never mutates World.
 #pragma once
 #include "EcsCameraRender.h"
@@ -12,12 +12,12 @@
 #include <functional>
 #include <unordered_map>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline quat cameraLookRotation(float3 from,float3 to) {
     const float3 d=to-from;
     const float planar=std::sqrt(d.x*d.x+d.z*d.z);
     if (planar < 1.e-6f && std::abs(d.y) < 1.e-6f) return {};
-    // AIVERSE local camera basis is -Z forward / +Y up.
+    // Nemi local camera basis is -Z forward / +Y up.
     const float yaw=std::atan2(-d.x,-d.z);
     const float pitch=std::atan2(d.y,planar);
     return qnormalize(quat::axisAngle({0,1,0},yaw)*
@@ -266,4 +266,4 @@ public:
         return true;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

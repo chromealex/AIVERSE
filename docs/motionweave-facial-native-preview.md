@@ -7,8 +7,8 @@ Stage 181's HTML5 Studio Facial Rig panel saves a project-local `facial-rigs/<na
 ## View a saved Studio facial rig on a real imported model
 
 ```sh
-cmake --build build/ecs-test --target aiverse_modelview
-./build/ecs-test/aiverse_modelview /path/to/face.glb \
+cmake --build build/ecs-test --target nemi_modelview
+./build/ecs-test/nemi_modelview /path/to/face.glb \
     --facial-rig /path/to/project/facial-rigs/my-face.json \
     --face jawOpen=0.8 --face eyeBlinkLeft=0.5 \
     --face-vector lookAt=2,1,3
@@ -21,8 +21,8 @@ The Viewer automatically disables static primitive merging for this opt-in mode 
 ## Reuse one session in a native project / future Studio host
 
 ```cpp
-#include <aiverselib/animation/FacialPreviewSession.h>
-using aiverse::lib::animation::FacialPreviewSession;
+#include <nemilib/animation/FacialPreviewSession.h>
+using nemi::lib::animation::FacialPreviewSession;
 
 FacialPreviewSession session;           // one per visible actor
 FacialPreviewSession::Scalars controls{{"jawOpen",0.8f}};
@@ -36,7 +36,7 @@ animator.evaluate(pose);
 if(good && !session.apply(model,pose,dt,reason)) {
     // last-good source pose remains unchanged on failure
 }
-aiverse::render::worldMatrices(model,pose,nodeWorld);
+nemi::render::worldMatrices(model,pose,nodeWorld);
 // renderer then consumes that SAME pose
 ```
 

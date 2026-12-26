@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "strata auto select failed: %s at %d\n", #x, __LINE__); std::exit(1); } } while (0)
-using namespace aiverse::render;
+using namespace nemi::render;
 
 static Model mesh(uint32_t tris, AlphaMode alpha, bool lods) {
     Model m;

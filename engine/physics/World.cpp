@@ -9,7 +9,7 @@
 #include <set>
 #include <stdexcept>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 namespace {
 #if defined(__aarch64__) || defined(_M_ARM64)
 constexpr const char* kArchitecture="arm64";
@@ -36,7 +36,7 @@ b3Vec3 vec(const Json& j,b3Vec3 fallback,float limit=10000){
     for(int i=0;i<3;++i){check(j[i].isNumber(),"vector must be numeric");auto x=j[i].fx().toDouble();check(std::isfinite(x)&&std::abs(x)<=limit,"vector out of range");*out[i]=float(x);}return v;
 }
 bool finite(b3Vec3 v,float limit){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&std::abs(v.x)<=limit&&std::abs(v.y)<=limit&&std::abs(v.z)<=limit;}
-std::string abi(){return std::string(kRevision)+":"+kArchitecture+":"+AIVERSE_PHYSICS_ABI+":"+std::to_string(std::endian::native==std::endian::little)+":"+std::to_string(sizeof(void*))+":"+std::to_string(sizeof(b3BodyDef))+":"+std::to_string(sizeof(b3WorldDef));}
+std::string abi(){return std::string(kRevision)+":"+kArchitecture+":"+NEMI_PHYSICS_ABI+":"+std::to_string(std::endian::native==std::endian::little)+":"+std::to_string(sizeof(void*))+":"+std::to_string(sizeof(b3BodyDef))+":"+std::to_string(sizeof(b3WorldDef));}
 }
 World::World(const Json& scene,int workers):scene_(scene),workers_(workers){
     check(workers>=1&&workers<=8,"workers must be 1..8");

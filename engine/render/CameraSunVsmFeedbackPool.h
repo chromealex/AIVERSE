@@ -6,7 +6,7 @@
 #include <map>
 #include <memory>
 
-namespace aiverse::render {
+namespace nemi::render {
 class CameraSunVsmFeedbackPool {
     struct Entry {
         std::shared_ptr<SunShadowReceiverFeedback> producer;
@@ -82,4 +82,4 @@ public:
         entries_.clear();device_=nullptr;reusedOwners_=0;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

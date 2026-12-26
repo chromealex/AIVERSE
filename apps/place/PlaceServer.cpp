@@ -8,7 +8,7 @@
 #include <optional>
 #include <string>
 
-namespace aiverse::place {
+namespace nemi::place {
 namespace {
 using physics::BodyHandle;
 using physics::kNoBody;

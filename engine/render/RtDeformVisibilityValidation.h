@@ -8,7 +8,7 @@
 #include <cmath>
 #include <limits>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline bool rtDeformVisibilityBackendSupported(const gfx::Device& dev){
     const auto b=dev.info().backend;
     return dev.supportsCompute()&&(b==gfx::Backend::Metal||
@@ -76,4 +76,4 @@ inline bool validateRtDeformVisibilityJob(const gfx::Device& dev,const RtDeformJ
     }else if(j.morphActive)return false;
     return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

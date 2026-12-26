@@ -56,14 +56,14 @@ try {
   await page.locator('.demo-close').click();
   assert.equal(await page.locator('iframe').count(),0);
   assert.equal((await page.evaluate(()=>window.releases)).length,2);
-  await page.evaluate(()=>AiverseMediaPlayer.open('/demos/persistent/','Persistent',document.getElementById('open')));
+  await page.evaluate(()=>NemiMediaPlayer.open('/demos/persistent/','Persistent',document.getElementById('open')));
   await page.waitForSelector('iframe.demo-frame-reduced',{timeout:15000});
   await page.locator('.demo-load').filter({hasText:'WebGL startup failed'}).waitFor({timeout:15000});
   assert.equal(visits['/demos/persistent/'],2);
   await page.waitForTimeout(1000);
   assert.equal(visits['/demos/persistent/'],2);
   await page.locator('.demo-close').click();
-  await page.evaluate(()=>AiverseMediaPlayer.open('/demos/normal/','Normal',document.getElementById('open')));
+  await page.evaluate(()=>NemiMediaPlayer.open('/demos/normal/','Normal',document.getElementById('open')));
   await page.frameLocator('iframe').locator('#status').filter({hasText:'ready'}).waitFor({timeout:15000});
   assert.equal(await page.locator('.demo-compat').getAttribute('aria-pressed'),'false');
   await page.locator('.demo-compat').click();

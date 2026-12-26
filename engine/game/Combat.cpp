@@ -16,7 +16,7 @@
 #include <limits>
 #include <tuple>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 // ================================================================= targeting
@@ -919,4 +919,4 @@ void sysDeath(Simulation& sim) {
     core.flushAreaDeaths(sim);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

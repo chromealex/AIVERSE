@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <cmath>
 #include <algorithm>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class ResolutionTier:uint8_t {Ultra,High,Balanced,Mobile,Battery};
 enum class ThermalPressure:uint8_t {Nominal,Fair,Serious,Critical};
 struct ResolutionExtent {uint32_t width{},height{};};

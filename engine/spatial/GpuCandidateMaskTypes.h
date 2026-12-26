@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Mask word zero is a fail-open flag; the remaining words are indexed by
 // original source ordinal. The list is trusted only if the producer's
@@ -44,7 +44,7 @@ inline constexpr char kMarkBody[]=R"S(
     if(MASK_SET(id+1u)!=0u)MASK_BAD();
 )S";
 inline std::string markSource(bool metal){
-    std::string s=metal?AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+    std::string s=metal?NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define MASK_BAD() atomic_fetch_or_explicit(mask,1u,memory_order_relaxed)
 #define MASK_SET(i) atomic_exchange_explicit(mask+(i),1u,memory_order_relaxed)
@@ -66,4 +66,4 @@ void main(){uint i=gl_GlobalInvocationID.x;
     s+=kMarkBody;s+="\n}";return s;
 }
 }
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

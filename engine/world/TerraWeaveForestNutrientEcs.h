@@ -17,7 +17,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ForestNutrientWeather {
     uint32_t rainfallPermille=0;
@@ -214,4 +214,4 @@ inline void addTerraWeaveForestNutrientSystem(
         });
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

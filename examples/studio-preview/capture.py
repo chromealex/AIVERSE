@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture actual independent Studio previews via a running aiversemcp.
+"""Capture actual independent Studio previews via a running nemimcp.
 No editor launch, project writes, mock rendering, or third-party dependencies.
 """
 import argparse
@@ -116,7 +116,7 @@ def capture(client, project, session, width, height):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mcp", required=True, help="Path to built aiversemcp")
+    parser.add_argument("--mcp", required=True, help="Path to built nemimcp")
     parser.add_argument("--engine", required=True)
     parser.add_argument("--port", type=int, default=47321)
     parser.add_argument("--project", required=True, help="Exact current Studio project path")
@@ -137,7 +137,7 @@ def main():
         client.proc.stdin.flush()
         tools = client.request("tools/list", {})["tools"]
         if not any(t["name"] == "studio_preview_session" for t in tools):
-            raise RuntimeError("Build aiversemcp with independent preview support")
+            raise RuntimeError("Build nemimcp with independent preview support")
         sessions = []
         for yaw in (35, 145):
             camera = dict(zip(("x", "y", "z"), args.target))

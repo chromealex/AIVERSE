@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-using Aiverse.Render;
+using Nemi.Render;
 class RenderFrame {
     static void Main(string[] args) {
         using(var model=RenderModel.Open(args[0])) {

@@ -3,10 +3,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-using namespace aiverse;
-using namespace aiverse::lib::animation;
-using namespace aiverse::render;
-namespace aiverse::platform {bool readContentFile(const std::string&,std::string&){return false;}}
+using namespace nemi;
+using namespace nemi::lib::animation;
+using namespace nemi::render;
+namespace nemi::platform {bool readContentFile(const std::string&,std::string&){return false;}}
 static void check(bool b,const char* reason){
     if(!b){std::fprintf(stderr,"physical-pose: %s\n",reason);std::exit(1);}
 }

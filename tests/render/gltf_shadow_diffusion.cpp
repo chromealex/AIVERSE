@@ -10,7 +10,7 @@ static float importedRadius(const std::string& extras) {
         "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
         "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}],
         "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"materials":[{"extras":)" + extras + "}]}";
-    auto model = aiverse::render::loadGltf("sample.gltf", source, [](const std::string& path, std::string& out) {
+    auto model = nemi::render::loadGltf("sample.gltf", source, [](const std::string& path, std::string& out) {
         if (path != "mesh.bin") return false;
         const float data[] = {0,0,0, 1,0,0, 0,1,0};
         out.assign(reinterpret_cast<const char*>(data), sizeof(data));
@@ -20,15 +20,15 @@ static float importedRadius(const std::string& extras) {
 }
 
 int main() {
-    AIVERSE_TEST_CHECK(importedRadius("{}") == 0);
-    AIVERSE_TEST_CHECK(importedRadius(R"({"aiverseShadowDiffusion":0})") == 0);
-    AIVERSE_TEST_CHECK(importedRadius(R"({"aiverseShadowDiffusion":1})") == 1);
-    AIVERSE_TEST_CHECK(std::abs(importedRadius(R"({"aiverseShadowDiffusion":0.112})") - .112f) < .0001f);
+    NEMI_TEST_CHECK(importedRadius("{}") == 0);
+    NEMI_TEST_CHECK(importedRadius(R"({"nemiShadowDiffusion":0})") == 0);
+    NEMI_TEST_CHECK(importedRadius(R"({"nemiShadowDiffusion":1})") == 1);
+    NEMI_TEST_CHECK(std::abs(importedRadius(R"({"nemiShadowDiffusion":0.112})") - .112f) < .0001f);
     for (const auto* value : {"-0.1", "1.1", "true", "null", R"("0.1")"}) {
         bool rejected = false;
-        try { importedRadius(std::string(R"({"aiverseShadowDiffusion":)") + value + "}"); }
-        catch (const std::exception& e) { rejected = std::string(e.what()).find("aiverseShadowDiffusion") != std::string::npos; }
-        AIVERSE_TEST_CHECK(rejected);
+        try { importedRadius(std::string(R"({"nemiShadowDiffusion":)") + value + "}"); }
+        catch (const std::exception& e) { rejected = std::string(e.what()).find("nemiShadowDiffusion") != std::string::npos; }
+        NEMI_TEST_CHECK(rejected);
     }
     std::cout << "glTF receiver diffusion PASS\n";
 }

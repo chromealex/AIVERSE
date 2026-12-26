@@ -15,7 +15,7 @@
 
 #include <string>
 
-namespace aiverse::render::rtrefl {
+namespace nemi::render::rtrefl {
 
 // ---- kSsrHit: TEX0 = colour, TEX1 = depth, TEX2 = surface G-buffer; uniforms as kSsrGbuffer.
 inline const char* kSsrFinalAnchor =
@@ -117,4 +117,4 @@ inline const char* kRtComposite = R"(
     RETURN(vec4(max(color.rgb - min(E, color.rgb) * k + rgb * W.rgb * k, vec3(0.0)), color.a));
 )";
 
-} // namespace aiverse::render::rtrefl
+} // namespace nemi::render::rtrefl

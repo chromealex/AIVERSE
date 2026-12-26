@@ -26,7 +26,7 @@
     "engine/vehicles/Vehicles.cpp",
     "engine/vehicles/Vehicles.h",
     "libraries/catalog.json",
-    "skills/gameplay/aiverse-vehicle-controllers/SKILL.md",
+    "skills/gameplay/nemi-vehicle-controllers/SKILL.md",
     "tests/fps/tests.cpp",
     "tests/fps/vehicles.inc",
     "tests/libraries/genre_vehicles_sports_tests.cpp",
@@ -71,7 +71,7 @@
       "status": "pass",
       "note": "The catalogued vehicle-controllers skill documents suspension, surfaces, telemetry and the host options.",
       "evidence": [
-        "skills/gameplay/aiverse-vehicle-controllers/SKILL.md"
+        "skills/gameplay/nemi-vehicle-controllers/SKILL.md"
       ]
     },
     "mcp": {
@@ -147,7 +147,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac (owner queue job, tested a87c3b06b): library_vehicles_sports and library_vehicles_sports_example 2/2, fps (vehicleContactsAndSurfaces, typedVehicles, raceMode) and actor_vehicle_region_group_test 2/2; aiverse_tests filters driving 131, traffic 31774, race 37, vehicle 9103 checks, 0 failed. Container: no C++ builds (owner rule).",
+      "note": "Mac (owner queue job, tested a87c3b06b): library_vehicles_sports and library_vehicles_sports_example 2/2, fps (vehicleContactsAndSurfaces, typedVehicles, raceMode) and actor_vehicle_region_group_test 2/2; nemi_tests filters driving 131, traffic 31774, race 37, vehicle 9103 checks, 0 failed. Container: no C++ builds (owner rule).",
       "evidence": [
         "tests/libraries/vehicle_suspension_surfaces.inc",
         "tests/fps/vehicles.inc",
@@ -179,7 +179,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-vehicle-controllers"
+      "nemi-vehicle-controllers"
     ],
     "mcp_tools": [],
     "studio_panels": [],

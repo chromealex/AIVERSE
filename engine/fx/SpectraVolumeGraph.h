@@ -9,7 +9,7 @@
 #include <set>
 #include <string_view>
 
-namespace aiverse::spectra::volume {
+namespace nemi::spectra::volume {
 inline int stage(std::string_view t){
     if(t=="VolumeDomain")return 0;
     if(t=="VolumeSource")return 1;

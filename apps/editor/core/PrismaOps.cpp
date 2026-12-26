@@ -7,9 +7,9 @@
 #include <stdexcept>
 #include "engine/render/PrismaData.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
-using namespace aiverse::render;
+using namespace nemi::render;
 namespace fs = std::filesystem;
 
 namespace {
@@ -411,4 +411,4 @@ void registerPrismaOps(Workspace& ws) {
         [](const Json&) -> Json { throw std::runtime_error("Open HTML5 Studio and connect its agent link to use this tool"); }, true);
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

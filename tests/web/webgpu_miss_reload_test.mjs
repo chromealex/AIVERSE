@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = new URL('../../', import.meta.url);
 const source = fs.readFileSync(new URL('engine/gfx/webgpu/GfxWebGPU.cpp', root), 'utf8');
-const callbacks = [...source.matchAll(/EM_ASM\(\{\s*(Module\.aiverseWgslMisses = [\s\S]*?)\n\s*\},/g)].map(m => m[1]);
+const callbacks = [...source.matchAll(/EM_ASM\(\{\s*(Module\.nemiWgslMisses = [\s\S]*?)\n\s*\},/g)].map(m => m[1]);
 assert.equal(callbacks.length, 2);
 // Check the C macro boundary too. Braces alone do not protect commas in EM_ASM.
 const preprocessed = spawnSync('c++', ['-E', '-P', '-x', 'c++', '-'], {
@@ -27,7 +27,7 @@ try {
         if (location.search.includes('wgslrecord=1')) {
             (function($0,$1){${callbacks[0]}})('${c}', 'compute');
             (function($0,$1,$2,$3){${callbacks[1]}})('${v}', '${f}', 'vertex', 'fragment');
-            console.warn('AIVERSE: WebGPU device lost; reloading on WebGL2');
+            console.warn('Nemi: WebGPU device lost; reloading on WebGL2');
             location.replace('?gfx=webgl2');
         } else console.log('reload complete');
     </script>`);
@@ -48,7 +48,7 @@ try {
         var Module = {};
         console.log('TWINS device: delayed');
         setTimeout(() => {
-            Module.aiverseWgslMisses = [{ c: '${v}', cs: 'late' }];
+            Module.nemiWgslMisses = [{ c: '${v}', cs: 'late' }];
             console.log('TWINS 0/1 passed, 0 skipped');
         }, 1600);
     </script>`);

@@ -30,13 +30,13 @@
     "engine/render/HeadlessModelFrame.h",
     "sdk/render/CMakeLists.txt",
     "sdk/render/README.md",
-    "sdk/render/aiverse_render.cpp",
-    "sdk/render/aiverse_render.h",
+    "sdk/render/nemi_render.cpp",
+    "sdk/render/nemi_render.h",
     "sdk/render/csharp/RenderModel.cs",
     "sdk/render/java/Jni.cpp",
-    "sdk/render/java/org/aiverse/render/RenderModel.java",
-    "sdk/render/python/aiverse_render.py",
-    "skills/visuals/aiverse-look/SKILL.md",
+    "sdk/render/java/software/nemi/render/RenderModel.java",
+    "sdk/render/python/nemi_render.py",
+    "skills/visuals/nemi-look/SKILL.md",
     "tests/render_sdk/RenderFrame.cs",
     "tests/render_sdk/RenderFrame.csproj",
     "tests/render_sdk/RenderFrame.java",
@@ -68,7 +68,7 @@
       "status": "pass",
       "note": "Installed C header and shared library; non-square frames, repeat use, errors and camera changes exercised.",
       "evidence": [
-        "sdk/render/aiverse_render.h",
+        "sdk/render/nemi_render.h",
         "docs/evidence/renderer-sdk-languages.json"
       ]
     },
@@ -76,7 +76,7 @@
       "status": "pass",
       "note": "Offline model rendering is covered in the shared visual skill.",
       "evidence": [
-        "skills/visuals/aiverse-look/SKILL.md"
+        "skills/visuals/nemi-look/SKILL.md"
       ]
     },
     "mcp": {
@@ -189,7 +189,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-look"
+      "nemi-look"
     ],
     "mcp_tools": [],
     "studio_panels": [],

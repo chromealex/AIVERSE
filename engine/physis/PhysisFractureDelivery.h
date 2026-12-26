@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 enum class NatureFractureDisposition : std::uint8_t {
     Retry = 0,
@@ -82,4 +82,4 @@ inline NatureFractureDispatchStats dispatchNatureFractures(
     return stats;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

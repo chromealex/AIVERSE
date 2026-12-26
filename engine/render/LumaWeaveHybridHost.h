@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeavePostProcess.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Device-thread host. Call before Renderer3D begins the view.
 // Caller owns composite output and neutral texture through final submission.
 class HybridHost {

@@ -9,7 +9,7 @@ Before modifying editor Scene, Inspector, Hierarchy, Transform, ECS component ad
 
 ## ImGui editor removed (5.0, `studio/imgui-editor-removal`)
 
-The ImGui shell and windows (`aiverse_editor`, `apps/editor/*.cpp`, `apps/editor/windows/`) are gone. The scene
+The ImGui shell and windows (`nemi_editor`, `apps/editor/*.cpp`, `apps/editor/windows/`) are gone. The scene
 adapters, selection, transform gizmo and authoring headers that remain under `apps/editor/` and the editor core
-under `apps/editor/core/` are shared by HTML5 Studio, `aiversemcp` and the tests; the rule above applies to them.
+under `apps/editor/core/` are shared by HTML5 Studio, `nemimcp` and the tests; the rule above applies to them.
 Studio UI work follows [the Studio contract](contracts/studio-contract.md).

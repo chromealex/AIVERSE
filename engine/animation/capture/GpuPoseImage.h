@@ -12,7 +12,7 @@
 #include <array>
 #include <string>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 struct alignas(16) GpuPoseImageParams {
     std::array<uint32_t, 4> info{};    // crop: tensor W, H, picture width, height; decode: K, H or Wx, W or Hy
@@ -139,4 +139,4 @@ public:
     }
 };
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

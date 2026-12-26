@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <thread>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class RenderDeviceLifetime final {
     struct State {
@@ -71,4 +71,4 @@ private:
     std::shared_ptr<State> state_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

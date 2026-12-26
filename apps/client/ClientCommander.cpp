@@ -1,19 +1,19 @@
 // The game client on a server (GameClient::remote_), and the seat of a shared match it plays from above:
-//   AiverseGame --project DIR --module game --connect udp://host:27100 [--map N] [--session-token-file FILE]
-// The server is a character client with --listen or aiverse_actor_server (docs/fps.md, "Commanders").
+//   NemiGame --project DIR --module game --connect udp://host:27100 [--map N] [--session-token-file FILE]
+// The server is a character client with --listen or nemi_actor_server (docs/fps.md, "Commanders").
 #include "GameClient.h"
 #include "engine/platform/ContentReader.h"
-#if defined(AIVERSE_CLIENT_COMMANDER)   // desktop clients with actor systems
+#if defined(NEMI_CLIENT_COMMANDER)   // desktop clients with actor systems
 #include "engine/actor/Project.h"
 #include "engine/net/authority/Commander.h"
-#include <aiverselib/net/Admission.h>
+#include <nemilib/net/Admission.h>
 #endif
 #include <chrono>
 #include <stdexcept>
 #include <thread>
 
-namespace aiverse::client {
-#if defined(AIVERSE_CLIENT_COMMANDER)   // desktop clients with actor systems
+namespace nemi::client {
+#if defined(NEMI_CLIENT_COMMANDER)   // desktop clients with actor systems
 namespace {
 class CommanderMatch final : public RemoteMatch {
 public:

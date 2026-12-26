@@ -1,7 +1,7 @@
 #pragma once
 // PRISMA legacy include. New code must include engine/render/Prisma.h.
 #include "Prisma.h"
-namespace aiverse::render {
+namespace nemi::render {
 using PostFx = Prisma;
 using PostFxStats = PrismaStats;
 using PostFxUnderwater = PrismaUnderwater;
@@ -12,4 +12,4 @@ inline auto advancePostFxUnderwater(PostFxUnderwaterState state, PostFxUnderwate
 }
 inline float postFxUnderwaterRayFraction(float a,float b) {return prismaUnderwaterRayFraction(a,b);}
 inline auto postFxUnderwaterBudget(PostFxQuality quality) {return prismaUnderwaterBudget(quality);}
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Systems a game's native module adds. The engine core never names one: a kind says from the project's data
 // whether its systems run in the match (wants) and creates them. Kinds are asked in registration order, after the
@@ -18,7 +18,7 @@ struct HostSystemsKind {
 void registerHostSystems(HostSystemsKind kind);
 std::vector<std::string> hostSystemsNames();
 // A game's native module registers its systems at static initialization:
-//   namespace { const aiverse::game::HostSystemsRegistrar registrar{makeKind()}; }
+//   namespace { const nemi::game::HostSystemsRegistrar registrar{makeKind()}; }
 struct HostSystemsRegistrar {
     explicit HostSystemsRegistrar(HostSystemsKind kind) { registerHostSystems(std::move(kind)); }
 };

@@ -30,4 +30,4 @@ send modifier draws the origin -> cursor arrow. A node-capture game's layout as 
                          "lb+a": "upgrade", "lb+x": "convert:house", "a+a": "upgrade", "lt+y": "event:emotion4" } }
 ```
 
-UI Lua: `game.sendPercent(p?)`, `game.useAbility(i)`. Tests: `aiverse_tests gamepad_` (tests/tests_clientkit.inc).
+UI Lua: `game.sendPercent(p?)`, `game.useAbility(i)`. Tests: `nemi_tests gamepad_` (tests/tests_clientkit.inc).

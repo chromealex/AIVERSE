@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr uint32_t kRippleSelectionMaxEvents=256,kRippleSelectionMaxDraws=4096;
 inline constexpr uint32_t kRippleSelectionWidth=256,kRippleSelectionRows=64;
 struct alignas(16) NereidRippleSelectionEvent {

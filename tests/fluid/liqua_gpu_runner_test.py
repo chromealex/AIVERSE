@@ -69,7 +69,7 @@ class GateTest(unittest.TestCase):
             self.assertEqual(run.call_count, 2)
             for call, api in zip(run.call_args_list, ("vulkan", "gles")):
                 args = call.args[0]
-                self.assertEqual(Path(args[0]).name, "aiverse_compute_gpu_" + api)
+                self.assertEqual(Path(args[0]).name, "nemi_compute_gpu_" + api)
                 self.assertEqual(args[1:], ["--liqua-5"])
             self.assertEqual(run.call_args.kwargs["env"]["EGL_PLATFORM"], "surfaceless")
 

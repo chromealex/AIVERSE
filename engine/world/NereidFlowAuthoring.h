@@ -1,7 +1,7 @@
 // Typed authoring operations; hosts own Undo/save transactions.
 #pragma once
 #include "engine/world/NereidWaterManifest.h"
-namespace aiverse::world {
+namespace nemi::world {
 inline Json editNereidFlow(const Json& root,const Json& input){
     auto result=root;auto water=result["nereidWater"];
     if(!input["id"].isNumber())throw JsonError("NEREID flow requires id");

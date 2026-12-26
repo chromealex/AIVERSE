@@ -7,9 +7,9 @@
 #include <emscripten.h>
 #endif
 
-using namespace aiverse;
-using namespace aiverse::building;
-using namespace aiverse::lib::systems;
+using namespace nemi;
+using namespace nemi::building;
+using namespace nemi::lib::systems;
 namespace {
 BuildingCirculationHost host;
 BuildingLiftVisualAssets assets;
@@ -57,7 +57,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void control(int action){
 }
 #endif
 
-int aiverseMain(int argc,char** argv){
+int nemiMain(int argc,char** argv){
     static std::string root;
 #ifdef __EMSCRIPTEN__
     (void)argc;(void)argv;root="/content";
@@ -68,7 +68,7 @@ int aiverseMain(int argc,char** argv){
     static int captures=0,tick=0;
 #endif
     platform::AppConfig cfg;
-    cfg.width=512;cfg.height=512;cfg.highDpi=false;cfg.title="AIVERSE · Lift";
+    cfg.width=512;cfg.height=512;cfg.highDpi=false;cfg.title="Nemi · Lift";
     platform::AppCallbacks cb;
     cb.init=[](gfx::Device& dev){
         device=&dev;

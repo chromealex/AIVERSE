@@ -4,7 +4,7 @@
   "provides": ["links"],
   "android": {
     "java": "android/java",
-    "classes": { "deeplinks": "com.aiverse.plugins.DeepLinksPlugin" },
+    "classes": { "deeplinks": "software.nemi.plugins.DeepLinksPlugin" },
     "manifest": {
       "activity": [
         "<intent-filter><action android:name=\"android.intent.action.VIEW\"/><category android:name=\"android.intent.category.DEFAULT\"/><category android:name=\"android.intent.category.BROWSABLE\"/><data android:scheme=\"${scheme}\"/></intent-filter>",
@@ -14,7 +14,7 @@
   },
   "ios": {
     "sources": ["ios/*.mm"],
-    "classes": { "deeplinks": "AiverseDeepLinksPlugin" },
+    "classes": { "deeplinks": "NemiDeepLinksPlugin" },
     "plist": ["<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>${scheme}</string><key>CFBundleURLSchemes</key><array><string>${scheme}</string></array></dict></array>"]
   },
   "web": { "js": ["web/deeplinks.js"] },

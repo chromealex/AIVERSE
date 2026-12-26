@@ -10,7 +10,7 @@
 #include <cmath>
 #include <optional>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct CheckedNearestCutout {
     const Model* model=nullptr;
     uint64_t geometryRevision=0,materialRevision=0;
@@ -165,4 +165,4 @@ inline bool appendNearestCutoutTriangles(const CheckedNearestCutout& mask,
     }
     out.insert(out.end(),staged.begin(),staged.end());return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -3,7 +3,7 @@
 #include "TerraWeaveCavernsPlanetMotion.h"
 #include "engine/physics/Character.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 // For a Scene using Surface simulation-anchor coordinates. Call once per
 // physics step for each dynamic actor, instead of (not in addition to)
 // its existing applyPhysisToBody call. PHYSIS remains the force authority.
@@ -56,4 +56,4 @@ inline std::optional<b3Quat> stepCavePlanetCharacter(physics::Scene& scene,const
         return q;
     }catch(const std::exception&){return {};}
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

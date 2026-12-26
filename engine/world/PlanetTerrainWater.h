@@ -8,7 +8,7 @@
 #include "engine/core/FixedMath.h"
 #include <optional>
 
-namespace aiverse::game {
+namespace nemi::game {
 inline int planetWaterBody(const Surface& surface,Vec3 position){
     if(!surface.tab||!Surface::onSphere(position))return -1;
     constexpr int64_t spacing=int64_t(Surface::kBodySpacing)*kQ16One;
@@ -80,4 +80,4 @@ inline std::optional<PlanetShoreSample> samplePlanetShore(
     out.forcing.surfaceShieldPermille=surfaceShieldPermille;
     return out;
 }
-} // namespace aiverse::game
+} // namespace nemi::game

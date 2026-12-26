@@ -4,7 +4,7 @@
 #include <cstdio>
 
 int main() {
-    using namespace aiverse::compute;
+    using namespace nemi::compute;
     const char* ids[] = {"fluid.liqua_substep","fluid.liqua_lattice","fluid.liqua_smoke",
                          "fluid.liqua_flip","fluid.liqua_apic","fluid.liqua_flood","fluid.liqua_mesh"};
     ComputeProfiler profiler;

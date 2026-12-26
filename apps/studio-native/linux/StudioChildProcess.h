@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Launch from the GTK thread. Completion and polling use the same main context.
 inline std::function<std::optional<int>()> launchStudioChild(
     const std::filesystem::path& executable, const std::vector<std::string>& arguments) {

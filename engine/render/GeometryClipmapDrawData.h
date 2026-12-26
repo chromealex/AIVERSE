@@ -5,7 +5,7 @@
 #include <cmath>
 #include <limits>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GeometryClipmapRenderOriginCm {
     int64_t x=0,y=0,z=0;
@@ -93,4 +93,4 @@ inline float geometryClipmapMorphWeight(uint32_t x,uint32_t z,uint32_t side,floa
     return 1.f-t*t*(3.f-2.f*t);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

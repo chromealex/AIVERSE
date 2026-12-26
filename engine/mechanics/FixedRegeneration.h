@@ -5,7 +5,7 @@
 #include "engine/mechanics/Namespace.h"
 #include "engine/core/Fixed.h"
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 // Preserve the exact Fixed arithmetic order used by existing unit Unit
 // health/energy regeneration: current + (rate * dt), clamped to maximum.
@@ -15,4 +15,4 @@ inline Real stepFixedResourceRegeneration(Real current,Real maximum,
     return fxMin(maximum,current+ratePerSecond*dt);
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

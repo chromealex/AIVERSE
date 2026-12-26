@@ -1,7 +1,7 @@
 #pragma once
 #include "../spatial/HzbOcclusion.h"
 #include <string>
-namespace aiverse::render::occlusion_vk {
+namespace nemi::render::occlusion_vk {
 // Only the farthest opaque depth is needed. R32F storage is core Vulkan.
 // VkShaderCompiler translates clip Z from GL and the Vulkan viewport has
 // positive height, so the halving (GL clip) convention applies.

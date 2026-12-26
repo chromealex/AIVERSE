@@ -6,7 +6,7 @@
 #include "engine/view/game/GameStaticPreviewModel.h"
 #include "engine/view/GeometryBounds.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 struct StudioPlacementGhost {
     std::string project, type;
@@ -61,10 +61,10 @@ struct StudioPlacementGhost {
             camera.target={center.x,view.heightAt(grid,center.x,center.z)+height*.45f,center.z};
             camera.distance=std::max({2.f,footprint,height,view.selectionRadius(uint16_t(index))*2})*2.4f;
             game::view_adapter::StaticPreviewModel spec;
-            aiverse::view::Object packet;
+            nemi::view::Object packet;
             if(view.resolveStatic(uint16_t(index),1,spec) &&
                game::view_adapter::buildStaticGhostPacket(spec,center,view.heightAt(grid,center.x,center.z),{1,1,1,1},packet)) {
-                const auto bounds=aiverse::view::transformAabb(spec.model->boundsMin,spec.model->boundsMax,packet.draw.world);
+                const auto bounds=nemi::view::transformAabb(spec.model->boundsMin,spec.model->boundsMax,packet.draw.world);
                 if(bounds.valid) {
                     const float radius=std::max(.05f,render::length(bounds.max-bounds.min)*.5f);
                     camera.target=(bounds.min+bounds.max)*.5f;

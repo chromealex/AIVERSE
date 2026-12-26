@@ -16,7 +16,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 namespace tl = lib::mechanics;
 
@@ -353,4 +353,4 @@ void trPopulation(Simulation& sim, GameCore& m, TrafficStore& st, const std::vec
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

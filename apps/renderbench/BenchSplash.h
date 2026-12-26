@@ -1,5 +1,5 @@
 // renderbench --walk startup behind the engine loading screen. A consumer of the shared splash::Boot
-// (engine/splash/SplashBoot.h), like the game / actor / voxel clients: the first frame shows the AIVERSE
+// (engine/splash/SplashBoot.h), like the game / actor / voxel clients: the first frame shows the Nemi
 // screen (engine default block, scene "walk.splash" may change or replace it through splash::resolveBlock),
 // then Bench::initStep runs one step per frame - heavy work on workers or sliced, so the window keeps
 // presenting - and the bar follows the real steps (Bench::initWeight / initStepProgress). The last step warms
@@ -9,7 +9,7 @@
 //
 // Modes: the walk gets the full screen; --walk with --capture and the walk autopilot leave as soon as loading
 // is done (LoadingOnly); every other mode (stills, tours, sequences, video, benchmarks) has no screen and runs
-// the same steps inside init, as before. In walk mode --splash full|loading|off (or AIVERSE_SPLASH) overrides.
+// the same steps inside init, as before. In walk mode --splash full|loading|off (or NEMI_SPLASH) overrides.
 // --splash-frames DIR writes frames from the first one to the end of the fade (evidence of the screen).
 #pragma once
 #include "Bench.h"
@@ -22,7 +22,7 @@
 #include <fstream>
 #include <string>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 
 struct BenchSplash {
     splash::Boot boot;
@@ -36,11 +36,11 @@ struct BenchSplash {
     static splash::Boot::Mode mode(const Options& o) {
         if(!o.walk)return splash::Boot::Mode::Off;   // stills, tours, sequences, video, benchmarks: never a screen
         std::string m=o.splash;
-        if(const char* s=std::getenv("AIVERSE_SPLASH");s&&m.empty())m=s;
+        if(const char* s=std::getenv("NEMI_SPLASH");s&&m.empty())m=s;
         if(m=="off")return splash::Boot::Mode::Off;
         if(m=="full")return splash::Boot::Mode::Full;
         if(m=="loading")return splash::Boot::Mode::LoadingOnly;
-        return !o.capture.empty()||std::getenv("AIVERSE_WALK_AUTOPILOT")?splash::Boot::Mode::LoadingOnly:splash::Boot::Mode::Full;
+        return !o.capture.empty()||std::getenv("NEMI_WALK_AUTOPILOT")?splash::Boot::Mode::LoadingOnly:splash::Boot::Mode::Full;
     }
     // Scene "walk.splash" (game.json "splash" format), else the engine screen with a slower crossfade.
     static Json block(const Json& config) {
@@ -65,13 +65,13 @@ struct BenchSplash {
         active=true;
         framesDir=bench.options.splashFrames;
         if(!framesDir.empty()){std::filesystem::create_directories(framesDir);d.setScreenReadable(true);readable=true;}
-#ifdef AIVERSE_BENCH_ENGINE_ASSETS
-        if(std::filesystem::is_directory(AIVERSE_BENCH_ENGINE_ASSETS "/branding"))bench.content.engineAssets=AIVERSE_BENCH_ENGINE_ASSETS;
+#ifdef NEMI_BENCH_ENGINE_ASSETS
+        if(std::filesystem::is_directory(NEMI_BENCH_ENGINE_ASSETS "/branding"))bench.content.engineAssets=NEMI_BENCH_ENGINE_ASSETS;
 #endif
         bench.splashWarmUp=true;
         // Overlay font: the walk bar's (scene "walk.font", else the engine UI font).
-#ifdef AIVERSE_BENCH_ENGINE_ASSETS
-        std::string font=AIVERSE_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
+#ifdef NEMI_BENCH_ENGINE_ASSETS
+        std::string font=NEMI_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
 #else
         std::string font="engine/fonts/ui.ttf";
 #endif
@@ -111,7 +111,7 @@ struct BenchSplash {
         auto rgba=[&](int r,int g,int b,float a){return IM_COL32(r,g,b,int(std::clamp(a*alpha,0.f,1.f)*255.f+.5f));};
         // Title under the logo (the engine screen's mark sits at 47% of the height, 34% tall).
         const float titleSize=std::clamp(H*.042f,22.f,64.f),subSize=std::clamp(H*.02f,13.f,28.f);
-        centred("AIVERSE",titleSize,H*.655f,rgba(240,240,242,.95f));
+        centred("Nemi",titleSize,H*.655f,rgba(240,240,242,.95f));
         const std::string sub=bench.config["walk"].getStr("title","Музей движка · Engine museum");
         centred(sub.c_str(),subSize,H*.655f+titleSize*1.25f,rgba(200,204,210,.7f));
         // Stage of the real loading work above the bar (bottom bar: 10% from the edge).
@@ -132,7 +132,7 @@ struct BenchSplash {
         // loading: every 8th frame; the fade: every frame; then 180 walking frames, every 3rd
         if(booting)captureFrame(d,phase,boot.loading()?8:1);
         else if(after<180){++after;captureFrame(d,phase,3);}
-        // AIVERSE_SPLASH_FRAMES_EVERY=<n>: keep recording the whole walk, every n-th frame (visual review of a tour).
+        // NEMI_SPLASH_FRAMES_EVERY=<n>: keep recording the whole walk, every n-th frame (visual review of a tour).
         else if(walkEvery()>0)captureFrame(d,phase,walkEvery());
         else if(readable&&!capturePending){d.setScreenReadable(false);readable=false;}
         if(!boot.booting()&&textReady){text.shutdown();textReady=false;}   // faded out: the overlay is gone
@@ -140,7 +140,7 @@ struct BenchSplash {
     }
     // --splash-frames: one frame at a time (a single capture slot), downscaled to <= 960 px wide; the file name
     // carries the frame number, milliseconds since start, the boot phase, the step and the shown progress.
-    static int walkEvery(){static const int n=[]{const char* e=std::getenv("AIVERSE_SPLASH_FRAMES_EVERY");return e?std::max(0,std::atoi(e)):0;}();return n;}
+    static int walkEvery(){static const int n=[]{const char* e=std::getenv("NEMI_SPLASH_FRAMES_EVERY");return e?std::max(0,std::atoi(e)):0;}();return n;}
     void captureFrame(gfx::Device& d,const char* phase,int every) {
         ++frameNo;
         if(framesDir.empty()||capturePending||captured>=900||frameNo%every!=0)return;
@@ -168,4 +168,4 @@ struct BenchSplash {
     }
 };
 
-} // namespace aiverse::bench
+} // namespace nemi::bench

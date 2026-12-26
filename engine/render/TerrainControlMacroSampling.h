@@ -7,7 +7,7 @@
 #include "engine/render/MacroAppearance.h"
 #include "engine/render/MacroComposite.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 struct TerrainMacroTextureTap {
     uint32_t slot=0;
     float2 uv{},dx{},dy{}; // actual wrapped-repeat sampling coordinates/gradients
@@ -263,4 +263,4 @@ bool sampleTerrainMacroCandidate(const TerrainControlPbrLease& material,
     }
     out=next;return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

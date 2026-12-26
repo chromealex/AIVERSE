@@ -16,7 +16,7 @@ extern "C" {
 #include "lualib.h"
 }
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 struct StudioLuaContext { int selectionCount = 0, selectionIndex = -1, objectCount = 0, mapWidth = 0, mapHeight = 0; double time = 0; bool playing = false; std::string entityId, entityType; };
 
@@ -126,7 +126,7 @@ public:
         fs::create_directories(target.parent_path(), ec);
         if (ec) { if (err) *err = ec.message(); return false; }
         std::ofstream f(target);
-        f << "-- AIVERSE project-local editor extension (Studio Extensions panel)\n"
+        f << "-- Nemi project-local editor extension (Studio Extensions panel)\n"
              "function window(ctx)\n"
              "  return {\n"
              "    {kind='label', label='Objects: '..ctx.object_count..' · selected: '..ctx.selection_count},\n"
@@ -248,4 +248,4 @@ private:
     }
 };
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -9,7 +9,7 @@ play a VFX graph or load a savegame.
 
 ## Build and use (after native toolchain is configured)
 
-From the **AIVERSE repository root**:
+From the **Nemi repository root**:
 
 ```sh
 c++ -std=c++20 -O2 -I. tools/spectrafx/inspect_spfx.cpp -o inspect_spfx
@@ -38,7 +38,7 @@ from another native diagnostics frontend:
 
 ```cpp
 std::vector<uint8_t> fileBytes = /* bounded file input */;
-auto report = aiverse::spectra::inspectGpuCheckpointDiagnostic(fileBytes);
+auto report = nemi::spectra::inspectGpuCheckpointDiagnostic(fileBytes);
 if(!report.structurallyValid()) {
     // gpuDiagnosticErrorString(report.error)
 } else if(report.hasSemanticWarnings()) {
@@ -61,7 +61,7 @@ project data; review them before sharing externally.
 
 ## One-at-a-time native GPU capture host
 
-The public native header `<aiverselib/mechanics/SpectraFX.h>`
+The public native header `<nemilib/mechanics/SpectraFX.h>`
 exports `GpuPoolCaptureHost`. It is renderer-side only and
 must be driven on the owning graphics Device thread:
 
@@ -228,9 +228,9 @@ matching safe JSON filename is similarly serial-free. The adjacent RAW
 
 ### External render-host capture mailbox
 
-The public native header `<aiverselib/mechanics/SpectraFX.h>` exports
+The public native header `<nemilib/mechanics/SpectraFX.h>` exports
 `GpuCaptureRequestMailbox` from
-`libraries/include/aiverselib/mechanics/SpectraGpuCaptureMailbox.h`.
+`libraries/include/nemilib/mechanics/SpectraGpuCaptureMailbox.h`.
 An editor may attach a **non-owning** pointer supplied by the external
 native renderer. The editor can request a named GPU group index,
 inspect `Idle / Requested / Claimed / InFlight / Ready / Failed`
@@ -282,8 +282,8 @@ readbacks have **NOT YET** been compiled, executed or hardware-tested.
 
 ## Offline mesh SDF bake
 
-Build `aiverse_sdf_bake` with native tools enabled, then run:
+Build `nemi_sdf_bake` with native tools enabled, then run:
 
-    ./aiverse_sdf_bake model.glb 16 collision.json
+    ./nemi_sdf_bake model.glb 16 collision.json
 
 Output is the object for `CollisionModule.properties.staticSdf`, not a whole VFX graph. Use a closed, consistently wound low-poly collision proxy; the current volume is at most 16 cubed and input complexity is capped. FBX availability follows the existing model loader. Identity transform in CLI; native adapter accepts an affine placement. Model geometry is read in bind pose. Output overwrites the named file.

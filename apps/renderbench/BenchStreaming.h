@@ -26,7 +26,7 @@
 // Streamed models are static (no lights/animation/material overrides). "bake": true (or "collide": true) makes
 // StreamedStaticGeometry.h read the model's CPU geometry once at start for the baked shadows / GI and the walk
 // collision; drawing still follows the cell. "bake": false: drawn only.
-// AIVERSE_STREAMING=off loads everything at start (A/B). Key G (walk): state beacons over each cell's
+// NEMI_STREAMING=off loads everything at start (A/B). Key G (walk): state beacons over each cell's
 // door (grey unloaded, amber loading, green resident, red failed), window title and a stderr table.
 #pragma once
 #include "engine/scene/SceneStreamingCells.h"
@@ -53,7 +53,7 @@
 #include <thread>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 
 struct BenchStreaming {
     using Clock = std::chrono::steady_clock;
@@ -202,7 +202,7 @@ struct BenchStreaming {
     // Before SceneAssets::load: claim the streamed models / geometryScene. Returns false when off.
     bool configure(const Json& config, const std::string& contentRoot) {
         const auto& s = config["streaming"];
-        const char* env = std::getenv("AIVERSE_STREAMING");
+        const char* env = std::getenv("NEMI_STREAMING");
         if(!s.isObject() || !s.getBool("enabled", true) || (env && (std::string(env) == "off" || std::string(env) == "0")))
             return false;
         root = contentRoot;
@@ -301,10 +301,10 @@ struct BenchStreaming {
             cellReports[d.id] = {};
         }
         sources = table;
-        // AIVERSE_STRATA_COOK_REFRESH=1: a source whose cook is missing or stale is built once and its
+        // NEMI_STRATA_COOK_REFRESH=1: a source whose cook is missing or stale is built once and its
         // cook rewritten into the scene's strata.cooked folder, so the next run reads it.
         std::string cookWrite;
-        if(const char* refresh = std::getenv("AIVERSE_STRATA_COOK_REFRESH"); refresh && std::string(refresh) == "1" &&
+        if(const char* refresh = std::getenv("NEMI_STRATA_COOK_REFRESH"); refresh && std::string(refresh) == "1" &&
            !geometryJson["strata"].getStr("cooked").empty())
             cookWrite = (std::filesystem::path(root) / geometryJson["strata"].getStr("cooked")).string();
         hooks.prepare = [table, r = root, cookWrite, before = beforeUpload, budget = textureBudget](const std::string& key, std::string& error) -> scene::ScenePreparedResource {
@@ -852,7 +852,7 @@ struct BenchStreaming {
     void event(const platform::Event& e) {
         if(!enabled || e.type != platform::EventType::KeyDown || e.repeat || e.key != platform::Key::G) return;
         overlay = !overlay;
-        if(!overlay) { platform::setTitle("AIVERSE — museum"); lastTitle.clear(); return; }
+        if(!overlay) { platform::setTitle("Nemi — museum"); lastTitle.clear(); return; }
         std::fprintf(stderr, "streaming (G):\n");
         for(const auto& c : cells.cells()) {
             uint64_t bytes = 0; for(const auto& key : c.desc.resources) bytes += content[key].bytes;
@@ -973,4 +973,4 @@ struct BenchStreaming {
     }
 };
 
-} // namespace aiverse::bench
+} // namespace nemi::bench

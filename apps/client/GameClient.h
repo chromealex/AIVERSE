@@ -42,7 +42,7 @@
 #include "engine/render/BakedLighting.h"
 #include "engine/render/QualityGovernor.h"
 #include "engine/render/SunShadowCascadeSettings.h"
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "engine/markup/MarkupSession.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/markup/MarkupRepro.h"
@@ -96,32 +96,32 @@
 // Heavy members are held through Indirect<T> (engine/core/Indirect.h) and only forward-declared here, so
 // the client's units that do not use them do not compile their headers (build memory: this header used
 // to cost every including unit ~3 GB in clang). A unit that touches one of them includes its header.
-namespace aiverse::render { class Renderer3D; class Prisma; class PrismaVolumeStack; class CameraClientAdapter;
+namespace nemi::render { class Renderer3D; class Prisma; class PrismaVolumeStack; class CameraClientAdapter;
     class CameraModelSnapshot; class GeometryScene; class PostProcess; }
-namespace aiverse::render::texture_graph { class TextureGraphGpuOwner; class NativeGraphImageRead;
+namespace nemi::render::texture_graph { class TextureGraphGpuOwner; class NativeGraphImageRead;
     struct GraphImageRoots; struct GraphImageReclaimResult; }
-namespace aiverse::world { class WorldScene; class PhysisNatureRuntime; }
-namespace aiverse::view { class FogGroundHeights; }
-namespace aiverse::actor::view { class CharacterSceneView; }
-namespace aiverse::terraweave { class HorizonFrameTimingBridge; }
-namespace aiverse::view { class ModelPreview; }
-namespace aiverse::game { class GameView; struct GameScene; struct SceneObject; class Portrait; class RegionSwipe;
+namespace nemi::world { class WorldScene; class PhysisNatureRuntime; }
+namespace nemi::view { class FogGroundHeights; }
+namespace nemi::actor::view { class CharacterSceneView; }
+namespace nemi::terraweave { class HorizonFrameTimingBridge; }
+namespace nemi::view { class ModelPreview; }
+namespace nemi::game { class GameView; struct GameScene; struct SceneObject; class Portrait; class RegionSwipe;
     class EntityActionControls; struct OverlayPing; }
-namespace aiverse::client { class ClientFx; class Minimap; class ClientPulse; }
-namespace aiverse::graph_telemetry { class History; }
-namespace aiverse::online { class OnlineHost; }
-namespace aiverse::video { class VideoSystem; }
-namespace aiverse::client { class ClientSplats; }
+namespace nemi::client { class ClientFx; class Minimap; class ClientPulse; }
+namespace nemi::graph_telemetry { class History; }
+namespace nemi::online { class OnlineHost; }
+namespace nemi::video { class VideoSystem; }
+namespace nemi::client { class ClientSplats; }
 namespace Rml { class ElementDocument; class Element; }
 typedef struct lua_State lua_State;
 
-namespace aiverse::terraweave::caverns {class CaveClientVisualHost;}
+namespace nemi::terraweave::caverns {class CaveClientVisualHost;}
 
-namespace aiverse::render {struct LumaHost; namespace hybrid {class SceneAoController;}}
-namespace aiverse::client {
+namespace nemi::render {struct LumaHost; namespace hybrid {class SceneAoController;}}
+namespace nemi::client {
 
-using namespace aiverse::render;
-using namespace aiverse::game;
+using namespace nemi::render;
+using namespace nemi::game;
 
 struct MapEntry { std::string file, title; };
 struct Notice { std::string text, style; double until; };
@@ -279,7 +279,7 @@ public:
     Json hostAnimationGraphProfile(uint64_t entityKey,uint64_t epoch,const std::string& action);
     Json hostParticleStats() const;
     uint8_t hostHumanSlot() const{return spectator_?uint8_t(0):human_;}
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     // Debug-only, one-shot presentation frame under the existing local pause.
     bool canRenderPausedPresentation() const;
     bool renderPausedPresentation(gfx::Device& dev);
@@ -346,7 +346,7 @@ public:
 private:
     bool appendRuntimeGraphImageRoots(const render::Model& model,
         std::vector<std::span<const render::Material>>& roots)const;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     bool pausedPresentation_=false,pausedPresentationFault_=false;
     bool livePatchAppearanceActive_=false;
     livepatch::StudioObjectAuthority studioObjectAuthority_;
@@ -365,7 +365,7 @@ private:
     std::optional<livepatch::TerrainState> livePatchTerrain_;
     bool currentLivePatchTerrain(livepatch::TerrainState& out,std::string* why);
     bool installLivePatchTerrain(const livepatch::TerrainState& state);
-    // Stage 36 restore at start: <user data>/livepatch/relaunch.lprl (or AIVERSE_LIVEPATCH_RELAUNCH) is loaded once
+    // Stage 36 restore at start: <user data>/livepatch/relaunch.lprl (or NEMI_LIVEPATCH_RELAUNCH) is loaded once
     // through the save-state path, paused at its tick, and the parity report is written next to it.
     void livePatchRelaunchStep();
     bool livePatchRelaunchChecked_=false,livePatchRelaunchRestoring_=false;
@@ -441,7 +441,7 @@ private:
     bool mapSplashOff_ = false;   // game.json "splash" / "splash.mapLoading": none for map loads
     std::vector<uint16_t> loadingTypes_, warmingTypes_;
     // Web without KHR_parallel_shader_compile (sliced loading): build option packaging.targets.web.shaderWarmup
-    // (AIVERSE_WEB_SHADER_WARMUP; URL env.AIVERSE_SHADER_WARMUP overrides) decides which model types link before the
+    // (NEMI_WEB_SHADER_WARMUP; URL env.NEMI_SHADER_WARMUP overrides) decides which model types link before the
     // first map frame. Types left out are linked after it, one program per frame (postLoadWarmTypes_).
     enum class ShaderWarmup : uint8_t { All, Visible, AfterFirstFrame };
     ShaderWarmup shaderWarmup_ = ShaderWarmup::All;
@@ -474,7 +474,7 @@ private:
     void selectSameType(Entity e);
     void command(uint16_t type, float sx, float sy, bool queue);
     void issue(Command c) {
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         if(pausedPresentation_||pausedPresentationFault_)return;
 #endif
         c.player = human_;
@@ -646,7 +646,7 @@ private:
     int hostW_ = 0, hostH_ = 0;
     int fbW() const { return hostColor_.valid() ? hostW_ : dev_->framebufferWidth(); }
     int fbH() const { return hostColor_.valid() ? hostH_ : dev_->framebufferHeight(); }
-    // AIVERSE_STRATA_DEBUG picture-in-picture: second render of the static
+    // NEMI_STRATA_DEBUG picture-in-picture: second render of the static
     // geometry with STRATA cluster colours, shown in the right corner.
     std::unique_ptr<render::Renderer3D> insetR3d_;
     gfx::TextureHandle insetColor_, insetDepth_;
@@ -737,7 +737,7 @@ private:
     Indirect<GameView> view_;
     ClientSpine spine_;
     Indirect<game::Portrait> selectionPortrait_;
-    Indirect<::aiverse::view::ModelPreview> portraitModel_;
+    Indirect<::nemi::view::ModelPreview> portraitModel_;
     Entity portraitSubject_;
     int portraitSize_ = 192;
     bool showPortrait_ = false, portraitFailed_ = false, portraitBlank_ = false;
@@ -783,12 +783,12 @@ private:
     game::MainCameraShake cameraShake_;
     std::unordered_map<uint16_t, std::vector<Json>> shakeBindings_;
     std::unordered_map<uint16_t, std::vector<size_t>> hapticSimRules_;   // sim event type -> haptics rule indices
-    aiverse::Vec2 screenSize_{};        // map screen being framed (BW multiscreen)
+    nemi::Vec2 screenSize_{};        // map screen being framed (BW multiscreen)
     bool screenFramed_ = false;
     Json manifest_, rulesJson_;
     Json mapCamera_;                             // the running map's "camera" block (top-down camera override)
     std::vector<MapEntry> maps_;
-    std::string gameName_ = "AIVERSE";
+    std::string gameName_ = "Nemi";
     Rules rules_;
     i18n::Localization loc_;
     i18n::GameLanguages langs_;
@@ -830,7 +830,7 @@ private:
     // match played from above (ClientCommander.cpp, docs/fps.md). After sim_ too; reset before that simulation.
     std::shared_ptr<RemoteMatch> remote_;
     std::string remoteAddress_, remoteToken_; // --connect and its session token
-    static std::shared_ptr<RemoteMatch> joinCity(Json& rules, Json& map);        // null: AIVERSE_CITY is not set
+    static std::shared_ptr<RemoteMatch> joinCity(Json& rules, Json& map);        // null: NEMI_CITY is not set
     std::shared_ptr<RemoteMatch> joinCommander(Json& rules, Json& map, size_t mapIndex);
     void remotePrepare(Json& rules, Json& map, size_t mapIndex);
     void remoteAttach();
@@ -904,4 +904,4 @@ private:
     std::vector<std::pair<float3, double>> markers_;
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

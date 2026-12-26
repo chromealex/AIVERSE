@@ -1,4 +1,4 @@
-// AIVERSE View — game-independent scene-layer composition.
+// Nemi View — game-independent scene-layer composition.
 // The owning host selects the presentation passes and their order; the
 // engine knows only opaque pass labels and callable view work.
 // This never runs jobs on animation workers or changes simulation state.
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 // Metadata for inspection and editor tooling; never a gameplay category.
 // Execution is ALWAYS in insertion order to preserve renderer pass order.
@@ -83,4 +83,4 @@ private:
     bool executing_=false;
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

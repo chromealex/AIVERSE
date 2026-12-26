@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct StaticPointShadow {
     int resolution=0;
     float bias=.025f;

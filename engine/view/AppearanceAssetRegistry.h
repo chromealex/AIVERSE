@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 class AppearanceAssetRegistry final {
 public:
@@ -997,4 +997,4 @@ private:
     std::vector<render::ModelReadLease> cacheModelPins_;
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

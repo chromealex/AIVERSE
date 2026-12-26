@@ -1,6 +1,6 @@
 #pragma once
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Match GpuPrimitiveDrawRecord (176 bytes), DrawIndexedIndirectCommand
 // (20 bytes) and GpuCompactedDrawRecord (24 bytes) in std430. Vulkan's
@@ -135,4 +135,4 @@ void main() {
 }
 )GLSL";
 
-} // namespace aiverse::render
+} // namespace nemi::render

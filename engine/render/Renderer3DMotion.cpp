@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 Renderer3D::MotionRetirementStats ObjectMotionPass::retirementStats(const Renderer3D& r) const {
     MotionRetirementStats stats;
@@ -682,7 +682,7 @@ void Renderer3D::resolvePrisma() {
     closeSunVsmColour();
     if(dev_)checkGpuDevice(*dev_);
     if (!post_) {
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         markupReactiveRequest_={};
 #endif
         sceneDepthConsumer_={};resolvedDepthSource_={};
@@ -736,7 +736,7 @@ void Renderer3D::resolvePrisma() {
         !checkedPlan.valid()||(customDraws_.checkedReceiverFrame_.complete()&&customDraws_.checkedReceiverPost_==post&&macro_.checkedReceiversComplete(*this)));
     customDraws_.checkedReceiverFrame_.clear();customDraws_.checkedReceiverPost_=nullptr;cancelCheckedModelMacroReceivers();
     motion_.renderVectors(*this, *post);
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     markupReactiveRequest_={};
 #endif
     PostFrame f{viewProj_, camPos_, lighting,
@@ -824,4 +824,4 @@ void ObjectMotionPass::shutdown(Renderer3D& r) {
     objectMotionReactiveBakedPipeline_ = {}; objectMotionReactiveBakedShader_ = {};
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

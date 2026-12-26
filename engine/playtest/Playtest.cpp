@@ -22,7 +22,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-namespace aiverse::playtest {
+namespace nemi::playtest {
 
 const char* incidentKindName(IncidentKind k) {
     switch (k) {
@@ -436,4 +436,4 @@ Json Observer::toJson(const Simulation& sim, const std::string& framePrefix) con
     return r;
 }
 
-} // namespace aiverse::playtest
+} // namespace nemi::playtest

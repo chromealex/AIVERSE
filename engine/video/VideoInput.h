@@ -11,7 +11,7 @@
 
 #include <span>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 inline constexpr const char* kVideoSkip = "Video.Skip";
 inline constexpr const char* kVideoContext = "FullscreenVideo";
@@ -42,4 +42,4 @@ inline bool videoSkipRequested(std::span<const lib::gameplay::inputflow::ActionE
     return false;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

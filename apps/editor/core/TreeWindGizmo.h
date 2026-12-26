@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline bool isWindGizmoTree(const DocEntity& entity) {
     return entity.type.rfind("TerraTree",0)==0 || entity.extra["components"].has("TerraTree");
 }

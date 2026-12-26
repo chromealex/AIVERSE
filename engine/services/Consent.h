@@ -13,7 +13,7 @@
 #include <functional>
 #include <string>
 
-namespace aiverse::consent {
+namespace nemi::consent {
 
 enum class Status { Unknown, NotRequired, Required, Obtained };
 
@@ -33,4 +33,4 @@ void showOptions(std::function<void(const Result&)> cb = {});
 const char* name(Status s);  // "unknown", "notRequired", "required", "obtained"
 void reset();                // tests
 
-} // namespace aiverse::consent
+} // namespace nemi::consent

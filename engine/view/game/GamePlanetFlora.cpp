@@ -20,9 +20,9 @@
 #include <set>
 #include <tuple>
 
-namespace aiverse::game {
+namespace nemi::game {
 using render::float3;
-namespace tw = aiverse::terraweave;
+namespace tw = nemi::terraweave;
 
 namespace {
 // Prototype order = species order below. Trees use the botanical presets, rocks the rock generator.
@@ -53,8 +53,8 @@ std::vector<tw::FoliageSpecies> floraSpecies() {
 bool collectPlanetForestVisuals(const World& world,const Surface& surface,
                               PlanetForestVisualSnapshot& output,
                               const std::vector<uint8_t>* visibility){
-    namespace ev=aiverse::evolve;
-    namespace wp=aiverse::lib::worldprocess;
+    namespace ev=nemi::evolve;
+    namespace wp=nemi::lib::worldprocess;
     const auto* roots=world.resourceConst<tw::TerraWeaveAuthorityResource>();
     const auto* delivery=world.resourceConst<ev::PlanetRootDeliveryResource>();
     PlanetForestVisualSnapshot next;
@@ -380,4 +380,4 @@ void PlanetFlora::setWorld(gfx::Device& dev, const PlanetWorld& w, const std::ve
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::actor {
+namespace nemi::actor {
 namespace {
 constexpr auto skin=Real::fromRatio(1,1000);
 }

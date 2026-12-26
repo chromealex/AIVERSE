@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import a packed Substance bundle into an offline AIVERSE project."""
+"""Import a packed Substance bundle into an offline Nemi project."""
 import argparse
 import hashlib
 import json

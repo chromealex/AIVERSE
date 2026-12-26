@@ -49,7 +49,7 @@
 #include <cstdlib>
 #include <exception>
 
-namespace aiverse::game {
+namespace nemi::game {
 // Accessors of the parts held through Indirect<T> (GameView.h forward-declares their types).
 void GameView::setAdaptiveStrataTriangleBudget(uint64_t triangles) {
     geometryScene_->setAdaptiveStrataTriangleBudget(triangles);
@@ -645,12 +645,12 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
             const char* value=std::getenv(key);return value&&std::string(value)=="1";
         };
         geometryScene_->setSunVsmStrataLeafSelectionEnabled(
-            enabled("AIVERSE_VSM_FIXED_TERRAIN")&&enabled("AIVERSE_VSM_CHECKED_LENS")&&
-            enabled("AIVERSE_VSM_CHECKED_LENS_STRATA"));
-        // AIVERSE_STRATA_DEBUG: STRATA debug view for acceptance screenshots.
+            enabled("NEMI_VSM_FIXED_TERRAIN")&&enabled("NEMI_VSM_CHECKED_LENS")&&
+            enabled("NEMI_VSM_CHECKED_LENS_STRATA"));
+        // NEMI_STRATA_DEBUG: STRATA debug view for acceptance screenshots.
         // "bounds" (cluster boxes), "wire" (cluster triangle edges), "fill"
         // (flat cluster colours); add ",lod" to colour by hierarchy depth.
-        if (const char* e = std::getenv("AIVERSE_STRATA_DEBUG"); e && *e && *e != '0') {
+        if (const char* e = std::getenv("NEMI_STRATA_DEBUG"); e && *e && *e != '0') {
             const std::string mode = e;
             render::strata::DebugViewOptions o;
             o.enabled = true;
@@ -1634,7 +1634,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     }
     // Resource retirement is driven by the explicit owner frame hook,
     // never by this draw function (which can be called several times).
-    const bool traceView = std::getenv("AIVERSE_FRAME_TRACE") != nullptr;
+    const bool traceView = std::getenv("NEMI_FRAME_TRACE") != nullptr;
     const auto viewStart = std::chrono::steady_clock::now();
     using Epoch=render::FramePublicationEpoch;
     constexpr uint32_t kSceneMask=Epoch::Geometry|Epoch::Terrain|
@@ -1696,7 +1696,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                 *mat4::scale({fx.scale(0),fx.scale(1),fx.scale(2)});
             const auto* external=input.entityFrames.get(o.entity.packed());
             auto base=external?*external:
-                ::aiverse::view::vehicleBodyFrame(o.vehicleBody,{o.pos.x,heightAt(grid,o.pos.x,o.pos.z),o.pos.z},o.facing,o.vehicleUnitsPerMetre)   // V1 body (identity when inactive)
+                ::nemi::view::vehicleBodyFrame(o.vehicleBody,{o.pos.x,heightAt(grid,o.pos.x,o.pos.z),o.pos.z},o.facing,o.vehicleUnitsPerMetre)   // V1 body (identity when inactive)
                 *mat4::translate({o.pos.x,heightAt(grid,o.pos.x,o.pos.z),o.pos.z})
                 *mat4::rotateY(std::atan2(-o.facing.z,o.facing.x))*effect;
             inputs.replace(o.entity.packed(), {base,effect});
@@ -1714,16 +1714,16 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     if (planets_->active()) {
         // Planet geometry is a host-owned provider of the same generic
         // View layer pipeline, not a special mode inside engine View.
-        ::aiverse::view::ViewLayerProviders providers;
+        ::nemi::view::ViewLayerProviders providers;
         providers.add("planet scene",[&](auto& q,const auto&){
-            q.append("planet scene",::aiverse::view::LayerPhase::Geometry,
+            q.append("planet scene",::nemi::view::LayerPhase::Geometry,
                 [&]{
                     drawPlanets(r,s,time,vision,grid);
                     publication.mark(Epoch::Geometry);
                 });
         });
         // Universal View owns the synchronous presentation barrier.
-        ::aiverse::View::submitLayers(providers,{time,0.f,frame_});
+        ::nemi::View::submitLayers(providers,{time,0.f,frame_});
         if(!publication.finish())
             throw std::logic_error("GameView: incomplete planet visual frame publication");
         if(animationLease)animationLease->commit();
@@ -1758,14 +1758,14 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         float yaw=state?state->yaw:std::atan2(-o.facing.z,o.facing.x);float k=look.scale,grow=look.construction==Construction::Grow?std::clamp(o.build,.15f,1.f):1;
         mat4 base;if(look.structure&&look.shape&&!stage)base=mat4::translate(position)*mat4::scale({look.sx*k,k*std::max(look.sx,look.sz)*.75f*grow,look.sz*k});else base=mat4::translate(position)*mat4::rotateY(yaw)*mat4::scale({k,k*(look.structure?grow:1),k});
         if(hasFx){auto tilt=mat4::rotateZ(-values.v[EntityFxValues::kPitch]*.017453292f)*mat4::rotateX(-values.v[EntityFxValues::kRoll]*.017453292f);base=mat4::translate(position)*mat4::rotateY(yaw)*tilt*mat4::rotateY(-yaw)*mat4::translate(-position)*base*mat4::scale({values.scale(0),values.scale(1),values.scale(2)});}
-        if(o.vehicleBody.active&&!o.parented)base=::aiverse::view::vehicleBodyFrame(o.vehicleBody,position,o.facing,o.vehicleUnitsPerMetre)*base;   // V1 body, as drawObject
+        if(o.vehicleBody.active&&!o.parented)base=::nemi::view::vehicleBodyFrame(o.vehicleBody,position,o.facing,o.vehicleUnitsPerMetre)*base;   // V1 body, as drawObject
         if(o.posed&&!o.parented)base=authoredPoseFrame(o,yaw,position)*base;
         if(o.parented)base=o.parentFrame*mat4::scale({k,k*(look.structure?grow:1),k});
         if(state)base=base*state->objXf;base=base*ch->fix;const auto& model=*ch->model;
         const auto& matrices=!stage&&state&&state->world.size()==model.nodes.size()?state->world:model.bindWorld;
         for(size_t node=0;node<model.nodes.size()&&node<matrices.size();++node){int mesh=model.nodes[node].mesh;if(mesh<0||size_t(mesh)>=model.meshes.size())continue;auto transform=base*matrices[node];const auto& primitives=model.meshes[size_t(mesh)].primitives;
             for(size_t part=0;part<primitives.size()&&part<256;++part){auto a=primitives[part].boundsMin,b=primitives[part].boundsMax;
-                const auto bounds=::aiverse::view::transformAabb(a,b,transform);
+                const auto bounds=::nemi::view::transformAabb(a,b,transform);
                 if(!bounds.valid)continue; // skip malformed visual bounds
                 const auto lo=bounds.min,hi=bounds.max;
                 uint64_t id=key^((node+1)*0x9e3779b97f4a7c15ull)^((part+1)*0xbf58476d1ce4e5b9ull);id^=id>>30;id*=0xbf58476d1ce4e5b9ull;id^=id>>27;id=(id&0x3fffffffffffffffull)+2;
@@ -1794,12 +1794,12 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     // Legacy game-specific inputs are translated to engine-owned generic
     // presentation passes. Every callback executes immediately in its
     // original order on the frame thread; View owns no Rules/Map/Fog types.
-    ::aiverse::view::ViewLayerQueue layers;
+    ::nemi::view::ViewLayerQueue layers;
     // In this narrow benchmark terrain contributes only queued opaque
     // draws. Defer that queueing until the actual owner cohort commits;
     // unlike the normal game path no private candidate draw is needed.
     bool deferredBenchmarkTerrain=false;
-    using LayerPhase=::aiverse::view::LayerPhase;
+    using LayerPhase=::nemi::view::LayerPhase;
     layers.append("scene geometry",LayerPhase::Geometry,[&] {
         geometryScene_->draw(r);
         publication.mark(Epoch::Geometry);
@@ -1830,7 +1830,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     });
     // External host-only layer providers. The engine View doesn't know
     // what roads, shorelines or the game map mean.
-    ::aiverse::view::ViewLayerProviders surfaceProviders;
+    ::nemi::view::ViewLayerProviders surfaceProviders;
     surfaceProviders.add("path surface",[&](auto& queue,const auto&){
         queue.append("paths",LayerPhase::Geometry,[&]{
             if(surfaceLease)roads_->drawCandidate(surfaceLease->roadCandidate,r);
@@ -1924,7 +1924,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     layers.append("surface links",LayerPhase::Overlay,[&] {
         if(tiles || !groundFx_->drawsLinks())
             for(const auto& [a,b]:s.roads)
-                ::aiverse::View::submitQuadXZ(r,{
+                ::nemi::View::submitQuadXZ(r,{
                     a,b,.5f,rgba(196,164,112,235),.04f});
     });
     } else {
@@ -1948,7 +1948,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     } // !geometryOnly_
     // Synchronous flush is the GPU pass boundary: callback captures cannot
     // escape this GameView::draw frame; there is no parallel render submission.
-    ::aiverse::View::submitLayers(layers);
+    ::nemi::View::submitLayers(layers);
 
     const auto afterGround = std::chrono::steady_clock::now();
     const float dt = lastTime_ < 0 ? 0.0f : float(std::clamp(time - lastTime_, 0.0, 0.1));
@@ -1965,7 +1965,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     // procedural effects, attachments and rendering styling stay here.
     // The core View receives only identity, model, graph and named values.
     for(const auto& [key,handle]:anims_) { (void)key;anims_.at(handle).genericViewPose=false; }
-    ::aiverse::view::ScenePacketBatch genericObjects;
+    ::nemi::view::ScenePacketBatch genericObjects;
     if(genericViewEnabled_) {
         genericObjects.reserve(s.objects.size());
         for(size_t oi=0;oi<s.objects.size();++oi) {
@@ -2010,7 +2010,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             if(!supported)continue;
             if(fx_ && !fx_->animations.empty() &&
                fx_->animations.count(o.entity.packed()))continue;
-            ::aiverse::view::Object packet;
+            ::nemi::view::Object packet;
             packet.id=key;packet.generation=(uint64_t(o.modelType())<<32)|
                 uint32_t(st.choice);
             packet.draw.model=ch.model;
@@ -2033,8 +2033,8 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     // frame. No model draws here; GameViewDraw still applies materials,
     // terrain height, outlines, shadow, effects and other scene features.
     if(genericObjects.size()!=0 && !genericView_) {
-        genericView_=std::make_unique<::aiverse::view::View>(
-            ::aiverse::lib::animation::MotionWeaveWorkerPool::recommendedWorkers());
+        genericView_=std::make_unique<::nemi::view::View>(
+            ::nemi::lib::animation::MotionWeaveWorkerPool::recommendedWorkers());
         genericView_->setRetargetScratchBudgetBytes(
             genericRetargetScratchBudgetBytes_);
     }
@@ -2059,16 +2059,16 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     // "Cull Completely" / Unreal's "Only Tick Pose When Rendered". The test sphere
     // covers the object's last submitted bounds and its ground shadow away from the
     // sun. Off: secondary camera captures (they reuse these packets), planets,
-    // AIVERSE_RTS_VIEW_CULL=0.
+    // NEMI_RTS_VIEW_CULL=0.
     static const bool viewCullSetting = [] {
-        const char* v = std::getenv("AIVERSE_RTS_VIEW_CULL");
+        const char* v = std::getenv("NEMI_RTS_VIEW_CULL");
         return !(v && std::strcmp(v, "0") == 0);
     }();
     // AO capture needs the complete current presentation list, not the
     // camera's visible subset. The host bounds the admitted object count.
     const bool viewCull = viewCullSetting && !cameraPreparedCapture_ && !planets_->active() &&
                           !r.wantsAutomaticOpaqueAoGeometry()&&!sunVsmActorFrame_;
-    const auto cullFrustum = ::aiverse::view::SideFrustum::fromViewProjection(viewProj_);
+    const auto cullFrustum = ::nemi::view::SideFrustum::fromViewProjection(viewProj_);
     float3 sunAway{0, 0, 0};
     {
         float3 sun = r.lighting.sunDir;
@@ -2088,12 +2088,12 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         if (o.isProjectile) {
             if (o.visible && o.entity.valid()) drawProjectile(r, o.entity.packed(), o, dt, {0,1,0}, true, &grid);
             else if(o.visible) {
-                ::aiverse::view::MeshObject packet;
+                ::nemi::view::MeshObject packet;
                 packet.mesh=&projectile_;
                 packet.world=mat4::translate(o.pos);
                 packet.color={1,0.95f,0.8f,1};
                 packet.flags=kDrawUnlit;
-                ::aiverse::View::submitMesh(r,packet);
+                ::nemi::View::submitMesh(r,packet);
             }
             continue;
         }
@@ -2122,13 +2122,13 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                 const float rd = 0.32f;
                 for (int k = 0; k < kSeg; ++k) {
                     const float a0 = 6.2831853f * float(k) / kSeg, a1 = 6.2831853f * float(k + 1) / kSeg;
-                    ::aiverse::View::submitTriangle(r,{
+                    ::nemi::View::submitTriangle(r,{
                         {o.pos.x,gy,o.pos.z},
                         {o.pos.x+rd*std::cos(a0),gy,o.pos.z+rd*std::sin(a0)},
                         {o.pos.x+rd*std::cos(a1),gy,o.pos.z+rd*std::sin(a1)},
                         rgba(255,60,40,220)});
                 }
-                ::aiverse::View::submitCircle(r,{
+                ::nemi::View::submitCircle(r,{
                     {o.pos.x,gy,o.pos.z},0.6f,rgba(255,70,50,150),16,gy});
             }
             continue;
@@ -2136,8 +2136,8 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         const TypeLook& L = looks_[o.modelType()];
         const bool roadSurface = !rules_->types[o.modelType()].structure && !L.air;
         static const bool cacheGround = [] {
-            // On by default; AIVERSE_RTS_GROUND_CACHE=0 samples the ground every frame.
-            const char* setting = std::getenv("AIVERSE_RTS_GROUND_CACHE");
+            // On by default; NEMI_RTS_GROUND_CACHE=0 samples the ground every frame.
+            const char* setting = std::getenv("NEMI_RTS_GROUND_CACHE");
             return !(setting && std::strcmp(setting, "0") == 0);
         }();
         const bool groundEligible = cacheGround && !o.moving && !o.parented &&
@@ -2209,7 +2209,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                 const float k = hasFx ? fx.v[EntityFxValues::kShadowScale] : 1.0f;
                 const float a = hasFx ? std::clamp(fx.opacity() * fx.v[EntityFxValues::kShadow], 0.0f, 1.0f) : 1.0f;
                 if(a>0 && k>0)
-                    ::aiverse::View::submitCircle(r,{
+                    ::nemi::View::submitCircle(r,{
                         {o.pos.x,ground,o.pos.z},0.35f*k,
                         rgba(0,0,0,uint8_t(std::lround(90*a))),16,
                         ground+0.03f});
@@ -2258,7 +2258,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     const auto afterAnimations = std::chrono::steady_clock::now();
     // Game-owned providers for visibility, field markers and scene
     // decoration. The engine View only schedules opaque ordered passes.
-    ::aiverse::view::ViewLayerProviders viewProviders;
+    ::nemi::view::ViewLayerProviders viewProviders;
     viewProviders.add("field visuals",[&](auto& q,const auto&){
         q.append("world fields",LayerPhase::Effects,[&]{
             if (!s.fields.empty() && s.fieldDefs) {
@@ -2305,7 +2305,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             publication.mark(Epoch::Overlays);
         });
     });
-    ::aiverse::view::ViewLayerQueue latePasses;
+    ::nemi::view::ViewLayerQueue latePasses;
     viewProviders.collect(latePasses,{time,dt,frame_});
     latePasses.flush();
     if(surfaceLease) {
@@ -2359,11 +2359,11 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         throw std::logic_error("GameView: incomplete visual frame publication");
     if(animationLease)animationLease->commit();
     sunVsmDeferredGuard.finished=true;
-    // AIVERSE_STRATA_LOG=1: one "[strata]" line per 300 frames for STRATA on/off
+    // NEMI_STRATA_LOG=1: one "[strata]" line per 300 frames for STRATA on/off
     // acceptance runs (GLES/Vulkan on devices, desktop): static geometry scene
     // routing plus this frame's renderer counters. Diagnostic only.
     if (geometryScene_->instanceCount()>0) {
-        static const bool strataLog=[]{const char* e=std::getenv("AIVERSE_STRATA_LOG");return e&&*e&&*e!='0';}();
+        static const bool strataLog=[]{const char* e=std::getenv("NEMI_STRATA_LOG");return e&&*e&&*e!='0';}();
         auto& stats=strataFrames_;
         const auto now=std::chrono::steady_clock::now();
         {   // per-frame numbers for the corner panel (drawStrataHud)
@@ -2400,7 +2400,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                     static_cast<unsigned long long>(geometryScene_->strataTriangleBudget()),frameMs,frameMs>0?1000.0/frameMs:0.0,double(g.strataErrorScale),processResidentMB(),
                     double(g.strataIndexBytes-std::min(g.strataIndexBytes,g.strataArchivedCpuIndexBytesFreed)+g.strataCompressedCpuIndexBytes+g.strataNodes*52ull+g.strataMeshlets*20ull)/1048576.0,double(g.strataSelectionGpuBytes)/1048576.0);
 #if defined(__ANDROID__)
-                __android_log_print(ANDROID_LOG_INFO,"AIVERSE","%s",line);
+                __android_log_print(ANDROID_LOG_INFO,"Nemi","%s",line);
 #else
                 std::fprintf(stderr,"%s\n",line);
 #endif
@@ -2439,7 +2439,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         staticFastHits += staticAnimateFastHits_;
         culledTotal += culledObjects;
         if (++samples == 120) {
-            std::fprintf(stderr, "[rts-view-cull] avg/120 culled=%.1f objects/frame (AIVERSE_RTS_VIEW_CULL=0 disables)\n",
+            std::fprintf(stderr, "[rts-view-cull] avg/120 culled=%.1f objects/frame (NEMI_RTS_VIEW_CULL=0 disables)\n",
                          double(culledTotal)/samples);
             std::fprintf(stderr,
                 "[view-stages] avg/120 setup=%.3f ground=%.3f objects=%.3f anim-cleanup=%.3f overlays=%.3f ms\n",
@@ -2485,7 +2485,7 @@ void GameView::drawGeometryInset(Renderer3D& r) {
 
 
 void GameView::drawStrataHud(float w, float h) {
-    static const char* debugEnv=std::getenv("AIVERSE_STRATA_DEBUG");
+    static const char* debugEnv=std::getenv("NEMI_STRATA_DEBUG");
     const auto& g=geometryScene_->stats();
     const bool on=geometryScene_->strataPortableRenderingEnabled()&&g.strataPortableSources>0;
     std::string mode="off";
@@ -2745,9 +2745,9 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
             // Suspended body (V1): pose of this tick from the authoritative controller state, blended with the
             // previous tick's like the position (presentation only; VehicleBodyPresentation.h).
             if (const vehicles::VehicleType* vt = drivingCars->rules.type(car->type); vt && vt->def.wheeled.suspension.enabled()) {
-                const ::aiverse::view::VehicleBodyPose now = ::aiverse::view::vehicleBodyPose(vt->def, car->controller);
+                const ::nemi::view::VehicleBodyPose now = ::nemi::view::vehicleBodyPose(vt->def, car->controller);
                 const auto& bt = view::sampleScene(out.vehicleBodyTracks, e, now, sim.tick(), out.facingFrame);
-                so.vehicleBody = ::aiverse::view::lerp(bt.prev, bt.cur, alpha);
+                so.vehicleBody = ::nemi::view::lerp(bt.prev, bt.cur, alpha);
                 const float mpc = float(drivingCars->rules.metersPerCell.toDouble());
                 so.vehicleUnitsPerMetre = mpc > 0 ? 1.0f / mpc : 1.0f;
             }
@@ -2854,4 +2854,4 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

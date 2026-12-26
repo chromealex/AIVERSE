@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <array>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 using StudioMapCell = std::array<int,2>;
 using StudioMapAreaBounds = std::array<int,4>;
 

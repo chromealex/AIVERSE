@@ -15,8 +15,8 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render { struct SunVsmWorldBounds; }
-namespace aiverse::vivid {
+namespace nemi::render { struct SunVsmWorldBounds; }
+namespace nemi::vivid {
 
 class GpuActorStream final {
 public:
@@ -99,4 +99,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

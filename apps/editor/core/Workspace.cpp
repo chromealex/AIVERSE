@@ -5,42 +5,42 @@
 #include "Workspace.h"
 #include "PhysisNatureCommandSchema.h"
 #include "StudioPlayTools.h"
-#include <aiverselib/runtime/WorkBudget.h>
+#include <nemilib/runtime/WorkBudget.h>
 #include "ShaderGraphOps.h"
 #include "GraphOps.h"
 #include "AiGraphOps.h"
 #include "FeatureGateOps.h"
 #include "PulseOps.h"
 #include "AnimationOps.h"
-#if AIVERSE_MOTION_DIRECTOR
+#if NEMI_MOTION_DIRECTOR
 #include "MotionDirectorOps.h"
 #endif
-#if AIVERSE_VIDEO_MOCAP
+#if NEMI_VIDEO_MOCAP
 #include "MocapOps.h"
 #endif
 #include "GeometryOps.h"
 #include "engine/actor/ActorModule.h"
 #include "ScenarioOps.h"
 #include "SchemaOps.h"
-namespace aiverse::editor { void registerActorOps(Workspace& ws); void registerWorldPersistenceOps(Workspace& ws); }
-#ifdef AIVERSE_BATTLE_OPS
-namespace aiverse::editor { void registerBattleNetOps(Workspace& ws); }   // agent-net-mobile
-namespace aiverse::editor { void registerLockstepOps(Workspace& ws); }    // lockstep-module
-namespace aiverse::editor { void registerOnlineOps(Workspace& ws); }      // online-backend
-namespace aiverse::editor { void registerModsOps(Workspace& ws); }        // player-mods
-namespace aiverse::editor { void registerTimeTravelOps(Workspace& ws); }  // time-travel debugger
-namespace aiverse::editor { void registerGroundOps(Workspace& ws); }      // soft ground and soft bodies (engine/world/ground)
-namespace aiverse::editor { void registerMechanicComposerOps(Workspace& ws); }    // mechanics from a description (engine/playtest/MechanicComposer.h)
-namespace aiverse::editor { void registerNeuralMaterialOps(Workspace& ws); }   // maps compressed by a network (docs/neural-materials.md)
-namespace aiverse::editor { void registerWorldShardOps(Workspace& ws); }   // one world on several servers (engine/net/shard)
-namespace aiverse::editor { void registerHeatOps(Workspace& ws); }        // heat in matter (engine/world/heat)
-namespace aiverse::editor { void registerLiquaOps(Workspace& ws); }       // liqua-fluids (engine/fluid)
+namespace nemi::editor { void registerActorOps(Workspace& ws); void registerWorldPersistenceOps(Workspace& ws); }
+#ifdef NEMI_BATTLE_OPS
+namespace nemi::editor { void registerBattleNetOps(Workspace& ws); }   // agent-net-mobile
+namespace nemi::editor { void registerLockstepOps(Workspace& ws); }    // lockstep-module
+namespace nemi::editor { void registerOnlineOps(Workspace& ws); }      // online-backend
+namespace nemi::editor { void registerModsOps(Workspace& ws); }        // player-mods
+namespace nemi::editor { void registerTimeTravelOps(Workspace& ws); }  // time-travel debugger
+namespace nemi::editor { void registerGroundOps(Workspace& ws); }      // soft ground and soft bodies (engine/world/ground)
+namespace nemi::editor { void registerMechanicComposerOps(Workspace& ws); }    // mechanics from a description (engine/playtest/MechanicComposer.h)
+namespace nemi::editor { void registerNeuralMaterialOps(Workspace& ws); }   // maps compressed by a network (docs/neural-materials.md)
+namespace nemi::editor { void registerWorldShardOps(Workspace& ws); }   // one world on several servers (engine/net/shard)
+namespace nemi::editor { void registerHeatOps(Workspace& ws); }        // heat in matter (engine/world/heat)
+namespace nemi::editor { void registerLiquaOps(Workspace& ws); }       // liqua-fluids (engine/fluid)
 #endif
-namespace aiverse::editor { void registerPlaytestOps(Workspace& ws); }    // agent playtest (docs/playtest.md)
-namespace aiverse::editor { void registerSoftlockOps(Workspace& ws); }    // "cannot get stuck" map proof (docs/softlock-check.md)
-namespace aiverse::editor { void registerCampaignOps(Workspace& ws); }   // CampaignOps.cpp
-namespace aiverse::editor { void registerStrategicOps(Workspace& ws); }   // StrategicOps.cpp
-namespace aiverse::editor { void registerUiOps(Workspace& ws); }
+namespace nemi::editor { void registerPlaytestOps(Workspace& ws); }    // agent playtest (docs/playtest.md)
+namespace nemi::editor { void registerSoftlockOps(Workspace& ws); }    // "cannot get stuck" map proof (docs/softlock-check.md)
+namespace nemi::editor { void registerCampaignOps(Workspace& ws); }   // CampaignOps.cpp
+namespace nemi::editor { void registerStrategicOps(Workspace& ws); }   // StrategicOps.cpp
+namespace nemi::editor { void registerUiOps(Workspace& ws); }
 #include "VideoOps.h"        // video_* (REEL: codecs, file info, picture at a time)
 #include "SplatOps.h"        // splat_* (scans: list, info, .aspl convert, preview, place)
 #include "LocalizationOps.h"   // i18n_* (languages, agent translation, fonts, text fit)         // UiOps.cpp (screens, ui_preview)
@@ -59,7 +59,7 @@ namespace aiverse::editor { void registerUiOps(Workspace& ws); }
 #include "SpeechOps.h"
 #include "VoiceOps.h"
 #include "LightOps.h"
-namespace aiverse::editor { void registerPhysisOps(Workspace&); }
+namespace nemi::editor { void registerPhysisOps(Workspace&); }
 #include "ScriptOps.h"
 #include "PostFxOps.h"
 #include "LightBakeOps.h"   // agent-lightbake
@@ -105,12 +105,12 @@ namespace aiverse::editor { void registerPhysisOps(Workspace&); }
 #include "engine/sim/Simulation.h"
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
-#include "tools/aiversebuild/WebGraphics.h"
+#include "tools/nemibuild/WebGraphics.h"
 #include "engine/platform/GpuSettings.h"
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 // ================================================================= json paths
 
@@ -467,14 +467,14 @@ bool Project::historyStep(bool redo,const std::string& expectedVersion,std::stri
 
 void registerLensOps(Workspace& ws);
 Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); registerModelingOps(*this); registerModelingImageOps(*this); registerAnimationOps(*this);
-#if AIVERSE_MOTION_DIRECTOR
+#if NEMI_MOTION_DIRECTOR
     registerMotionDirectorOps(*this);   // 4.1.0 preview, off by default
 #endif
-#if AIVERSE_VIDEO_MOCAP
+#if NEMI_VIDEO_MOCAP
     registerMocapOps(*this);            // 4.2.0 preview, off by default
 #endif
     registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerNumberOps(*this); registerHapticsOps(*this); registerNeuralModelOps(*this); registerXrOps(*this); registerSoundGenOps(*this); registerSoundSpaceOps(*this); registerSpeechOps(*this); registerVoiceOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerCloudBuildOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerLocalizationOps(*this); registerVideoOps(*this); registerSplatOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerFogOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this); registerAiGraphOps(*this);
-#ifdef AIVERSE_BATTLE_OPS
+#ifdef NEMI_BATTLE_OPS
     registerBattleNetOps(*this);
 #endif
     registerLockstepOps(*this);
@@ -574,7 +574,7 @@ void Workspace::startTool(const std::string& args, const std::string& label, boo
     if (building_) throw std::runtime_error("a build is already running");
     if (withProject && project.dir.empty()) throw std::runtime_error("no game is open");
     startCommand(shellQuote(buildTool) + (withProject ? " --project " + shellQuote(project.dir) : std::string()) + " --engine " + shellQuote(engineDir) + " " + args,
-                 "$ aiversebuild " + args, label);
+                 "$ nemibuild " + args, label);
 }
 
 static const char* const kCannotCancel = "this run cannot be cancelled here (a command started from a console window)";
@@ -691,7 +691,7 @@ void Workspace::startCommand(const std::string& command, const std::string& show
         }
         lf.close();
         std::error_code ec;
-        if (keep) aiverse::pack::copyFileReplace(logFile, logFile.parent_path() / "build-last.log", ec);
+        if (keep) nemi::pack::copyFileReplace(logFile, logFile.parent_path() / "build-last.log", ec);
         std::lock_guard<std::mutex> lock(buildMutex_);
         ++runCount_;
         building_ = false;
@@ -707,7 +707,7 @@ Json Workspace::toolchainCheck(const std::string& target) const {
 #else
     FILE* p = popen(cmd.c_str(), "r");
 #endif
-    if (!p) throw std::runtime_error("cannot start aiversebuild");
+    if (!p) throw std::runtime_error("cannot start nemibuild");
     std::string out;
     char buf[1024];
     while (std::fgets(buf, sizeof buf, p)) out += buf;
@@ -720,8 +720,8 @@ Json Workspace::toolchainCheck(const std::string& target) const {
     if (brace == std::string::npos) {
         while (!out.empty() && std::isspace(static_cast<unsigned char>(out.back()))) out.pop_back();
         std::error_code ec;
-        if (buildTool.empty() || !std::filesystem::exists(buildTool, ec)) throw std::runtime_error("aiversebuild не найден: " + (buildTool.empty() ? std::string("путь не задан") : buildTool));
-        throw std::runtime_error(out.empty() ? "aiversebuild ничего не ответил (" + buildTool + ")" : "aiversebuild: " + out.substr(0, 400));
+        if (buildTool.empty() || !std::filesystem::exists(buildTool, ec)) throw std::runtime_error("nemibuild не найден: " + (buildTool.empty() ? std::string("путь не задан") : buildTool));
+        throw std::runtime_error(out.empty() ? "nemibuild ничего не ответил (" + buildTool + ")" : "nemibuild: " + out.substr(0, 400));
     }
     return Json::parse(out.substr(brace));
 }
@@ -732,7 +732,7 @@ void Workspace::registerOp(Op op) {
 }
 
 // Every log of the editor and its tools goes to <engine>/logs (git-ignored): editor.log (agent and
-// editor actions), build-<target>-<time>.log + build-last.log (aiversebuild output).
+// editor actions), build-<target>-<time>.log + build-last.log (nemibuild output).
 std::string Workspace::logsDir() const {
     std::error_code ec;
     fs::path d = (engineDir.empty() ? fs::current_path(ec) : fs::path(engineDir)) / "logs";
@@ -837,7 +837,7 @@ bool Workspace::openGame(const std::string& idOrDir, std::string* err) {
 }
 
 bool Workspace::openGame(const std::string& idOrDir, std::string* err, DescriptorPolicy policy) {
-    // a .aiverse (double-click / Open with), a project folder, its game.json, or a template id
+    // a .nemi (double-click / Open with), a project folder, its game.json, or a template id
     std::string why;
     std::string dir = resolveProjectDir(idOrDir, &why);
     if (dir.empty() && !isProjectFilePath(idOrDir) && fs::exists(fs::path(gamesDir()) / idOrDir / "game.json")) dir = gamesDir() + "/" + idOrDir;
@@ -857,7 +857,7 @@ bool Workspace::openGame(const std::string& idOrDir, std::string* err, Descripto
     ++projectLifetime_; // includes reopening the same project
     buildingGraphDiagnosticsProvider={}; // never expose the previous project's runtime
     buildingModuleProvider={};
-    {   // recent projects (shared with aiversemcp); the engine's own templates aren't user projects
+    {   // recent projects (shared with nemimcp); the engine's own templates aren't user projects
         const bool isTemplate = isTemplateProject();
         bool created = false;
         // Keep the legacy editor's create-on-open path. Studio and MCP preview first.
@@ -990,7 +990,7 @@ void Workspace::registerCoreOps() {
             const auto script=fs::absolute(fs::path(engineDir)/"tools/agents/feature_policy.py");
             const auto output=fs::absolute(fs::path(engineDir)/"logs/feature-readiness.json");
             if (!fs::is_regular_file(script)) throw std::runtime_error("Feature policy script unavailable");
-            const char* env=std::getenv("AIVERSE_PYTHON");
+            const char* env=std::getenv("NEMI_PYTHON");
 #if defined(_WIN32)
             const std::string python=env&&*env?env:"python";
 #else
@@ -1101,8 +1101,8 @@ void Workspace::registerCoreOps() {
         r.set("games", projectsJson());
         return r;
     });
-    add("open_game", "Open a game project by its .aiverse (or legacy .rtsproj) file or folder path (or a template id from templates/ to edit the template itself); opens its first map.",
-        R"({"properties": {"game": {"type": "string", "description": "project .aiverse / .rtsproj file or folder (absolute), or a template id"}}, "required": ["game"]})", [this](const Json& p) {
+    add("open_game", "Open a game project by its .nemi (or legacy .rtsproj) file or folder path (or a template id from templates/ to edit the template itself); opens its first map.",
+        R"({"properties": {"game": {"type": "string", "description": "project .nemi / .rtsproj file or folder (absolute), or a template id"}}, "required": ["game"]})", [this](const Json& p) {
             std::string err;
             if (!openGame(ps(p, "game"), &err, DescriptorPolicy::DeferUntilMigration)) throw std::runtime_error(err);
             Json r = ok();
@@ -1126,7 +1126,7 @@ void Workspace::registerCoreOps() {
         return r;
     };
     add("create_project", "Create a new game project in a folder of your choice from a template (list_projects shows them; "
-        "'empty' = minimal game; 'pkg:<id>' = a template package of the catalog, package_search {category: templates} finds more) and open it. location: parent folder (default ~/AiverseProjects); folder: name of the new folder (default: from the name).",
+        "'empty' = minimal game; 'pkg:<id>' = a template package of the catalog, package_search {category: templates} finds more) and open it. location: parent folder (default ~/NemiProjects); folder: name of the new folder (default: from the name).",
         R"({"properties": {"name": {"type": "string"}, "template": {"type": "string"}, "location": {"type": "string"}, "folder": {"type": "string"}}, "required": ["name"]})",
         create);
     add("create_game", "Same as create_project (older name; 'id' = folder).",
@@ -1179,20 +1179,20 @@ void Workspace::registerCoreOps() {
                 if (mode != "auto" && mode != "webgpu" && mode != "webgl2") throw std::runtime_error("mode must be auto, webgpu or webgl2");
                 if (p.has("expectedManifest") && (!p["expectedManifest"].isString() || p.getStr("expectedManifest") != project.manifest.dump()))
                     throw std::runtime_error("Project settings changed; reload before saving");
-                if (aiverse::build::webGraphicsMode(project.manifest) != mode) {
+                if (nemi::build::webGraphicsMode(project.manifest) != mode) {
                     Json backup = project.manifest;
-                    const Json g = aiverse::build::withWebGraphicsMode(project.manifest, mode);
+                    const Json g = nemi::build::withWebGraphicsMode(project.manifest, mode);
                     if (g.size()) project.manifest.set("graphics", g); else project.manifest.erase("graphics");
                     std::string err;
                     if (!project.saveManifest(&err, "Manifest: graphics.web")) { project.manifest = std::move(backup); throw std::runtime_error(err); }
                 }
             }
-            const auto plan = aiverse::build::webGraphicsPlan(project.manifest, project.dir);
+            const auto plan = nemi::build::webGraphicsPlan(project.manifest, project.dir);
             Json r = ok();
             r.set("mode", str(plan.mode));
             r.set("webgpu", Json::fromBool(plan.webgpu));
             r.set("pack", Json::fromBool(plan.packBytes > 0));   // present in the project (shipped unless webgl2)
-            r.set("packPath", str(aiverse::build::kWebGpuPackPath));
+            r.set("packPath", str(nemi::build::kWebGpuPackPath));
             r.set("packBytes", Json::number(int64_t(plan.packBytes)));
             r.set("summary", str(plan.note));
             r.set("originalManifest", str(project.manifest.dump()));
@@ -1202,7 +1202,7 @@ void Workspace::registerCoreOps() {
     add("gpu_preference", "Which GPU the open game asks for on computers with two of them, such as laptops (docs/gpu-choice.md): "
         "high-performance (default, the discrete GPU), low-power (the integrated one) or system (the driver and the OS decide). "
         "Pass mode to change it, with platform for one of windows|linux|macos|web, without platform for all; saved to game.json "
-        "\"gpu\" immediately. Without mode it only reports. Players keep the last word in their driver panel and AIVERSE_GPU.",
+        "\"gpu\" immediately. Without mode it only reports. Players keep the last word in their driver panel and NEMI_GPU.",
         R"({"properties": {"mode": {"type": "string", "enum": ["high-performance", "low-power", "system"]}, "platform": {"type": "string", "enum": ["windows", "linux", "macos", "web"]}, "expectedManifest": {"type": "string"}}})",
         [this, needProject](const Json& p) {
             needProject();
@@ -1263,7 +1263,7 @@ void Workspace::registerCoreOps() {
     // Studio's agent (own undo stack, its name on every change, its status shown to everyone).
     addLinked("collab_status","Collaborative session of the linked Studio: link state, participants with cursors/selections/status, recent changes with authors, invite (host only).",
         R"({"type":"object","properties":{},"additionalProperties":false})",requireStudioLink);
-    addLinked("collab_host","Start hosting the open map as a collaborative session; returns the invite others join with. address: what others dial (default: this machine's LAN address); port 0 = 47390 or a free one. relay: host:port of the developer's own aiverse_collab_relay to host over the internet instead of the LAN.",
+    addLinked("collab_host","Start hosting the open map as a collaborative session; returns the invite others join with. address: what others dial (default: this machine's LAN address); port 0 = 47390 or a free one. relay: host:port of the developer's own nemi_collab_relay to host over the internet instead of the LAN.",
         R"({"type":"object","properties":{"address":{"type":"string"},"port":{"type":"integer","minimum":0,"maximum":65535},"loopbackOnly":{"type":"boolean"},"relay":{"type":"string"},"name":{"type":"string"}},"additionalProperties":false})",requireStudioLink);
     addLinked("collab_join","Join a collaborative session with an invite (aiverse-collab:1:...); the linked Studio's map is replaced by the session map.",
         R"({"type":"object","properties":{"invite":{"type":"string"},"name":{"type":"string"}},"required":["invite"],"additionalProperties":false})",requireStudioLink);
@@ -2285,7 +2285,7 @@ void Workspace::registerCoreOps() {
             if (canon.string().rfind(fs::weakly_canonical(project.dir).string(), 0) != 0) throw std::runtime_error("dest must stay inside the game folder");
             fs::create_directories(dst.parent_path());
             std::error_code ec;   // re-import over an existing file: MinGW-safe copy (FileCopy.h)
-            if (!aiverse::pack::copyFileReplace(ps(p, "source"), dst, ec)) throw std::runtime_error("copy " + ps(p, "source") + ": " + ec.message());
+            if (!nemi::pack::copyFileReplace(ps(p, "source"), dst, ec)) throw std::runtime_error("copy " + ps(p, "source") + ": " + ec.message());
             Json r = ok();
             r.set("summary", str("Импортирован " + ps(p, "dest")));
             return r;
@@ -2312,9 +2312,9 @@ void Workspace::registerCoreOps() {
     // ---------------------------------------------------------------- project migration (build/project-migrate-5)
     static_assert(kApiVersionMajor == 5, "project_migrate description names format 5: update it with the API major");
     add("project_migrate", "Bring the open project to project format 5 (API 5.0, engine/core/ApiVersion.h): renames legacy names that 5.0 "
-        "removes (map \"royale\" -> \"lastStanding\", CMake target aiverse_fps -> aiverse_actor) and writes format 5 into "
+        "removes (map \"royale\" -> \"lastStanding\", CMake target nemi_fps -> nemi_actor) and writes format 5 into "
         "the project file. dryRun (default true) only reports the changes, file by file; notices list what cannot be converted "
-        "(4.x saves and replays). Same steps as `aiversebuild --migrate`. Reopen the project after applying.",
+        "(4.x saves and replays). Same steps as `nemibuild --migrate`. Reopen the project after applying.",
         R"({"properties": {"dryRun": {"type": "boolean", "description": "report only, write nothing; default true"}}})",
         [this, needProject](const Json& p) {
             needProject();
@@ -2334,7 +2334,7 @@ void Workspace::registerCoreOps() {
 
     // ---------------------------------------------------------------- build
     add("build_start", "Package the open game for a platform in the background: macos, ios, android, web, windows, linux, all. Poll build_status. "
-        "A missing toolchain ends the build with exit code 3 and a log line AIVERSE_MISSING_TOOLCHAIN <target>: <ids> (toolchain_check / toolchain_install).",
+        "A missing toolchain ends the build with exit code 3 and a log line NEMI_MISSING_TOOLCHAIN <target>: <ids> (toolchain_check / toolchain_install).",
         R"({"properties": {"target": {"type": "string"}, "config": {"type": "string", "enum": ["Debug", "Release"]}, "installMissing": {"type": "boolean", "description": "install missing toolchains first, see toolchain_check"}, "install": {"type": "boolean", "description": "android only: adb install -r on the connected phone and start the app; with markup the app also pairs with the Agent Bridge by itself, no code to type"}, "markup": {"type": "boolean", "description": "build with MARKUP Send to Agent: uses the running Agent Bridge profile (tools/agent_bridge/run_bridge.py); Debug unless MARKUP in Release is on: markupRelease or game.json markup.release"}, "markupRelease": {"type": "boolean", "description": "Release build that still carries MARKUP, LivePatch and the Agent Bridge client, for testers only: never publish it; refused with protect or a protected project, game.json protection.encryptAssets; game.json markup.release, set in the Studio Build window, does the same, see docs/markup.md"}, "protect": {"type": "boolean", "description": "Release-only protected build (encrypted content, stripped symbols) even if game.json protection.encryptAssets is off; mode, key source and key server come from game.json protection, see set_manifest path protection and docs/protected-build.md; refused for Debug"}, "shaderWarmup": {"type": "string", "enum": ["all", "visible", "after-first-frame"], "description": "web only: which model shaders link before the first map frame in browsers without KHR_parallel_shader_compile (Android Chrome); overrides game.json packaging.targets.web.shaderWarmup, default all"}}, "required": ["target"]})",
         [this](const Json& p) {
             const bool markup = p.getBool("markup");
@@ -2449,4 +2449,4 @@ void Workspace::registerCoreOps() {
         "diagnostic) and the native preview GPU diagnostic. Call after the panel rendered a frame.", "{}", requireStudioLink);
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

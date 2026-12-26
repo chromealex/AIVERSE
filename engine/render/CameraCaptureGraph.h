@@ -1,4 +1,4 @@
-// AIVERSE LENS: explicit dependencies for recursive captures (portal/mirror).
+// Nemi LENS: explicit dependencies for recursive captures (portal/mirror).
 // The plan is CPU-only. A cycle or excessive recursive depth cannot reach GPU.
 #pragma once
 #include "CameraCaptureViews.h"
@@ -9,7 +9,7 @@
 #include <set>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 enum class CameraCaptureIssue : uint8_t {
     InvalidTarget, DuplicateTarget, InvalidInput, MissingInput,
     DependencyCycle, RecursionLimit
@@ -109,4 +109,4 @@ inline CameraCaptureGraphPlan makeCameraCaptureGraphPlan(
         if(!invalid[i])result.ordered.push_back(input[i].capture);
     return result;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

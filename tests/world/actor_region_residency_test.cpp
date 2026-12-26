@@ -21,8 +21,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-namespace wd=aiverse::world;
+using namespace nemi;
+namespace wd=nemi::world;
 
 namespace {
 // Streamed collision (W1.40b): flat 64 m terrain chunks under the route.
@@ -74,7 +74,7 @@ std::unique_ptr<Simulation> make(bool residency,bool streamed=false) {
     auto map=baseMap();
     if(streamed)map.set("world",streamManifest());
     sim->setup(rulesFor(residency),map);
-    aiverse::runtime_test::traceAccess(*sim);
+    nemi::runtime_test::traceAccess(*sim);
     if(streamed)actor::host(*sim).setContentReader(flatReader());
     return sim;
 }
@@ -82,7 +82,7 @@ template<class T> std::string bytesOf(T value) {
     std::string bytes;
     Archive a(&bytes);
     io(a,value);
-    AIVERSE_TEST_CHECK(a.ok());
+    NEMI_TEST_CHECK(a.ok());
     return bytes;
 }
 // Canonical gameplay projection by semantic id; parked payloads are read
@@ -95,14 +95,14 @@ std::string projection(const Simulation& sim) {
     if(const auto* cold=w.resourceConst<wd::RegionColdStore>())
         w.eachExistingConst<wd::RegionDormant>([&](Entity e,const wd::RegionDormant&) {
             const auto* tag=w.tryGetConst<wd::RegionStableIdentity>(e);
-            AIVERSE_TEST_CHECK(tag);
+            NEMI_TEST_CHECK(tag);
             const auto* record=cold->find(tag->id);
-            AIVERSE_TEST_CHECK(record && record->components.size()==1);
+            NEMI_TEST_CHECK(record && record->components.size()==1);
             for(const auto& [name,blob]:record->components) {
                 Archive a(blob.bytes);
-                if(name=="aiverse.actor.loot"){actor::Loot l;io(a,l);AIVERSE_TEST_CHECK(a.ok());loot[l.id]=blob.bytes;}
-                else if(name=="aiverse.actor.vehicle"){actor::Vehicle v;io(a,v);AIVERSE_TEST_CHECK(a.ok());cars[v.id]=blob.bytes;}
-                else AIVERSE_TEST_CHECK(false);
+                if(name=="aiverse.actor.loot"){actor::Loot l;io(a,l);NEMI_TEST_CHECK(a.ok());loot[l.id]=blob.bytes;}
+                else if(name=="aiverse.actor.vehicle"){actor::Vehicle v;io(a,v);NEMI_TEST_CHECK(a.ok());cars[v.id]=blob.bytes;}
+                else NEMI_TEST_CHECK(false);
             }
         });
     std::string out;
@@ -128,11 +128,11 @@ void send(Simulation& sim,uint32_t seq,int32_t forward,actor::Action action=acto
 void stepChecked(Simulation& sim) {
     const auto before=sim.tick();
     sim.step();
-    aiverse::runtime_test::checkAccess(sim, {"actor", "actor.projectilePrograms", "actor.ordinaryProjectiles",
+    nemi::runtime_test::checkAccess(sim, {"actor", "actor.projectilePrograms", "actor.ordinaryProjectiles",
                                              "actor.regionMoves", "actor.regionOwnership"});
     if (sim.world().resourceConst<wd::RegionColdStore>())
-        aiverse::runtime_test::checkAccess(sim, {"actor.regionResidency", "world.regionLifecycle"});
-    AIVERSE_TEST_CHECK(sim.tick()==before+1);   // no refused (paused) tick
+        nemi::runtime_test::checkAccess(sim, {"actor.regionResidency", "world.regionLifecycle"});
+    NEMI_TEST_CHECK(sim.tick()==before+1);   // no refused (paused) tick
 }
 // Streamed worlds: retry a refused tick (waiting for collision I/O) and
 // return how many attempts were refused before it ran.
@@ -144,38 +144,38 @@ uint32_t stepWaiting(Simulation& sim) {
         sim.step();
         if(sim.tick()==before+1)return refused;
         ++refused;
-        AIVERSE_TEST_CHECK(std::chrono::steady_clock::now()-start<std::chrono::seconds(10));
+        NEMI_TEST_CHECK(std::chrono::steady_clock::now()-start<std::chrono::seconds(10));
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }
 
 void testParkSaveRestore() {
     auto res=make(true),ref=make(false);
-    AIVERSE_TEST_CHECK(actor::host(*res).residencyRadius()==2);
-    AIVERSE_TEST_CHECK(projection(*res)==projection(*ref));
+    NEMI_TEST_CHECK(actor::host(*res).residencyRadius()==2);
+    NEMI_TEST_CHECK(projection(*res)==projection(*ref));
     stepChecked(*res);stepChecked(*ref);
     stepChecked(*res);stepChecked(*ref);
     // Four far loot items and the far car are parked, the near ones are not.
-    AIVERSE_TEST_CHECK(dormantCount(*res)==5);
-    AIVERSE_TEST_CHECK(res->world().countExisting<actor::Loot>()==1);
-    AIVERSE_TEST_CHECK(res->world().countExisting<actor::Vehicle>()==1);
+    NEMI_TEST_CHECK(dormantCount(*res)==5);
+    NEMI_TEST_CHECK(res->world().countExisting<actor::Loot>()==1);
+    NEMI_TEST_CHECK(res->world().countExisting<actor::Vehicle>()==1);
     const auto* cold=res->world().resourceConst<wd::RegionColdStore>();
-    AIVERSE_TEST_CHECK(cold && cold->size()==5);
+    NEMI_TEST_CHECK(cold && cold->size()==5);
     const auto* ledger=res->world().resourceConst<wd::RegionEntityLedger>();
-    AIVERSE_TEST_CHECK(ledger && ledger->liveCount()==2+5+2);
+    NEMI_TEST_CHECK(ledger && ledger->liveCount()==2+5+2);
     res->world().eachExistingConst<wd::RegionDormant>([&](Entity e,const wd::RegionDormant&) {
-        AIVERSE_TEST_CHECK(res->world().has<wd::RegionDormantAnchor>(e));
-        AIVERSE_TEST_CHECK(actor::ActorHost::regionPositionReader()(res->world(),e).has_value());
+        NEMI_TEST_CHECK(res->world().has<wd::RegionDormantAnchor>(e));
+        NEMI_TEST_CHECK(actor::ActorHost::regionPositionReader()(res->world(),e).has_value());
     });
-    AIVERSE_TEST_CHECK(projection(*res)==projection(*ref));
+    NEMI_TEST_CHECK(projection(*res)==projection(*ref));
     // Server restart: a fresh process loads the native save and keeps
     // the parked payloads, identities and owners.
     auto restarted=make(true);
     std::string error;
-    AIVERSE_TEST_CHECK(restarted->deserialize(res->serialize(),&error));
-    AIVERSE_TEST_CHECK(restarted->checksum()==res->checksum());
-    AIVERSE_TEST_CHECK(dormantCount(*restarted)==5);
-    AIVERSE_TEST_CHECK(projection(*restarted)==projection(*ref));
+    NEMI_TEST_CHECK(restarted->deserialize(res->serialize(),&error));
+    NEMI_TEST_CHECK(restarted->checksum()==res->checksum());
+    NEMI_TEST_CHECK(dormantCount(*restarted)==5);
+    NEMI_TEST_CHECK(projection(*restarted)==projection(*ref));
     // Teleport player 1 next to the far car: the next tick wakes its region
     // and the neighbouring loot before gameplay, with unchanged values.
     for(auto* sim:{restarted.get(),ref.get()}) {
@@ -186,14 +186,14 @@ void testParkSaveRestore() {
     SimSnapshot snapshot;
     restarted->saveState(snapshot);
     stepChecked(*restarted);stepChecked(*ref);
-    AIVERSE_TEST_CHECK(actor::host(*restarted).residencyDiagnostics().wakes>=1);
-    AIVERSE_TEST_CHECK(restarted->world().countExisting<actor::Vehicle>()==2);
-    AIVERSE_TEST_CHECK(projection(*restarted)==projection(*ref));
+    NEMI_TEST_CHECK(actor::host(*restarted).residencyDiagnostics().wakes>=1);
+    NEMI_TEST_CHECK(restarted->world().countExisting<actor::Vehicle>()==2);
+    NEMI_TEST_CHECK(projection(*restarted)==projection(*ref));
     const auto afterWake=restarted->checksum();
     restarted->loadState(snapshot);
     stepChecked(*restarted);
-    AIVERSE_TEST_CHECK(restarted->checksum()==afterWake);
-    AIVERSE_TEST_CHECK(projection(*restarted)==projection(*ref));
+    NEMI_TEST_CHECK(restarted->checksum()==afterWake);
+    NEMI_TEST_CHECK(projection(*restarted)==projection(*ref));
 }
 
 // A player drives a car through ~47 regions. Regions behind are parked,
@@ -224,8 +224,8 @@ void testSeamlessDrive(bool streamed) {
     uint32_t seq=1;
     send(*res,seq,0,actor::Action::Interact);send(*ref,seq,0,actor::Action::Interact);++seq;
     stalls+=run(*res,true);run(*ref,false);
-    AIVERSE_TEST_CHECK(actor::host(*res).character(*res,1).vehicle!=0);
-    AIVERSE_TEST_CHECK(projection(*res)==projection(*ref));
+    NEMI_TEST_CHECK(actor::host(*res).character(*res,1).vehicle!=0);
+    NEMI_TEST_CHECK(projection(*res)==projection(*ref));
     uint32_t maxDormant=0,wakes=0,parks=0;
     SimSnapshot snapshot;
     for(int i=0;i<1800;++i) {
@@ -235,36 +235,36 @@ void testSeamlessDrive(bool streamed) {
             const auto expected=res->checksum();
             res->loadState(snapshot);
             for(uint32_t r=0;r<50;++r){send(*res,seq-50+r,1000);stalls+=run(*res,true);}
-            AIVERSE_TEST_CHECK(res->checksum()==expected);
+            NEMI_TEST_CHECK(res->checksum()==expected);
         }
         if(i==900) {
             auto restarted=make(true,streamed);
             std::string error;
-            AIVERSE_TEST_CHECK(restarted->deserialize(res->serialize(),&error));
-            AIVERSE_TEST_CHECK(restarted->checksum()==res->checksum());
+            NEMI_TEST_CHECK(restarted->deserialize(res->serialize(),&error));
+            NEMI_TEST_CHECK(restarted->checksum()==res->checksum());
             res=std::move(restarted);
             // A restarted server reloads its collision before the first tick.
             if(streamed){send(*res,seq,1000);send(*ref,seq,1000);++seq;stepWaiting(*res);run(*ref,false);}
         }
         send(*res,seq,1000);send(*ref,seq,1000);++seq;
         stalls+=run(*res,true);run(*ref,false);
-        AIVERSE_TEST_CHECK(projection(*res)==projection(*ref));
+        NEMI_TEST_CHECK(projection(*res)==projection(*ref));
         const auto& d=actor::host(*res).residencyDiagnostics();
         maxDormant=std::max<uint32_t>(maxDormant,d.dormant);
         wakes+=d.wakes;parks+=d.parkRequests;
-        AIVERSE_TEST_CHECK(d.cancelled==0);
+        NEMI_TEST_CHECK(d.cancelled==0);
     }
     const auto car=actor::host(*res).character(*res,1);
-    AIVERSE_TEST_CHECK(car.vehicle!=0 && car.pos.z>1400_fx);
-    AIVERSE_TEST_CHECK(maxDormant>=4 && wakes>=3 && parks>=3);
+    NEMI_TEST_CHECK(car.vehicle!=0 && car.pos.z>1400_fx);
+    NEMI_TEST_CHECK(maxDormant>=4 && wakes>=3 && parks>=3);
     std::cout<<(streamed?"streamed":"static")<<" refused attempts: driving "<<stalls<<", warm-up "<<warmupStalls<<", ticks";
     for(auto t:stallTicks)std::cout<<" "<<t;
     std::cout<<"\n";
-    AIVERSE_TEST_CHECK(stalls==0);
+    NEMI_TEST_CHECK(stalls==0);
     // The bot reached its loot goal across a region boundary in both runs.
     const auto bot=actor::host(*res).character(*res,2);
     const wd::SpatialWorld grid(32);
-    AIVERSE_TEST_CHECK(bot.armor==100 || !(grid.cell(bot.pos)==wd::Cell{-2,0,-2}));
+    NEMI_TEST_CHECK(bot.armor==100 || !(grid.cell(bot.pos)==wd::Cell{-2,0,-2}));
     std::cout<<(streamed?"streamed":"static")<<" seamless drive: max parked "<<maxDormant<<", region wakes "<<wakes
              <<", park requests "<<parks<<", refused ticks "<<stalls<<", final z "<<car.pos.z.toInt()
              <<", bot armor "<<bot.armor<<"\n";
@@ -279,18 +279,18 @@ void testConfiguration() {
         } catch(const std::exception&) {return true;}
         return false;
     };
-    AIVERSE_TEST_CHECK(bad(rulesFor(true),"bomb"));
+    NEMI_TEST_CHECK(bad(rulesFor(true),"bomb"));
     Json unknown=rulesFor(false);
     unknown.set("regionOwnership",Json::parse(R"({"residency":{"radius":2,"speed":1}})"));
-    AIVERSE_TEST_CHECK(bad(unknown,"deathmatch"));
+    NEMI_TEST_CHECK(bad(unknown,"deathmatch"));
     Json zero=rulesFor(false);
     zero.set("regionOwnership",Json::parse(R"({"residency":{"radius":0}})"));
-    AIVERSE_TEST_CHECK(bad(zero,"deathmatch"));
+    NEMI_TEST_CHECK(bad(zero,"deathmatch"));
     // The plain opt-in block is unchanged: no cold store, no queue.
     auto plain=make(false);
-    AIVERSE_TEST_CHECK(plain->world().resourceConst<wd::RegionEntityLedger>());
-    AIVERSE_TEST_CHECK(!plain->world().resourceConst<wd::RegionColdStore>());
-    AIVERSE_TEST_CHECK(actor::host(*plain).residencyRadius()==0);
+    NEMI_TEST_CHECK(plain->world().resourceConst<wd::RegionEntityLedger>());
+    NEMI_TEST_CHECK(!plain->world().resourceConst<wd::RegionColdStore>());
+    NEMI_TEST_CHECK(actor::host(*plain).residencyRadius()==0);
 }
 } // namespace
 

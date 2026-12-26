@@ -6,13 +6,13 @@
 // planner bot through ordinary ColonyCommands. The owner below is the authoritative host: it routes events
 // between packages in a fixed order every tick. Run: production_survival <data dir> [--quiet]
 // Exit code 0 only when the survival criteria hold and two runs plus a save/restore run give identical hashes.
-#include <aiverselib/mechanics/Colony.h>
-#include <aiverselib/mechanics/SurvivalEcology.h>
-#include <aiverselib/bots/ColonyPlannerData.h>
+#include <nemilib/mechanics/Colony.h>
+#include <nemilib/mechanics/SurvivalEcology.h>
+#include <nemilib/bots/ColonyPlannerData.h>
 #include <cstdio>
 #include <string>
 namespace {
-using namespace aiverse;using namespace aiverse::lib;using namespace aiverse::lib::mechanics;
+using namespace nemi;using namespace nemi::lib;using namespace nemi::lib::mechanics;
 constexpr int64_t kTicksPerHour=50,kDay=kTicksPerHour*24,kDays=20,kTicks=kDay*kDays,kFireTick=8*kDay+10*kTicksPerHour;
 constexpr int64_t kRawFood=1,kWood=2,kMeal=3,kField=1,kStore=2,kKitchen=50,kHeater=10,kPump=11,kWind=1,kSolar=2,kWater=20,kTap=22;
 constexpr int64_t kHuntNode1=9001,kHuntNode2=9002,kDeer=1,kWolf=2;

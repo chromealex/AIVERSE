@@ -12,7 +12,7 @@ by Masks.B when the instance's "MaterialB option" switch is on; material C = C_c
 on; AO in AO.R. With calibrate_colors_from_gltf the package step keeps the exported glTF look (median of each
 layer's interior texels) and only rebuilds the map from these clean masks.
 
-config.json: {"out": "D:/AIVERSE-exports/<name>-outfit", "character": "<name>",
+config.json: {"out": "D:/Nemi-exports/<name>-outfit", "character": "<name>",
   "materials": {"<glTF material name>": "/Game/.../MaterialInstance", ...}, "roughness": {"<glTF name>": 0.7}}
 
 Licence: the exported maps belong to the outfit's owner (Fab listing / Epic); they are never committed to git.

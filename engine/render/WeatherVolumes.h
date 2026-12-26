@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct PostFrame;
 
 struct WeatherFunnel {

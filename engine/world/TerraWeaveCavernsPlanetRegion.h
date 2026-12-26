@@ -2,7 +2,7 @@
 #include "engine/core/Fixed.h"
 #include "engine/world/TerraWeaveCavernsVolumeSnapshot.h"
 #include <string>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetAnchor {
     std::string bodyId;
     int32_t face=0;
@@ -28,4 +28,4 @@ inline void validateCavePlanetBounds(const CavePlanetAnchor& anchor,const CaveVo
         if(!inside({e.xCm,e.caveYcm,e.zCm},e.radiusCm)||!inside({e.xCm,e.surfaceYcm,e.zCm},e.radiusCm))
             throw std::invalid_argument("Caverns planetary entrance exceeds chart");
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

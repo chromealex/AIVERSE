@@ -1,11 +1,11 @@
 // Modeling library: model from a picture — headless view renders, picture silhouettes, silhouette comparison with hints,
-// and silhouette contours / lathe profiles. See <aiverselib/modeling/ImageMatch.h> for the pipeline and GPU twin split.
+// and silhouette contours / lathe profiles. See <nemilib/modeling/ImageMatch.h> for the pipeline and GPU twin split.
 //
 // GPU-TWIN: exempt — shading, connected-component cleanup, boundary chaining and Douglas-Peucker simplification are
 // sequential or per-request control work run once per MCP call (catalog modeling.image_contour). Rasterization
 // (modeling.view_raster) and silhouette classification / comparison (modeling.silhouette_match) are twinned in
 // GpuImageMatch.h.
-#include <aiverselib/modeling/ImageMatch.h>
+#include <nemilib/modeling/ImageMatch.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -24,7 +24,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 using render::float3;
 namespace {
 constexpr float kPi = 3.14159265358979323846f;
@@ -840,4 +840,4 @@ std::vector<uint8_t> maskImage(const Silhouette& p) {
     return img;
 }
 
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

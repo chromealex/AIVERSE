@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 void parseAIKnobs(const Json& a, AIRules& out, const std::string& where) {
     auto num = [&](const char* k, int& dst, int lo, int hi) {
@@ -1021,4 +1021,4 @@ Rules loadRules(const Json& j) {
     return r;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

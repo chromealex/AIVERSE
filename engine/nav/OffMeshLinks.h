@@ -1,5 +1,5 @@
 #pragma once
-// Off-mesh link policy (NAV stage 2, moved verbatim from the nav-links package aiverselib/bots/NavLinks.h, which
+// Off-mesh link policy (NAV stage 2, moved verbatim from the nav-links package nemilib/bots/NavLinks.h, which
 // now forwards here): jumps, drops, ladders, climbs, doors and teleports with costs, one-way or two-way use and
 // enable/disable at runtime. planWithLinks combines the owner's walking query (mesh distance between two points, or
 // nothing when unreachable) with link edges in one deterministic Dijkstra (cost, then node index) and returns legs:
@@ -12,9 +12,9 @@
 // the tick-by-tick traversal.
 #include <engine/mechanics/PolicyCommon.h>
 #include <map>
-namespace aiverse::nav {
-using aiverse::lib::mechanics::policyBounded;
-using aiverse::lib::mechanics::policyTickOk;
+namespace nemi::nav {
+using nemi::lib::mechanics::policyBounded;
+using nemi::lib::mechanics::policyTickOk;
 enum class LinkKind:uint8_t {Jump,Drop,Ladder,Climb,Door,Teleport};
 struct NavLink {int64_t id=0;Vec3 from{},to{};LinkKind kind=LinkKind::Jump;Real cost{};   // cost 0 = straight distance
     bool bidirectional=false,enabled=true;uint32_t traverseTicks=30;Real arcHeight=1_fx;};
@@ -80,4 +80,4 @@ inline void io(Archive& a,LinkTraversal& t){a(t.link,t.start,t.lastTick,t.waited
 inline uint16_t stateKind(const LinkTraversal&){return 201;}
 inline bool valid(const LinkTraversal& t){return t.link>=0&&(!t.active||t.link>0);}
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

@@ -10,7 +10,7 @@
 #include <sstream>
 #include <string>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 struct GpuDiagnosticReportPrivacy {
     bool includeWorldBounds=false; // may reveal private scene geometry
@@ -67,4 +67,4 @@ inline std::string gpuDiagnosticReportJson(
     return out.str();
 }
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

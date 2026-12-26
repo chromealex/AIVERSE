@@ -18,7 +18,7 @@
 #include <cmath>
 #include <optional>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 using render::quat;
 
@@ -377,4 +377,4 @@ inline FootReport processFeet(CaptureTrack& t, const FootSettings& s = {}) {
     return r;
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

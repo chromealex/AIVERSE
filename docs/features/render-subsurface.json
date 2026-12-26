@@ -59,8 +59,8 @@
     "engine/render/graph/ShaderGraph.cpp",
     "engine/view/AppearanceAuthoringService.h",
     "site/manifest.json",
-    "skills/visuals/aiverse-look/SKILL.md",
-    "skills/visuals/aiverse-shader-graph/SKILL.md",
+    "skills/visuals/nemi-look/SKILL.md",
+    "skills/visuals/nemi-shader-graph/SKILL.md",
     "tests/render/rt_material_tables.cpp",
     "tests/render/subsurface_frame.cpp",
     "tests/render/subsurface_tests.cpp",
@@ -112,15 +112,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-look (materials step) and aiverse-shader-graph (graph outputs) describe the block, presets and back-lit checks.",
+      "note": "nemi-look (materials step) and nemi-shader-graph (graph outputs) describe the block, presets and back-lit checks.",
       "evidence": [
-        "skills/visuals/aiverse-look/SKILL.md",
-        "skills/visuals/aiverse-shader-graph/SKILL.md"
+        "skills/visuals/nemi-look/SKILL.md",
+        "skills/visuals/nemi-shader-graph/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "material_set/material_apply accept and validate the subsurface key; material_subsurface_catalog registered in the built aiversemcp (audit) and called over stdio (13 presets, 18 parameters).",
+      "note": "material_set/material_apply accept and validate the subsurface key; material_subsurface_catalog registered in the built nemimcp (audit) and called over stdio (13 presets, 18 parameters).",
       "evidence": [
         "apps/editor/core/MaterialOps.cpp",
         "docs/evidence/subsurface-linux-gate-20261130.json"
@@ -242,8 +242,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-look",
-      "aiverse-shader-graph"
+      "nemi-look",
+      "nemi-shader-graph"
     ],
     "mcp_tools": [
       "material_subsurface_catalog",

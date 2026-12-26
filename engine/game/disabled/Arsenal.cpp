@@ -1,10 +1,10 @@
 // Hero weapon adapter for packaged clients built without the "arsenal" engine module
-// (packaging.engineModules, CMake AIVERSE_GAME_WITH_ARSENAL=OFF). The arsenal stays inactive, exactly
+// (packaging.engineModules, CMake NEMI_GAME_WITH_ARSENAL=OFF). The arsenal stays inactive, exactly
 // like rules without "arsenal"; rules with that block fail at match start with a readable error.
 #include "../Arsenal.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 [[noreturn]] void missingModule() {
     throw std::runtime_error("rules.arsenal: this client was built without the arsenal module; "
@@ -30,4 +30,4 @@ const ArsenalHand* arsenalHand(Simulation&, uint8_t) { return nullptr; }
 bool arsenalIsCrate(Simulation&, Entity) { return false; }
 void arsenalNeutralKill(Simulation&, GameCore&, Entity, uint8_t) {}
 
-} // namespace aiverse::game
+} // namespace nemi::game

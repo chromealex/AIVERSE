@@ -28,7 +28,7 @@ and `physis-stage101-place-perf-native-green-2026-11-19.md`.
 
 In PHYSIS Stage101, the user reported the identical strict 30s
 virtual Place scenario **PASS 11/11**, real ~13.4s, on an optimized
-Debug build (`-DAIVERSE_PLACE_FAST_DEBUG=ON`). It measured:
+Debug build (`-DNEMI_PLACE_FAST_DEBUG=ON`). It measured:
 - 523 bodies, 17 clients after late join,
 - **0.789ms** average server tick, **1.905ms** worst,
 - 0.0069m resting-body worst, 0.022m awake mean, missing/extra 0,
@@ -64,16 +64,16 @@ Debug build (`-DAIVERSE_PLACE_FAST_DEBUG=ON`). It measured:
    with `setViewer`.
 4. `c2e64a790d455f083902a896298a399886578115` —
    `CMakeLists.txt`: add OFF-by-default option
-   `AIVERSE_PLACE_FAST_DEBUG`. When explicitly ON,
-   compiles `aiverse_place`, `aiverse_net_replica`,
-   `aiverse_net`, `aiverse_physics`, `box3d` with
+   `NEMI_PLACE_FAST_DEBUG`. When explicitly ON,
+   compiles `nemi_place`, `nemi_net_replica`,
+   `nemi_net`, `nemi_physics`, `box3d` with
    `-O2` only for Debug on AppleClang/Clang/GNU.
    Does NOT set `NDEBUG`, alter assertions, tick rates,
    4G packet profiles or the original 5ms threshold.
 5. `21925cd1d82e34a526197a16098a486e27644f83` —
    NEW `tests/replica/replica_batch_tests.cpp`: 240-frame
    PHYSIS-original legacy-vs-batch replica wire/field parity.
-   Existing `aiverse_replica_tests` glob picks it up.
+   Existing `nemi_replica_tests` glob picks it up.
 6. `1bc142fbdc6f731a2dca9a900f5db38a9eaf3d11` —
    `CMakeLists.txt` sets CTest `place` `RUN_SERIAL TRUE`,
    so `ctest --parallel 2` does not co-schedule CPU-heavy tests
@@ -96,7 +96,7 @@ Debug build (`-DAIVERSE_PLACE_FAST_DEBUG=ON`). It measured:
 10. `237be4995838e4e70a20788e84c0e608239713ef` —
     NEW `.github/workflows/terraweave-place-perf.yml`:
     isolated Linux GCC and macOS Clang optimized-Debug
-    `aiverse_replica_tests` parity and exact single
+    `nemi_replica_tests` parity and exact single
     `sixteen_clients_over_4g_converge_predict_and_late_join`
     scenario, logs uploaded even on failure. Uses separate
     concurrency group from the existing full native QA.
@@ -125,25 +125,25 @@ Debug build (`-DAIVERSE_PLACE_FAST_DEBUG=ON`). It measured:
 If `git status --short` is clean:
 
 ```bash
-cd ~/Projects/AIVERSE-terraweave-qa-fix
+cd ~/Projects/Nemi-terraweave-qa-fix
 git fetch origin feature/terraweave
 git switch --detach origin/feature/terraweave
 
 cmake -S . -B build/terraweave-place-perf \
   -DCMAKE_BUILD_TYPE=Debug \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_ENABLE_PHYSICS=ON \
-  -DAIVERSE_BUILD_PHYSICS_DEMO=OFF \
-  -DAIVERSE_PLACE_FAST_DEBUG=ON
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_ENABLE_PHYSICS=ON \
+  -DNEMI_BUILD_PHYSICS_DEMO=OFF \
+  -DNEMI_PLACE_FAST_DEBUG=ON
 
 set -euo pipefail
 cmake --build build/terraweave-place-perf \
-  --target aiverse_replica_tests aiverse_place_tests --parallel 4
+  --target nemi_replica_tests nemi_place_tests --parallel 4
 
 ctest --test-dir build/terraweave-place-perf \
-  -R '^aiverse_replica_tests$' --output-on-failure --parallel 1
+  -R '^nemi_replica_tests$' --output-on-failure --parallel 1
 
-./build/terraweave-place-perf/aiverse_place_tests \
+./build/terraweave-place-perf/nemi_place_tests \
   examples/place/scene.json \
   sixteen_clients_over_4g_converge_predict_and_late_join
 ```
@@ -154,7 +154,7 @@ late-join/convergence, predicted corrections and
 
 After a focused pass, run full all-target build and unfiltered
 CTest once in a suitable QA build configured with
-`-DAIVERSE_PLACE_FAST_DEBUG=ON`; since `place` is now
+`-DNEMI_PLACE_FAST_DEBUG=ON`; since `place` is now
 `RUN_SERIAL`, a parallel CTest will not skew its wall-clock
 performance with other tests. If still over 5ms, use
 `[place phases]` to identify actual cost, do NOT weaken

@@ -10,8 +10,8 @@
 #include <random>
 #include <thread>
 
-using namespace aiverse::lib::algorithms;
-namespace sp=aiverse::spatial;
+using namespace nemi::lib::algorithms;
+namespace sp=nemi::spatial;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM trees/lists failure: "<<what<<"\n";std::exit(1);}}
 using Box=SpatialGrid<3,uint32_t>::Bounds;
 using Row=BvhEntry<3,uint32_t>;

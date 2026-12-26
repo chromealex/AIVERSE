@@ -20,13 +20,13 @@
     "engine/compute/ComputeTwinCatalog.h",
     "examples/modeling/scripts/logo_badge.lua",
     "examples/modeling/scripts/shop_sign.lua",
-    "libraries/include/aiverselib/modeling/GpuOutline.h",
-    "libraries/include/aiverselib/modeling/Outline.h",
+    "libraries/include/nemilib/modeling/GpuOutline.h",
+    "libraries/include/nemilib/modeling/Outline.h",
     "libraries/modeling/Document.cpp",
     "libraries/modeling/Geometry.cpp",
     "libraries/modeling/Outline.cpp",
-    "skills/visuals/aiverse-modeling/SKILL.md",
-    "skills/visuals/aiverse-modeling/references/text-and-logos.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/references/text-and-logos.md",
     "tests/modeling/image_text.cpp",
     "tests/modeling/image_text_mcp.cpp",
     "tests/render/compute_gpu_fixture.h",
@@ -50,7 +50,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Library layer AIVERSE::lib_modeling; float by design (authoring geometry). GPU twin GpuOutline.h of the per-vertex ring placement (modeling.outline_extrude, Tolerance); parsing, nesting and triangulation exempt (modeling.outline_triangulate). Project font/SVG paths are project-relative and cannot escape the project.",
+      "note": "Library layer NEMI::lib_modeling; float by design (authoring geometry). GPU twin GpuOutline.h of the per-vertex ring placement (modeling.outline_extrude, Tolerance); parsing, nesting and triangulation exempt (modeling.outline_triangulate). Project font/SVG paths are project-relative and cannot escape the project.",
       "evidence": [
         "engine/compute/ComputeTwinCatalog.h",
         "libraries/modeling/Outline.cpp"
@@ -58,18 +58,18 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "<aiverselib/modeling/Outline.h>: textOutlines, svgOutlines, extrudeOutlines, outlineGeometry, outlineInfo, builtinFonts.",
+      "note": "<nemilib/modeling/Outline.h>: textOutlines, svgOutlines, extrudeOutlines, outlineGeometry, outlineInfo, builtinFonts.",
       "evidence": [
         "docs/evidence/modeling-image-text.json",
-        "libraries/include/aiverselib/modeling/Outline.h"
+        "libraries/include/nemilib/modeling/Outline.h"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-modeling skill: references/text-and-logos.md (check spec, fonts, SVG limits, bevel rules, placement).",
+      "note": "nemi-modeling skill: references/text-and-logos.md (check spec, fonts, SVG limits, bevel rules, placement).",
       "evidence": [
         "docs/evidence/modeling-image-text.json",
-        "skills/visuals/aiverse-modeling/SKILL.md"
+        "skills/visuals/nemi-modeling/SKILL.md"
       ]
     },
     "mcp": {
@@ -82,7 +82,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Modeling -> Workbench -> 3D text and logos (text, font, size, depth, bevel, profile, SVG file; Check / Add). tsc --noEmit passes; captured in Chromium with studio.op forwarded to the real aiverse_modeling CLI; native Studio window not run.",
+      "note": "Modeling -> Workbench -> 3D text and logos (text, font, size, depth, bevel, profile, SVG file; Check / Add). tsc --noEmit passes; captured in Chromium with studio.op forwarded to the real nemi_modeling CLI; native Studio window not run.",
       "evidence": [
         "apps/studio-web/src/panels/ModelingReferencePanel.tsx",
         "docs/devlog/media/2026-12-12-modeling-image-text/studio-panel.jpg"
@@ -131,7 +131,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Everything runs without Studio or a GPU: aiversemcp and the aiverse_modeling CLI render views on the CPU.",
+      "note": "Everything runs without Studio or a GPU: nemimcp and the nemi_modeling CLI render views on the CPU.",
       "evidence": [
         "docs/evidence/modeling-image-text.json",
         "tests/modeling/image_text_mcp.cpp"
@@ -148,7 +148,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "ctest modeling_image_text (62 checks), modeling_image_text_mcp (10 checks), modeling_examples (new scripts), modeling_asset_pack; GPU fixture in aiverse_compute_gpu_vulkan / aiverse_compute_gpu_gles.",
+      "note": "ctest modeling_image_text (62 checks), modeling_image_text_mcp (10 checks), modeling_examples (new scripts), modeling_asset_pack; GPU fixture in nemi_compute_gpu_vulkan / nemi_compute_gpu_gles.",
       "evidence": [
         "docs/evidence/modeling-image-text.json",
         "docs/evidence/modeling-image-text-gpu.json",
@@ -181,7 +181,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [
       "modeling_outline",

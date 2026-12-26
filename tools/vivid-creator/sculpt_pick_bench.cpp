@@ -14,9 +14,9 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::vivid;
 
 namespace {
 using Clock=std::chrono::steady_clock;

@@ -36,7 +36,7 @@
 
 #include "ProjectFileEdits.h"
 #include <optional>
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace project_file_detail {
 namespace fs=std::filesystem;
 inline bool journalExists(const fs::path& p){
@@ -178,7 +178,7 @@ inline fs::path safeTarget(const fs::path& root,const std::string& relative,bool
     if(allowCreation){
         const auto ext=rel.extension().string();
         // A confirmed project migration may create only the root descriptor.
-        const bool descriptor=rel.parent_path().empty() && ext==".aiverse" && !rel.stem().empty();
+        const bool descriptor=rel.parent_path().empty() && ext==".nemi" && !rel.stem().empty();
         // A project inspector is always a single sanitized type name. Reject
         // alternative separators, dots in the stem, subdirectories and aliases.
         const auto stem=rel.stem().string();
@@ -423,4 +423,4 @@ private:
     project_file_detail::Lock lock_;
     std::optional<std::vector<Step>> prepared_;
 };
-} // namespace aiverse::editor
+} // namespace nemi::editor

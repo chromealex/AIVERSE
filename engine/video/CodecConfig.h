@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 using Nal = std::vector<uint8_t>;
 
@@ -96,4 +96,4 @@ std::string codecString(Codec codec, std::span<const uint8_t> config);
 // the AAC magic cookie AudioToolbox expects (kAudioConverterDecompressionMagicCookie).
 std::vector<uint8_t> esdsDescriptor(std::span<const uint8_t> audioSpecificConfig);
 
-} // namespace aiverse::video
+} // namespace nemi::video

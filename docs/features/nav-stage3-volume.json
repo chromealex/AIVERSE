@@ -24,7 +24,7 @@
     "engine/nav/SparseVolumeFlowField.h",
     "engine/nav/SparseVolumeHierarchy.h",
     "engine/nav/SphereNavigation.h",
-    "skills/core/aiverse-nav/SKILL.md",
+    "skills/core/nemi-nav/SKILL.md",
     "tests/libraries/nav_sparse_anyangle.cpp",
     "tests/libraries/nav_sparse_flow.cpp",
     "tests/libraries/nav_sparse_hierarchy.cpp",
@@ -62,16 +62,16 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "aiverse::nav headers; existing APIs unchanged (bakeClusterHpaRoute old signature keeps cost 10).",
+      "note": "nemi::nav headers; existing APIs unchanged (bakeClusterHpaRoute old signature keeps cost 10).",
       "evidence": [
         "docs/nav.md"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-nav updated.",
+      "note": "nemi-nav updated.",
       "evidence": [
-        "skills/core/aiverse-nav/SKILL.md"
+        "skills/core/nemi-nav/SKILL.md"
       ]
     },
     "mcp": {
@@ -157,7 +157,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-nav"
+      "nemi-nav"
     ],
     "mcp_tools": [],
     "studio_panels": [],

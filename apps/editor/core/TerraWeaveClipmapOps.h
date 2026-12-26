@@ -2,7 +2,7 @@
 #include "apps/editor/core/Workspace.h"
 #include "engine/world/TerraWeaveGeometryClipmapManifest.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline void registerTerraWeaveClipmapOps(Workspace& ws) {
     auto key = [&ws]() { return ws.map.data.worldSpace ? "world" : "streamedWorld"; };
     auto inspect = [&ws,key](const Json&) {
@@ -60,4 +60,4 @@ inline void registerTerraWeaveClipmapOps(Workspace& ws) {
             return inspect(args);
         }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

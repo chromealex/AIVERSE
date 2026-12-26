@@ -17,7 +17,7 @@
 #include "../core/Fixed.h"
 #include "Command.h"
 
-namespace aiverse {
+namespace nemi {
 
 class Simulation;
 
@@ -212,4 +212,4 @@ inline bool decodeLiveEdit(const Command& c, LiveEdit& out) {
     return true;
 }
 
-} // namespace aiverse
+} // namespace nemi

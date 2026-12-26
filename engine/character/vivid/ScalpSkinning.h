@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class ScalpSkinning {
 public:
     struct Weight {
@@ -179,4 +179,4 @@ public:
 private:
     std::vector<Vertex> vertices_;
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

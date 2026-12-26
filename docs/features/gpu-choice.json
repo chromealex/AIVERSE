@@ -43,9 +43,9 @@
     "engine/platform/web/PlatformWeb.cpp",
     "engine/platform/windows/PlatformWin32.cpp",
     "platform/macos/Info.plist.in",
-    "skills/workflow/aiverse-release-build/SKILL.md",
+    "skills/workflow/nemi-release-build/SKILL.md",
     "tests/render/gpu_preference.cpp",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tools/flags/runtime_flags.json",
     "tools/mcp/test_gpu_preference_stdio.py"
   ],
@@ -83,9 +83,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Step in aiverse-release-build.",
+      "note": "Step in nemi-release-build.",
       "evidence": [
-        "skills/workflow/aiverse-release-build/SKILL.md"
+        "skills/workflow/nemi-release-build/SKILL.md"
       ]
     },
     "mcp": {
@@ -190,7 +190,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-release-build"
+      "nemi-release-build"
     ],
     "mcp_tools": [
       "gpu_preference"

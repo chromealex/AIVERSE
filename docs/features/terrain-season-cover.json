@@ -27,7 +27,7 @@
     "engine/view/game/SeasonSurface.h",
     "engine/world/NereidWaterScene.h",
     "engine/world/nereid/NereidMapWaterLevel.h",
-    "skills/world/aiverse-terraweave/SKILL.md",
+    "skills/world/nemi-terraweave/SKILL.md",
     "tests/physis_integration_test.cpp",
     "tests/render/season_cover_frame.cpp",
     "tests/render/season_webgl.html",
@@ -91,7 +91,7 @@
       "status": "pass",
       "note": "Both amount and threshold modes, external authority, restore and test recipes.",
       "evidence": [
-        "skills/world/aiverse-terraweave/SKILL.md"
+        "skills/world/nemi-terraweave/SKILL.md"
       ]
     },
     "mcp": {
@@ -184,7 +184,7 @@
       "status": "pass",
       "note": "Map threshold configuration with PHYSIS levels and external writer in the TerraWeave recipe. The native fixture includes freeze, thaw, a capped rise, recession and staged frames.",
       "evidence": [
-        "skills/world/aiverse-terraweave/SKILL.md",
+        "skills/world/nemi-terraweave/SKILL.md",
         "tests/render/season_cover_frame.cpp"
       ]
     },
@@ -245,7 +245,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terraweave"
+      "nemi-terraweave"
     ],
     "mcp_tools": [
       "terrain_season_get",

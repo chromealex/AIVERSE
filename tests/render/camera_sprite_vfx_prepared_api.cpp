@@ -10,7 +10,7 @@
 #include <array>
 #include <limits>
 
-using namespace aiverse;
+using namespace nemi;
 static_assert(std::is_same_v<
     decltype(&game::Rts2DView::submitPrepared),
     void(game::Rts2DView::*)(render::Renderer3D&)>);

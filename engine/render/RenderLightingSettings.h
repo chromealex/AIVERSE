@@ -4,7 +4,7 @@
 #include "VirtualShadowHostSettings.h"
 #include <cmath>
 #include <stdexcept>
-namespace aiverse::render {
+namespace nemi::render {
 // A nested, opt-in block. Defaults do not assert world coverage or
 // numerical/material correctness. An author must explicitly certify the
 // presented scene domain and all custom opaque providers when applicable.
@@ -46,19 +46,19 @@ inline hybrid::SceneAoPolicy sceneAoPolicy(const Json& input) {
     p.reactiveTemporal=j.getBool("reactiveTemporal");p.deformedTemporal=j.getBool("deformedTemporal");
     p.nativeValidation=j.getBool("nativeValidation");p.nativeAssist=j.getBool("nativeAssist");
     p.nativeAssistAdaptive=j.getBool("nativeAssistAdaptive");
-#define AIVERSE_AO_UINT(name) p.name=uint32_t(j[#name].toDouble())
-    AIVERSE_AO_UINT(divisor);AIVERSE_AO_UINT(samples);AIVERSE_AO_UINT(maxVisits);
-    AIVERSE_AO_UINT(triangles);AIVERSE_AO_UINT(nodes);AIVERSE_AO_UINT(instances);
-    AIVERSE_AO_UINT(geometryMiB);AIVERSE_AO_UINT(scratchMiB);AIVERSE_AO_UINT(targetMiB);AIVERSE_AO_UINT(poseMiB);
-    AIVERSE_AO_UINT(traceMegaWork);AIVERSE_AO_UINT(buildMegaWork);AIVERSE_AO_UINT(maxPrimitives);
-    AIVERSE_AO_UINT(historyMiB);AIVERSE_AO_UINT(historyMegaWork);AIVERSE_AO_UINT(historyFrames);AIVERSE_AO_UINT(secondaryMaxViews);AIVERSE_AO_UINT(regionHalfExtent);AIVERSE_AO_UINT(regionHalfHeight);
-    AIVERSE_AO_UINT(nativeValidationGeometryMiB);AIVERSE_AO_UINT(nativeValidationScratchMiB);
-    AIVERSE_AO_UINT(nativeValidationBuildMegaWork);AIVERSE_AO_UINT(nativeValidationMegaWork);
-#undef AIVERSE_AO_UINT
-#define AIVERSE_AO_FLOAT(name) p.name=float(j[#name].toDouble())
-    AIVERSE_AO_FLOAT(radius);AIVERSE_AO_FLOAT(bias);AIVERSE_AO_FLOAT(epsilon);AIVERSE_AO_FLOAT(boundsPadding);
-    AIVERSE_AO_FLOAT(distanceError);AIVERSE_AO_FLOAT(barycentricGuard);AIVERSE_AO_FLOAT(parallelGuard);AIVERSE_AO_FLOAT(strength);AIVERSE_AO_FLOAT(historyWeight);
-#undef AIVERSE_AO_FLOAT
+#define NEMI_AO_UINT(name) p.name=uint32_t(j[#name].toDouble())
+    NEMI_AO_UINT(divisor);NEMI_AO_UINT(samples);NEMI_AO_UINT(maxVisits);
+    NEMI_AO_UINT(triangles);NEMI_AO_UINT(nodes);NEMI_AO_UINT(instances);
+    NEMI_AO_UINT(geometryMiB);NEMI_AO_UINT(scratchMiB);NEMI_AO_UINT(targetMiB);NEMI_AO_UINT(poseMiB);
+    NEMI_AO_UINT(traceMegaWork);NEMI_AO_UINT(buildMegaWork);NEMI_AO_UINT(maxPrimitives);
+    NEMI_AO_UINT(historyMiB);NEMI_AO_UINT(historyMegaWork);NEMI_AO_UINT(historyFrames);NEMI_AO_UINT(secondaryMaxViews);NEMI_AO_UINT(regionHalfExtent);NEMI_AO_UINT(regionHalfHeight);
+    NEMI_AO_UINT(nativeValidationGeometryMiB);NEMI_AO_UINT(nativeValidationScratchMiB);
+    NEMI_AO_UINT(nativeValidationBuildMegaWork);NEMI_AO_UINT(nativeValidationMegaWork);
+#undef NEMI_AO_UINT
+#define NEMI_AO_FLOAT(name) p.name=float(j[#name].toDouble())
+    NEMI_AO_FLOAT(radius);NEMI_AO_FLOAT(bias);NEMI_AO_FLOAT(epsilon);NEMI_AO_FLOAT(boundsPadding);
+    NEMI_AO_FLOAT(distanceError);NEMI_AO_FLOAT(barycentricGuard);NEMI_AO_FLOAT(parallelGuard);NEMI_AO_FLOAT(strength);NEMI_AO_FLOAT(historyWeight);
+#undef NEMI_AO_FLOAT
     if(!p.valid())throw std::invalid_argument("hybridAo value out of range or incompatible limits");
     return p;
 }

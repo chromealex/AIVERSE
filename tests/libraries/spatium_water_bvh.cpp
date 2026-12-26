@@ -3,7 +3,7 @@
 #include <iostream>
 #include <limits>
 #include <tuple>
-using namespace aiverse::lib::algorithms;
+using namespace nemi::lib::algorithms;
 
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM water BVH visitor parity failure\n";std::exit(1);}}
 template<size_t Width> static size_t parity(){

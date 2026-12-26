@@ -1,7 +1,7 @@
 #pragma once
 #include "Spatial.h"
 #include <numeric>
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 // Loose=true: each node's region is its cell expanded by half the cell size
 // on every side, and objects descend by their centre. Objects straddling a
 // split no longer pile up in ancestors (classic "sticky" root problem).

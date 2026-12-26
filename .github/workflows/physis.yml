@@ -1,7 +1,7 @@
 name: PHYSIS nature simulation (all platforms)
 
 # Builds EVERY PHYSIS test executable through the aggregate CMake target
-# `aiverse_physis_tests` (CMakeLists.txt collects all aiverse_physis_*_test(s)
+# `nemi_physis_tests` (CMakeLists.txt collects all nemi_physis_*_test(s)
 # targets automatically) and runs every CTest whose name starts with physis_.
 # A hand-written target list used to miss new tests, which then failed as
 # "Not Run" (ctest exit 8) on main.
@@ -65,20 +65,20 @@ jobs:
           GEN=""
           if [ "$RUNNER_OS" = "Linux" ]; then GEN="-G Ninja"; fi
           cmake -S . -B build/physis-ci $GEN -DCMAKE_BUILD_TYPE=${{ matrix.config }} \
-            -DAIVERSE_BUILD_TESTS=ON \
-            -DAIVERSE_ENABLE_PHYSICS=${{ matrix.physics }} \
-            -DAIVERSE_BUILD_EDITOR=OFF \
-            -DAIVERSE_BUILD_TOOLS=OFF \
-            -DAIVERSE_BUILD_CLIENT=OFF \
-            -DAIVERSE_BUILD_HEADLESS=OFF \
-            -DAIVERSE_BUILD_SERVER=OFF \
-            -DAIVERSE_BUILD_PHYSICS_DEMO=OFF
+            -DNEMI_BUILD_TESTS=ON \
+            -DNEMI_ENABLE_PHYSICS=${{ matrix.physics }} \
+            -DNEMI_BUILD_EDITOR=OFF \
+            -DNEMI_BUILD_TOOLS=OFF \
+            -DNEMI_BUILD_CLIENT=OFF \
+            -DNEMI_BUILD_HEADLESS=OFF \
+            -DNEMI_BUILD_SERVER=OFF \
+            -DNEMI_BUILD_PHYSICS_DEMO=OFF
       - name: Build every PHYSIS test (aggregate target)
         shell: bash
         run: |
           set -o pipefail
           cmake --build build/physis-ci --config ${{ matrix.config }} --parallel 4 \
-            --target aiverse_physis_tests 2>&1 | tee build/physis-ci/physis-build.log
+            --target nemi_physis_tests 2>&1 | tee build/physis-ci/physis-build.log
       - name: CTest PHYSIS
         shell: bash
         run: |
@@ -111,14 +111,14 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y ninja-build
           emcmake cmake -S . -B build/physis-web -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF \
-            -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF
+            -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TOOLS=OFF \
+            -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_SERVER=OFF
           cmake --build build/physis-web --parallel 4 --target \
-            aiverse_physis_core_test aiverse_physis_climate_test aiverse_physis_environment_test \
-            aiverse_physis_disasters_test aiverse_physis_integration_test aiverse_physis_wind_test \
-            aiverse_physis_gravity_test aiverse_physis_storm_test aiverse_physis_forces_test \
-            aiverse_physis_presentation_test aiverse_physis_parallel_test aiverse_physis_streaming_test \
-            aiverse_physis_nature_presentation_test aiverse_physis_nature_runtime_test
+            nemi_physis_core_test nemi_physis_climate_test nemi_physis_environment_test \
+            nemi_physis_disasters_test nemi_physis_integration_test nemi_physis_wind_test \
+            nemi_physis_gravity_test nemi_physis_storm_test nemi_physis_forces_test \
+            nemi_physis_presentation_test nemi_physis_parallel_test nemi_physis_streaming_test \
+            nemi_physis_nature_presentation_test nemi_physis_nature_runtime_test
       - name: Run in Node
         shell: bash
         run: |
@@ -126,7 +126,7 @@ jobs:
           # skipped for Emscripten), so run the generated .js programs directly.
           set -e
           n=0
-          for t in build/physis-web/aiverse_physis_*_test.js; do
+          for t in build/physis-web/nemi_physis_*_test.js; do
             echo "== $t"; node "$t"; n=$((n+1))
           done
           echo "$n PHYSIS wasm tests passed"

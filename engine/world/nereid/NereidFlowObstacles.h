@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 // Authored/host-derived ECS obstacle. Width is an XZ radius, and the vertical
 // interval must actually intersect the selected water body water column.
@@ -137,4 +137,4 @@ inline void registerNereidFlowObstructionPersistence(Simulation& sim){
         "nereid.flow_obstruction",1);
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

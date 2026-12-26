@@ -2,10 +2,10 @@
 #include "../StudioWebAsset.h"
 #include <webkit2/webkit2.h>
 
-namespace aiverse::studio {
-// Register once per WebKit context before loading aiverse-studio://shell/index.html.
+namespace nemi::studio {
+// Register once per WebKit context before loading nemi-studio://shell/index.html.
 inline void registerStudioWebAssets(WebKitWebContext* context, const std::filesystem::path& directory) {
-    constexpr auto scheme = "aiverse-studio";
+    constexpr auto scheme = "nemi-studio";
     auto* security = webkit_web_context_get_security_manager(context);
     webkit_security_manager_register_uri_scheme_as_secure(security, scheme);
     webkit_security_manager_register_uri_scheme_as_cors_enabled(security, scheme);

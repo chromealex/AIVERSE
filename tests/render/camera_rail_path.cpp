@@ -4,8 +4,8 @@
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 static void check(bool value,const char* why){
     if(!value)throw std::runtime_error(why);
 }

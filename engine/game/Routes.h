@@ -8,7 +8,7 @@
 #include "../core/ECS.h"
 #include "RoutesData.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // A group being sent along a route: spawns a row of up to
 // `lines` units whenever the row in front has walked rowSpacing; the garrison pays per row.
@@ -71,4 +71,4 @@ inline const RoutesData& routesData(const World& w) {
     return c && c->data ? *c->data : kNone;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

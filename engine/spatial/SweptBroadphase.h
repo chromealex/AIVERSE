@@ -6,7 +6,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 
 // Continuous (swept) broad phase with exact time of impact (SPATIUM stage
 // 42). Each mover translates its integer box by `delta` over t in [0,1].
@@ -104,4 +104,4 @@ std::vector<SweptContact<Id>> sweptContacts(const std::vector<SweptBody<N,Id>>& 
     return out;
 }
 
-} // namespace aiverse::lib::algorithms
+} // namespace nemi::lib::algorithms

@@ -24,7 +24,7 @@
     "docs/agents/feature-policy.json",
     "engine/render/TerraWeaveGrownTreeModel.h",
     "skills/catalog.json",
-    "skills/workflow/aiverse-artifact/SKILL.md",
+    "skills/workflow/nemi-artifact/SKILL.md",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -36,7 +36,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "A page describes a game to AIVERSE.play; the engine draws, simulates, sounds and reads input in one 2.6 MB script.",
+      "note": "A page describes a game to NEMI.play; the engine draws, simulates, sounds and reads input in one 2.6 MB script.",
       "evidence": [
         "apps/artifact/main.cpp",
         "apps/artifact/player.js"
@@ -59,9 +59,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-artifact is in the catalog; night.html was written from it.",
+      "note": "nemi-artifact is in the catalog; night.html was written from it.",
       "evidence": [
-        "skills/workflow/aiverse-artifact/SKILL.md"
+        "skills/workflow/nemi-artifact/SKILL.md"
       ]
     },
     "mcp": {
@@ -105,7 +105,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "The web libraries of aiverse_client; notices are written next to the script.",
+      "note": "The web libraries of nemi_client; notices are written next to the script.",
       "evidence": [
         "apps/artifact/build.sh"
       ]
@@ -160,7 +160,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-artifact"
+      "nemi-artifact"
     ],
     "mcp_tools": [],
     "studio_panels": [],

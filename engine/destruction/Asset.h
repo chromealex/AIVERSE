@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::destruction {
+namespace nemi::destruction {
 
 inline constexpr std::size_t kMaxAssetChunks = 4096;
 inline constexpr std::size_t kMaxAssetBonds = 16384;
@@ -53,14 +53,14 @@ inline std::uint64_t assetKey(const std::string& id) {
 }
 
 inline Real jsonReal(const Json& j) {
-#if AIVERSE_NUMERIC_FLOAT
+#if NEMI_NUMERIC_FLOAT
     return Real::fromDouble(j.toDouble());
 #else
     return j.fx();
 #endif
 }
 inline Json realJson(Real v) {
-#if AIVERSE_NUMERIC_FLOAT
+#if NEMI_NUMERIC_FLOAT
     return Json::number(v.toDouble(), 6);
 #else
     return Json::number(v);
@@ -288,4 +288,4 @@ inline bool applySettingsJson(World& world, const Json& j, std::string* error = 
     return true;
 }
 
-}  // namespace aiverse::destruction
+}  // namespace nemi::destruction

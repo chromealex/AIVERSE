@@ -1,7 +1,7 @@
 // Minimal game client for projects without a game module (game.json "module": "scene"):
 // window / canvas, content pack, and an empty scene cleared to game.json "background"
 // ("#rrggbb", default dark grey). It links no simulation, renderer, UI, scripting or audio, so an
-// empty project ships only the platform layer and one graphics backend (aiversebuild picks this
+// empty project ships only the platform layer and one graphics backend (nemibuild picks this
 // target from game.json; docs/overview.md "Engine modules").
 #include <cstdio>
 #include <cstdlib>
@@ -12,7 +12,7 @@
 #include "engine/platform/Platform.h"
 #include "engine/platform/WindowSettings.h"
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 float g_background[3] = {0.08f, 0.09f, 0.11f};
@@ -42,7 +42,7 @@ void readManifest(platform::AppConfig& c) {
         return;
     }
     c.title = game.getStr("name", c.title);
-    const bool capture = std::getenv("AIVERSE_EXIT_AFTER_FRAMES") != nullptr;
+    const bool capture = std::getenv("NEMI_EXIT_AFTER_FRAMES") != nullptr;
     platform::applyWindowSettings(c, game["window"], platform::name(), capture);
     if (capture) c.windowMode = platform::AppConfig::WindowMode::Windowed;
     parseBackground(game.getStr("background", ""));
@@ -50,9 +50,9 @@ void readManifest(platform::AppConfig& c) {
 }
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     platform::AppConfig cfg;
-    cfg.title = "AIVERSE";
+    cfg.title = "Nemi";
     cfg.width = 1280;
     cfg.height = 760;
     platform::AppCallbacks cb;

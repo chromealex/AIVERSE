@@ -7,8 +7,8 @@
 #include <vector>
 #include "engine/fx/SpectraFxEntityEffects.h"
 
-using namespace aiverse;
-using namespace aiverse::fx;
+using namespace nemi;
+using namespace nemi::fx;
 
 namespace {
 int failures = 0;

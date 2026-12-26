@@ -3,7 +3,7 @@
 // transaction. This is not a simulation owner, Session, or remote token.
 #include <cstdint>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 class StudioObjectAuthority {
 public:
     StudioObjectAuthority()=default;
@@ -25,4 +25,4 @@ private:
     const void* owner_=nullptr;
     std::uint64_t tick_=0;
 };
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

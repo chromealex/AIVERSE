@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 enum class BranchDetail : uint8_t { Full = 0, Reduced = 1, Minimal = 2 };
 
@@ -63,4 +63,4 @@ inline ArborMesh buildArborBranchMesh(const TreeSkeleton& tree,
     return buildArborMesh(section, base);
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

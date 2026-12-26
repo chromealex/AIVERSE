@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::macro_fixture {
+namespace nemi::render::macro_fixture {
 constexpr int gallerySide=64;
 constexpr float galleryMetres=.08f;
 enum class GalleryKind : uint8_t { Sand, Stone, Concrete, Rust, Wood };
@@ -137,7 +137,7 @@ inline std::unique_ptr<Model> makeGallerySwatch(const GalleryMaterial& p){
     profile.appearance.firstScaleMetres=p.colourScale;profile.appearance.grainTint=.65f;
     profile.appearance.grainMix=.8f;
     if(p.kind==GalleryKind::Wood)profile.appearance.pattern=macro::AppearancePattern::FibresV;
-    if(!aiverse::render::macro::validMaterialProfile(profile))throw std::logic_error("gallery metric profile");
+    if(!nemi::render::macro::validMaterialProfile(profile))throw std::logic_error("gallery metric profile");
     model->materials.push_back(material);
     MeshDef mesh;mesh.name=std::string(p.name)+" metric swatch";
     constexpr float half=galleryMetres*.5f;
@@ -146,4 +146,4 @@ inline std::unique_ptr<Model> makeGallerySwatch(const GalleryMaterial& p){
     model->meshes.push_back(std::move(mesh));Node n;n.mesh=0;model->nodes.push_back(n);
     model->finalize();return model;
 }
-} // namespace aiverse::render::macro_fixture
+} // namespace nemi::render::macro_fixture

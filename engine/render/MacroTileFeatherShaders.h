@@ -2,7 +2,7 @@
 // Read native HDR in a separate compute encoder BEFORE the guarded
 // storage-image write. Copy to a separate local result buffer; the raw
 // resolve is immutable. No read/write alias and no previous-frame colour.
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 // WebGL has neither native compute backend. Keep non-null source interfaces.
 #if defined(__EMSCRIPTEN__)
 inline constexpr const char* kTileFeatherMetal="";
@@ -78,4 +78,4 @@ void main(){
 }
 )GLSL";
 #endif
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

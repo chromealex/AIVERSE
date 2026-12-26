@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 // Reusable typed fields are encoded field-wise with the same persistence IO
 // as normal PHYSIS ECS components; never reinterpret C++ struct memory.
@@ -461,4 +461,4 @@ inline bool submitEditableFieldsFromMap(Simulation& sim,const Json& map,
     }
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

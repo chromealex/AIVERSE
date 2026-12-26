@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct InteriorVolume {
     float3 center{}, halfSize{1, 1, 1};
@@ -123,4 +123,4 @@ inline void pack(const std::vector<InteriorVolume>& volumes, float info[4], floa
 }
 
 } // namespace interior_volume
-} // namespace aiverse::render
+} // namespace nemi::render

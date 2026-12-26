@@ -1,4 +1,4 @@
-// AIVERSE presentation-only material resource table (CPU staging/identity).
+// Nemi presentation-only material resource table (CPU staging/identity).
 // The future heterogeneous GPU ICB/descriptor-table ABI may consume these
 // snapshots, but this class does not bind textures or assume that per-command
 // GPU resource selection is implemented. Existing ICB stays homogeneous.
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // A complete immutable snapshot of fragment resources needed by one
 // material command. The caller must keep every TextureHandle alive until
@@ -170,4 +170,4 @@ private:
     std::unordered_map<uint64_t,std::vector<uint32_t>> buckets_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -800,7 +800,7 @@ export default function App() {
       }}>
       <div className="titlebar__side titlebar__side--left">
       <div className="wordmark"><img className="engine-mark" src={engineLogo} alt=""/>
-        <strong>AIVERSE</strong></div>
+        <strong>Nemi</strong></div>
       <StudioMenuBar menus={menus}/>
       <button className="project-breadcrumb tool-button" onClick={() => void openProject()}
         disabled={!connected || busy} title={snapshot?.project.dirty ? 'Open project · unsaved changes' : 'Open project'}>

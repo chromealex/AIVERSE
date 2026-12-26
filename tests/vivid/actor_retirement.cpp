@@ -16,8 +16,8 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::vivid;
 
 namespace {
 void require(bool ok,const char* reason) {

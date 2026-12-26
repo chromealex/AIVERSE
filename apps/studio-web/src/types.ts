@@ -1566,7 +1566,7 @@ export interface HumanWardrobeItem {independentRig?:boolean;attachmentRule?:'kee
 export interface HumanWardrobe {sockets?:HumanSocket[];version:1;hiddenMeshes:string[];items:HumanWardrobeItem[]}
 export interface HumanBuildStatus {face?:HumanFaceShape;running:boolean;error?:string;path?:string;guid?:string;vertices?:number;meshes?:number;materials?:number;bytes?:number;lodTriangles?:number[];textureSize?:number}
 
-/** Publish / Build panel (aiversebuild through the Workspace build runner). */
+/** Publish / Build panel (nemibuild through the Workspace build runner). */
 export interface StudioBuildFileRule { original:string;rule:{match:string;exclude?:boolean;level?:number;maxSize?:number;scale?:number} }
 export interface StudioBuildTarget { rules?:StudioBuildFileRule[]; id: string; name: string; built: boolean; baseSize?: string|number|null; chunkSize?: string|number|null; split?: boolean | null }
 /** game.json "protection" (docs/protected-build.md), edited by the Build panel's Protection card. */

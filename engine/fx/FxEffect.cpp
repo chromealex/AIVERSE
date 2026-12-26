@@ -8,7 +8,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 namespace {
 
@@ -1232,4 +1232,4 @@ Json effectToJson(const EffectDef& def,bool includeSdf) {
     return root;
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

@@ -3,7 +3,7 @@
 #include <limits>
 #include <random>
 
-using namespace aiverse::render::hybrid;
+using namespace nemi::render::hybrid;
 int main(){
  uint64_t checks=0,fails=0;
  const auto check=[&](bool ok,const char* why){

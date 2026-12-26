@@ -26,7 +26,7 @@
     "docs/evidence/native-simulation-checks-macos.log.txt",
     "docs/features/native-simulation-checks.json",
     "docs/native-modules.md",
-    "skills/core/aiverse-native-scaffold/SKILL.md",
+    "skills/core/nemi-native-scaffold/SKILL.md",
     "tests/native_simulation_checks_mcp.py",
     "tools/skills/audit.py"
   ],
@@ -62,7 +62,7 @@
       "status": "pass",
       "note": "Native module verification recipe covers reportMissingNativeModules and skipped checks.",
       "evidence": [
-        "skills/core/aiverse-native-scaffold/SKILL.md"
+        "skills/core/nemi-native-scaffold/SKILL.md"
       ]
     },
     "mcp": {
@@ -156,7 +156,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-native-scaffold"
+      "nemi-native-scaffold"
     ],
     "mcp_tools": [
       "script_check",

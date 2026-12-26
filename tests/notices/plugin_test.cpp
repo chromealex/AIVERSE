@@ -1,9 +1,9 @@
-#include "tools/aiversebuild/Plugins.h"
-#include "tools/aiversebuild/Notices.h"
+#include "tools/nemibuild/Plugins.h"
+#include "tools/nemibuild/Notices.h"
 #include <cassert>
 #include <iostream>
 namespace fs = std::filesystem;
-using namespace aiverse::build;
+using namespace nemi::build;
 static void write(const fs::path& p, const std::string& s) { fs::create_directories(p.parent_path()); std::ofstream(p) << s; }
 static std::string read(const fs::path& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 int main(int argc, char** argv) {
@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
     set = loadPlugins(engine, project, R"({"plugins":{"test":{"notices":["licenses/sdk.txt"]}}})", "android", "");
     writePluginsCMake(set, out);
     assert(read(out / "plugin-notices.txt").find("SDK and transitive") != std::string::npos);
-    assert(read(out / "plugins.cmake").find("AIVERSE_PLUGIN_NOTICES") != std::string::npos);
+    assert(read(out / "plugins.cmake").find("NEMI_PLUGIN_NOTICES") != std::string::npos);
     set = loadPlugins(engine, project, R"({"plugins":{"test":{"notices":["missing.txt"]}}})", "android", "");
     failed = false;
     try { writePluginNotices(set, out); } catch (const std::runtime_error&) { failed = true; }

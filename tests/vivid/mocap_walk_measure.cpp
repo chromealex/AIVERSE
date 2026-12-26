@@ -1,6 +1,6 @@
 // MotionWeave walk-cycle measurement: captured BVH walks retargeted to the VIVID reference figure.
 //
-//   aiverse_vivid_mocap_walk_measure <dir-with-bvh-files> [--check] [--dump DIR] [clip.bvh ...]
+//   nemi_vivid_mocap_walk_measure <dir-with-bvh-files> [--check] [--dump DIR] [clip.bvh ...]
 //
 // For every clip (default: the museum's CMU walks 16_15, 35_01, 35_03, 35_05 that exist in <dir>) the
 // VIVID figure (HumanDNA preset "warm") receives vivid::humanMocapWalk; render::measureWalkLoop reports
@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 struct Limits {

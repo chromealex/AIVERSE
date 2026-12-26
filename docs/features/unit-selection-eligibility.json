@@ -42,7 +42,7 @@
     "engine/game/GameData.cpp",
     "engine/game/GameData.h",
     "engine/view/game/GameView.h",
-    "skills/workflow/aiverse-unit-balance/SKILL.md",
+    "skills/workflow/nemi-unit-balance/SKILL.md",
     "tests/editor/selection_targeting_mcp.py",
     "tests/tests_sc2.inc"
   ],
@@ -84,7 +84,7 @@
       "status": "pass",
       "note": "Authored examples in the unit balance workflow.",
       "evidence": [
-        "skills/workflow/aiverse-unit-balance/SKILL.md"
+        "skills/workflow/nemi-unit-balance/SKILL.md"
       ]
     },
     "mcp": {
@@ -206,7 +206,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-unit-balance"
+      "nemi-unit-balance"
     ],
     "mcp_tools": [
       "rules_get",

@@ -1,5 +1,5 @@
 // REEL platform backend for Android (docs/video.md, stage V3): H.264 / HEVC / AAC through the NDK AMediaCodec
-// (libmediandk, API 21+). Compiled when AIVERSE_VIDEO_ANDROID is defined (CMake).
+// (libmediandk, API 21+). Compiled when NEMI_VIDEO_ANDROID is defined (CMake).
 //
 // Video: parameter sets go in csd-0 / csd-1 as Annex B (H.264: SPS in csd-0, PPS in csd-1; HEVC: VPS+SPS+PPS in
 // csd-0), samples are rewritten from MP4 length prefixes to start codes. The codec works in ByteBuffer mode with
@@ -19,7 +19,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace aiverse::video {
+namespace nemi::video {
 namespace {
 
 constexpr int32_t kColorYuv420Planar = 19;          // I420
@@ -283,4 +283,4 @@ std::unique_ptr<AudioDecoder> androidAudioDecoder(const Track& track) {
     return d;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

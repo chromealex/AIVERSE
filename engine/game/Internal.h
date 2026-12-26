@@ -4,7 +4,7 @@
 #include "Progression.h"   // in-match progression hooks (rules "progression")
 #include "Helpers.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 // Scheduling storage is installed once at script setup, before callbacks can run.
 template<class T> T& scriptPart(World& w, const ScriptStore& st) {
     return st.scheduleSeat.valid() ? w.get<T>(st.scheduleSeat) : *w.resource<T>();

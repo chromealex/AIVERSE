@@ -33,8 +33,8 @@ with tempfile.TemporaryDirectory() as folder:
             assert result.returncode == 1 and category in result.stdout, result
         print("Rejected", category)
     # Qualified, pmr and multimap spellings of an entity-keyed map are the same debt.
-    for code in ("std::unordered_map<aiverse::ecs::Entity, int> values;",
-                 "std::pmr::map<::aiverse::Entity, int> values;",
+    for code in ("std::unordered_map<nemi::ecs::Entity, int> values;",
+                 "std::pmr::map<::nemi::Entity, int> values;",
                  "std::multimap<Entity, int> values;"):
         source.write_text(code + "\n")
         result = run(root)
@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert clean.returncode == 0, clean
     # GameState keeps scalars, handles and derived grids; records belong in resources or on entities.
     source.write_text("struct GameState { std::vector<int64_t> heights; std::vector<Real> score; "
-                      "std::vector<aiverse::Entity> regions; std::map<std::string, int> names; MapGrid grid; "
+                      "std::vector<nemi::Entity> regions; std::map<std::string, int> names; MapGrid grid; "
                       "bool ready() const { std::vector<Lane> scratch; return scratch.empty(); } };\n")
     clean = run(root)
     assert clean.returncode == 0, clean

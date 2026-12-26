@@ -4,7 +4,7 @@
 #include "TerraWeaveCaverns.h"
 #include <array>
 #include <cmath>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct MeshVertex { float x=0,y=0,z=0,nx=0,ny=1,nz=0; };
 struct CaveMesh { ChunkKey3 key{}; std::vector<MeshVertex> vertices; std::vector<uint32_t> indices; };
 inline int64_t caveFieldCmUnchecked(const Settings& s, PointCm p) {
@@ -147,4 +147,4 @@ inline CaveMesh generateCaveMesh(const Settings& s,ChunkKey3 key,uint32_t resolu
     return generateCaveMeshSampled(s,key,resolution,spacingCm,
         [&](PointCm p){return caveFieldCmUnchecked(s,p);});
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

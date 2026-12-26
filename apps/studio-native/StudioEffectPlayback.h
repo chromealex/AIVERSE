@@ -1,6 +1,6 @@
 #pragma once
 #include "StudioPreviewParticles.h"
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioEffectPlayback : private StudioPreviewParticles {
     render::Camera camera_;
     fx::FxHandle instance_{};

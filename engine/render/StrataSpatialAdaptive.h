@@ -2,7 +2,7 @@
 #include "StrataSpatialRouteTiming.h"
 #include "StrataSpatialParity.h"
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Explicit diagnostic-only host adapter. At most one request per frame;
 // all selected ranges remain diagnostic, including the legacy baseline.
@@ -268,4 +268,4 @@ private:
     StrataSpatialRouteTiming timing_;
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

@@ -112,7 +112,7 @@
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
-    "skills/visuals/aiverse-strata/SKILL.md",
+    "skills/visuals/nemi-strata/SKILL.md",
     "tests/render/metal_hiz_scene.mm",
     "tests/render/metal_lod_fade.mm",
     "tests/render/metal_two_pass_hiz.mm",
@@ -156,7 +156,7 @@
       "status": "pass",
       "note": "Extended existing STRATA workflow with the exact experimental flags and Metal acceptance target.",
       "evidence": [
-        "skills/visuals/aiverse-strata/SKILL.md"
+        "skills/visuals/nemi-strata/SKILL.md"
       ]
     },
     "mcp": {
@@ -268,7 +268,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-strata"
+      "nemi-strata"
     ],
     "mcp_tools": [],
     "studio_panels": [],

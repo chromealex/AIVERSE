@@ -1,5 +1,5 @@
 #pragma once
-// Moved from libraries/include/aiverselib/net/SnapshotDelta.h (2026-11-21, docs/architecture-layers.md L1); the old include still works.
+// Moved from libraries/include/nemilib/net/SnapshotDelta.h (2026-11-21, docs/architecture-layers.md L1); the old include still works.
 // Delta compression of server snapshots for any authoritative game (characters, directly controlled heroes, vehicles, MMO-style
 // interest sets). A snapshot is a RecordSet: stable record IDs (entity slot, object id, 0 = globals) ->
 // opaque bytes. encodeDelta writes only what changed against a baseline the receiver confirmed: removed
@@ -18,7 +18,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-namespace aiverse::lib::delta {
+namespace nemi::lib::delta {
 using RecordSet=std::map<uint32_t,std::string>;
 inline constexpr std::size_t kDeltaMaxRecords=65536,kDeltaMaxRecordBytes=65536,kDeltaMaxBytes=4*1024*1024;
 inline constexpr uint8_t kDeltaMagic=0xD5;

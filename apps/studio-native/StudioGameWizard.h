@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Only a path selected through the native artwork picker can be used as a content source.
 inline editor::WizardSpec studioWizardSpec(const std::string& engineDir, const Json& params, const std::string& approvedArt) {
     Json fields = Json::object();

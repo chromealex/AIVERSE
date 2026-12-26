@@ -73,7 +73,7 @@ test('removal and disabling are blocked by installed and enabled dependents; sea
   const enabled = all.map(p => p.id === 'hospital-sdk' ? { ...p, enabled: true } : p);
   assert.deepEqual(blockers(medical, enabled), { remove: ['hospital sdk'], disable: ['hospital sdk'] });
   assert.deepEqual(blockers(all[1], all), { remove: [], disable: [] });
-  const authored = [plugin('a', { author: 'chromealex', authorName: 'AIVERSE', verified: true }), plugin('b')];
+  const authored = [plugin('a', { author: 'chromealex', authorName: 'Nemi', verified: true }), plugin('b')];
   assert.deepEqual(searchPlugins(authored, 'chromealex', 'all', 'en').map(p => p.id), ['a']);
-  assert.deepEqual(searchPlugins(authored, 'aiverse', 'all', 'en').map(p => p.id), ['a']);
+  assert.deepEqual(searchPlugins(authored, 'nemi', 'all', 'en').map(p => p.id), ['a']);
 });

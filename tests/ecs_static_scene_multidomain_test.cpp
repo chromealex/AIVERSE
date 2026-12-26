@@ -20,7 +20,7 @@ struct Weapon {
     int32_t damage = 0;
     std::array<int32_t,12> ballistics{};
 };
-inline void io(aiverse::Archive& archive, Weapon& v) {
+inline void io(nemi::Archive& archive, Weapon& v) {
     archive(v.damage);
     for(auto& n:v.ballistics)archive(n);
 }
@@ -28,27 +28,27 @@ struct Brain {
     int32_t aggression = 0;
     int32_t awareness = 0;
 };
-inline void io(aiverse::Archive& archive,Brain& v) {
+inline void io(nemi::Archive& archive,Brain& v) {
     archive(v.aggression,v.awareness);
 }
 struct Inventory {
     int32_t slots = 0;
     int32_t capacity = 0;
 };
-inline void io(aiverse::Archive& archive,Inventory& v) {
+inline void io(nemi::Archive& archive,Inventory& v) {
     archive(v.slots,v.capacity);
 }
 struct InstanceState {
     int32_t hp = 0;
     int32_t ammo = 0;
 };
-inline void io(aiverse::Archive& archive, InstanceState& v) {
+inline void io(nemi::Archive& archive, InstanceState& v) {
     archive(v.hp,v.ammo);
 }
 }
-using namespace aiverse;
-namespace sc=aiverse::scene;
-namespace st=aiverse::storage;
+using namespace nemi;
+namespace sc=nemi::scene;
+namespace st=nemi::storage;
 
 template<class T>
 using Catalog=st::PrefabStaticCatalog<T>;
@@ -71,36 +71,36 @@ static Configs makeConfigs(bool reverseRegistration=false,
     Configs result;
     st::PrefabStaticCatalogBuilder<fixture::Weapon> weaponBuilder;
     // Input order is deliberately different from canonical prefab key order.
-    AIVERSE_TEST_CHECK(weaponBuilder.add("prefabs/turret",weapon(30)));
-    AIVERSE_TEST_CHECK(weaponBuilder.add("prefabs/soldier",weapon(50)));
-    AIVERSE_TEST_CHECK(weaponBuilder.add("prefabs/archer",weapon(30)));
+    NEMI_TEST_CHECK(weaponBuilder.add("prefabs/turret",weapon(30)));
+    NEMI_TEST_CHECK(weaponBuilder.add("prefabs/soldier",weapon(50)));
+    NEMI_TEST_CHECK(weaponBuilder.add("prefabs/archer",weapon(30)));
     result.weapons=weaponBuilder.seal();
 
     st::PrefabStaticCatalogBuilder<fixture::Brain> brainBuilder;
-    AIVERSE_TEST_CHECK(brainBuilder.add("prefabs/turret",
+    NEMI_TEST_CHECK(brainBuilder.add("prefabs/turret",
         fixture::Brain{remapTurret?11:7,100}));
-    AIVERSE_TEST_CHECK(brainBuilder.add("prefabs/archer",
+    NEMI_TEST_CHECK(brainBuilder.add("prefabs/archer",
         fixture::Brain{7,100}));
-    AIVERSE_TEST_CHECK(brainBuilder.add("prefabs/soldier",
+    NEMI_TEST_CHECK(brainBuilder.add("prefabs/soldier",
         fixture::Brain{11,100}));
     result.brains=brainBuilder.seal();
 
     st::PrefabStaticCatalogBuilder<fixture::Inventory> inventoryBuilder;
-    AIVERSE_TEST_CHECK(inventoryBuilder.add("prefabs/soldier",
+    NEMI_TEST_CHECK(inventoryBuilder.add("prefabs/soldier",
         fixture::Inventory{8,1000}));
     result.inventories=inventoryBuilder.seal();
 
     auto registry=std::make_shared<sc::PrefabStaticDomainRegistry>();
     auto addWeapon=[&] {
-        AIVERSE_TEST_CHECK(registry->addDomain<fixture::Weapon>(
+        NEMI_TEST_CHECK(registry->addDomain<fixture::Weapon>(
             "combat/weapon","test.prefab.weapon",result.weapons));
     };
     auto addBrain=[&] {
-        AIVERSE_TEST_CHECK(registry->addDomain<fixture::Brain>(
+        NEMI_TEST_CHECK(registry->addDomain<fixture::Brain>(
             "ai/brain","test.prefab.brain",result.brains));
     };
     auto addInventory=[&] {
-        AIVERSE_TEST_CHECK(registry->addDomain<fixture::Inventory>(
+        NEMI_TEST_CHECK(registry->addDomain<fixture::Inventory>(
             "items/inventory","test.prefab.inventory",result.inventories,
             sc::MissingPrefabConfig::Skip));
     };
@@ -109,16 +109,16 @@ static Configs makeConfigs(bool reverseRegistration=false,
     } else {
         addBrain();addInventory();addWeapon();
     }
-    AIVERSE_TEST_CHECK(!registry->addDomain<fixture::Weapon>(
+    NEMI_TEST_CHECK(!registry->addDomain<fixture::Weapon>(
         "other/weapon","test.prefab.weapon2",result.weapons));
-    AIVERSE_TEST_CHECK(!registry->addDomain<fixture::Inventory>(
+    NEMI_TEST_CHECK(!registry->addDomain<fixture::Inventory>(
         "../bad","test.prefab.other",result.inventories));
-    AIVERSE_TEST_CHECK(!registry->addDomain<fixture::Brain>(
+    NEMI_TEST_CHECK(!registry->addDomain<fixture::Brain>(
         "other/brain","test.prefab.brain",result.brains));
-    AIVERSE_TEST_CHECK(registry->domainCount()==3);
-    AIVERSE_TEST_CHECK(registry->seal());
-    AIVERSE_TEST_CHECK(!registry->seal());
-    AIVERSE_TEST_CHECK(!registry->addDomain<fixture::Weapon>(
+    NEMI_TEST_CHECK(registry->domainCount()==3);
+    NEMI_TEST_CHECK(registry->seal());
+    NEMI_TEST_CHECK(!registry->seal());
+    NEMI_TEST_CHECK(!registry->addDomain<fixture::Weapon>(
         "after/seal","test.prefab.late",result.weapons));
     result.registry=std::move(registry);
     return result;
@@ -165,7 +165,7 @@ struct Module final {
         registry->registerPersistence(sim);
         sim.registerPersistentComponent<fixture::InstanceState>(
             "test.prefab.instance",1);
-        AIVERSE_TEST_CHECK(registry->bindWorld(sim.world()));
+        NEMI_TEST_CHECK(registry->bindWorld(sim.world()));
     }
     void applyCommand(Simulation&,const Command&) {}
     void hashState(Simulation&,Hasher&) {}
@@ -205,7 +205,7 @@ static sc::SceneLoadCoordinator::SpawnPrefab spawn(const Configs& configs) {
         });
 }
 static void awaitReady(sc::SceneLoadCoordinator& loader,sc::SceneTicket ticket) {
-    AIVERSE_TEST_CHECK(ticket.valid());
+    NEMI_TEST_CHECK(ticket.valid());
     auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
     while(std::chrono::steady_clock::now()<deadline) {
         loader.poll();
@@ -227,38 +227,38 @@ static std::vector<Entity> owned(const World& w,sc::SceneId id) {
 static void multiDomainIntegration() {
     const Configs configs=makeConfigs();
     const Configs sameOrderIndependent=makeConfigs(true);
-    AIVERSE_TEST_CHECK(configs.weapons->fingerprint()==
+    NEMI_TEST_CHECK(configs.weapons->fingerprint()==
         sameOrderIndependent.weapons->fingerprint());
-    AIVERSE_TEST_CHECK(configs.brains->fingerprint()==
+    NEMI_TEST_CHECK(configs.brains->fingerprint()==
         sameOrderIndependent.brains->fingerprint());
     const Configs remapped=makeConfigs(false,true);
-    AIVERSE_TEST_CHECK(configs.brains->table().fingerprint()==
+    NEMI_TEST_CHECK(configs.brains->table().fingerprint()==
         remapped.brains->table().fingerprint());
-    AIVERSE_TEST_CHECK(configs.brains->fingerprint()!=
+    NEMI_TEST_CHECK(configs.brains->fingerprint()!=
         remapped.brains->fingerprint());
 
     // Multi-domain binding is preflighted as a whole: a stale Brain
     // catalog prevents partial Weapon/Inventory bindings.
     World incompatible;
-    AIVERSE_TEST_CHECK(remapped.brains->bindWorld(incompatible));
-    AIVERSE_TEST_CHECK(!configs.registry->bindWorld(incompatible));
-    AIVERSE_TEST_CHECK(incompatible.resourceConst<
+    NEMI_TEST_CHECK(remapped.brains->bindWorld(incompatible));
+    NEMI_TEST_CHECK(!configs.registry->bindWorld(incompatible));
+    NEMI_TEST_CHECK(incompatible.resourceConst<
         st::PrefabCatalogBinding<fixture::Weapon>>()==nullptr);
-    AIVERSE_TEST_CHECK(incompatible.resourceConst<
+    NEMI_TEST_CHECK(incompatible.resourceConst<
         st::PrefabCatalogBinding<fixture::Inventory>>()==nullptr);
 
     // Required domain failure must leave even a newly created entity
     // without a partially attached StaticRef.
     World scratch;
-    AIVERSE_TEST_CHECK(configs.registry->bindWorld(scratch));
+    NEMI_TEST_CHECK(configs.registry->bindWorld(scratch));
     const Entity scratchEntity=scratch.create();
     sc::SceneObjectAsset unknown{1,0,"prefabs/unknown",Json::object()};
     std::string scratchError;
-    AIVERSE_TEST_CHECK(!spawn(configs)(scratch,scratchEntity,unknown,scratchError));
-    AIVERSE_TEST_CHECK(!scratchError.empty());
-    AIVERSE_TEST_CHECK(!scratch.has<st::StaticRef<fixture::Weapon>>(scratchEntity));
-    AIVERSE_TEST_CHECK(!scratch.has<st::StaticRef<fixture::Brain>>(scratchEntity));
-    AIVERSE_TEST_CHECK(!scratch.has<st::StaticRef<fixture::Inventory>>(scratchEntity));
+    NEMI_TEST_CHECK(!spawn(configs)(scratch,scratchEntity,unknown,scratchError));
+    NEMI_TEST_CHECK(!scratchError.empty());
+    NEMI_TEST_CHECK(!scratch.has<st::StaticRef<fixture::Weapon>>(scratchEntity));
+    NEMI_TEST_CHECK(!scratch.has<st::StaticRef<fixture::Brain>>(scratchEntity));
+    NEMI_TEST_CHECK(!scratch.has<st::StaticRef<fixture::Inventory>>(scratchEntity));
 
     auto game=makeSimulation(configs);
     auto preview=makeSimulation(configs);
@@ -275,36 +275,36 @@ static void multiDomainIntegration() {
     awaitReady(loader,persistent);
     awaitReady(loader,field);
     awaitReady(previewLoader,previewField);
-    AIVERSE_TEST_CHECK(loader.commit(persistent));
-    AIVERSE_TEST_CHECK(loader.commit(field));
-    AIVERSE_TEST_CHECK(previewLoader.commit(previewField));
-    AIVERSE_TEST_CHECK(scenes.count()==2);
+    NEMI_TEST_CHECK(loader.commit(persistent));
+    NEMI_TEST_CHECK(loader.commit(field));
+    NEMI_TEST_CHECK(previewLoader.commit(previewField));
+    NEMI_TEST_CHECK(scenes.count()==2);
 
-    AIVERSE_TEST_CHECK(configs.registry->validateWorld(world));
-    AIVERSE_TEST_CHECK(configs.registry->validateWorld(preview->world()));
+    NEMI_TEST_CHECK(configs.registry->validateWorld(world));
+    NEMI_TEST_CHECK(configs.registry->validateWorld(preview->world()));
     const auto persistentEntities=owned(world,persistent.scene);
     const auto fieldEntities=owned(world,field.scene);
     const auto previewEntities=owned(preview->world(),previewField.scene);
-    AIVERSE_TEST_CHECK(persistentEntities.size()==1);
-    AIVERSE_TEST_CHECK(fieldEntities.size()==3);
-    AIVERSE_TEST_CHECK(previewEntities.size()==3);
+    NEMI_TEST_CHECK(persistentEntities.size()==1);
+    NEMI_TEST_CHECK(fieldEntities.size()==3);
+    NEMI_TEST_CHECK(previewEntities.size()==3);
 
-    AIVERSE_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Weapon>>()==4);
-    AIVERSE_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Brain>>()==4);
-    AIVERSE_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Inventory>>()==2);
-    AIVERSE_TEST_CHECK(world.countExisting<fixture::InstanceState>()==4);
-    AIVERSE_TEST_CHECK(configs.weapons->uniqueConfigCount()==2);
-    AIVERSE_TEST_CHECK(configs.brains->uniqueConfigCount()==2);
-    AIVERSE_TEST_CHECK(configs.inventories->uniqueConfigCount()==1);
+    NEMI_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Weapon>>()==4);
+    NEMI_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Brain>>()==4);
+    NEMI_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Inventory>>()==2);
+    NEMI_TEST_CHECK(world.countExisting<fixture::InstanceState>()==4);
+    NEMI_TEST_CHECK(configs.weapons->uniqueConfigCount()==2);
+    NEMI_TEST_CHECK(configs.brains->uniqueConfigCount()==2);
+    NEMI_TEST_CHECK(configs.inventories->uniqueConfigCount()==1);
 
     // The external immutable config address is EXACTLY the same in the
     // main game and preview World. They do not duplicate this value.
-    AIVERSE_TEST_CHECK(configs.weapons->read(world,fieldEntities[0])==
+    NEMI_TEST_CHECK(configs.weapons->read(world,fieldEntities[0])==
         configs.weapons->read(preview->world(),previewEntities[0]));
-    AIVERSE_TEST_CHECK(configs.brains->read(world,fieldEntities[1])==
+    NEMI_TEST_CHECK(configs.brains->read(world,fieldEntities[1])==
         configs.brains->read(preview->world(),previewEntities[1]));
-    AIVERSE_TEST_CHECK(configs.inventories->read(world,fieldEntities[0])==nullptr);
-    AIVERSE_TEST_CHECK(configs.inventories->read(world,fieldEntities[1])!=nullptr);
+    NEMI_TEST_CHECK(configs.inventories->read(world,fieldEntities[0])==nullptr);
+    NEMI_TEST_CHECK(configs.inventories->read(world,fieldEntities[1])!=nullptr);
 
     // Reversed registration order must still produce identical native
     // checksums and serialization when the same scenes are committed in
@@ -317,83 +317,83 @@ static void multiDomainIntegration() {
     const auto reverseField=reverseLoader.request("scenes/field");
     awaitReady(reverseLoader,reverseGlobal);
     awaitReady(reverseLoader,reverseField);
-    AIVERSE_TEST_CHECK(reverseLoader.commit(reverseGlobal));
-    AIVERSE_TEST_CHECK(reverseLoader.commit(reverseField));
-    AIVERSE_TEST_CHECK(reverse->checksum()==game->checksum());
-    AIVERSE_TEST_CHECK(reverse->serialize()==game->serialize());
-    AIVERSE_TEST_CHECK(sameOrderIndependent.registry->validateWorld(reverse->world()));
+    NEMI_TEST_CHECK(reverseLoader.commit(reverseGlobal));
+    NEMI_TEST_CHECK(reverseLoader.commit(reverseField));
+    NEMI_TEST_CHECK(reverse->checksum()==game->checksum());
+    NEMI_TEST_CHECK(reverse->serialize()==game->serialize());
+    NEMI_TEST_CHECK(sameOrderIndependent.registry->validateWorld(reverse->world()));
 
     // Mutating one instance cannot mutate any static domain.
     const auto* baseWeapon=configs.weapons->read(world,fieldEntities[1]);
-    AIVERSE_TEST_CHECK(baseWeapon && baseWeapon->damage==50);
+    NEMI_TEST_CHECK(baseWeapon && baseWeapon->damage==50);
     const int32_t originalAmmo=world.get<fixture::InstanceState>(
         fieldEntities[1]).ammo;
-    AIVERSE_TEST_CHECK(originalAmmo==17);
+    NEMI_TEST_CHECK(originalAmmo==17);
     world.get<fixture::InstanceState>(fieldEntities[1]).ammo=999;
-    AIVERSE_TEST_CHECK(configs.weapons->read(world,fieldEntities[1])->damage==50);
-    AIVERSE_TEST_CHECK(preview->world().get<fixture::InstanceState>(
+    NEMI_TEST_CHECK(configs.weapons->read(world,fieldEntities[1])->damage==50);
+    NEMI_TEST_CHECK(preview->world().get<fixture::InstanceState>(
         previewEntities[1]).ammo==17);
 
     SimSnapshot before;
     game->saveState(before);
     const uint64_t checksum=game->checksum();
     const std::string serialized=game->serialize();
-    AIVERSE_TEST_CHECK(!serialized.empty());
+    NEMI_TEST_CHECK(!serialized.empty());
 
     const auto replacement=loader.request("scenes/dungeon",sc::LoadMode::Replace);
     awaitReady(loader,replacement);
-    AIVERSE_TEST_CHECK(loader.commit(replacement));
-    AIVERSE_TEST_CHECK(scenes.count()==2); // persistent + dungeon
-    AIVERSE_TEST_CHECK(owned(world,field.scene).empty());
-    AIVERSE_TEST_CHECK(owned(world,persistent.scene).size()==1);
-    AIVERSE_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Inventory>>()==1);
-    AIVERSE_TEST_CHECK(configs.registry->validateWorld(world));
-    AIVERSE_TEST_CHECK(owned(preview->world(),previewField.scene).size()==3);
+    NEMI_TEST_CHECK(loader.commit(replacement));
+    NEMI_TEST_CHECK(scenes.count()==2); // persistent + dungeon
+    NEMI_TEST_CHECK(owned(world,field.scene).empty());
+    NEMI_TEST_CHECK(owned(world,persistent.scene).size()==1);
+    NEMI_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Inventory>>()==1);
+    NEMI_TEST_CHECK(configs.registry->validateWorld(world));
+    NEMI_TEST_CHECK(owned(preview->world(),previewField.scene).size()==3);
 
     // Missing REQUIRED configs cause a rejected replacement. New Entity
     // mutation is prevented by preflight; all existing scenes survive.
     const auto bad=loader.request("scenes/bad",sc::LoadMode::Replace);
     awaitReady(loader,bad);
-    AIVERSE_TEST_CHECK(!loader.commit(bad));
-    AIVERSE_TEST_CHECK(!loader.error(bad).empty());
-    AIVERSE_TEST_CHECK(scenes.count()==2);
-    AIVERSE_TEST_CHECK(owned(world,replacement.scene).size()==1);
-    AIVERSE_TEST_CHECK(configs.registry->validateWorld(world));
+    NEMI_TEST_CHECK(!loader.commit(bad));
+    NEMI_TEST_CHECK(!loader.error(bad).empty());
+    NEMI_TEST_CHECK(scenes.count()==2);
+    NEMI_TEST_CHECK(owned(world,replacement.scene).size()==1);
+    NEMI_TEST_CHECK(configs.registry->validateWorld(world));
 
     game->loadState(before);
     loader.invalidateAfterRestore();
-    AIVERSE_TEST_CHECK(game->checksum()==checksum);
-    AIVERSE_TEST_CHECK(world.get<fixture::InstanceState>(fieldEntities[1]).ammo==999);
-    AIVERSE_TEST_CHECK(configs.registry->validateWorld(world));
-    AIVERSE_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Weapon>>()==4);
+    NEMI_TEST_CHECK(game->checksum()==checksum);
+    NEMI_TEST_CHECK(world.get<fixture::InstanceState>(fieldEntities[1]).ammo==999);
+    NEMI_TEST_CHECK(configs.registry->validateWorld(world));
+    NEMI_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Weapon>>()==4);
     // Rollback diffs residency: the persistent scene stayed Active and keeps
     // its leases; only the restored field scene needs a residency job.
-    AIVERSE_TEST_CHECK(loader.residentSceneCount()==1);
+    NEMI_TEST_CHECK(loader.residentSceneCount()==1);
     const auto restored=loader.queueRestoredResidency();
-    AIVERSE_TEST_CHECK(restored.size()==1 && restored[0].scene==field.scene);
+    NEMI_TEST_CHECK(restored.size()==1 && restored[0].scene==field.scene);
     for(const auto ticket:restored) {
         awaitReady(loader,ticket);
-        AIVERSE_TEST_CHECK(loader.commit(ticket));
+        NEMI_TEST_CHECK(loader.commit(ticket));
     }
-    AIVERSE_TEST_CHECK(game->checksum()==checksum);
+    NEMI_TEST_CHECK(game->checksum()==checksum);
 
     auto cold=makeSimulation(configs);
     std::string error;
-    AIVERSE_TEST_CHECK(cold->deserialize(serialized,&error));
-    AIVERSE_TEST_CHECK(cold->checksum()==checksum);
-    AIVERSE_TEST_CHECK(configs.registry->validateWorld(cold->world()));
-    AIVERSE_TEST_CHECK(sc::SceneRuntime(cold->world()).count()==2);
+    NEMI_TEST_CHECK(cold->deserialize(serialized,&error));
+    NEMI_TEST_CHECK(cold->checksum()==checksum);
+    NEMI_TEST_CHECK(configs.registry->validateWorld(cold->world()));
+    NEMI_TEST_CHECK(sc::SceneRuntime(cold->world()).count()==2);
 
     // A changed prefab association with the exact same underlying unique
     // config values must be detected after native deserialize/rollback.
-    AIVERSE_TEST_CHECK(!remapped.registry->validateWorld(cold->world()));
-    AIVERSE_TEST_CHECK(!remapped.registry->bindWorld(cold->world()));
+    NEMI_TEST_CHECK(!remapped.registry->validateWorld(cold->world()));
+    NEMI_TEST_CHECK(!remapped.registry->bindWorld(cold->world()));
 
-    AIVERSE_TEST_CHECK(loader.unload(field.scene));
-    AIVERSE_TEST_CHECK(loader.unload(persistent.scene));
-    AIVERSE_TEST_CHECK(previewLoader.unload(previewField.scene));
-    AIVERSE_TEST_CHECK(configs.weapons->uniqueConfigCount()==2);
-    AIVERSE_TEST_CHECK(configs.registry->validateWorld(world));
+    NEMI_TEST_CHECK(loader.unload(field.scene));
+    NEMI_TEST_CHECK(loader.unload(persistent.scene));
+    NEMI_TEST_CHECK(previewLoader.unload(previewField.scene));
+    NEMI_TEST_CHECK(configs.weapons->uniqueConfigCount()==2);
+    NEMI_TEST_CHECK(configs.registry->validateWorld(world));
 }
 
 int main() {

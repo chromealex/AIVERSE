@@ -65,12 +65,12 @@ cross-process transaction with a running Studio. No GPU compression yet.
 python3 tools/substance/packaging.py --project /path/to/game --name stone --target android
 ```
 
-Prints a game.json fragment for the existing aiversebuild ASTC/KTX2 encoder.
+Prints a game.json fragment for the existing nemibuild ASTC/KTX2 encoder.
 Merge its exact-path rules at the START of packaging.targets.<target>.files
 (first matching compression rule wins). Does not modify game.json automatically.
 Base/emission use sRGB; normals/ORM use linear, normal maps are flagged, shared
 ORM is deduplicated. ASTC4x4 with full mipmaps is the conservative quality profile.
-Requires external astcenc (AIVERSE_ASTCENC or existing toolchain discovery).
+Requires external astcenc (NEMI_ASTCENC or existing toolchain discovery).
 Only use this profile on devices supporting ASTC; macos here means a tested
 ASTC-capable Apple Silicon deployment, not every Mac. Desktop BC compression is
 not provided by this existing packaging API. Source PNGs stay unchanged; KTX2

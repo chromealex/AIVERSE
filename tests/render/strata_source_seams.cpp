@@ -8,8 +8,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::render;
-using namespace aiverse::render::strata;
+using namespace nemi::render;
+using namespace nemi::render::strata;
 
 static Model twoQuads(bool differentMesh=false) {
     Model model;

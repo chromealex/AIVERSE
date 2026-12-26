@@ -1,6 +1,6 @@
 // Studio-owned advisory report sampling, never an authoritative scheduler.
 #pragma once
-#include "aiverselib/world/WorldProcessReportJobs.h"
+#include "nemilib/world/WorldProcessReportJobs.h"
 #include "engine/sim/CommonComponents.h"
 #include "engine/data/Json.h"
 #include <array>
@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioWorldProcessDiagnostics {
     struct States {
         evolve::RegionBudgetState evolve;
@@ -183,4 +183,4 @@ public:
         return out;
     }
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

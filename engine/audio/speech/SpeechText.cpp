@@ -10,7 +10,7 @@
 #include <map>
 #include <unordered_map>
 
-namespace aiverse::audio::speech {
+namespace nemi::audio::speech {
 namespace {
 
 constexpr const char* kNames[kPhonemes] = {
@@ -722,4 +722,4 @@ Utterance plan(std::string_view text, const Voice& v, const SpeakOptions& o) {
     return u;
 }
 
-} // namespace aiverse::audio::speech
+} // namespace nemi::audio::speech

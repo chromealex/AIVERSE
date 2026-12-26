@@ -5,7 +5,7 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 int main(int argc,char** argv){
     using namespace rock_detail;
     std::set<uint64_t> signatures;
@@ -41,7 +41,7 @@ int main(int argc,char** argv){
     assert(scatterRocks({0,0,2000,2000},s,[](int64_t x,int64_t)->std::optional<int32_t>{return int32_t(x*4);}).empty());
     if(argc>1){
         auto reader=[](const std::string& path,std::string& out){std::ifstream f(path,std::ios::binary);if(!f)return false;std::ostringstream b;b<<f.rdbuf();out=b.str();return true;};
-        std::vector<std::string> warnings;auto loaded=aiverse::render::loadModel(argv[1],reader,&warnings);
+        std::vector<std::string> warnings;auto loaded=nemi::render::loadModel(argv[1],reader,&warnings);
         assert(warnings.empty() && loaded->meshes.size()==3 && loaded->meshes[0].lods.size()==2);
         assert(loaded->images.size()==4 && loaded->materials[0].metallic==0);
         for(auto& im:loaded->images)assert(im.width==1024 && im.height==1024 && !im.rgba.empty());

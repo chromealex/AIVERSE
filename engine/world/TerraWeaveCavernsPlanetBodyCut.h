@@ -4,7 +4,7 @@
 #include "engine/world/TerraWeaveCavernsPlanetCut.h"
 #include "engine/world/TerraWeaveCavernsPlanetRegionSet.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetBodyCutPlan {
     std::string bodyId;
     uint64_t surfaceRevision=0,surfaceEpoch=0;
@@ -104,4 +104,4 @@ inline CavePlanetBodyFrames certifyPlanetBodyCut(const CavePlanetBodyCutPlan& pl
         throw std::invalid_argument("Caverns body cut exterior or rim mismatch");
     return frames;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

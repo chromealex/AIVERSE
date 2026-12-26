@@ -3,7 +3,7 @@
 #include "SunShadowClipmap.h"
 #include "VirtualShadowDepthAtlas.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr int kSunVsmMaxPhysicalPages=kVirtualShadowMaxPhysicalPages;
 using SunVsmAtlasLayout=VirtualShadowAtlasLayout;
 using SunVsmCasterChange=VirtualShadowCasterChange<SunVsmBounds>;
@@ -37,4 +37,4 @@ inline SunVsmDepthBinding sunVsmPairDepthBindings(SunVsmDepthBinding a,const Sun
     }
     a.dynamicAtlas=b.atlas;a.dynamicTable=b.table;return a;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

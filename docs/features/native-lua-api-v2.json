@@ -12,7 +12,7 @@
     "engine/game/Script.h",
     "engine/game/ScriptApi.cpp",
     "engine/game/ScriptEngine.cpp",
-    "skills/workflow/aiverse-lua-gameplay/SKILL.md",
+    "skills/workflow/nemi-lua-gameplay/SKILL.md",
     "tests/game/script_data.cpp",
     "docs/agent-handoffs/native-lua-api-v2.md",
     "engine/game/GameQueries.h",
@@ -136,7 +136,7 @@
       "status": "pass",
       "note": "Native consumer query and access declaration.",
       "evidence": [
-        "skills/workflow/aiverse-lua-gameplay/SKILL.md"
+        "skills/workflow/nemi-lua-gameplay/SKILL.md"
       ]
     },
     "mcp": {
@@ -185,7 +185,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "Uses existing ECS and Lua component codec in aiverse_game.",
+      "note": "Uses existing ECS and Lua component codec in nemi_game.",
       "evidence": [
         "engine/game/Script.cpp"
       ]
@@ -257,7 +257,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lua-gameplay"
+      "nemi-lua-gameplay"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -20,7 +20,7 @@
 #include <filesystem>
 #include <iterator>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 std::string mapFileHash(const std::string& bytes){
@@ -1038,4 +1038,4 @@ std::vector<Issue> MapDoc::validate(const game::Rules& rules, const Json& rulesJ
     return out;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

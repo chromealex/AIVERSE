@@ -3,7 +3,7 @@
 #include "PortraitOptions.h"
 #include "engine/render/ModelAssetProvider.h"
 
-namespace aiverse::view {
+namespace nemi::view {
 // One independent presentation subject, usable by HUDs and native asset tools.
 // ModelAssetProvider owns GPU resources; View/MotionWeave owns animation state.
 class ModelPreview {
@@ -75,4 +75,4 @@ private:
     uint64_t generation_=0;
     double lastTime_=0;
 };
-} // namespace aiverse::view
+} // namespace nemi::view

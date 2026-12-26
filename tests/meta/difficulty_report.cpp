@@ -5,8 +5,8 @@
 
 int main(int argc, char** argv) {
     if (argc != 2) return 1;
-    const auto manifest = aiverse::Json::parseFile(argv[1]);
-    aiverse::meta::DifficultyWindow window(manifest);
+    const auto manifest = nemi::Json::parseFile(argv[1]);
+    nemi::meta::DifficultyWindow window(manifest);
     for (int i=0; i<400; ++i) {
         const auto key = "synthetic-" + std::to_string(i);
         for (int level=1; level<=4; ++level) {

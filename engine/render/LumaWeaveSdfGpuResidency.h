@@ -2,7 +2,7 @@
 #include "LumaWeaveSdfGpuEncoding.h"
 #include <vector>
 #include <optional>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // CPU residency metadata. Owner thread only. Upload and page-table publication
 // must be ordered before GPU use; callers must mark every referenced slot.
 class SdfGpuResidency {

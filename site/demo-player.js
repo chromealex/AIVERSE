@@ -181,7 +181,7 @@
     function failure(message) {
       if (!active || frame !== f || generation !== serial || !current) return;
       stop();
-      console.warn('AIVERSE WebGL startup:', message);
+      console.warn('Nemi WebGL startup:', message);
       if (!current.reduced && !current.retried) {
         current.retried = true;
         current.reduced = true;
@@ -285,7 +285,7 @@
     return true;
   }
 
-  window.AiverseMediaPlayer = { open: open };
+  window.NemiMediaPlayer = { open: open };
   window.addEventListener('message', function (e) {
     if (!current || !frame || e.source !== frame.contentWindow || e.origin !== current.url.origin) return;
     if (current.options.onMessage) current.options.onMessage(e.data);

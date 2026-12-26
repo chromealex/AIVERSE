@@ -1,8 +1,8 @@
 // CPU-only STRATA cooked-asset regression: the cook key is a pure function of
 // the prepared geometry (same in every process, any cwd/env/path), and a scene
 // staging that reads a cook it wrote rebuilds nothing. No GPU.
-//   aiverse_strata_cooked_tests            run the checks
-//   aiverse_strata_cooked_tests --key      print the key of the fixture (child process)
+//   nemi_strata_cooked_tests            run the checks
+//   nemi_strata_cooked_tests --key      print the key of the fixture (child process)
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
@@ -20,8 +20,8 @@
 #include <sstream>
 #include <string>
 
-using namespace aiverse::render;
-using namespace aiverse::render::strata;
+using namespace nemi::render;
+using namespace nemi::render::strata;
 namespace fs = std::filesystem;
 
 namespace {
@@ -165,21 +165,21 @@ int main(int argc, char** argv) {
         tangent.vertices[3].tangent = {0.3f, 0.1f, 0.9f, -1.f};
         assert(cookKey(tangent, {}, true, true).signature == key.signature);
     }
-    // Another process with another working directory and unrelated / AIVERSE_* environment.
+    // Another process with another working directory and unrelated / NEMI_* environment.
     {
         const fs::path self = fs::absolute(argv[0]);
-        const fs::path tmp = fs::temp_directory_path() / "aiverse-strata-cooked-test";
+        const fs::path tmp = fs::temp_directory_path() / "nemi-strata-cooked-test";
         fs::remove_all(tmp);
         fs::create_directories(tmp / "cwd");
         const std::string out = (tmp / "child.txt").string();
 #ifdef _WIN32
         // cmd.exe: no single quotes and no VAR=x prefix; the line starts with cd, so cmd /c keeps its quotes.
-        const std::string cmd = "cd /d \"" + (tmp / "cwd").string() + "\" && set \"AIVERSE_STRATA_COOK_OUT=/nonexistent\" && "
-            "set \"AIVERSE_AUTOLOD=off\" && set \"AIVERSE_STRATA=on\" && set \"LANG=C\" && set \"HOME=/tmp\" && \"" +
+        const std::string cmd = "cd /d \"" + (tmp / "cwd").string() + "\" && set \"NEMI_STRATA_COOK_OUT=/nonexistent\" && "
+            "set \"NEMI_AUTOLOD=off\" && set \"NEMI_STRATA=on\" && set \"LANG=C\" && set \"HOME=/tmp\" && \"" +
             self.string() + "\" --key > \"" + out + "\"";
 #else
-        const std::string cmd = "cd '" + (tmp / "cwd").string() + "' && AIVERSE_STRATA_COOK_OUT=/nonexistent "
-            "AIVERSE_AUTOLOD=off AIVERSE_STRATA=on LANG=C HOME=/tmp '" + self.string() + "' --key > '" + out + "'";
+        const std::string cmd = "cd '" + (tmp / "cwd").string() + "' && NEMI_STRATA_COOK_OUT=/nonexistent "
+            "NEMI_AUTOLOD=off NEMI_STRATA=on LANG=C HOME=/tmp '" + self.string() + "' --key > '" + out + "'";
 #endif
         assert(std::system(cmd.c_str()) == 0);
         std::string child = readFile(out);
@@ -194,7 +194,7 @@ int main(int argc, char** argv) {
     assert(cookedFilename("strata/shell.gltf") == "strata-58d34339bcc391c4.stratack");
 
     // 2. Cook, then load: 0 rebuilt, N loaded, identical hierarchy.
-    const fs::path dir = fs::temp_directory_path() / "aiverse-strata-cooked-test" / "cooked";
+    const fs::path dir = fs::temp_directory_path() / "nemi-strata-cooked-test" / "cooked";
     fs::remove_all(dir);
     const char* sources[] = {"strata/a.gltf", "strata/b.gltf", "lod/c.gltf"};
     std::map<std::string, Model> models;
@@ -351,7 +351,7 @@ int main(int argc, char** argv) {
         assert(m.uploadPrepared && !m.batching.autoLod);
         assert(m.batching.geometryPoolPolicy == Model::Batching::GeometryPoolPolicy::AllowRigidLods);
     }
-    fs::remove_all(fs::temp_directory_path() / "aiverse-strata-cooked-test");
+    fs::remove_all(fs::temp_directory_path() / "nemi-strata-cooked-test");
     std::printf("strata_cooked: OK\n");
     return 0;
 }

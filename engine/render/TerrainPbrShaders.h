@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 // Shared dielectric GGX evaluation; same no-1/pi lighting units as ModelShaders.
-#define AIVERSE_GLSL_TERRAIN_PBR \
+#define NEMI_GLSL_TERRAIN_PBR \
 "\n" \
 "vec3 terrainDielectricPbr(vec3 base, vec3 n, vec3 L, vec3 V, vec3 sun, vec3 ambient, float shadow, float roughness, float ao) {\n" \
 "    float r=clamp(roughness,0.045,1.0), nl=max(dot(n,L),0.0), nv=max(dot(n,V),0.0001);\n" \
@@ -14,7 +14,7 @@
 "    vec3 spec=D*visibility*F*nl*3.14159265;\n" \
 "    return base*ambient*ao*0.96 + sun*shadow*((vec3(1.0)-F)*base*nl+spec);\n" \
 "}\n"
-#define AIVERSE_MSL_TERRAIN_PBR AIVERSE_MSL_SOURCE( \
+#define NEMI_MSL_TERRAIN_PBR NEMI_MSL_SOURCE( \
 "\n" \
 "float3 terrainDielectricPbr(float3 base, float3 n, float3 L, float3 V, float3 sun, float3 ambient, float shadow, float roughness, float ao) {\n" \
 "    float r=clamp(roughness,0.045,1.0), nl=max(dot(n,L),0.0), nv=max(dot(n,V),0.0001);\n" \

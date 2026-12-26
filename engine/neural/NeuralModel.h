@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 // ONNX TensorProto.DataType values for the types SYNAPSE reads.
 enum class DType : int32_t { Undefined = 0, Float = 1, UInt8 = 2, Int8 = 3, UInt16 = 4, Int16 = 5, Int32 = 6, Int64 = 7,
@@ -119,4 +119,4 @@ inline std::vector<std::string> operatorTypes(const NeuralModel& m) {
     return out;
 }
 
-}  // namespace aiverse::neural
+}  // namespace nemi::neural

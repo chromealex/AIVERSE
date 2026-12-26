@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <span>
 
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 template<class Device,class Pipeline,class Buffer>
 bool dispatchMaterializedPass(Device& device,Pipeline pipeline,Buffer output,
         std::span<const Buffer> inputs,uint32_t pixels,bool metal){
@@ -20,4 +20,4 @@ bool dispatchMaterializedPass(Device& device,Pipeline pipeline,Buffer output,
     device.endCompute();
     return encoded&&device.gpuHealthy()&&(!metal||device.computeDispatchSucceeded());
 }
-} // namespace aiverse::render::texture_graph::gpu
+} // namespace nemi::render::texture_graph::gpu

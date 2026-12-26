@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 // Transient impact data: do not persist or introduce a new gameplay owner.
 // Callers retain their source projectile/target ECS components as authority.
@@ -49,4 +49,4 @@ inline void resolveOrderedProjectileImpact(
     });
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

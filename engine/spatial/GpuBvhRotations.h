@@ -2,7 +2,7 @@
 #include "BvhRotations.h"
 #include "GpuComputeKernel.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of optimizeBvhRotations (SPATIUM stage 45). Per pass: a depth
 // kernel (each node walks its parent links to the root), then for every
@@ -114,4 +114,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

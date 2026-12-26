@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // The source MapDoc owns historyEpoch. A render snapshot has its own MapDoc
 // history and must carry the identity of the document it was copied from.
 struct StudioSceneDocument {

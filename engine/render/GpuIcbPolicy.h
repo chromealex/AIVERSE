@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline uint32_t gpuIcbMinimumCommands(uint32_t eligible, uint32_t requested,
                                       bool adaptive) {
@@ -66,4 +66,4 @@ inline int chooseSceneBatchMode(const std::array<double, 3>& cpuAverages,
     return best;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

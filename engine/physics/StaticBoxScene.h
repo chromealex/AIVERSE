@@ -2,8 +2,8 @@
 #include "engine/physics/Scene.h"
 #include "engine/physics/StaticBoxBatch.h"
 
-namespace aiverse::physics {
-// Adapter to the existing optional AIVERSE::physics target; creates one
+namespace nemi::physics {
+// Adapter to the existing optional NEMI::physics target; creates one
 // static Box3D body per box, not a single multi-shape body. No new world.
 struct StaticBoxSceneBackend {
     Scene& scene;
@@ -21,4 +21,4 @@ struct StaticBoxSceneBackend {
     bool destroy(BodyHandle h) { return scene.destroy(h); }
 };
 using StaticBoxSceneBatch=StaticBoxBatch<StaticBoxSceneBackend>;
-} // namespace aiverse::physics
+} // namespace nemi::physics

@@ -14,7 +14,7 @@
     },
     {
       "path": "source/docs/ai-skills/rts-board-games/SKILL.md",
-      "sha256": "3cf1fa0ecb6b56ff1fbcd15932e5742a86946d03a954339f5eb67629fd72749a",
+      "sha256": "ec82d4f2b7e7e8ab249ecf8e63265214432edbfe204e98e497fddb154bb5cd2b",
       "original": "docs/ai-skills/rts-board-games/SKILL.md"
     },
     {
@@ -24,12 +24,12 @@
     },
     {
       "path": "source/docs/ai-skills/rts-motion-games/SKILL.md",
-      "sha256": "5ea0d68184f479b4dbe342d4c4300468f39054bf2c0010ffd716b5ee8ef292f5",
+      "sha256": "271c93341b3e55140a705731d5cd02a6b1430e7db7d7d2803ac87d8dc4634d9f",
       "original": "docs/ai-skills/rts-motion-games/SKILL.md"
     },
     {
       "path": "source/docs/genres.md",
-      "sha256": "03a6a6fadb6c9918009e8636b56bd2ee6aaa5f2428d0fd2c8c0ff46c9fde22b8",
+      "sha256": "f89433b2ac2b2f80650da9ffc3fb161fba0a43748442f25ae08ac97cfc9063c0",
       "original": "docs/genres.md"
     },
     {
@@ -38,9 +38,9 @@
       "original": "examples/genres/index.json"
     },
     {
-      "path": "source/libraries/include/aiverselib/app/Genre.h",
-      "sha256": "53b9b0a8cad6da3a97af287654c4770e50b460a845e89bab37240180720fe870",
-      "original": "libraries/include/aiverselib/app/Genre.h"
+      "path": "source/libraries/include/nemilib/app/Genre.h",
+      "sha256": "ef08e9df45970954a4c6f7a0b8c05142c3153175a7e7dee9c95edbfad7cf318f",
+      "original": "libraries/include/nemilib/app/Genre.h"
     },
     {
       "path": "source/modules/genres/CMakeLists.txt",
@@ -54,7 +54,7 @@
     },
     {
       "path": "source/tools/genres/play.py",
-      "sha256": "1e744630f50e63f98ed6754c74ab143ad980b12f2c1dc0e002bd64c8a30da1f0",
+      "sha256": "7e785b5b67d8039b67aba49ad0c06141b0d0ba0bbf9ac0968c3a1a6ddc954a04",
       "original": "tools/genres/play.py"
     }
   ],

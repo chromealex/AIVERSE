@@ -12,7 +12,7 @@
 #include <string>
 #include <system_error>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct VividPresentationSettings {
     static constexpr std::int64_t kVersion = 1;
@@ -115,4 +115,4 @@ struct VividPresentationSettings {
     }
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

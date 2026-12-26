@@ -5,7 +5,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::heat {
+namespace nemi::heat {
 namespace {
 float real(Real v) { return float(v.toDouble()); }
 
@@ -98,4 +98,4 @@ void spawnHeat(Simulation& sim, HeatScene scene) {
     for (auto& s : scene.sources) sim.world().add<HeatSource>(sim.world().create(), s);
 }
 
-} // namespace aiverse::heat
+} // namespace nemi::heat

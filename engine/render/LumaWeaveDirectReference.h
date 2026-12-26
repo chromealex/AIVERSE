@@ -17,7 +17,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct LumaDirectQuery {
     float3 position{};
@@ -219,4 +219,4 @@ private:
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

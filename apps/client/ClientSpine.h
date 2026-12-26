@@ -21,7 +21,7 @@
 #include <vector>
 #include "engine/data/Json.h"
 #include "engine/gfx/Gfx.h"
-#ifndef AIVERSE_CLIENT_NO_SPINE
+#ifndef NEMI_CLIENT_NO_SPINE
 #include "engine/core/ECS.h"
 #include "engine/render/TextureCache.h"
 #include "engine/spine/SpineRender.h"
@@ -29,9 +29,9 @@
 
 struct lua_State;
 
-namespace aiverse::ui { class UiLayer; }
+namespace nemi::ui { class UiLayer; }
 
-namespace aiverse::client {
+namespace nemi::client {
 
 class ClientSpine {
 public:
@@ -50,7 +50,7 @@ public:
     // spine events -> the UI scripts (GameClient::luaEmit)
     std::function<void(const Json&)> onEvent;
     size_t count() const {
-#ifdef AIVERSE_CLIENT_NO_SPINE
+#ifdef NEMI_CLIENT_NO_SPINE
         return 0;
 #else
         return views_.size();
@@ -58,7 +58,7 @@ public:
     }
 
 private:
-#ifndef AIVERSE_CLIENT_NO_SPINE
+#ifndef NEMI_CLIENT_NO_SPINE
     struct View {
         spine::SpinePlayback playback;
         gfx::TextureHandle target;
@@ -83,4 +83,4 @@ private:
 // The `spine` table for the client's UI Lua state.
 void openSpineLua(lua_State* L, ClientSpine* spine);
 
-} // namespace aiverse::client
+} // namespace nemi::client

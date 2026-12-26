@@ -2,13 +2,13 @@
 // in the same match when the data has grid content too (GameCore::gridContent, docs/no-genre-split-audit.md).
 #include "GameCore.h"
 #include <stdexcept>
-#if defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
-namespace aiverse::actor { class ActorHost; }
+#if defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
+namespace nemi::actor { class ActorHost; }
 #else
 #include "../actor/ActorModule.h"
 #endif
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 std::vector<HostSystemsKind>& hostKinds() { static std::vector<HostSystemsKind> k; return k; }
 }
@@ -27,7 +27,7 @@ std::vector<std::string> hostSystemsNames() {
 }
 
 uint32_t GameCore::matchTickRate(const Json& rules, const Json& map) {
-#if !defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
     if (worldSpaceMap(map)) return actor::readConfig(rules).tickRate;
 #endif
     (void)rules; (void)map;
@@ -36,7 +36,7 @@ uint32_t GameCore::matchTickRate(const Json& rules, const Json& map) {
 
 std::shared_ptr<HostSystems> GameCore::makeHostSystems(const Json& rules, const Json& map) {
     if (worldSpaceMap(map)) {
-#if defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+#if defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
         throw std::runtime_error("World-space actor systems are not in this build; add actor-systems to packaging.engineModules");
 #else
         return HostSystems::bind<actor::ActorHost>();
@@ -48,9 +48,9 @@ std::shared_ptr<HostSystems> GameCore::makeHostSystems(const Json& rules, const 
 }
 }
 
-namespace aiverse::actor {
+namespace nemi::actor {
 ActorHost* tryHost(Simulation& sim) {
-#if defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+#if defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
     (void)sim;
     return nullptr;
 #else

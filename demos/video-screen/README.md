@@ -12,5 +12,5 @@ is a placed entity with a `VideoSource` component in the map:
 `screenMaterial` is the material of the type's model that shows the picture (here material 1, `screen`, of
 `models/screen.gltf`); other entities of the same type keep their own picture. See [docs/video.md](../../docs/video.md).
 
-Run: `AiverseGame --project demos/video-screen --map 0`. The video was generated with ffmpeg's `mandelbrot` and
+Run: `NemiGame --project demos/video-screen --map 0`. The video was generated with ffmpeg's `mandelbrot` and
 `sine` sources.

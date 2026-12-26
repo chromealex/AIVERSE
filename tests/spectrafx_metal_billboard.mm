@@ -169,7 +169,7 @@ int main() {
         NSError* error=nil;
         id<MTLLibrary> library=[device newLibraryWithSource:
             [NSString stringWithUTF8String:
-                aiverse::fx::gpu_render_shaders::kMetal]
+                nemi::fx::gpu_render_shaders::kMetal]
             options:nil error:&error];
         if(!library) {
             std::fprintf(stderr,"FAIL [spectrafx-metal-billboard] MSL: %s\n",

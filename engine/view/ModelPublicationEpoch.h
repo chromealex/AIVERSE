@@ -1,4 +1,4 @@
-// AIVERSE generic model-asset publication identity.
+// Nemi generic model-asset publication identity.
 // CPU-only; not a GPU fence, renderer frame, ECS generation or gameplay tick.
 // Every host that publishes/replaces an asset may use next() to guarantee
 // model revision identity survives pointer reuse and registry recreation.
@@ -8,7 +8,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 class ModelPublicationEpoch final {
 public:
@@ -30,4 +30,4 @@ private:
     inline static std::atomic<uint64_t> next_{1};
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

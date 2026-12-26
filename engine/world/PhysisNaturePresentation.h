@@ -26,7 +26,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct NaturePresentationPolicy {
     // Region of interest in metres (usually around the camera). The frame is
@@ -527,4 +527,4 @@ inline NatureGroundSample blendNatureSample(const NatureGroundSample& a,
     return r;
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

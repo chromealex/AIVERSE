@@ -2,7 +2,7 @@
 #ifndef __EMSCRIPTEN__
 #include "engine/net/Protocol.h"
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 uint64_t voiceCompatHash() {
     return net::compatibilityHash("aiverse-voice|wire:" + std::to_string(int(kVoiceWireVersion)));
@@ -229,5 +229,5 @@ VoiceLink VoiceRelayClient::link() {
     return l;
 }
 
-} // namespace aiverse::voice
+} // namespace nemi::voice
 #endif

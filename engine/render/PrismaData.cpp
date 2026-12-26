@@ -9,7 +9,7 @@
 #include <optional>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 using K = PrismaParamKind;
@@ -116,7 +116,7 @@ std::vector<PrismaTypeDef> buildCatalog() {
         num("meterFeather", 0.10f, 0.001f, 0.5f, "soft edge width of the meter circle in frame-height units", "Переход по краю замера"),
         num("meterOutsideWeight", 0.05f, 0.02f, 1.0f, "minimum weight outside the metering circle; never zero", "Вес вне области"),
         // Stage 59: manually authored fixed exposure replaces the AE meter.
-        // It is independent of AIVERSE_PRISMA_AUTO_EXPOSURE but still requires HDR.
+        // It is independent of NEMI_PRISMA_AUTO_EXPOSURE but still requires HDR.
         flag("manualExposure", false, "use a fixed camera exposure instead of GPU automatic metering; requires HDR", "Ручная экспозиция"),
         num("manualEV", 0.0f, -12.0f, 12.0f, "fixed exposure multiplier in stops (2^EV), before tone mapping; no metering history", "Ручная экспозиция, EV"),
         // Stage 59 metering shapes. The old circular region remains default.
@@ -147,8 +147,8 @@ std::vector<PrismaTypeDef> buildCatalog() {
         // Optional Stage 61 transparency-safe sampling; zero preserves the
         // historical camera/object shutter blur output across all projects.
         num("reactiveTapRejection", 0.0f, 0.0f, 1.0f, "reject blur taps with differing translucent reactive coverage; 0 preserves legacy behavior", "Защита проб на прозрачных краях")}});
-    // Runs by default for HDR High when listed (AIVERSE_PRISMA_TEMPORAL=0 is a kill switch); jitter
-    // and upscaling stay opt-in (AIVERSE_PRISMA_JITTER=1 / AIVERSE_PRISMA_UPSCALE=1).
+    // Runs by default for HDR High when listed (NEMI_PRISMA_TEMPORAL=0 is a kill switch); jitter
+    // and upscaling stay opt-in (NEMI_PRISMA_JITTER=1 / NEMI_PRISMA_UPSCALE=1).
     // Native/volume users share the same data definition; no game-specific coupling.
     c.push_back({T::TemporalResolve, "temporalResolve", "Временная стабилизация",
         "HDR temporal color resolve with camera and object motion reprojection, neighborhood clipping, depth rejection and reactive coverage.",
@@ -157,11 +157,11 @@ std::vector<PrismaTypeDef> buildCatalog() {
         num("depthThreshold", 0.0075f, 0.0001f, 0.05f, "previous-frame hardware depth disocclusion tolerance", "Порог рассогласования глубины"),
         num("motionScale", 0.04f, 0.0f, 0.25f, "history weight falloff per pixel of motion", "Подавление при движении"),
         num("reactiveStrength", 0.95f, 0.0f, 1.0f, "reject history on translucent/particle reactive coverage", "Подавление на прозрачности"),
-        num("jitterPixels", 0.5f, 0.0f, 0.5f, "subpixel sample jitter amplitude; additionally requires AIVERSE_PRISMA_JITTER=1", "Субпиксельное смещение"),
+        num("jitterPixels", 0.5f, 0.0f, 0.5f, "subpixel sample jitter amplitude; additionally requires NEMI_PRISMA_JITTER=1", "Субпиксельное смещение"),
         num("historyConfidence", 0.65f, 0.0f, 1.0f, "reduce stale history near color/depth disagreements", "Проверка достоверности истории"),
-        num("renderScale", 1.0f, 0.5f, 1.0f, "fraction of output width/height used for 3D render; AIVERSE_PRISMA_UPSCALE=1 required", "Масштаб 3D-рендера"),
+        num("renderScale", 1.0f, 0.5f, 1.0f, "fraction of output width/height used for 3D render; NEMI_PRISMA_UPSCALE=1 required", "Масштаб 3D-рендера"),
         num("reconstructionSharpness", 0.15f, 0.0f, 0.5f, "mild HDR current-sample reconstruction before temporal confidence blending", "Резкость реконструкции"),
-        flag("adaptiveResolution", false, "automatically adjust renderScale only from completed GPU frame timings; AIVERSE_PRISMA_ADAPTIVE=1 required", "Адаптивное разрешение"),
+        flag("adaptiveResolution", false, "automatically adjust renderScale only from completed GPU frame timings; NEMI_PRISMA_ADAPTIVE=1 required", "Адаптивное разрешение"),
         num("targetGpuMs", 16.6f, 4.0f, 50.0f, "target completed GPU frame milliseconds; whole frame, not viewport-only", "Целевое время GPU, мс"),
         num("minRenderScale", 0.5f, 0.5f, 1.0f, "minimum adaptive internal render scale; never exceed authored renderScale", "Минимальный масштаб"),
         num("maxPrismaMemoryMiB", 256.0f, 32.0f, 4096.0f, "known Prisma live + GPU-pending bytes pressure threshold, NOT actual total VRAM", "Бюджет Prisma, МиБ")}});
@@ -991,4 +991,4 @@ Json prismaCostReport(const PrismaSettings& s) {
     return r;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

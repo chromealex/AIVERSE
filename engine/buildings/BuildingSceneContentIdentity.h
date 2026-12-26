@@ -4,7 +4,7 @@
 #include <map>
 #include <string>
 #include <vector>
-namespace aiverse::building {
+namespace nemi::building {
 // Identical authored geometry/instance contract on authority and replica.
 inline uint64_t buildingSceneContentIdentity(uint64_t sceneId,const std::string& instanceKey,
     const std::string& styleId,Vec3 origin,uint32_t yaw,uint32_t domains,uint16_t stepPermille,

@@ -4,7 +4,7 @@
 #include <iostream>
 #include <memory>
 #include <thread>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 int main(){
     CaveEditRuntimeBridge bridge(4,100,16,1);
     auto first=std::make_shared<CaveVolumeSnapshot>();

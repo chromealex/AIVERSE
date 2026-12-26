@@ -10,23 +10,23 @@
 #include <cstring>
 #include <stdexcept>
 
-namespace aiverse::render::neural {
+namespace nemi::render::neural {
 namespace {
 constexpr int kWide = 16;                             // texels side by side in one pass
 constexpr int kGroups = 128;                          // passes in one training step
 constexpr float kLeak = .125f, kPi = 3.14159265358979f;
 constexpr size_t kLayer1 = 0, kLayer2 = (kInputs + 1) * kHidden, kLayer3 = kLayer2 + (kHidden + 1) * kHidden;
 
-AIVERSE_SIMD_NO_CONTRACT void forwardScalar(const float* w, const float* x, float* y, int nOut, int nIn) {
-    AIVERSE_SIMD_STRICT_FP
+NEMI_SIMD_NO_CONTRACT void forwardScalar(const float* w, const float* x, float* y, int nOut, int nIn) {
+    NEMI_SIMD_STRICT_FP
     for (int o = 0; o < nOut; ++o, w += nIn + 1, y += kWide) for (int l = 0; l < kWide; ++l) {
         float sum = w[nIn];
         for (int i = 0; i < nIn; ++i) sum = sum + w[i] * x[i * kWide + l];
         y[l] = sum;
     }
 }
-AIVERSE_SIMD_NO_CONTRACT void backwardScalar(const float* w, const float* x, const float* dy, float* dx, float* gw, int nOut, int nIn) {
-    AIVERSE_SIMD_STRICT_FP
+NEMI_SIMD_NO_CONTRACT void backwardScalar(const float* w, const float* x, const float* dy, float* dx, float* gw, int nOut, int nIn) {
+    NEMI_SIMD_STRICT_FP
     for (int o = 0; o < nOut; ++o, w += nIn + 1, gw += (nIn + 1) * kWide, dy += kWide) for (int l = 0; l < kWide; ++l) {
         for (int i = 0; i < nIn; ++i) {
             dx[i * kWide + l] = dx[i * kWide + l] + w[i] * dy[l];
@@ -35,19 +35,19 @@ AIVERSE_SIMD_NO_CONTRACT void backwardScalar(const float* w, const float* x, con
         gw[nIn * kWide + l] = gw[nIn * kWide + l] + dy[l];
     }
 }
-#define AIVERSE_KERNELS "engine/render/neural/NeuralSurfaceKernels.inl"
+#define NEMI_KERNELS "engine/render/neural/NeuralSurfaceKernels.inl"
 #include "engine/core/simd/Float32Kernels.inl"
 
 struct Kernels { decltype(&forwardScalar) forward = forwardScalar; decltype(&backwardScalar) backward = backwardScalar; };
 Kernels kernels(simd::SimdBackend backend) {
     switch (simd::simdResolve(backend)) {
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
     case simd::SimdBackend::Sse2: return {sse2::forward, sse2::backward};
 #endif
-#if defined(AIVERSE_SIMD_AVX2)
+#if defined(NEMI_SIMD_AVX2)
     case simd::SimdBackend::Avx2: return {avx2::forward, avx2::backward};
 #endif
-#if defined(AIVERSE_SIMD_NEON) || defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_NEON) || defined(NEMI_SIMD_WASM128)
     case simd::SimdBackend::Neon: case simd::SimdBackend::Wasm128: return {wide::forward, wide::backward};
 #endif
     default: return {};
@@ -520,4 +520,4 @@ std::shared_ptr<const graph::Program> neuralProgram(const NeuralSurface& s, cons
     if (s.orm) { p->outputs["roughness"] = "ns_rough"; p->outputs["metallic"] = "ns_metal"; p->outputs["occlusion"] = "ns_ao"; }
     return p;
 }
-} // namespace aiverse::render::neural
+} // namespace nemi::render::neural

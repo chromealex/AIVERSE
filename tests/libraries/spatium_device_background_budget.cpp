@@ -1,6 +1,6 @@
 #include "engine/gfx/GpuBackgroundWorkBudget.h"
 #include <cstdlib>
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 static void check(bool v){if(!v)std::abort();}
 int main(){
     using B=GpuBackgroundWorkBudget;

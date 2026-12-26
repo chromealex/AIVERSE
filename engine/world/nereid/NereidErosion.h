@@ -1,4 +1,4 @@
-// AIVERSE NEREID: deterministic shoreline erosion/deposition policy.
+// Nemi NEREID: deterministic shoreline erosion/deposition policy.
 // Pure authoritative fixed/integer mechanics. The host samples ECS water
 // on a completed simulation tick, updates its terrain owner and schedules
 // collider/navmesh/visual dirty regions. This module never mutates an ECS
@@ -10,7 +10,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 enum class ShoreSoil : uint8_t {
     Sand=0, Silt=1, Loam=2, Clay=3, Gravel=4, Rock=5
@@ -181,4 +181,4 @@ inline ShoreErosionResult erodeShore(const ShoreErosionCell& source,
     return out;
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

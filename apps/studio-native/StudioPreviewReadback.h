@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Shared with GPU completion callbacks. No renderer or host pointer escapes
 // the render owner. Even a late or duplicate callback is harmless.
 class StudioPreviewReadback {

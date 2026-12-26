@@ -1,10 +1,10 @@
 #pragma once
 #include "engine/game/Native.h"
-#include <aiverselib/BehaviorGameInteractions.h>
+#include <nemilib/BehaviorGameInteractions.h>
 
 namespace ai_gather_demo {
-using namespace aiverse;
-using namespace aiverse::lib;
+using namespace nemi;
+using namespace nemi::lib;
 
 // One canonical reservation book for this project's explicitly allocated slots.
 // The lease scope is an index over this book, not another capacity owner.
@@ -66,4 +66,4 @@ inline void io(Archive& a,GatherProgress& p){
     }
 }
 }
-std::unique_ptr<aiverse::game::NativeModule> createAiGatherLab();
+std::unique_ptr<nemi::game::NativeModule> createAiGatherLab();

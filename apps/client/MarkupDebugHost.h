@@ -1,10 +1,10 @@
 #pragma once
 // Standalone development-build adapter. The engine model is independent of
 // the game host; callers supply the existing local pause authority.
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "engine/markup/MarkupSession.h"
 #include "engine/livepatch/PausedFrame.h"
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
 #include "engine/agent_bridge/DeviceClient.h"
 #include "engine/livepatch/LocalProposal.h"
 #endif
@@ -42,7 +42,7 @@
 #include <memory>
 #include <mutex>
 
-namespace aiverse::client {
+namespace nemi::client {
 class MarkupDebugHost {
 public:
     struct Authority {
@@ -61,7 +61,7 @@ public:
         // CPU render sections/draw calls of the frame just rendered.
         std::function<std::optional<markup::PerfFrame>()> perfSnapshot{};
         std::function<std::optional<Replay>(const std::filesystem::path&,const markup::ReproPoint&,std::string&)> reproWrite{};
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         std::function<std::unique_ptr<livepatch::Adapter>(livepatch::Kind)> materialAdapter{};
         std::function<std::string(const markup::Annotation&,const markup::SceneContext*)> materialContext{};
         // Writable field schema and optional current values from the CURRENT
@@ -87,11 +87,11 @@ public:
     };
     void bind(Authority a) {
         authority_=std::move(a);
-#if defined(AIVERSE_BRIDGE_ORIGIN)
-        e2e_.on=std::getenv("AIVERSE_MARKUP_E2E")!=nullptr;
-#if defined(AIVERSE_MARKUP_TRACE_TEST)
-        traceFixture_=std::getenv("AIVERSE_MARKUP_TRACE_FIXTURE")!=nullptr;
-        hostFixture_=std::getenv("AIVERSE_MARKUP_HOST_FIXTURE")!=nullptr;
+#if defined(NEMI_BRIDGE_ORIGIN)
+        e2e_.on=std::getenv("NEMI_MARKUP_E2E")!=nullptr;
+#if defined(NEMI_MARKUP_TRACE_TEST)
+        traceFixture_=std::getenv("NEMI_MARKUP_TRACE_FIXTURE")!=nullptr;
+        hostFixture_=std::getenv("NEMI_MARKUP_HOST_FIXTURE")!=nullptr;
         if(traceFixture_)e2e_.on=true;
 #endif
 #endif
@@ -173,7 +173,7 @@ public:
         return e.type!=E::QuitRequested && e.type!=E::OpenFile;
     }
 
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
     // livepatch-web-code: the web Debug dynamic flavour stages side modules the bridge serves by hash.
     void setCodeSink(agent_bridge::DeviceClient::CodeSink sink){bridge_.setCodeSink(std::move(sink));}
 #endif
@@ -182,8 +182,8 @@ public:
     bool frame(gfx::Device& dev, double dt) {
         pollGpuTimeline(dev);
         pollClip();
-#if defined(AIVERSE_BRIDGE_ORIGIN)
-#if defined(AIVERSE_MARKUP_TRACE_TEST)
+#if defined(NEMI_BRIDGE_ORIGIN)
+#if defined(NEMI_MARKUP_TRACE_TEST)
         if(hostFixture_)hostFixtureStep(dev);
 #endif
         autoPair();
@@ -193,7 +193,7 @@ public:
         }
 #endif
         if (!gate_.blocksGameplayInput()) {
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
             bridge_.update({},{}); // drain terminal receipt retries after resume
             // enter() refused or MARKUP closed again before its frame was captured: report, never hang.
             if(e2e_.on&&e2e_.step==1)e2eFail(("MARKUP did not stay open; last refusal: "+refusalOrNone()).c_str());
@@ -289,7 +289,7 @@ public:
         if(refreshRequested_)return false;
         // Camera mode: the paused game renders live frames; the bar is drawn after them.
         if(cameraMode_)return false;
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         if(clipIndex_<0){
             bridge_.update(key_,authority_.tick());
             // "Next edit" pressed last frame: recapture before anything draws over the old frame.
@@ -375,7 +375,7 @@ public:
         shortcuts_.reset();
         applyDrawing(drawing_.clear());
         shot_.reset();gate_.runtimeReplaced();session_.invalidate();pixelOwnership_.reset();opaqueReadback_.reset();uiCoverage_.reset();reactiveCoverage_.reset();postExecution_.reset();
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         patchSession_.ownerResetConfirmed();patchSessionOpen_=false;
         bridge_.disconnect();pairingCode_.fill(0);
 #endif
@@ -462,8 +462,8 @@ private:
     }
     bool touchButtonVisible() const {
         return platform::isTouchDevice() && authority_.controllable &&
-            authority_.controllable() && !std::getenv("AIVERSE_SCREENSHOT") &&
-            !std::getenv("AIVERSE_EXIT_AFTER_FRAMES");
+            authority_.controllable() && !std::getenv("NEMI_SCREENSHOT") &&
+            !std::getenv("NEMI_EXIT_AFTER_FRAMES");
     }
     static markup::ViewRect touchButtonRect() {
         // Right edge, a little above the middle: clear of the game's top HUD (menu buttons).
@@ -522,8 +522,8 @@ private:
             cleanupPending_=true;
             refuse("previous MARKUP textures not retired yet; press again after the next frame");return;
         }
-        if (std::getenv("AIVERSE_SCREENSHOT")) {refuse("disabled: AIVERSE_SCREENSHOT is set");return;}
-        if (std::getenv("AIVERSE_EXIT_AFTER_FRAMES")) {refuse("disabled: AIVERSE_EXIT_AFTER_FRAMES is set");return;}
+        if (std::getenv("NEMI_SCREENSHOT")) {refuse("disabled: NEMI_SCREENSHOT is set");return;}
+        if (std::getenv("NEMI_EXIT_AFTER_FRAMES")) {refuse("disabled: NEMI_EXIT_AFTER_FRAMES is set");return;}
         if (!authority_.controllable || !authority_.controllable()) {
             refuse("game not controllable (loading, menu, replay, city or a network match without MARKUP pause)");return;
         }
@@ -582,7 +582,7 @@ private:
         authority_.clearInput();
         platform::setPointerLock(false);
         comment_.fill(0);status_.clear();key_={};
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         pairingCode_.fill(0);
 #endif
         tool_=markup::Tool::Pen;
@@ -590,7 +590,7 @@ private:
     void leave() {
         if (!gate_.blocksGameplayInput()) return;
         if (pauseWaiting_) {refuse("closed while waiting for the network pause");cancelPauseWait();return;}   // closed before every player reached the stop tick
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         if(!patchSession_.resumeAllowed()||patchAction_!=PatchAction::None) {
             status_="Resolve the LivePatch preview before resuming.";
             refuse(status_.c_str());return;
@@ -620,7 +620,7 @@ private:
             }
         } else if (action==markup::PauseGate::Action::Rejected) gate_.runtimeReplaced();
         if (textInput_) {platform::stopTextInput();textInput_=false;}
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         pairingCode_.fill(0);
 #endif
         authority_.clearInput();
@@ -633,7 +633,7 @@ private:
         if(clipClearPending_){clip_.clear();clipClearPending_=false;}
         redactions_.clear();redactStart_.reset();redactMode_=false;scrubTerms_.fill(0);
         refreshRequested_=false;refreshShot_.reset();previewKey_={};showPreview_=false;
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         bridge_.forgetFrame();
         // An unstaged developer draft belongs to this frozen frame only.
         if(localProposal_&&patchSession_.phase()==livepatch::Phase::Idle){
@@ -642,7 +642,7 @@ private:
         editTarget_.clear();fieldEdits_.clear();editSchema_.reset();editRemove_=false;editsThisPause_=0;nextEditRequested_=false;
 #endif
     }
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
     enum class PatchAction {None,Preview,PreviewLocal,Accept,Rollback,Reject,CancelPreparation,Relaunch};
     // Stage 36: a receipt names the owner's choice when the proposal offered options.
     std::string previewOption() const {return bridge_.offers("preview")?std::string("preview"):std::string();}
@@ -737,7 +737,7 @@ private:
                         return markup::ReproSelection{c.entity,true};
         return {};
     }
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
     void finishPreviewAttempt(livepatch::Result r,const std::string& id,const livepatch::Barrier& barrier) {
         using R=livepatch::Result;
         if(r==R::Preparing) {
@@ -892,14 +892,14 @@ private:
         if(!next.valid()) {status_="Refresh texture failed; original retained.";return;}
         if(previewTexture_.valid())dev.destroyTexture(previewTexture_);
         previewTexture_=next;previewKey_=ready;showPreview_=true;
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         if(patchSession_.phase()==livepatch::Phase::Preview)patchPreviewCaptured_=true;
 #endif
         status_="Refreshed presentation at unchanged simulation tick.";
     }
     std::optional<std::string> taskText(const markup::Annotation& a) const {
-#if defined(AIVERSE_BRIDGE_ORIGIN)
-        auto text=markup::agentClipboardText(a,{key_,tick_,AIVERSE_BRIDGE_BUILD,mapIndex_,sceneContext_?&*sceneContext_:nullptr});
+#if defined(NEMI_BRIDGE_ORIGIN)
+        auto text=markup::agentClipboardText(a,{key_,tick_,NEMI_BRIDGE_BUILD,mapIndex_,sceneContext_?&*sceneContext_:nullptr});
 #else
         auto text=markup::agentClipboardText(a,{key_,tick_,{},mapIndex_,sceneContext_?&*sceneContext_:nullptr});
 #endif
@@ -918,7 +918,7 @@ private:
             if(post)*text+=*post;
             else *text+="\nPRISMA execution report unavailable for this frame.\n";
         }
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         if(text&&clipIndex_<0&&authority_.materialContext) {
             *text+=authority_.materialContext(a,sceneContext_?&*sceneContext_:nullptr);
             *text+="\nSupported live correction: Material; target material:TYPE:CHOICE:INDEX; payload UTF-8 JSON with exact publication/version strings, baseColor (linear RGB), roughness and metallic in [0,1]. Shared appearance, not a per-entity edit.\n";
@@ -937,7 +937,7 @@ private:
             *text+="Graph migration: Kind Effect, graph-effect:PUBLICATION, exact JSON {publication,version,graph,overrides}. Full v1/v2 graph, max 16 KiB plus 4 KiB overrides; GPU-compatible single emitter only; deterministic legacy sizeOverLife/color/drag curves supported without collision or random ranges. Existing names/slots retained, bounds may widen, new declared lanes get defaults; Data Interfaces unchanged. No external resources, collision, volume or unsupported GPU modules. If graphIsBase=true the listed graph is authoring reference; currentProgram is authoritative. New births only; rollback before normal frame.\n";
             *text+="New types from scratch: Kind Logic, target types, exact JSON {\"add\":{\"<new id>\":{<rules type block with its view block: shape or model, scale, materials...>}},\"spawn\":[{\"type\",\"owner\",\"x\",\"z\"}]} (spawn optional, <=16 types, <=64 spawns, <=256 KiB). New ids only, appended after the listed ones; existing types are edited with look:/model:/rules. The match reopens at the same paused tick with the extended rules (state hash checked), then the spawns are recorded as object edits; rollback reopens the previous rules. A new type's model can be uploaded first with Kind Model or reference a project file. See docs/livepatch.md Stage 46.\n";
             *text+="Entity effects: Kind Effect, target fx-entities, exact JSON {version,spectraFx}: version = the listed layer version (decimal string), spectraFx = a docs/spectrafx-entity-effects.md block {entities:{SELECTOR:{attach:[...],on:{...}}}} or null to clear. The layer is read after rules and map: a selector's attach list replaces the inherited one (attach:[] removes), on cues replace or switch off (null). Selectors: *, unit, structure, projectile, type:ID, player:N, weapon:ID, ability:ID. Effect names must resolve to fx/gpu/NAME.gpu.json or fx/NAME.json (upload new files first with Kind Asset). Presentation only; attachments restart quietly (no spawned cues); particles move after Resume.\n";
-            *text+="Game logic correction: Kind Logic. Targets: rules (rules tuning JSON), native:ID (module config JSON), lua:ID (the module's Lua twin: payload = the whole native/[MODULE/]ID.twin.lua source, deterministic simulation Lua, or static for the C++ hooks again), code:ID (desktop Debug hot reload only). A lua:ID edit is the preview form and owes a C++ port once accepted: make the same change in the module's C++, record one project patch with that C++ and native/[MODULE/]ID.twin.lua holding exactly the accepted bytes, build, and mark it carried_over with the passing aiverse_headless --lua-twin-parity report of that build (carry_over.py --parity-cmd; Stage 45). On builds that cannot load code offer options preview,relaunch. Effects of logic show after Resume. See docs/livepatch.md Stage 39.\n";
+            *text+="Game logic correction: Kind Logic. Targets: rules (rules tuning JSON), native:ID (module config JSON), lua:ID (the module's Lua twin: payload = the whole native/[MODULE/]ID.twin.lua source, deterministic simulation Lua, or static for the C++ hooks again), code:ID (desktop Debug hot reload only). A lua:ID edit is the preview form and owes a C++ port once accepted: make the same change in the module's C++, record one project patch with that C++ and native/[MODULE/]ID.twin.lua holding exactly the accepted bytes, build, and mark it carried_over with the passing nemi_headless --lua-twin-parity report of that build (carry_over.py --parity-cmd; Stage 45). On builds that cannot load code offer options preview,relaunch. Effects of logic show after Resume. See docs/livepatch.md Stage 39.\n";
             if(authority_.logicContext)*text+=authority_.logicContext();
             *text+="Look correction: Kind Material, target look:TYPE_ID; payload {\"set\":{KEY:VALUE},\"remove\":[KEY]} over the type view authoring keys shape (built-in procedural shape), scale, color, materials ({\"*\":NAME} or {SLOT:NAME|{...}} with NAME from materials.json), assign (node glob -> material), variant, team, offset, yaw, height, forward, fit, center. Whole type, reloaded through the appearance hot-reload; a failed stage keeps the old look. One object only: target entity-look:INDEX:GEN, payload {type,variant,scale,materials:{SLOT|\"*\":NAME|null}} (NAME from materials.json; null clears).\n";
             *text+="Object correction: Kind Object, target entity:INDEX:GEN (or world for spawn); payload {\"ops\":[...]}, at most 16 ops, all or nothing: set {component,field,value} for listed fields (Unit.type, Owner.player, Transform.pos, Unit.hp, ...), remove (entity), spawn {type,owner,point} on world; any registered persistent ECS component: add-component {component[,value|hex]}, set-component {component, slots {INDEX:INT} | value [INT...] | hex}, remove-component {component}. Slots are the component's io(Archive) primitives in order (Fixed = raw integer, 8-byte slots signed); keep the slot shape, use hex to change container lengths. Values must re-encode identically and pass the persistent ECS validators.\n";
@@ -983,7 +983,7 @@ private:
         return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     }
     bool clipAllowed() const {
-        return !std::getenv("AIVERSE_SCREENSHOT")&&!std::getenv("AIVERSE_EXIT_AFTER_FRAMES");
+        return !std::getenv("NEMI_SCREENSHOT")&&!std::getenv("NEMI_EXIT_AFTER_FRAMES");
     }
     void requestClipFrame(gfx::Device& dev) {
         if(!clipOn_||clipShot_||!clipAllowed()||!clip_.wants(clipNow()))return;
@@ -1032,7 +1032,7 @@ private:
     // annotation to that frame; marks on the previous frame are dropped.
     void selectClipFrame(gfx::Device& dev,int i) {
         if(i==clipIndex_)return;
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         if(patchSession_.phase()!=livepatch::Phase::Idle||patchSessionOpen_||
            patchAction_!=PatchAction::None||localProposal_||bridge_.busy()||
            bridge_.receiptPending()||bridge_.proposalReady()||!bridge_.lastFeedback().empty()){
@@ -1152,7 +1152,7 @@ private:
             dl->AddText(ImVec2(at.x-ts.x*.5f,at.y-ts.y*.5f),IM_COL32_WHITE,label);
         }
     }
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
     // On-device developer inspector: writable fields of the marked ECS
     // entity (or world spawn) -> one LivePatch Object proposal. Read once
     // from the paused owner when selecting a target, never on every UI frame.
@@ -1304,10 +1304,10 @@ private:
         }
     }
 #endif
-#if defined(AIVERSE_BRIDGE_ORIGIN)
-    // Device acceptance driver (Debug + bridge builds only, opt-in with AIVERSE_MARKUP_E2E=1 set by the
-    // acceptance job through debug.aiverse.env*). It performs the same actions as the buttons, in order:
-    // enter MARKUP -> pair (code from AIVERSE_BRIDGE_PAIR_CODE, removed from the environment at once)
+#if defined(NEMI_BRIDGE_ORIGIN)
+    // Device acceptance driver (Debug + bridge builds only, opt-in with NEMI_MARKUP_E2E=1 set by the
+    // acceptance job through debug.nemi.env*). It performs the same actions as the buttons, in order:
+    // enter MARKUP -> pair (code from NEMI_BRIDGE_PAIR_CODE, removed from the environment at once)
     // -> mark the frame and write a comment -> Send to Agent -> wait for the agent's proposal -> Preview
     // -> Accept after the verified refreshed frame -> wait for the receipt. Logs states only ("[markup-e2e]").
     struct E2E {
@@ -1320,7 +1320,7 @@ private:
     }
     // Pairing without typing a code (docs/agent-bridge.md "Pairing without typing a code", user 2026-12-13).
     // A launcher that installs or starts this Debug build hands over a single-use code: the environment
-    // variable AIVERSE_BRIDGE_PAIR_CODE (desktop) or <user data>/agent-bridge/pair-code (phones: written into
+    // variable NEMI_BRIDGE_PAIR_CODE (desktop) or <user data>/agent-bridge/pair-code (phones: written into
     // the app's private storage by run_bridge.py pair --android; line 1 code, optional line 2 origin).
     // The code is consumed at once. The device session is kept in <user data>/agent-bridge/device.json
     // (private storage, Debug builds only) and restored on the next launch until it expires or the bridge
@@ -1335,19 +1335,19 @@ private:
         return v.substr(i);
     }
     void autoPair() {
-#if defined(AIVERSE_MARKUP_TRACE_TEST)
+#if defined(NEMI_MARKUP_TRACE_TEST)
         if(traceFixture_||hostFixture_)return;
 #endif
         if(!autoPairChecked_) {
             autoPairChecked_=true;
             std::string code,origin;
-            if(const char* o=std::getenv("AIVERSE_BRIDGE_ORIGIN_E2E");o&&*o)origin=o;
-            if(const char* c=std::getenv("AIVERSE_BRIDGE_PAIR_CODE");c&&*c) {
+            if(const char* o=std::getenv("NEMI_BRIDGE_ORIGIN_E2E");o&&*o)origin=o;
+            if(const char* c=std::getenv("NEMI_BRIDGE_PAIR_CODE");c&&*c) {
                 code=c;
 #if defined(_WIN32)
-                _putenv_s("AIVERSE_BRIDGE_PAIR_CODE","");
+                _putenv_s("NEMI_BRIDGE_PAIR_CODE","");
 #else
-                unsetenv("AIVERSE_BRIDGE_PAIR_CODE");
+                unsetenv("NEMI_BRIDGE_PAIR_CODE");
 #endif
             }
             const auto dir=bridgeDir();
@@ -1384,7 +1384,7 @@ private:
             const std::string text((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
             const Json j=Json::parse(text);
             const auto expires=j.getInt("expires",0);
-            if(j.getStr("build")!=AIVERSE_BRIDGE_BUILD||j.getStr("project")!=AIVERSE_BRIDGE_PROJECT||
+            if(j.getStr("build")!=NEMI_BRIDGE_BUILD||j.getStr("project")!=NEMI_BRIDGE_PROJECT||
                expires<=std::int64_t(std::time(nullptr))+60){forgetDevice();return;}
             const auto origin=j.getStr("origin");
             if((origin!=bridge_.origin()&&!bridge_.setOrigin(origin))||
@@ -1402,7 +1402,7 @@ private:
         Json j=Json::object();
         j.set("origin",Json::string(bridge_.origin()));j.set("session",Json::string(bridge_.session()));
         j.set("token",Json::string(bridge_.deviceToken()));j.set("expires",Json::number(std::int64_t(bridge_.expires())));
-        j.set("build",Json::string(AIVERSE_BRIDGE_BUILD));j.set("project",Json::string(AIVERSE_BRIDGE_PROJECT));
+        j.set("build",Json::string(NEMI_BRIDGE_BUILD));j.set("project",Json::string(NEMI_BRIDGE_PROJECT));
         const auto file=dir/"device.json";
         {std::ofstream out(file,std::ios::trunc);out<<j.dump(0);}
         std::filesystem::permissions(file,std::filesystem::perms::owner_read|std::filesystem::perms::owner_write,
@@ -1430,16 +1430,16 @@ private:
     void e2eIdle() {
         if(e2e_.step!=0||!authority_.controllable||!authority_.controllable())return;
         int delay=600;
-        if(const char* d=std::getenv("AIVERSE_MARKUP_E2E_DELAY_FRAMES"))delay=std::max(30,std::atoi(d));
+        if(const char* d=std::getenv("NEMI_MARKUP_E2E_DELAY_FRAMES"))delay=std::max(30,std::atoi(d));
         if(++e2e_.frames<delay)return;
         e2eNext(1,"entering MARKUP (pause + capture)");
         enter();
     }
-#if defined(AIVERSE_MARKUP_TRACE_TEST)
+#if defined(NEMI_MARKUP_TRACE_TEST)
 #include "tests/markup/trace_host.inc"
 #endif
     void e2eStep() {
-#if defined(AIVERSE_MARKUP_TRACE_TEST)
+#if defined(NEMI_MARKUP_TRACE_TEST)
         if(traceFixture_){traceFixtureStep();return;}
 #endif
         const double age=e2eAge();
@@ -1452,17 +1452,17 @@ private:
             if(bridge_.paired()){e2eNext(3,"captured; already paired");return;}
             if(autoPairing_&&bridge_.busy()){e2eNext(2,"captured frame; launch-code pairing in flight");return;}
             // Acceptance over USB (adb reverse) when the phone is not on the computer's LAN: same TLS/CA.
-            if(const char* o=std::getenv("AIVERSE_BRIDGE_ORIGIN_E2E");o&&*o&&!bridge_.setOrigin(o)){e2eFail("bad origin override");return;}
-            if(const char* c=std::getenv("AIVERSE_BRIDGE_PAIR_CODE");c&&*c) {
+            if(const char* o=std::getenv("NEMI_BRIDGE_ORIGIN_E2E");o&&*o&&!bridge_.setOrigin(o)){e2eFail("bad origin override");return;}
+            if(const char* c=std::getenv("NEMI_BRIDGE_PAIR_CODE");c&&*c) {
                 const std::string code=c;
 #if defined(_WIN32)
-                _putenv_s("AIVERSE_BRIDGE_PAIR_CODE","");
+                _putenv_s("NEMI_BRIDGE_PAIR_CODE","");
 #else
-                unsetenv("AIVERSE_BRIDGE_PAIR_CODE");
+                unsetenv("NEMI_BRIDGE_PAIR_CODE");
 #endif
                 if(!bridge_.pair(code)){e2eFail("pair request not started");return;}
                 e2eNext(2,"captured frame; pairing with the bridge");
-            } else e2eFail("no pairing code in AIVERSE_BRIDGE_PAIR_CODE");
+            } else e2eFail("no pairing code in NEMI_BRIDGE_PAIR_CODE");
             return;
         case 2:
             if(bridge_.paired())e2eNext(3,"paired");
@@ -1471,9 +1471,9 @@ private:
         case 3: {
             const bool ok=session_.beginStroke(key_,markup::Tool::Rectangle,{.04f,.08f})&&
                 session_.appendPoint(key_,{.96f,.92f})&&session_.finishStroke(key_);
-            const char* comment=std::getenv("AIVERSE_MARKUP_E2E_COMMENT");   // optional task text for the agent
-            if(editsThisPause_>0) {   // AIVERSE_MARKUP_E2E_COMMENT_2, _3, ... for the next edits on the same pause
-                const std::string key="AIVERSE_MARKUP_E2E_COMMENT_"+std::to_string(editsThisPause_+1);
+            const char* comment=std::getenv("NEMI_MARKUP_E2E_COMMENT");   // optional task text for the agent
+            if(editsThisPause_>0) {   // NEMI_MARKUP_E2E_COMMENT_2, _3, ... for the next edits on the same pause
+                const std::string key="NEMI_MARKUP_E2E_COMMENT_"+std::to_string(editsThisPause_+1);
                 if(const char* c=std::getenv(key.c_str());c&&*c)comment=c;
             }
             std::snprintf(comment_.data(),comment_.size(),"%s",comment&&*comment?comment:
@@ -1508,7 +1508,7 @@ private:
         case 9:
             if(age<8)return;
             if(!patchSession_.staged()){e2eFail("preview lost");return;}
-            if(std::getenv("AIVERSE_MARKUP_E2E_ROLLBACK")) {   // optional: check the exact rollback instead
+            if(std::getenv("NEMI_MARKUP_E2E_ROLLBACK")) {   // optional: check the exact rollback instead
                 patchAction_=PatchAction::Rollback;patchActionId_=patchSession_.staged()->patchId;
                 e2eNext(20,"Rollback patch pressed");
                 return;
@@ -1523,9 +1523,9 @@ private:
         case 10:
             if(patchSession_.phase()==livepatch::Phase::Idle&&!bridge_.receiptPending()&&!bridge_.busy()&&
                bridge_.status().find("recorded on the bridge")!=std::string::npos) {
-                // Optional AIVERSE_MARKUP_E2E_PATCHES=N: N agent edits one after another on the same pause.
+                // Optional NEMI_MARKUP_E2E_PATCHES=N: N agent edits one after another on the same pause.
                 int patches=1;
-                if(const char* n=std::getenv("AIVERSE_MARKUP_E2E_PATCHES"))patches=std::clamp(std::atoi(n),1,32);
+                if(const char* n=std::getenv("NEMI_MARKUP_E2E_PATCHES"))patches=std::clamp(std::atoi(n),1,32);
                 if(editsThisPause_+1<patches) {
                     if(age<4)return;
                     if(!nextEdit()){e2eFail("next edit refused");return;}
@@ -1541,9 +1541,9 @@ private:
             else if(age>30)e2eFail("next frame not captured");
             return;
         case 11:
-            // Optional (AIVERSE_MARKUP_E2E_RESUME=1): leave MARKUP like the Resume button, so the accepted change
+            // Optional (NEMI_MARKUP_E2E_RESUME=1): leave MARKUP like the Resume button, so the accepted change
             // is seen in the running game (simulation logic, future births, UI behaviour).
-            if(!std::getenv("AIVERSE_MARKUP_E2E_RESUME")||age<6)return;
+            if(!std::getenv("NEMI_MARKUP_E2E_RESUME")||age<6)return;
             e2e_.resume=true;   // pressed at the same point of the frame as the Resume button
             e2eNext(12,"Resume pressed after accept");
             return;
@@ -1821,7 +1821,7 @@ private:
         // Phone landscape (touch, tools on the right rail): short labels in the top bar so the status pill
         // and the frame actions never meet, and the Agent panel starts closed (it opens over the frame).
         const bool compact=narrow||sideTools;
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         if(!agentPanelChosen_)agentPanel_=!touch;
 #endif
         const std::size_t noteRows=portrait?3:0;
@@ -1990,7 +1990,7 @@ private:
             // Narrow screens: smaller actions so they clear the status pill.
             const float h=ImGui::GetFrameHeight()*(compact?1.1f:1.35f);
             if(clipIndex_<0&&iconButton("##refresh",Icon::Refresh,false,"Refresh paused frame",h)&&!refreshShot_&&!session_.activeStroke()
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
                &&patchSession_.phase()!=livepatch::Phase::Staged&&patchAction_==PatchAction::None
 #endif
               ) {
@@ -2002,7 +2002,7 @@ private:
                 if(ImGui::Button(showPreview_?"Before":"After",ImVec2(0,h))){applyDrawing(drawing_.clear());showPreview_=!showPreview_;}
                 ImGui::SameLine();
             }
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
             // The font has no arrow glyphs (a box with "?" on phones): draw the open/closed triangle.
             if(ImGui::Button("Agent    ##agent",ImVec2(0,h))){agentPanel_=!agentPanel_;agentPanelChosen_=true;}
             {
@@ -2068,7 +2068,7 @@ private:
                     sideTools?ImVec2(0,1):ImVec2(.5f,1),occluders,ImVec2(w,composerH));
             const float bh=ImGui::GetFrameHeight()*(sideTools?1.1f:shortScreen?1.15f:touch?1.6f:1.45f);
             const char* primary=
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
                 bridge_.paired()&&clipIndex_<0?nullptr:
 #endif
                 "Copy for agent";
@@ -2138,7 +2138,7 @@ private:
                 ImGui::EndPopup();
             }
         }
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         // 7) Agent panel: pairing, Send to Agent, proposals, developer edits and history.
         if(agentPanel_) {
             const float top=sideTools?in.top+topH:in.top+pad*2+ImGui::GetFrameHeight()*1.35f+em;
@@ -2164,12 +2164,12 @@ private:
             textInput_=active;
         }
         drawing_.setOccluders(std::move(occluders));
-#if defined(AIVERSE_MARKUP_TRACE_TEST)
+#if defined(NEMI_MARKUP_TRACE_TEST)
         if(hostFixture_)hostView_=shown;
 #endif
         applyDrawing(drawing_.surface(key_,shown,
             !showPreview_&&!refreshRequested_&&!refreshShot_&&surfaceVisible,fit));
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         if(e2e_.resume){e2e_.resume=false;close=true;}
 #endif
         if (close) leave();
@@ -2179,7 +2179,7 @@ private:
         return authority_.cameraAvailable&&authority_.cameraSnapshot&&authority_.cameraNavigate&&
             authority_.cameraAvailable()&&gate_.canDraw(epoch_,authority_.paused())&&
             clipIndex_<0&&!refreshRequested_&&!refreshShot_&&!session_.activeStroke()
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
             &&!patchSessionOpen_&&patchAction_==PatchAction::None&&!localProposal_
 #endif
             ;
@@ -2217,12 +2217,12 @@ private:
         pixelOwnership_.reset();opaqueReadback_.reset();sceneContext_.reset();
         uiCoverage_.reset();reactiveCoverage_.reset();postExecution_.reset();reproPoint_.reset();perf_.reset();
         refreshShot_.reset();
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
         bridge_.forgetFrame();
         editTarget_.clear();fieldEdits_.clear();editSchema_.reset();editRemove_=false;
 #endif
     }
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
     // Next edit on the same pause (4.1.0 "a whole new game in this mode"): after a patch was accepted, rolled
     // back, rejected or failed, close that LivePatch session (as Resume does, without a tick), capture the current
     // paused frame again (it shows the accepted edits) and start a new mark + comment + Send to Agent on it.
@@ -2321,7 +2321,7 @@ private:
     std::optional<ImVec2> cameraDrag_;
     markup::ViewRect cameraRect_{};
     bool shortcutProfileLoaded_=false;
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
     agent_bridge::DeviceClient bridge_;
     livepatch::Session patchSession_;
     bool patchSessionOpen_=false,patchUsed_=false,patchPreviewCaptured_=false;
@@ -2387,7 +2387,7 @@ private:
     bool refreshRequested_=false,showPreview_=false;
     render::ImGuiLayer layer_;
     bool initialized_=false,layerCreated_=false,textInput_=false,cleanupPending_=false,focused_=true,showEvidence_=false;
-#if defined(AIVERSE_BRIDGE_ORIGIN)
+#if defined(NEMI_BRIDGE_ORIGIN)
     bool agentPanel_=true;
     bool agentPanelChosen_=false;   // until the user toggles it: open on desktop, closed on touch screens
 #endif
@@ -2400,5 +2400,5 @@ private:
     std::chrono::steady_clock::time_point pauseWaitStarted_{};
     std::chrono::steady_clock::time_point toastAt_{};
 };
-} // namespace aiverse::client
+} // namespace nemi::client
 #endif

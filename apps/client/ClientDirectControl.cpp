@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 using platform::Event;
 using platform::EventType;
@@ -18,7 +18,7 @@ bool GameClient::directControlActive() const {
 }
 
 bool GameClient::directControlTouchUi() const {
-    static const bool forced = [] { const char* v = std::getenv("AIVERSE_TOUCH_CONTROLS"); return v && *v == '1'; }();   // testing: desktop screenshots
+    static const bool forced = [] { const char* v = std::getenv("NEMI_TOUCH_CONTROLS"); return v && *v == '1'; }();   // testing: desktop screenshots
     return forced || directControl_.touchUi(platform::isTouchDevice());
 }
 
@@ -400,4 +400,4 @@ void GameClient::directControlDraw() {
     view_->drawCanvas(batches);
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

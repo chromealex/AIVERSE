@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::grpc::test {
+namespace nemi::grpc::test {
 
 struct ServerCall {
     enum class Event { Start, Message, HalfClose, Cancel };
@@ -78,4 +78,4 @@ class MockServer {
     uint64_t nextId_ = 1;
 };
 
-} // namespace aiverse::grpc::test
+} // namespace nemi::grpc::test

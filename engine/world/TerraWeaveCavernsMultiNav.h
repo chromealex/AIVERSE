@@ -7,7 +7,7 @@
 #include <cmath>
 #include <functional>
 #include <stdexcept>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveNavConfig {
     int32_t width=32,depth=32;
     int64_t originXcm=0,originZcm=0;
@@ -105,4 +105,4 @@ private:
     Height height_;
     Density density_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

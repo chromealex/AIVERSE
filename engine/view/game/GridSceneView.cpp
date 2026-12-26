@@ -5,7 +5,7 @@
 #include "engine/render/Renderer3D.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using render::float3;
 namespace {
 GameCore& core(Simulation& sim) { return sim.module().as<GameCore>(); }

@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace aiverse::render::gltf {
+namespace nemi::render::gltf {
 
 // Decompose a column-major TRS matrix (glTF guarantees no shear / projection).
 inline void decompose(const mat4& m, float3& t, quat& r, float3& s) {
@@ -47,4 +47,4 @@ inline double readComp(const uint8_t* p, int ct, bool norm) {
     return 0;
 }
 
-} // namespace aiverse::render::gltf
+} // namespace nemi::render::gltf

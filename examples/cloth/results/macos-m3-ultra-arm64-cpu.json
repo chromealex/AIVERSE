@@ -1,5 +1,5 @@
 {
-  "binary": "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_bench: Mach-O 64-bit executable arm64",
+  "binary": "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_bench: Mach-O 64-bit executable arm64",
   "base_commit": "f53c4580393daa359c9ac722c7ae379feccd8638",
   "source_sha256": "f3b130cdf66091c42e3f3310e19035e945bb230a2e7f01d96d8bd7d314ac9c63",
   "method": "fixed 1/60s; all cloths active; 1 capsule and floor per cloth; wind; no render, sleep, culling or self-collision; serial runs",

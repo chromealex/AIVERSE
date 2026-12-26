@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 [[noreturn]] void missingModule(){
     throw std::runtime_error("rules.progression: this client was built without the progression module; "

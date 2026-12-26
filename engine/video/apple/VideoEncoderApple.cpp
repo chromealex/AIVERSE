@@ -1,5 +1,5 @@
 // REEL platform encoders for macOS / iOS (docs/video.md, stage V4): H.264 through a VTCompressionSession and AAC
-// through an AudioConverter. C APIs only (no Objective-C), compiled when AIVERSE_VIDEO_APPLE is defined (CMake).
+// through an AudioConverter. C APIs only (no Objective-C), compiled when NEMI_VIDEO_APPLE is defined (CMake).
 //
 // Video: NV12 (video range, BT.709 tags) CVPixelBuffers from the session's pool, real-time mode, High profile, no
 // frame reordering (decode order = presentation order). The session is asynchronous: its output callback runs on a
@@ -25,7 +25,7 @@
 #include <cstring>
 #include <mutex>
 
-namespace aiverse::video {
+namespace nemi::video {
 namespace {
 
 constexpr int32_t kMicro = 1000000;
@@ -352,4 +352,4 @@ std::unique_ptr<AudioEncoder> appleAudioEncoder(Codec c) {
     return std::make_unique<AppleAudioEncoder>();
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

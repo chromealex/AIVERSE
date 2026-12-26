@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 // The zero endpoint is outside the graph's physical morphology fade
 // (1..3 resolved feature pixels). CPU admission begins conservatively
 // earlier, at 0.5 pixels using the projected upper bound.
@@ -36,4 +36,4 @@ inline float surfaceRayBlendDistance(float baked,float direct,float weight)noexc
     if(weight>=1.f)return direct;
     return std::clamp(baked+(direct-baked)*weight,std::min(baked,direct),std::max(baked,direct));
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -8,7 +8,7 @@
 #include <functional>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class VirtualTextureFeedback {
@@ -128,4 +128,4 @@ private:
     FeedbackDeformedModelDraw feedbackDeformedModelDraw_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

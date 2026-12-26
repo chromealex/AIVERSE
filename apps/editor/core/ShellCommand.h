@@ -10,7 +10,7 @@
 #include <cstdlib>
 #include <string>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 #if defined(_WIN32)
 std::FILE* shellOpen(const std::string& command);   // _popen(command, "r"): the child's stdout; stdin and stderr are NUL
@@ -26,4 +26,4 @@ inline int shellRun(const std::string& command) { return std::system(command.c_s
 // on Windows when the command runs through _popen (a process with a console window) or outside a job.
 bool shellCancel(std::FILE* pipe, bool force = false);
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

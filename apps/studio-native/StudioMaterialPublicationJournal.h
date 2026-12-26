@@ -17,7 +17,7 @@
 #include <filesystem>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioMaterialPublicationJournal {
     std::filesystem::path dir_;
     static std::filesystem::path root(const std::filesystem::path& project) {
@@ -344,4 +344,4 @@ private:
         fs::rename(temp,dir_/name);
     }
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

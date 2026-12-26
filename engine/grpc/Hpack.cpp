@@ -1,7 +1,7 @@
 #include "Hpack.h"
 #include <array>
 
-namespace aiverse::grpc::hpack {
+namespace nemi::grpc::hpack {
 namespace {
 
 struct Code {
@@ -312,4 +312,4 @@ void Encoder::encode(const HeaderList &headers, std::string &out) const {
     }
 }
 
-} // namespace aiverse::grpc::hpack
+} // namespace nemi::grpc::hpack

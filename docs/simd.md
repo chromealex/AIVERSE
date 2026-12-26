@@ -1,26 +1,26 @@
-# SIMD in AIVERSE
+# SIMD in Nemi
 
 Owner rule (2026-12-16): computational CPU code is written with a SIMD path and a scalar reference, and every backend
 returns the same bits. Contract text: [architecture-common.md](agents/contracts/architecture-common.md#simd-path-for-every-computational-cpu-loop-owner-rule-2026-12-16).
-Skill: [aiverse-simd](../skills/core/aiverse-simd/SKILL.md). Roadmap: `compute/simd-hot-loops` (5.1.0).
+Skill: [nemi-simd](../skills/core/nemi-simd/SKILL.md). Roadmap: `compute/simd-hot-loops` (5.1.0).
 
 ## Backends
 
 | Backend | Where | How it is chosen |
 |---|---|---|
 | `Sse2` | every x86 build (x86-64 baseline) | compiled in, always available on x86 |
-| `Avx2` | x86 with GCC, Clang or MSVC | functions carry `AIVERSE_SIMD_TARGET_AVX2`; used only when the CPU and OS support AVX2 (`__builtin_cpu_supports` / CPUID + XGETBV). The x86 baseline is not raised |
+| `Avx2` | x86 with GCC, Clang or MSVC | functions carry `NEMI_SIMD_TARGET_AVX2`; used only when the CPU and OS support AVX2 (`__builtin_cpu_supports` / CPUID + XGETBV). The x86 baseline is not raised |
 | `Neon` | AArch64: Apple silicon Macs and iOS, Android arm64-v8a, Linux arm64 | compiled in, always available there |
-| `Wasm128` | web builds with `AIVERSE_WEB_SIMD=ON` (default), which passes `-msimd128` to compile and link | compiled in; browsers without SIMD128 (Safari before 16.4, 2023) need a build with the option OFF |
+| `Wasm128` | web builds with `NEMI_WEB_SIMD=ON` (default), which passes `-msimd128` to compile and link | compiled in; browsers without SIMD128 (Safari before 16.4, 2023) need a build with the option OFF |
 | `Scalar` | everywhere | the reference; also used for tails and borders |
 
 `engine/core/simd/Simd.h` is the one detection layer (foundation tier, so `engine/` and `libraries/` both use it):
 `SimdBackend`, `simdBackendAvailable`, `simdWidestBackend`, `simdResolve`, `simdSetOverride`, `simdBackendName`.
-`AIVERSE_SIMD=scalar|sse2|avx2|neon|wasm128` in the environment caps `Auto` for the whole process: the A/B switch for
-timings and the first step when bisecting a suspected desync. `AIVERSE_SIMD_DISABLE` compiles scalar only.
+`NEMI_SIMD=scalar|sse2|avx2|neon|wasm128` in the environment caps `Auto` for the whole process: the A/B switch for
+timings and the first step when bisecting a suspected desync. `NEMI_SIMD_DISABLE` compiles scalar only.
 
-`engine/core/simd/StrictFp.h` holds `AIVERSE_SIMD_STRICT_FP` (Clang `fp contract(off)` in the body) and
-`AIVERSE_SIMD_NO_CONTRACT` (GCC on AArch64, where FMA is baseline). Float kernels put both on the scalar reference and
+`engine/core/simd/StrictFp.h` holds `NEMI_SIMD_STRICT_FP` (Clang `fp contract(off)` in the body) and
+`NEMI_SIMD_NO_CONTRACT` (GCC on AArch64, where FMA is baseline). Float kernels put both on the scalar reference and
 on every vector path, so no compiler fuses `a*b+c` in one path and not in the other.
 
 ## Determinism
@@ -39,7 +39,7 @@ on every vector path, so no compiler fuses `a*b+c` in one path and not in the ot
 
 Clang contracts `a*b+c` into FMA by default on arm64 (`-ffp-contract=on`); x86 builds without FMA do not. A test
 that recomputes a strict kernel's float formula inline therefore passes on x86 and fails on an arm64 Mac. Put such
-reference formulas in a function marked `AIVERSE_SIMD_NO_CONTRACT` with `AIVERSE_SIMD_STRICT_FP` in its body, like
+reference formulas in a function marked `NEMI_SIMD_NO_CONTRACT` with `NEMI_SIMD_STRICT_FP` in its body, like
 the kernel (example: the references in `tests/libraries/spatium_migration.cpp`).
 
 ## Compiler pitfall: GCC -O2 aligned SSE on 4-aligned members
@@ -47,7 +47,7 @@ the kernel (example: the references in `tests/libraries/spatium_migration.cpp`).
 GCC 13 and 14 at `-O2` (not `-O3`, not Clang) vectorise the outer loop of a small matrix nest such as
 `for c / for row / for k: s += a[k*4+row] * b[c*4+k]` and read a member float array with aligned SSE (`mulps m128`)
 even when the member sits 8 mod 16 inside a 16-aligned object. `Renderer3D::lightViewProj_ * world` crashed every
-Linux GCC client and `aiverse_tests` this way (fixed 2026-12-16). The fix is to copy the operands into local arrays
+Linux GCC client and `nemi_tests` this way (fixed 2026-12-16). The fix is to copy the operands into local arrays
 first (`mat4::operator*` in `engine/render/Math3D.h`, `mul` in `engine/ui/UiRender.cpp`); the sums stay identical.
 Write new small fixed-size nests on members the same way, or use the explicit SIMD layer. Regression test:
 `tests/render/math3d_alignment_test.cpp` (`math3d_alignment`), which crashes on the old code.
@@ -58,7 +58,7 @@ Write new small fixed-size nests on members the same way, or use the explicit SI
 |---|---|---|---|---|
 | SPATIUM bounded neighbour cube rejection (4 lanes, 8 with AVX2) | `engine/spatial/NeighborDistance.h` | `neighbor_detail::inside` | `simd_neighbor` | `GpuNeighborGrid.h` |
 | SPATIUM flat query scan (AABB and conservative frustum, invalid bounds fail open) | `engine/spatial/SpatialSimd.h` `spatialQueryFlags`, `spatialQueryCollect` | `gpuQueryVisible`, `validGpuBounds` | `simd_spatial_query` | `engine/spatial/GpuQuery.h` |
-| Grid max-field propagation (4/8 neighbours) | `libraries/include/aiverselib/algorithms/GridSimd.h` `propagateRow`, used by `gridPropagate` | per-neighbour loop in `gridPropagate` | `simd_grid` | `GpuGridFields.h` |
+| Grid max-field propagation (4/8 neighbours) | `libraries/include/nemilib/algorithms/GridSimd.h` `propagateRow`, used by `gridPropagate` | per-neighbour loop in `gridPropagate` | `simd_grid` | `GpuGridFields.h` |
 | Grid morphology dilate/erode (4/8 neighbours) | `GridSimd.h` `morphRow`, used by `gridMorphology` | per-neighbour loop in `gridMorphology` | `simd_grid` | - (not a twin algorithm) |
 | Grid A* step masks (8 moves, cliff levels and ramps, no corner cutting) | `engine/nav/GridStepMasks.h` `gridStepMasks`, cached per movement layer by `MapGrid::stepMasksFor` and read by `MapGrid::flatSteps` | `gridStepMaskRef` (the `canStep` / `stepOk` tests) | `simd_nav_step_mask` | exempt: rebuilt on small dirty rectangles |
 | Sphere A* step masks (planet maps, neighbour table) | `engine/nav/GridStepMasks.h` `sphereStepMasks` (neighbour planes gathered per direction, 64-cell blocks), cached by `MapGrid::stepMasksFor` and read by `MapGrid::astarSphere` | `sphereStepMaskRef` (`MapGrid::canMoveDir`) | `simd_nav_step_mask` | exempt: rebuilt around reported cells |
@@ -66,14 +66,14 @@ Write new small fixed-size nests on members the same way, or use the explicit SI
 | Heat conduction between cells (integer enthalpy) | `engine/world/heat/HeatKernels.inl`, used by `heatTemperatures`, `heatExchange` | the scalar loop in `HeatField.cpp` | `heat_field` | `engine/world/heat/GpuHeat.h` |
 | Contact sound: bank of resonators | `engine/audio/contact/ContactSound.cpp` `resonatorBank` | `bankScalar` | `contact_sound` | exempt: every sample needs the one before it |
 | Contact sound: products of the shape analysis (double) | `engine/audio/contact/ModalShape.cpp` `dot`, `add` | the loops without a vector | `contact_sound` | exempt: a sequential direct solve |
-| Noise interpolation (Q16 value noise) | `libraries/include/aiverselib/algorithms/NoiseSimd.h` (before this rule: SSE2/AVX2/NEON, no WASM yet) | `Noise.h` | `library_noise` | `GpuNoise.h` |
+| Noise interpolation (Q16 value noise) | `libraries/include/nemilib/algorithms/NoiseSimd.h` (before this rule: SSE2/AVX2/NEON, no WASM yet) | `Noise.h` | `library_noise` | `GpuNoise.h` |
 
 Callers: the full refresh of `TemporalVisibilityCpu` (engine/spatial/TemporalVisibilityTypes.h) uses the batch query; every
 `gridPropagate` / `gridMorphology` / `gridBoundary` call runs the vector rows.
 
 ## Measurements
 
-`aiverse_simd_bench` (tests/simd/simd_bench.cpp): the scalar reference ("before") against each vector backend on the
+`nemi_simd_bench` (tests/simd/simd_bench.cpp): the scalar reference ("before") against each vector backend on the
 same input, median of 7-15 runs, every vector result checked equal before it is timed. Numbers below (2026-12-16): Linux x86-64
 cloud VM (Intel Xeon 2.1 GHz, 4 vCPU, shared, so ±30% noise), GCC 13 `-O2`.
 
@@ -120,7 +120,7 @@ item.
 Stage 3 did the same for planet maps (`sphereStepMasks`, bit k = `canMoveDir`): the neighbour table is gathered into
 per-direction byte planes and tested 16 lanes at a time; edits rebuild the cells within two neighbour rings of each
 reported cell with the scalar reference. 18 headless matches (the 16 above plus planets x 2): every checksum equal,
-also with `AIVERSE_SIMD=scalar`. Planets, three interleaved repeats: seed 7 2255 -> 1597 ms (1.41x), seed 11 2733 ->
+also with `NEMI_SIMD=scalar`. Planets, three interleaved repeats: seed 7 2255 -> 1597 ms (1.41x), seed 11 2733 ->
 2572 ms (1.06x; that match is dominated by sphere vision, `CubeSphere::offset` / `fxAtan2Turns`). `canMoveDir` /
 `passable` left the planets profile.
 
@@ -134,4 +134,4 @@ WebAssembly with and without `-msimd128` under node (emsdk 6.0.13). Missing tool
 ## Adding a kernel
 
 Follow the skill: keep the scalar loop, add `SimdBackend backend = Auto`, one function per backend, a parity test in
-`tests/simd/` over all backends and edge input, a row in `aiverse_simd_bench`, a row in the kernel table above.
+`tests/simd/` over all backends and edge input, a row in `nemi_simd_bench`, a row in the kernel table above.

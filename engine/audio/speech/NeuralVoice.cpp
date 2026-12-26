@@ -9,7 +9,7 @@
 #include <cmath>
 #include <unordered_map>
 
-namespace aiverse::audio::speech {
+namespace nemi::audio::speech {
 
 bool parsePiperConfig(const std::string& json, PiperConfig& out, std::string& error) {
     Json j;
@@ -432,4 +432,4 @@ bool NeuralVoice::speak(std::string_view text, const Voice& v, const SpeakOption
     return true;
 }
 
-} // namespace aiverse::audio::speech
+} // namespace nemi::audio::speech

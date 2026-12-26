@@ -1,4 +1,4 @@
-// AIVERSE SpectraFX Stage 29: presentation-only committed-tick cue adapter
+// Nemi SpectraFX Stage 29: presentation-only committed-tick cue adapter
 // for GpuPoolWorld. Do not confuse one-shot GPU bursts with persistent sources.
 // No gameplay ECS mutation, game dependency, GPU readbacks or second renderer.
 #pragma once
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 struct GpuCueBudgets {
     uint32_t queued = 512;
@@ -88,4 +88,4 @@ private:
     std::string reason_;
 };
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

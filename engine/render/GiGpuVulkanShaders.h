@@ -6,9 +6,9 @@
 // This is independent INDIRECT transport; it never produces direct light.
 #pragma once
 
-namespace aiverse::render::gi_gpu {
+namespace nemi::render::gi_gpu {
 // Web builds with the WebGPU backend keep the body: GfxWebGPU runs it through the WGSL pack.
-#if defined(__EMSCRIPTEN__) && !defined(AIVERSE_WITH_WEBGPU)
+#if defined(__EMSCRIPTEN__) && !defined(NEMI_WITH_WEBGPU)
 inline constexpr const char* kVulkanSmallScene = "";
 #else
 inline constexpr const char* kVulkanSmallScene = R"GLSL(
@@ -172,4 +172,4 @@ void main() {
 }
 )GLSL";
 #endif
-} // namespace aiverse::render::gi_gpu
+} // namespace nemi::render::gi_gpu

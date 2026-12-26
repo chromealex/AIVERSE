@@ -26,9 +26,9 @@
 ## Later verification on macOS
 
 ```sh
-cd ~/Projects/AIVERSE
+cd ~/Projects/Nemi
 git pull --ff-only origin feature/nereid-water-core
-cmake --build build/nereid-test --target aiverse_ecs_nereid_surface_mesh_test aiverse_ecs_nereid_renderer_contract_test -j 4
+cmake --build build/nereid-test --target nemi_ecs_nereid_surface_mesh_test nemi_ecs_nereid_renderer_contract_test -j 4
 ctest --test-dir build/nereid-test --output-on-failure -R '^ecs_nereid_(surface_mesh|renderer_contract)_test$'
 ```
 

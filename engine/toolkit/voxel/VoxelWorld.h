@@ -5,7 +5,7 @@
 // light (voxel-light), meshes (voxel-mesh) and replication (voxel-replication); this class owns the blocks.
 #include "engine/toolkit/voxel/VoxelCodec.h"
 #include <set>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 struct VoxelBounds{std::int32_t minChunkY=-4,maxChunkY=19;std::int32_t horizontalChunks=1<<22;std::size_t maxPendingEdits=1<<16;};
 class VoxelWorld{
 public:

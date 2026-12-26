@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct NatureFallPlantId {
     std::uint32_t speciesId = 0;
@@ -289,4 +289,4 @@ inline std::size_t pruneNatureFallHistory(
     return removed;
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

@@ -6,7 +6,7 @@
 #include "engine/render/Math3D.h"
 #include "engine/data/Json.h"
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 inline Json splatProxyScene(const SplatProxyMesh& mesh, const std::string& id = "scan",
                             const mat4& placement = mat4::identity()) {
@@ -41,4 +41,4 @@ inline Json splatProxyScene(const SplatProxyMesh& mesh, const std::string& id = 
     return scene;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

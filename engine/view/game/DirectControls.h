@@ -5,7 +5,7 @@
 // events and the held keys / pad axes; compose() turns them into one camera-relative move vector + aim, quantized
 // exactly as the sim re-quantizes it (rules directControl.input), and changed() says when a kCmdDirectControl command is due
 // (input is sticky in the sim: commands go out on change only). The camera follows the hero with smoothing,
-// look-ahead along the stick and map bounds (aiverselib gameplay camera maths). draw() returns the sticks and buttons
+// look-ahead along the stick and map bounds (nemilib gameplay camera maths). draw() returns the sticks and buttons
 // as screen-canvas triangles (ViewCanvas.h). Nothing here touches the simulation.
 #pragma once
 #include <cstdint>
@@ -16,7 +16,7 @@
 #include "../../game/DirectControl.h"
 #include "../../render/CameraBehavior.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct Rules;
 
@@ -231,4 +231,4 @@ private:
     uint64_t lockId_ = 0, tapId_ = 0;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

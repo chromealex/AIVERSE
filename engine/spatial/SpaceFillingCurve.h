@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Space-filling curve keys (SPATIUM stage 42). Morton (Z-order) is cheap;
 // Hilbert keeps consecutive keys spatially adjacent (better cache and
@@ -75,4 +75,4 @@ constexpr std::array<uint32_t,N> hilbertDecode(uint64_t key,unsigned bits){
     return x;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

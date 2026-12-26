@@ -1,14 +1,14 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveDdgiSampleDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) DdgiComposeUniforms {
  float originSpacing[4]{},params[4]{}; // fade cells
  uint32_t dims[4]{},identity[4]{};
 };
 static_assert(sizeof(DdgiComposeUniforms)==64);
 inline std::string ddgiComposeSource(bool metal){
- return std::string(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 #define V3 float3

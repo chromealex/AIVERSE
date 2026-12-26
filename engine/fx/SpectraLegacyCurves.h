@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <vector>
-namespace aiverse::spectra {
+namespace nemi::spectra {
 inline constexpr uint32_t kLegacyCurveSamples=32,kLegacyCurveMaxKeys=64;
 // Buffer 13 starts with four existing graph material source selectors.
 // The optional tail is 32 rows (size + RGBA), drag count, then drag keys.
@@ -58,4 +58,4 @@ inline bool appendLegacyCurvePayload(std::vector<uint32_t>& words,
     for(const auto& k:drag){words.push_back(legacyCurveWord(k.t));words.push_back(legacyCurveWord(k.k));}
     return true;
 }
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

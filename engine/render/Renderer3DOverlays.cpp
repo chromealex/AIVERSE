@@ -6,7 +6,7 @@
 #include "RtScene.h"
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 void Renderer3D::renderOverlays(const gfx::PassDesc& mainPass, int sw, int sh, bool rtPublished) {
     lights.drawHalos(viewProj_);   // additive glows, depth-tested against the scene
@@ -41,4 +41,4 @@ void Renderer3D::renderOverlays(const gfx::PassDesc& mainPass, int sw, int sh, b
     if (rtPublished && post_) rayTracing_.refreshReflectionLights(*this, post_);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

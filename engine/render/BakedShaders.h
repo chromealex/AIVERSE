@@ -6,9 +6,9 @@
 //                                gi[3] subtractive shadow colour rgb (linear), w = probe texture width (texels)
 // Probe texture (RGBA32F, nearest): 3 texels per probe i = x + nx * (y + ny * z), at 3 i .. 3 i + 2:
 //   (a.r, a.g, a.b, bx.r) (bx.g, bx.b, by.r, by.g) (by.b, bz.r, bz.g, bz.b); irradiance = a + B n.
-// AIVERSE_GIQ: 1 = low tier (nearest probe), 2 = high tier (trilinear probes).
+// NEMI_GIQ: 1 = low tier (nearest probe), 2 = high tier (trilinear probes).
 //
-// Terrain hook (custom lit renderers): AIVERSE_GLSL_BAKED_TERRAIN(block, lmTex, maskTex) declares
+// Terrain hook (custom lit renderers): NEMI_GLSL_BAKED_TERRAIN(block, lmTex, maskTex) declares
 // `bool bakedTerrain(vec3 wpos, vec3 amb, inout float sh, out vec3 light)` and the uniform block
 //   bt[0] world xz -> page uv: uv = xz * bt[0].xy + bt[0].zw;  bt[1] x 1 = on, y lightmap scale, z mode;
 //   bt[2] subtractive shadow colour. Bind with Renderer3D::bindBakedTerrain(block, lmSlot, maskSlot).
@@ -17,11 +17,11 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
-#define AIVERSE_GLSL_GI_BLOCK "layout(std140) uniform U4 { vec4 u_gi[4]; };\n"
-#define AIVERSE_MSL_GI_BLOCK AIVERSE_MSL_SOURCE("struct MU4G { float4 gi[4]; };\n")
+#define NEMI_GLSL_GI_BLOCK "layout(std140) uniform U4 { vec4 u_gi[4]; };\n"
+#define NEMI_MSL_GI_BLOCK NEMI_MSL_SOURCE("struct MU4G { float4 gi[4]; };\n")
 
 // Light probes in a vertex shader (tex8): ambient a and gradient rows of the trilinear (or nearest) probe mix.
-#define AIVERSE_GLSL_PROBES \
+#define NEMI_GLSL_PROBES \
     "uniform highp sampler2D tex8;\n" \
     "vec4 probeTexel(int i) { int w = int(u_gi[3].w); return texelFetch(tex8, ivec2(i % w, i / w), 0); }\n" \
     "void probeAdd(ivec3 c, float wt, inout vec3 a, inout vec3 bx, inout vec3 by, inout vec3 bz) {\n" \
@@ -34,7 +34,7 @@
     "void probeAt(vec3 wp, out vec3 a, out vec3 bx, out vec3 by, out vec3 bz) {\n" \
     "    a = vec3(0.0); bx = vec3(0.0); by = vec3(0.0); bz = vec3(0.0);\n" \
     "    vec3 f = clamp((wp - u_gi[0].xyz) * u_gi[1].xyz, vec3(0.0), u_gi[2].xyz - 1.0);\n" \
-    "#if AIVERSE_GIQ >= 2\n" \
+    "#if NEMI_GIQ >= 2\n" \
     "    vec3 b = min(floor(f), max(u_gi[2].xyz - 2.0, vec3(0.0))), t = f - b;\n" \
     "    ivec3 c = ivec3(b);\n" \
     "    for (int k = 0; k < 8; ++k) {\n" \
@@ -47,7 +47,7 @@
     "#endif\n" \
     "}\n"
 
-#define AIVERSE_MSL_PROBES AIVERSE_MSL_SOURCE( \
+#define NEMI_MSL_PROBES NEMI_MSL_SOURCE( \
     "static float4 probeTexel(constant MU4G& g, texture2d<float> pt, int i) { int w = int(g.gi[3].w); return pt.read(uint2(uint(i % w), uint(i / w))); }\n" \
     "static void probeAdd(constant MU4G& g, texture2d<float> pt, int3 c, float wt, thread float3& a, thread float3& bx, thread float3& by, thread float3& bz) {\n" \
     "    int3 d = int3(g.gi[2].xyz);\n" \
@@ -59,7 +59,7 @@
     "static void probeAt(constant MU4G& g, texture2d<float> pt, float3 wp, thread float3& a, thread float3& bx, thread float3& by, thread float3& bz) {\n" \
     "    a = float3(0.0); bx = float3(0.0); by = float3(0.0); bz = float3(0.0);\n" \
     "    float3 f = clamp((wp - g.gi[0].xyz) * g.gi[1].xyz, float3(0.0), g.gi[2].xyz - 1.0);\n" \
-    "#if AIVERSE_GIQ >= 2\n" \
+    "#if NEMI_GIQ >= 2\n" \
     "    float3 b = min(floor(f), max(g.gi[2].xyz - 2.0, float3(0.0))), t = f - b;\n" \
     "    int3 c = int3(b);\n" \
     "    for (int k = 0; k < 8; ++k) {\n" \
@@ -72,7 +72,7 @@
     "#endif\n" \
     "}\n")
 
-#define AIVERSE_GLSL_BAKED_TERRAIN(BLOCK, LMTEX, MASKTEX) \
+#define NEMI_GLSL_BAKED_TERRAIN(BLOCK, LMTEX, MASKTEX) \
     "layout(std140) uniform " BLOCK " { vec4 u_bt[3]; };\n" \
     "uniform mediump sampler2D " LMTEX ";\n" \
     "uniform mediump sampler2D " MASKTEX ";\n" \
@@ -88,7 +88,7 @@
     "    return true;\n" \
     "}\n"
 
-#define AIVERSE_MSL_BAKED_TERRAIN AIVERSE_MSL_SOURCE( \
+#define NEMI_MSL_BAKED_TERRAIN NEMI_MSL_SOURCE( \
     "struct BakedTerrainU { float4 bt[3]; };\n" \
     "static bool bakedTerrain(constant BakedTerrainU& b, texture2d<float> lm, sampler ls, texture2d<float> mk, sampler ms,\n" \
     "                         float3 wp, float3 sunNdl, thread float& sh, thread float3& light) {\n" \

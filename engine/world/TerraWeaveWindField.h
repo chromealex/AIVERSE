@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ForestWindSample {
     int32_t xCmPerSec=0, zCmPerSec=0;
@@ -118,4 +118,4 @@ inline ForestWindState blendForestWind(
     return local;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

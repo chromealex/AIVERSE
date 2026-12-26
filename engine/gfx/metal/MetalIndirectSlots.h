@@ -1,7 +1,7 @@
 #pragma once
 #include "../Gfx.h"
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 #if defined(__APPLE__)
 // Keep CPU-only static-library clients independent of the Metal object file
 // and its platform entry point. Only the concrete Metal device implements this.

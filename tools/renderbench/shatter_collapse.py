@@ -663,7 +663,7 @@ def write_building(ex, building, vis, pose, mats):
             total += sum(len(pr[1]) // 3 for pr in prims)
         anim = animate(g, node_of, vis, pose, ex["tickRate"])
         (DIR / f"{stem}.bin").write_bytes(bytes(g.blob))
-        gltf = {"asset": {"version": "2.0", "generator": "AIVERSE tools/renderbench/shatter_collapse.py"},
+        gltf = {"asset": {"version": "2.0", "generator": "Nemi tools/renderbench/shatter_collapse.py"},
                 "extensionsUsed": ["KHR_materials_emissive_strength"],
                 "scene": 0, "scenes": [{"nodes": list(range(len(g.nodes)))}], "nodes": g.nodes, "meshes": g.meshes,
                 "materials": mats["materials"], "images": [{"uri": u} for u in mats["images"]], "textures": mats["textures"],
@@ -708,7 +708,7 @@ def write_car(ex, cars, vis, pose, src_js, src_bin):
     anim = animate(g, node_of, vis, pose, ex["tickRate"])
     while len(g.blob) % 4:
         g.blob.append(0)
-    gltf = {"asset": {"version": "2.0", "generator": "AIVERSE tools/renderbench/shatter_collapse.py (CarConcept, CC-BY 4.0)"},
+    gltf = {"asset": {"version": "2.0", "generator": "Nemi tools/renderbench/shatter_collapse.py (CarConcept, CC-BY 4.0)"},
             "scene": 0, "scenes": [{"nodes": list(range(len(g.nodes)))}], "nodes": g.nodes, "meshes": g.meshes,
             "materials": src_js.get("materials", []), "textures": src_js.get("textures", []), "images": images,
             "samplers": src_js.get("samplers", []), "animations": [anim],

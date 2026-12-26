@@ -1,4 +1,4 @@
-/* AIVERSE Studio UI v1: stable "au-" prefix. Loaded once by src/main.tsx.
+/* Nemi Studio UI v1: stable "au-" prefix. Loaded once by src/main.tsx.
    This file does not style unrelated DOM or native Metal/viewport surfaces. */
 .au-panel {
   flex: 1 1 auto; display:flex;flex-direction:column;min-width:0;min-height:0;
@@ -95,7 +95,7 @@
 .au-spinner{display:inline-block;width:15px;height:15px;border-radius:50%;
   border:2px solid currentColor;border-right-color:transparent;animation:au-spin .7s linear infinite}
 @keyframes au-spin{to{transform:rotate(360deg)}}
-/* StudioLoader: the animated AIVERSE mark for every loading state */
+/* StudioLoader: the animated Nemi mark for every loading state */
 .au-loader{display:inline-flex;flex-direction:column;align-items:center;gap:var(--au-space-2);
   --aiv-mark-ink:currentColor;--aiv-mark-accent:#fe6f03;vertical-align:middle}
 .au-loader__mark{display:block;width:var(--au-loader-size,28px);line-height:0}

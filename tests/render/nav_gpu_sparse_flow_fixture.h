@@ -6,7 +6,7 @@
 // Sparse 3D flow fields (NAV stage 3b): the GPU relaxation over the candidate bricks of a region must equal the CPU
 // SparseVolumeFlowField (values and direction codes, with off-mesh links, corridors, radii, a field repaired by
 // update(), and bricks of a 4096^3 volume) bit for bit.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 inline void runSparseFlow(gfx::Device& d) {
     if (!GpuSparseVolumeFlowField::supported(d)) { std::cout << "NAV GPU sparse flow SKIP\n"; return; }
@@ -26,8 +26,8 @@ inline void runSparseFlow(gfx::Device& d) {
         const uint32_t V = p.info[0];
         Buffers b(d);
         const auto wb = b.upload(words), gb = b.upload(gl), vb = b.make(size_t(V) * 4), cb = b.make(16), db = b.make(size_t(V) * 4);
-        // AIVERSE_GPU_DUMP=1: progress, the state after init and per batch, the first mismatches (device runs)
-        const bool dump = std::getenv("AIVERSE_GPU_DUMP") != nullptr;
+        // NEMI_GPU_DUMP=1: progress, the state after init and per batch, the first mismatches (device runs)
+        const bool dump = std::getenv("NEMI_GPU_DUMP") != nullptr;
         if (dump) std::cout << "DUMP " << at << " slots " << slots->size() << " voxels " << V << " edges " << p.info[1] << " goals " << p.info[2] << std::endl;
         submit(d, [&] { return gf.encodeInit(d, gb, vb, cb, p); });
         if (dump) {
@@ -165,4 +165,4 @@ inline void runSparseFlow(gfx::Device& d) {
     gf.shutdown(d);
 }
 
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

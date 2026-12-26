@@ -10,7 +10,7 @@
 #include "engine/render/TextureCache.h"
 #include "engine/mechanics/world/WorldAssets.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 void GameClient::buildMinimap(const Json& map) {
     if (planet()) minimap_->buildPlanet(*dev_, *view_);
@@ -51,4 +51,4 @@ void Minimap::update(gfx::Device& dev, const GameState& gs, const Rules& rules, 
     dev.updateTexture(tex_, 0, 0, w_, h_, pixels_.data(), w_ * 4);
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

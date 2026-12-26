@@ -5,44 +5,44 @@
 #include "engine/render/LightmapUv.h"
 
 namespace bakedrendertest {
-class ShaderRecorder final : public aiverse::gfx::Device {
+class ShaderRecorder final : public nemi::gfx::Device {
 public:
     struct Draw { std::string fragment; std::vector<float> inst; };
     std::vector<Draw> draws;
     std::vector<std::string> shaders;                 // fragment source per shader handle - 1
     std::vector<uint32_t> pipeShader;                 // pipeline handle - 1 -> shader handle
     std::vector<std::string> pipeLabel;
-    const aiverse::gfx::DeviceInfo& info() const override { return info_; }
-    aiverse::gfx::BufferHandle createBuffer(const aiverse::gfx::BufferDesc&) override { return {++next_}; }
-    void updateBuffer(aiverse::gfx::BufferHandle, const void*, size_t, size_t) override {}
-    void destroyBuffer(aiverse::gfx::BufferHandle) override {}
-    aiverse::gfx::TextureHandle createTexture(const aiverse::gfx::TextureDesc&) override { return {++next_}; }
-    void updateTexture(aiverse::gfx::TextureHandle, int, int, int, int, const void*, int) override {}
-    void destroyTexture(aiverse::gfx::TextureHandle) override {}
-    aiverse::gfx::ShaderHandle createShader(const aiverse::gfx::ShaderDesc& d) override {
+    const nemi::gfx::DeviceInfo& info() const override { return info_; }
+    nemi::gfx::BufferHandle createBuffer(const nemi::gfx::BufferDesc&) override { return {++next_}; }
+    void updateBuffer(nemi::gfx::BufferHandle, const void*, size_t, size_t) override {}
+    void destroyBuffer(nemi::gfx::BufferHandle) override {}
+    nemi::gfx::TextureHandle createTexture(const nemi::gfx::TextureDesc&) override { return {++next_}; }
+    void updateTexture(nemi::gfx::TextureHandle, int, int, int, int, const void*, int) override {}
+    void destroyTexture(nemi::gfx::TextureHandle) override {}
+    nemi::gfx::ShaderHandle createShader(const nemi::gfx::ShaderDesc& d) override {
         shaders.push_back(d.glslFragment ? d.glslFragment : "");
         return {uint32_t(shaders.size())};
     }
-    void destroyShader(aiverse::gfx::ShaderHandle) override {}
-    aiverse::gfx::PipelineHandle createPipeline(const aiverse::gfx::PipelineDesc& d) override {
+    void destroyShader(nemi::gfx::ShaderHandle) override {}
+    nemi::gfx::PipelineHandle createPipeline(const nemi::gfx::PipelineDesc& d) override {
         pipeShader.push_back(d.shader.id); pipeLabel.push_back(d.label ? d.label : "");
         return {uint32_t(pipeShader.size())};
     }
-    void destroyPipeline(aiverse::gfx::PipelineHandle) override {}
+    void destroyPipeline(nemi::gfx::PipelineHandle) override {}
     const std::string& lastError() const override { return err_; }
     // Recording-only backend: shaders, pipelines and draw calls are CPU
     // records with no asynchronous GPU submissions to wait for.
     bool waitForResourceIdle() override { return true; }
     void beginFrame(int, int) override {}
     void endFrame() override {}
-    void beginPass(const aiverse::gfx::PassDesc&) override {}
+    void beginPass(const nemi::gfx::PassDesc&) override {}
     void endPass() override {}
-    void setViewport(const aiverse::gfx::Rect&) override {}
-    void setScissor(const aiverse::gfx::Rect&) override {}
-    void setPipeline(aiverse::gfx::PipelineHandle p) override { pipe_ = p.id; }
-    void setVertexBuffer(aiverse::gfx::BufferHandle, size_t) override {}
-    void setIndexBuffer(aiverse::gfx::BufferHandle, size_t) override {}
-    void setTexture(int, aiverse::gfx::TextureHandle) override {}
+    void setViewport(const nemi::gfx::Rect&) override {}
+    void setScissor(const nemi::gfx::Rect&) override {}
+    void setPipeline(nemi::gfx::PipelineHandle p) override { pipe_ = p.id; }
+    void setVertexBuffer(nemi::gfx::BufferHandle, size_t) override {}
+    void setIndexBuffer(nemi::gfx::BufferHandle, size_t) override {}
+    void setTexture(int, nemi::gfx::TextureHandle) override {}
     void setUniforms(int slot, const void* d, size_t n) override {
         if (slot == 0) { const float* f = static_cast<const float*>(d); u0_.assign(f, f + n / sizeof(float)); }
     }
@@ -53,7 +53,7 @@ public:
         draws.push_back({s && s <= shaders.size() ? shaders[s - 1] : std::string(), u0_});
     }
 private:
-    aiverse::gfx::DeviceInfo info_;
+    nemi::gfx::DeviceInfo info_;
     std::string err_;
     uint32_t next_ = 0, pipe_ = 0;
     std::vector<float> u0_;
@@ -62,7 +62,7 @@ private:
 
 TEST(baked_lighting_lightmap_and_probe_variants) {
     using namespace bakedrendertest;
-    using namespace aiverse::render;
+    using namespace nemi::render;
     MeshBuilder mb;
     mb.box({0, 0.5f, 0}, {1, 1, 1});
     Material mt;
@@ -79,13 +79,13 @@ TEST(baked_lighting_lightmap_and_probe_variants) {
     for (size_t i = 0; i < model->nodes.size(); ++i) if (model->nodes[i].mesh >= 0) { meshNode = int(i); break; }
     CHECK(meshNode >= 0);
     const mat4 placed = mat4::translate({2, 0, 3});
-    aiverse::bake::LightmapData data;
+    nemi::bake::LightmapData data;
     data.pages.push_back({});
     data.pages[0].width = data.pages[0].height = 4;
     data.pages[0].rgbm.assign(64, 128);
-    aiverse::bake::LightmapRegion region;
+    nemi::bake::LightmapRegion region;
     region.st[0] = 0.25f; region.st[1] = 0.5f; region.st[2] = 0.125f; region.st[3] = 0.375f;
-    data.regions[aiverse::bake::lightmapRegionKey(model->path, meshNode, placed * model->bindWorld[size_t(meshNode)])] = region;
+    data.regions[nemi::bake::lightmapRegionKey(model->path, meshNode, placed * model->bindWorld[size_t(meshNode)])] = region;
     data.probes.nx = data.probes.ny = data.probes.nz = 2;
     data.probes.coeffs.assign(8 * 12, 0.25f);
     BakedLighting baked;
@@ -98,7 +98,7 @@ TEST(baked_lighting_lightmap_and_probe_variants) {
         r3d.beginScene(cam, 640, 480);
         ModelDraw d; d.model = model.get(); d.world = world; d.flags = kDrawStatic;
         r3d.drawModel(d);
-        r3d.render(aiverse::gfx::PassDesc{});
+        r3d.render(nemi::gfx::PassDesc{});
         return dev.draws;
     };
     const auto lit = frame(placed);

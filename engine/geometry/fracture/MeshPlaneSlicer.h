@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE mesh-fracture: SPATIUM-accelerated exact half-space triangle mesh slicer
+// Nemi mesh-fracture: SPATIUM-accelerated exact half-space triangle mesh slicer
 // with canonical edge-split caching (zero T-junctions) and automatic boundary capping.
 // Delegates low-level edge caching and half-mesh builders to MeshSliceHelpers.h.
 // Zero dependency on engine/render.
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::geometry::fracture {
+namespace nemi::geometry::fracture {
 
 namespace slicer_detail {
 
@@ -423,4 +423,4 @@ inline PlaneSplitResult sliceMeshByPlane(const SplitMesh& input,
     return result;
 }
 
-} // namespace aiverse::geometry::fracture
+} // namespace nemi::geometry::fracture

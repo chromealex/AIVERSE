@@ -11,8 +11,8 @@ Roadmap items carry `target: "5.0.0"` in `docs/devlog/systems.json`.
 | 1 | Strict ECS, stages E1-E9 of the ECS audit; `tools/ecs/ecs_debt.json` removed at the end (hard ban) | `ecs/ecs-only-migration` |
 | 2 | Native and Lua API v2 on components (public API 5.0, native binary ABI 3, rebuild modules built for ABI 1 or 2) | `ecs/native-lua-api-v2` |
 | 3 | One API version for native ABI, Lua, MCP and Studio plugins; deprecation policy (breaks only in majors) | `build/api-version-policy` |
-| 4 | Project format 5, `aiversebuild migrate` + Studio wizard; 4.x saves (v17) and replays v2 are refused, not converted | `build/project-migrate-5` |
-| 5 | Remove legacy: A/B flags (not the `legacy-models` build module: `AIVERSE_LEGACY_MODELS` stays, it keeps old importers out of games that do not need them, user decision 2026-12-15), non-InputFlow fallbacks in `apps/client`, old aliases (`aiverse_fps`, royale, `topDown`, old input contexts), `engine/experiments` | `build/legacy-removal-5` |
+| 4 | Project format 5, `nemibuild migrate` + Studio wizard; 4.x saves (v17) and replays v2 are refused, not converted | `build/project-migrate-5` |
+| 5 | Remove legacy: A/B flags (not the `legacy-models` build module: `NEMI_LEGACY_MODELS` stays, it keeps old importers out of games that do not need them, user decision 2026-12-15), non-InputFlow fallbacks in `apps/client`, old aliases (`nemi_fps`, royale, `topDown`, old input contexts), `engine/experiments` | `build/legacy-removal-5` |
 | 6 | Engine tier inversions to zero (`tools/layers/engine_tiers.json`) | `build/engine-layers-clean` |
 | 7 | Split Renderer3D together with E7 (presentation on ECS) | `render/renderer3d-split` |
 | 8 | GPU twins for algorithms moved in E3-E7; WebGPU joins the twin backend family | `render/gpu-twins-webgpu` |
@@ -27,7 +27,7 @@ Roadmap items carry `target: "5.0.0"` in `docs/devlog/systems.json`.
 5. P4: E8-E9 (AI players, SDKs), legacy removal, ECS and layer hard bans.
 6. P5: package migration, full platform gate, migration guide, tag v5.0.0.
 
-Out of scope: a save converter, migrating external games pinned with `engine-lock.json`, AIVERSE-paid servers.
+Out of scope: a save converter, migrating external games pinned with `engine-lock.json`, Nemi-paid servers.
 
 ## Branch model and 4.2 leftovers (2026-12-15)
 

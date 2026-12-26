@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 using namespace render;
 struct Builder {
@@ -397,4 +397,4 @@ HumanPreviewAsset generateHumanPreview(const HumanDNA& dna,
         throw std::invalid_argument("VIVID invalid project presentation settings");
     return generateHumanPreview(dna,settings.groomQuality,settings.materialQuality);
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

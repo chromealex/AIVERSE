@@ -7,7 +7,7 @@
 #include "engine/platform/PluginJson.h"
 #include "engine/platform/Plugins.h"
 
-namespace aiverse::services {
+namespace nemi::services {
 
 inline std::vector<std::string> providerOrder(const std::string& section, std::vector<std::string> defaults) {
     namespace json = plugins::json;
@@ -27,4 +27,4 @@ inline std::vector<std::string> availableProviders(const std::string& section, s
     return out;
 }
 
-} // namespace aiverse::services
+} // namespace nemi::services

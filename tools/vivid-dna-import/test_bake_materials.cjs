@@ -65,7 +65,7 @@ const {bakeMaterials,linear,srgb,coverageDownscale,MAX_COVERAGE_SIZE}=require('.
  const red=(u,v)=>pixels[(Math.floor(v*2048)*2048+Math.floor(u*2048))*4];
  assert.ok(red(.5,.5)<12,'pupil must remain dark');
  assert.ok(red(.58,.5)-red(.42,.5)>40,'B radial mask must not erase authored R fibers');
- assert.equal(eye.getExtras().aiverseEye.version,1);assert.equal(eye.getExtras().aiverseEye.ior,1.376);
+ assert.equal(eye.getExtras().nemiEye.version,1);assert.equal(eye.getExtras().nemiEye.ior,1.376);
  // UE 5.7 companion form: hair coverage by params.alpha_stem (textures/<stem>.png), lash card material
  // named only by face_slot, bare UE texture names (no file) ignored.
  fs.mkdirSync(path.join(dir,'textures'),{recursive:true});

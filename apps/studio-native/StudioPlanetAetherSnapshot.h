@@ -1,7 +1,7 @@
 // Actual completed-tick AETHER masses and explicitly advisory duct potentials.
 // This is a presentation query, not a transport pass or historical flux log.
 #pragma once
-#include "aiverselib/world/AetherPhysisStratification.h"
+#include "nemilib/world/AetherPhysisStratification.h"
 #include "engine/game/Components.h"
 #include "engine/data/Json.h"
 #include <map>
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 enum class AetherDiagnosticPolicy { Unknown, Diffusion, Stratified };
 inline Json samplePlanetAether(const World& ecs,const game::Surface& surface,
         uint32_t completedTick,AetherDiagnosticPolicy policy,size_t cellLimit=256,size_t ductLimit=512){
@@ -122,4 +122,4 @@ inline Json samplePlanetAether(const World& ecs,const game::Surface& surface,
     out.set("cells",std::move(cells));out.set("ducts",std::move(ducts));
     return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

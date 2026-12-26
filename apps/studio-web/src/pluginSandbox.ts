@@ -16,13 +16,13 @@ import { knownSlot } from './studioSurfaces.ts';
  * windows.register(id), slots.add(slot, {id, order, height}), parts.hide(part) and ops.register(name, handler)
  * (background; handler(args) answers a declared JS operation, P5),
  * slot.onProps(listener) (slot frames), theme()/onTheme(listener) ('dark' | 'light'; the frame document also gets
- * data-theme and CSS variables --aiverse-text/-muted/-accent/-surface/-border), storage.get/set/remove, log.
+ * data-theme and CSS variables --nemi-text/-muted/-accent/-surface/-border), storage.get/set/remove, log.
  * Calls return promises.
  */
 export const SANDBOX_ATTR = 'allow-scripts';
 
 /** The frame document: receives the module once, then runs it. Kept self-contained (no Studio code inside). */
-export const FRAME_BOOTSTRAP = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="color-scheme" content="dark light"><style>:root{--aiverse-text:#dfe6f3;--aiverse-muted:#9aa7bb;--aiverse-accent:#6ea8ff;--aiverse-surface:#1b2230;--aiverse-border:#2c3547;color-scheme:dark}:root[data-theme=light]{--aiverse-text:#1d2533;--aiverse-muted:#5b6678;--aiverse-accent:#2f6fdb;--aiverse-surface:#f4f6fa;--aiverse-border:#d5dbe6;color-scheme:light}html,body{margin:0;height:100%;font:13px system-ui,sans-serif;color:var(--aiverse-text);background:transparent}</style></head><body><script type="module">
+export const FRAME_BOOTSTRAP = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="color-scheme" content="dark light"><style>:root{--nemi-text:#dfe6f3;--nemi-muted:#9aa7bb;--nemi-accent:#6ea8ff;--nemi-surface:#1b2230;--nemi-border:#2c3547;color-scheme:dark}:root[data-theme=light]{--nemi-text:#1d2533;--nemi-muted:#5b6678;--nemi-accent:#2f6fdb;--nemi-surface:#f4f6fa;--nemi-border:#d5dbe6;color-scheme:light}html,body{margin:0;height:100%;font:13px system-ui,sans-serif;color:var(--nemi-text);background:transparent}</style></head><body><script type="module">
 let token = null, seq = 0;
 const pending = new Map(), commands = new Map(), propsListeners = new Set(), opHandlers = new Map(), themeListeners = new Set();
 let theme = 'dark';

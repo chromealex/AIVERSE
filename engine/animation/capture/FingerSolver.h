@@ -11,7 +11,7 @@
 #include "PoseSolver.h"
 #include <cctype>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 // Rig finger bones: [hand side][finger 0..4 thumb..pinky][bone 0..2], -1 when absent.
 struct FingerChains {
@@ -150,4 +150,4 @@ inline PoseSolveResult solveTrackWithFingers(
     return solve_detail::solveAndBake(t, rig, std::move(roles), s, suggestRoles, fingers);
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

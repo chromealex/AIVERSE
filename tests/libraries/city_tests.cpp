@@ -2,17 +2,17 @@
 // city-traffic routes.
 #include "engine/core/SweptShapes.h"
 #include "engine/mechanics/traffic/TrafficRoutes.h"
-#include <aiverselib/mechanics/vehicle-fx/TyreTrails.h>
-#include <aiverselib/mechanics/vehicle-fx/VehicleLights.h>
-#include <aiverselib/runtime/DerivedKeys.h>
-#include <aiverselib/systems/Calendar.h>
-#include <aiverselib/systems/WeatherTimeline.h>
+#include <nemilib/mechanics/vehicle-fx/TyreTrails.h>
+#include <nemilib/mechanics/vehicle-fx/VehicleLights.h>
+#include <nemilib/runtime/DerivedKeys.h>
+#include <nemilib/systems/Calendar.h>
+#include <nemilib/systems/WeatherTimeline.h>
 #include <cmath>
 #include <cstdio>
 #include <map>
 
-using namespace aiverse;
-using namespace aiverse::lib;
+using namespace nemi;
+using namespace nemi::lib;
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)

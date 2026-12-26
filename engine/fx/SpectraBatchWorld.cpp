@@ -1,7 +1,7 @@
 #include "SpectraBatchWorld.h"
 #include <utility>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 bool BatchWorld::init(gfx::Device* device, fx::FxQuality quality) {
     shutdown();
@@ -126,4 +126,4 @@ void BatchWorld::clear() {
     if (initialized_) particles_.clear();
 }
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

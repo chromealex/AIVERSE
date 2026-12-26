@@ -3,7 +3,7 @@
 #include "Math3D.h"
 #include <atomic>
 #include <memory>
-namespace aiverse::render {
+namespace nemi::render {
 // Immutable texture is borrowed, with an explicit CPU replay lease. The scene
 // revokes leases on shutdown; normal replacement keeps old captures alive.
 struct NereidFlowBinding {

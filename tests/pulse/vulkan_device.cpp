@@ -3,7 +3,7 @@
 #include "engine/gfx/vulkan/Vulkan.h"
 
 int main(int argc, char** argv) {
-    using namespace aiverse;
+    using namespace nemi;
     auto device = gfx::createVulkanDevice({});
     if (!device) return pulse_test::fail("Vulkan device");
     const auto execution = device->info().executionKind;

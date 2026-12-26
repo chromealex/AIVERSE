@@ -45,7 +45,7 @@ def ffprobe_packets(path, stream):
 
 def main():
     if len(sys.argv) < 2:
-        print("usage: video_ffmpeg_interop.py <aiverse_video_core_test>")
+        print("usage: video_ffmpeg_interop.py <nemi_video_core_test>")
         return 2
     tool = sys.argv[1]
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):

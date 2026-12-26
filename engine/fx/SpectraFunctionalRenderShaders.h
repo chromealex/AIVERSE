@@ -2,7 +2,7 @@
 // packed float4 records, not gas cells. Header: count, masks, global bits, time;
 // second vector: detail, tight world extent.xyz. Part stride 8 float4, mask stride 3 float4.
 #pragma once
-namespace aiverse::spectra::volume::render_shaders {
+namespace nemi::spectra::volume::render_shaders {
 #if defined(__EMSCRIPTEN__)
 inline constexpr const char* kFunctionalSampler = "";
 #else

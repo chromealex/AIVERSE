@@ -3,7 +3,7 @@
 // decks, railings, girders, trusses, cables, rotated prisms).
 #include "BridgeTypes.h"
 
-namespace aiverse::lib::systems::bridgeDetail {
+namespace nemi::lib::systems::bridgeDetail {
 
 using buildingStyleDetail::Mesher;
 using buildingStyleDetail::P3;
@@ -345,4 +345,4 @@ inline void addSpanGirder(Mesher& m, BridgeMaterialSystem matSys, int mainMat, i
     }
 }
 
-} // namespace aiverse::lib::systems::bridgeDetail
+} // namespace nemi::lib::systems::bridgeDetail

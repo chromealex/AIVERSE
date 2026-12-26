@@ -1,7 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
-namespace aiverse::render {
+namespace nemi::render {
 // Per-view presentation policy. No GPU ownership: callers allocate only on a
 // reported change. A rejected allocation is not retried every frame.
 struct AdaptiveShadowResolution {

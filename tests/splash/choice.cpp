@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
+using namespace nemi;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 namespace {
 splash::Choice pick(const char* text){return splash::resolveBlock(Json::parse(text));}

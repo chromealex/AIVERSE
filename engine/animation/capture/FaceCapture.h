@@ -23,7 +23,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 inline constexpr size_t kFaceChannelCount = 52;
 // Same order as vivid::Channel.
@@ -55,7 +55,7 @@ struct FaceCaptureFrame {
 };
 struct FaceTrack {
     float fps = 30;
-    std::string source;              // "blendshapes", "landmarks68", "aiverse"
+    std::string source;              // "blendshapes", "landmarks68", "nemi"
     std::vector<FaceCaptureFrame> frames;
 };
 
@@ -192,4 +192,4 @@ inline std::array<float, kFaceChannelCount> sampleFace(const FaceTrack& t, float
     return v;
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

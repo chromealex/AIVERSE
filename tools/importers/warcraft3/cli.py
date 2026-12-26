@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-command Warcraft III import for a native AIVERSE project.
+"""One-command Warcraft III import for a native Nemi project.
 
 python3 tools/importers/warcraft3/cli.py --source MyMap.w3x \
     --project /path/to/project --game-data /path/to/extracted/Warcraft3

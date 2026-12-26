@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference collection server for AIVERSE device telemetry (docs/device-telemetry.md).
+"""Reference collection server for Nemi device telemetry (docs/device-telemetry.md).
 
 Games with game.json "telemetry": {"endpoint": URL, "key": K} send, after the player opted in, two kinds of reports
 (schema 1, engine/services/TelemetryReport.h):
@@ -393,7 +393,7 @@ def make_handler(store: Store, ingest_keys: set, read_token: str):
         def do_POST(self) -> None:  # noqa: N802 (http.server API)
             if urlparse(self.path).path != "/v1/report":
                 return self.reply(404, {"error": "unknown path"})
-            if ingest_keys and self.headers.get("X-Aiverse-Telemetry-Key", "") not in ingest_keys:
+            if ingest_keys and self.headers.get("X-Nemi-Telemetry-Key", "") not in ingest_keys:
                 return self.reply(401, {"error": "unknown ingest key"})
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > MAX_BODY:

@@ -4,7 +4,7 @@
 #include "engine/render/TerrainControlFarPages.h"
 #include <cassert>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct alignas(16) TerrainControlFarUniforms {
     std::array<std::array<int32_t,4>,kTerrainControlFarMaxLevels> windows{};
     std::array<int32_t,4> range{}; // level count, min valid source cell, max, reserved
@@ -140,4 +140,4 @@ private:
     uint64_t lastFence_=0;
     TerrainControlFarStats stats_{};
 };
-} // namespace aiverse::render
+} // namespace nemi::render
