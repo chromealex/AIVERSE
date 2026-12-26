@@ -31,6 +31,8 @@
     "docs/evidence/shared-match-combat-linux.log.txt",
     "docs/evidence/shared-match-clang-linux.json",
     "docs/evidence/shared-match-clang-linux.log.txt",
+    "docs/evidence/shared-match-nemi6-linux.json",
+    "docs/evidence/shared-match-nemi6-linux.log.txt",
     "docs/evidence/shared-match-commanders/character.png",
     "docs/evidence/shared-match-commanders/commander.png",
     "docs/evidence/shared-match-drawing-final-linux.json",
@@ -176,7 +178,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux x64, gcc, Release only. The Mac gate and the other platforms were not run.",
+      "note": "Linux x64 locally; the pull request builds and tests Windows, Linux arm64, Android and web. Not run on a Mac after the move to 6.0.0.",
       "evidence": []
     },
     "dependencies": {
@@ -207,9 +209,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "shared_match (combat, collision, saves, rollback, replay, what a player sees, snapshots and prediction, orders over a server) and related host tests on Linux. Other runs are listed in the handoff.",
+      "note": "shared_match (combat, collision, saves, rollback, replay, what a player sees, snapshots and prediction, orders over a server, equal checksums for every number of workers) and related host tests on Linux. Other runs are listed in the handoff.",
       "evidence": [
-        "docs/evidence/shared-match-clang-linux.json",
+        "docs/evidence/shared-match-nemi6-linux.json",
         "docs/agent-handoffs/shared-match.md"
       ]
     },
@@ -242,6 +244,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/shared-match-clang-linux.json"
+    "docs/evidence/shared-match-nemi6-linux.json"
   ]
 }

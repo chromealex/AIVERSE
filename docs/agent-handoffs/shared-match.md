@@ -175,6 +175,24 @@ Not caused by this branch: the module check compiled a stub without `-Wno-mislea
 line of 34b23fe6 on 5.2.0 is ported), and the package catalog answered 503 to two jobs. Android, web and MSVC builds with the
 fix: NOT RUN locally, left to CI.
 
+## Moved to 6.0.0 (2026-12-26)
+
+Alex decided to bring the shared match into 6.0.0, not into main after 5.2.0. The branch took 5.2.0 (`1b5a0b862`), was renamed by
+`tools/rename/nemi_rename.py`, then took 6.0.0 at `06e70c0bee`, as `docs/nemi-migration.md` says. PR 700 now targets 6.0.0.
+
+- Four conflicts with 5.2.0, all between neighbouring additions: `apps/actor/client.cpp` (new asset folders),
+  `apps/client/main.cpp` (`--module` and the content root of an exported game), `game-format.md`, `Simulation.h`.
+- Parallel tick (#699): the parts of the shared match inside orders, avoidance and weapons run before or after the
+  threaded sections and read through const access. New case `crowdOnWorkers` in `shared_match`: 240 units and two characters,
+  equal checksums on every tick with 0, 1, 3 and 7 workers, after a restore, and with the pool attached and removed.
+- Linux x64 clang Release with warnings as errors, commit f3862880: 29 related CTests, 0 failed
+  (`docs/evidence/shared-match-nemi6-linux.json`). `nemi_tests`: 280964 checks, 0 failed.
+- 38 template projects with two seeds against 6.0.0 without this branch: 76 of 76 matches have equal results, checksums and saves.
+- Two clients over UDP on one machine: the commander's squad, ordered by mouse, walked out and fought; both windows looked at.
+
+NOT RUN: Mac (Metal) on this tree, the Mac quick gate, Studio, float mode, the city client in a window, two machines in one match,
+performance with many units. Earlier sections use the names from before the rename.
+
 ## Limits and next step
 
 1. Voxel players and units do not meet, and the voxel client does not draw the grid: no `gridCharacters` hook there.
@@ -188,7 +206,5 @@ fix: NOT RUN locally, left to CI.
    units are not lag-compensated. Grid terrain does not block characters.
 6. Studio opens such a map as a world-space document, so its grid part has no visual editor.
 7. Actor and voxel systems together, and planets with either, are refused or not selected.
-
-Overlap: PR 695 splits `Renderer3D`; this stage does not touch it.
 
 Next: item 6.
