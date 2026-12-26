@@ -4,9 +4,11 @@
     python3 tools/rename/nemi_rename.py            apply to the tracked files of this repository
     python3 tools/rename/nemi_rename.py --check    list old names that are not on the keep list; exit 1 if any
 
-The rename is a pure function of the tree, so it can be applied again after a merge from a branch that still
-uses the old name: names already changed are left alone. The keep list holds what must stay readable for
-projects, saves, packages and services made before 6.0 (docs/nemi-migration.md). History is not rewritten.
+The rename is a pure function of the tree. To move it onto a newer base, do not merge: check the base out, add
+this script, run it, commit, then cherry-pick the hand-written follow-up commits (readers of old projects and
+user folders, docs). The script refuses to run over those, because it would rename the old names they look for.
+The keep list holds what must stay readable for projects, saves, packages and services made before 6.0
+(docs/nemi-migration.md). History is not rewritten.
 """
 from __future__ import annotations
 
@@ -28,6 +30,17 @@ HISTORY = re.compile(
     r'|tests/site_brandbook\.py$|tests/site_web_demos\.py$|tools/site/web_demos\.py$)')
 # Asset bytes and vendored brand art: the old name inside is a generator note or a drawn wordmark.
 ASSETS = re.compile(r'(^museum/|^site/brand/|\.(gltf|glb|svg|onnx|pdf|zip|ttf|woff2?|png|jpe?g|webp|ico|bin|wasm)$)', re.I)
+# Follow-up code that looks for the old names on purpose: only --check may meet these files after the rename.
+FOLLOW_UP = 'docs/nemi-migration.md'
+LEGACY_LINE = re.compile(r'(?i)[."]nemi\b.*aiverse|\(\?:Nemi\|AIVERSE|"Nemi"[^\n]*"AIVERSE"')
+LEGACY_READERS = {
+    'engine/core/UserData.h', 'apps/editor/core/FileAssoc.cpp', 'apps/editor/core/NativeBuildOps.cpp',
+    'apps/editor/core/ProjectFile.cpp', 'apps/editor/core/ProjectFile.h', 'apps/editor/core/Projects.cpp',
+    'apps/studio-native/mac/StudioInfo.plist.in', 'tests/project_migrate_test.cpp', 'tests/release_index.py', 'tools/agent_bridge/start-bridge.command',
+    'tools/cloudbuild/cloud_build.py', 'tools/migrate/ProjectMigrate.cpp', 'tools/migrate/ProjectMigrate.h',
+    'tools/nemibuild/Toolchains.cpp', 'tools/nemibuild/main.cpp', 'tools/perf/android-bench.sh',
+    'tools/release/publish_builds.py', 'tools/release/test_release.py',
+}
 MANIFEST = re.compile(r'^docs/features/')   # file names are published roadmap ids
 FONT = re.compile(r'^(tools/branding/font/)')
 
@@ -163,6 +176,8 @@ def main() -> int:
     ap.add_argument('--check', action='store_true')
     a = ap.parse_args()
     files = tracked()
+    if not a.check and FOLLOW_UP in files:
+        ap.error(f'{FOLLOW_UP} exists: the tree is already renamed; see the description of the replay above')
     keep = keep_pattern(files)
     left = changed = 0
     digests: dict[str, tuple[bytes, bytes]] = {}
@@ -173,9 +188,9 @@ def main() -> int:
         if a.check:
             if convert_path(f) != f:
                 print(f'{f}: file name'); left += 1
-            if got:
+            if got and f not in LEGACY_READERS:
                 for n, line in enumerate(got[1].split('\n'), 1):
-                    if OLD.search(line) and convert(line, keep) != line:
+                    if OLD.search(line) and not LEGACY_LINE.search(line) and convert(line, keep) != line:
                         print(f'{f}:{n}: {line.strip()[:160]}'); left += 1
             continue
         if not got or not OLD.search(got[1]):

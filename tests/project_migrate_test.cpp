@@ -55,6 +55,17 @@ int main() {
         CHECK(c == "target_link_libraries(g PRIVATE nemi_actor nemi_fps_extra my_nemi_fps)\n# nemi_actor\n");
     }
 
+    {   // the engine's name before 6.0: code is renamed, stored identifiers, addresses and prose are not
+        std::string c = "#include \"aiverselib/gameplay/InputFlow.h\"\nnamespace aiverse { using aiverse::Json; }\nAIVERSE_MODULE(x)\n"
+                        "import com.aiverse.platform.AiversePlugin;\n";
+        CHECK(migrate::renameEngine(c) == 6);
+        CHECK(c == "#include \"nemilib/gameplay/InputFlow.h\"\nnamespace nemi { using nemi::Json; }\nNEMI_MODULE(x)\n"
+                   "import software.nemi.platform.NemiPlugin;\n");
+        const std::string kept = "f(\"aiverse.data\", m[\"aiverseMacro\"], \"com.aiverse.mygame\"); // github.com/chromealex/AIVERSE, made with AIVERSE\n";
+        c = kept;
+        CHECK(migrate::renameEngine(c) == 0 && c == kept);
+    }
+
     // ---- a 4.x project: dry run, apply, idempotent
     const fs::path root = fs::temp_directory_path() / "nemi_project_migrate_test";
     fs::remove_all(root);
@@ -134,6 +145,19 @@ int main() {
     put(root / "scripts/twin.lua", "function unit_speeds() end\n");
     const auto ported = migrate::reviewProject(root, "5.0.0");
     CHECK(ported.report.errors.empty() && ported.report.notices.empty() && ported.edits.empty());
+
+    // A native module written for 5.x: renamed links go on to the later target names, a second run finds nothing.
+    put(root / "native/CMakeLists.txt", "aiverse_native_module(m SOURCES m.cpp LINK AIVERSE::fps)\n");
+    put(root / "native/m.cpp", "namespace aiverse { int f() { return AIVERSE_API; } }\n");
+    const auto renamed = migrate::migrateProject(root, false, "5.0.0");
+    CHECK(renamed.errors.empty() && renamed.applied && renamed.changes.size() == 3);
+    CHECK(slurp(root / "native/CMakeLists.txt") == "nemi_native_module(m SOURCES m.cpp LINK NEMI::actor)\n");
+    CHECK(slurp(root / "native/m.cpp") == "namespace nemi { int f() { return NEMI_API; } }\n");
+    CHECK(migrate::reviewProject(root, "5.0.0").edits.empty());
+    // A project file of 5.x is found, and the current extension wins when both are present.
+    fs::rename(root / "Old Game.nemi", root / "Old Game.aiverse");
+    CHECK(migrate::projectFormat(root) == 5 && migrate::reviewProject(root, "5.0.0").edits.empty());
+    fs::rename(root / "Old Game.aiverse", root / "Old Game.nemi");
 
     // Per-map overrides and manifest camera settings. A mixed document
     // must block the whole plan, even when the old block is null.

@@ -142,8 +142,10 @@ std::string findAstcenc() {
             "HOME"
 #endif
             ); home && *home) {
-        dirs.push_back(fs::path(home) / ".nemi" / "toolchains" / "astcenc" / "bin");
-        dirs.push_back(fs::path(home) / ".nemi" / "toolchains" / "astcenc");
+        for (const char* data : {".nemi", ".aiverse"}) {   // the second one: installed before 6.0
+            dirs.push_back(fs::path(home) / data / "toolchains" / "astcenc" / "bin");
+            dirs.push_back(fs::path(home) / data / "toolchains" / "astcenc");
+        }
     }
     if (const char* path = std::getenv("PATH")) {
         std::string p = path;

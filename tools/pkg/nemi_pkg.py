@@ -112,7 +112,10 @@ def split_ref(ref: str) -> tuple[str, str | None]:
 
 def home() -> Path:
     env = os.environ.get('NEMI_PACKAGES_HOME')
-    return Path(env).expanduser() if env else Path.home() / '.nemi' / 'packages'
+    if env:
+        return Path(env).expanduser()
+    current, legacy = (Path.home() / name / 'packages' for name in ('.nemi', '.aiverse'))
+    return legacy if not current.exists() and legacy.exists() else current   # a cache made before 6.0 stays in use
 
 
 def offline() -> bool:

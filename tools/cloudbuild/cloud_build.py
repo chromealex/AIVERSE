@@ -79,6 +79,12 @@ class CloudError(RuntimeError):
 
 # ---------------------------------------------------------------- pure helpers (unit-tested)
 
+def user_data(name: str) -> Path:
+    """~/.nemi/<name>, or ~/.aiverse/<name> made before 6.0 while the new folder does not exist."""
+    current, legacy = (Path.home() / home / name for home in ('.nemi', '.aiverse'))
+    return legacy if not current.exists() and legacy.exists() else current
+
+
 def parse_platforms(text) -> list[str]:
     items = text if isinstance(text, list) else re.split(r'[\s,]+', str(text or ''))
     raw = [p.strip().lower() for p in items if p and p.strip()]
@@ -250,7 +256,7 @@ def gh_path() -> str | None:
     if env:
         return env
     exe = 'gh.exe' if os.name == 'nt' else 'gh'
-    local = Path.home() / '.nemi' / 'toolchains' / 'gh' / 'bin' / exe
+    local = user_data('toolchains') / 'gh' / 'bin' / exe
     if local.is_file():
         return str(local)
     found = shutil.which('gh')
@@ -588,7 +594,7 @@ def find_keytool() -> str | None:
     cands = []
     if os.environ.get('JAVA_HOME'):
         cands.append(Path(os.environ['JAVA_HOME']) / 'bin' / exe)
-    tc = Path.home() / '.nemi' / 'toolchains'
+    tc = user_data('toolchains')
     if tc.is_dir():
         for d in sorted(tc.glob('jdk*')) + sorted(tc.glob('*/jdk*')):
             cands += [d / 'bin' / exe, d / 'Contents' / 'Home' / 'bin' / exe]
@@ -608,7 +614,7 @@ def cmd_android_keystore(a) -> dict:
     keytool = find_keytool()
     if not keytool:
         raise CloudError('keytool not found: install JDK 17 (toolchain_install jdk)')
-    store = Path.home() / '.nemi' / 'keystores'
+    store = user_data('keystores')
     store.mkdir(parents=True, exist_ok=True)
     path = store / (repo.replace('/', '-') + '-' + a.alias + '.jks')
     if path.exists():
@@ -666,7 +672,7 @@ def cmd_install_gh(a) -> dict:
     print(f"downloading {asset['name']}", file=sys.stderr, flush=True)
     with urllib.request.urlopen(asset['browser_download_url'], timeout=300) as r:
         data = r.read()
-    dest = Path.home() / '.nemi' / 'toolchains' / 'gh'
+    dest = user_data('toolchains') / 'gh'
     if dest.exists():
         shutil.rmtree(dest)
     (dest / 'bin').mkdir(parents=True)

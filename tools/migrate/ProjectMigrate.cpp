@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <iterator>
 #include <string_view>
 #include <system_error>
 
@@ -75,7 +76,7 @@ std::vector<fs::path> projectFiles(const fs::path& root, MigrationReport& rep) {
         } else if (fs::is_regular_file(status)) {
             out.push_back(path);
         } else if (fs::is_symlink(status) && (hasExt(path, ".json") || hasExt(path, ".cmake") ||
-                   path.filename() == "CMakeLists.txt" || hasExt(path, ".nemi") || hasExt(path, ".rtsproj"))) {
+                   path.filename() == "CMakeLists.txt" || hasExt(path, ".nemi") || hasExt(path, ".aiverse") || hasExt(path, ".rtsproj"))) {
             rep.errors.push_back("Use a regular file instead of a link: " + path.lexically_relative(root).generic_string());
         }
     }
@@ -85,17 +86,16 @@ std::vector<fs::path> projectFiles(const fs::path& root, MigrationReport& rep) {
 }
 
 fs::path findProjectFile(const fs::path& dir) {
-    std::vector<fs::path> aiv, legacy;
+    std::vector<fs::path> found[3];   // newest extension first
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(dir, ec)) {
         if (!e.is_regular_file(ec)) continue;
-        if (hasExt(e.path(), ".nemi")) aiv.push_back(e.path());
-        else if (hasExt(e.path(), ".rtsproj")) legacy.push_back(e.path());
+        if (hasExt(e.path(), ".nemi")) found[0].push_back(e.path());
+        else if (hasExt(e.path(), ".aiverse")) found[1].push_back(e.path());
+        else if (hasExt(e.path(), ".rtsproj")) found[2].push_back(e.path());
     }
-    std::sort(aiv.begin(), aiv.end());
-    std::sort(legacy.begin(), legacy.end());
-    if (!aiv.empty()) return aiv.front();
-    if (!legacy.empty()) return legacy.front();
+    for (auto& files : found)
+        if (!files.empty()) return *std::min_element(files.begin(), files.end());
     return {};
 }
 
@@ -204,6 +204,56 @@ int replaceIdentifier(std::string& text, const std::string& from, const std::str
             at = end;
         }
     }
+    return n;
+}
+
+int renameEngine(std::string& text) {
+    // Keys and entry points that keep the name because project files or installed plugins hold it.
+    static constexpr std::string_view kept[] = {
+        "aiverseMacro", "aiverseLods", "aiverseSubsurface", "aiverseSurfaceProxy", "aiverseRelay", "aiverseGrant",
+        "aiverseGrantError", "aiverseStudioV1", "aiverseStudioPluginV1", "aiverseMedicalV1", "aiverseBindV1",
+        "aiverse_native_module_abi_v1"};
+    static constexpr struct { std::string_view from, to; } packages[] = {
+        {"com.aiverse.platform", "software.nemi.platform"}, {"com/aiverse/platform", "software/nemi/platform"},
+        {"com.aiverse.plugins", "software.nemi.plugins"}, {"com/aiverse/plugins", "software/nemi/plugins"},
+        {"com_aiverse_platform", "software_nemi_platform"}, {"com_aiverse_plugins", "software_nemi_plugins"}};
+    static constexpr struct { std::string_view from, to; } names[] = {{"AIVERSE", "NEMI"}, {"Aiverse", "Nemi"}, {"aiverse", "nemi"}};
+    auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    int n = 0;
+    std::string out;
+    out.reserve(text.size());
+    for (size_t i = 0; i < text.size();) {
+        const std::string_view rest = std::string_view(text).substr(i);
+        bool done = false;
+        for (const auto& p : packages) {
+            if (!rest.starts_with(p.from)) continue;
+            out += p.to; i += p.from.size(); ++n; done = true;
+            break;
+        }
+        if (done) continue;
+        for (const auto& name : names) {
+            if (!rest.starts_with(name.from)) continue;
+            size_t begin = i, end = i + name.from.size();
+            while (begin > 0 && ident(text[begin - 1])) --begin;
+            while (end < text.size() && ident(text[end])) ++end;
+            const std::string_view word = std::string_view(text).substr(begin, end - begin);
+            // The bare word is code only as a namespace: aiverse::, namespace aiverse, AIVERSE::target.
+            bool code = word != name.from;
+            if (!code) {
+                code = text.compare(end, 2, "::") == 0;
+                size_t before = begin;
+                while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\t')) --before;
+                constexpr std::string_view keyword = "namespace";
+                code |= before < begin && before >= keyword.size() &&
+                        text.compare(before - keyword.size(), keyword.size(), keyword) == 0;
+            }
+            if (!code || std::find(std::begin(kept), std::end(kept), word) != std::end(kept)) break;
+            out += name.to; i += name.from.size(); ++n; done = true;
+            break;
+        }
+        if (!done) out += text[i++];
+    }
+    if (n) text = std::move(out);
     return n;
 }
 
@@ -530,10 +580,20 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
         }
     };
 
+    auto renameIn = [&](const fs::path& p, std::string text) {
+        std::string next = text;
+        const int n = renameEngine(next);
+        if (!n) return;
+        rep.changes.push_back({"engine-name", rel(root, p), "AIVERSE -> Nemi in code (" + std::to_string(n) + "x)"});
+        originals.emplace(p, std::move(text));
+        edits.emplace(p, std::move(next));
+    };
+
     for (const fs::path& p : files) {
         const bool json = hasExt(p, ".json");
         const bool lua = hasExt(p, ".lua");
-        const bool source = lua || hasExt(p, ".cpp") || hasExt(p, ".h") || hasExt(p, ".hpp") || hasExt(p, ".cc");
+        const bool source = lua || hasExt(p, ".cpp") || hasExt(p, ".h") || hasExt(p, ".hpp") || hasExt(p, ".cc") ||
+                            hasExt(p, ".inc") || hasExt(p, ".mm") || hasExt(p, ".java") || hasExt(p, ".kt");
         if (!source && !json && p.filename() != "CMakeLists.txt" && !hasExt(p, ".cmake")) continue;
         std::string text;
         if (!readText(p, text)) {
@@ -558,6 +618,7 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
                 }
             }
             if (hit) retiredHookFiles.push_back(rel(root, p));
+            if (!lua) renameIn(p, std::move(text));
             continue;
         }
         if (json && *p.lexically_relative(root).begin() == "input") {
@@ -577,6 +638,14 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
         const bool control = candidate && (controls.count(p) || map);
         if (json && !control && text.find("\"royale\"") == std::string::npos &&
             text.find("\"battleRoyale\"") == std::string::npos) continue;
+        if (!json) {   // links below are matched under the current name
+            const size_t before = rep.changes.size();
+            renameIn(p, text);
+            if (rep.changes.size() != before) {
+                migrateLinks(edits.at(p), rel(root, p), rep);
+                continue;
+            }
+        }
         if (!json && std::none_of(std::begin(links), std::end(links), [&](const LinkName& link){
                 return text.find(link.oldName) != std::string::npos;
             })) continue;
