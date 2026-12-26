@@ -4773,11 +4773,11 @@
         {
           "id": "ecs-parallel-tick",
           "status": "in-progress",
-          "target": null,
+          "target": "5.2.0",
           "title": "Тик на нескольких ядрах",
           "titleEn": "The tick on several cores",
-          "text": "Поиск путей, обход юнитов, выбор целей и обзор считаются на потоках, результат бит в бит равен последовательному. Осталось проверить Windows, Linux, телефоны и сетевой матч.",
-          "textEn": "Path searches, avoidance, target search and vision run on threads with results bit-identical to the serial tick. Windows, Linux, phones and a network match are still to be checked."
+          "text": "Поиск путей, обход юнитов, выбор целей и обзор считаются на потоках, результат бит в бит равен последовательному. Тесты прошли на Windows, Linux и macOS. Осталось измерить телефоны и проверить сетевой матч.",
+          "textEn": "Path searches, avoidance, target search and vision run on threads with results bit-identical to the serial tick. Tests pass on Windows, Linux and macOS. Speed on phones and a network match are still to be checked."
         }
       ],
       "group": "simulation"
@@ -9331,6 +9331,14 @@
           "titleEn": "Version 5.1.0 in the build system"
         },
         {
+          "id": "engine-release-520",
+          "status": "done",
+          "date": "2026-12-26",
+          "target": "5.2.0",
+          "title": "Версия 5.2.0 в системе сборки",
+          "titleEn": "Version 5.2.0 in the build system"
+        },
+        {
           "id": "engine-release-400",
           "status": "done",
           "date": "2026-12-12",
@@ -10340,6 +10348,16 @@
           "text": "CI на всех платформах, пакеты для Windows, macOS, Linux, iOS, Android и веба и полный набор быстрых тестов на Mac прошли.",
           "textEn": "CI on every platform, the packages for Windows, macOS, Linux, iOS, Android and the web, and the full Mac quick suite passed.",
           "date": "2026-12-23"
+        },
+        {
+          "id": "accept-engine-release-520",
+          "acceptanceOf": "engine-release-520",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Приёмка — Версия 5.2.0 в системе сборки",
+          "titleEn": "Verification — Version 5.2.0 in the build system",
+          "text": "CI на всех платформах и быстрые тесты на Mac прошли. Осталось собрать и проверить пакеты.",
+          "textEn": "CI on every platform and the Mac quick suite passed. The packages are still to be built and checked."
         },
         {
           "id": "accept-walk-bodycam-bar",

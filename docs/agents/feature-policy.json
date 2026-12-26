@@ -3211,6 +3211,7 @@
     "nereid-surf-runup": {"requires": ["nereid-spectral-sea"], "roadmap": {"system": "nereid", "id": "accept-nereid-surf-runup"}, "api_paths": []},
     "nereid-water-colour": {"requires": ["nereid-spectral-sea"], "roadmap": {"system": "nereid", "id": "accept-nereid-water-colour"}, "api_paths": []},
     "engine-release-510": {"requires": [], "roadmap": {"system": "build", "id": "accept-engine-release-510"}, "api_paths": []},
+    "engine-release-520": {"requires": [], "roadmap": {"system": "build", "id": "accept-engine-release-520"}, "api_paths": []},
     "studio-acceptance-stalls": {"requires": [], "roadmap": {"system": "build", "id": "studio-acceptance-stalls"}, "api_paths": []},
     "engine-3d-demos": {"requires": [], "roadmap": {"system": "render", "id": "engine-3d-demos"}, "api_paths": []},
     "web-shader-warmup-settings-test": {
