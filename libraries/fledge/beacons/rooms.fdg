@@ -1,0 +1,102 @@
+// Which room a device is in, by the strength of its signal: receivers stand in rooms, and the room that hears a device
+// best has it once it has been ahead for a while. The same sightings always give the same moves. It tells rooms apart,
+// no positions. A Tracker is plain data, so it can be saved.
+
+struct Settings {
+	weakest: int // dBm; what is heard weaker does not count
+	weight: int // how much of a new value goes into the average, in thousandths
+	lead: int // dB that another room has to be ahead
+	hold: long // for so many milliseconds
+	stale: long // a receiver that has heard nothing for longer does not count
+}
+
+fn usual() -> Settings {
+	return Settings { weakest: -95, weight: 300, lead: 6, hold: 3000, stale: 15000 }
+}
+
+struct Heard {
+	level: long // thousandths of dBm, smoothed
+	time: long
+}
+
+struct Device {
+	heard: {str: Heard} // by receiver
+	room: str // "" while it is nowhere
+	next: str // the room that is ahead
+	since: long
+}
+
+struct Tracker {
+	settings: Settings
+	rooms: {str: str} // the room of each receiver
+	devices: {str: Device}
+}
+
+struct Move {
+	device, from, to: str // to "": the device is lost
+	time: long
+}
+
+fn tracker(s: Settings, rooms: {str: str}) -> Tracker {
+	return Tracker { settings: s, rooms: rooms, devices: {} }
+}
+
+fn room(t: Tracker, device: str) -> str {
+	return has(t.devices, device) ? t.devices[device].room : ""
+}
+
+// A receiver heard a device; times of a device must not go back. The move that follows from it, if there is one.
+fn hear(t: Tracker, device: str, receiver: str, dbm: int, time: long) -> Move? {
+	if !has(t.rooms, receiver)||dbm<t.settings.weakest { return tick(t, device, time) }
+	if !has(t.devices, device) { t.devices[device] = Device { heard: {}, room: "", next: "", since: 0 } }
+	let d = t.devices[device]
+	let new = long(dbm)*1000
+	let old = has(d.heard, receiver) ? d.heard[receiver].level : new
+	d.heard[receiver] = Heard { level: old+(new-old)*t.settings.weight/1000, time: time }
+	return tick(t, device, time)
+}
+
+// Call it now and then for each device too, so that a silent one is found lost.
+fn tick(t: Tracker, device: str, time: long) -> Move? {
+	if !has(t.devices, device) { return none }
+	let d = t.devices[device]
+	let levels: {str: long} = {}
+	for receiver in keys(d.heard) {
+		let h = d.heard[receiver]
+		let room = t.rooms[receiver]
+		if time-h.time<=t.settings.stale&&(!has(levels, room)||h.level>levels[room]) { levels[room] = h.level }
+	}
+	var top = ""
+	for room in keys(levels) {
+		let level = levels[room]
+		if top==""||level>levels[top]||level==levels[top]&&room<top { top = room }
+	}
+	let ahead = top!=d.room&&(top==""||!has(levels, d.room)||levels[top]-levels[d.room]>=long(t.settings.lead)*1000)
+	if !ahead {
+		d.next = ""
+		return none
+	}
+	if d.next!=top {
+		d.next = top
+		d.since = time
+	}
+	if top!=""&&d.room!=""&&time-d.since<t.settings.hold { return none } // a new device and a lost one do not wait
+	let move = Move { device: device, from: d.room, to: top, time: time }
+	d.room = top
+	d.next = ""
+	return move
+}
+
+fn _to(m: Move?) -> str {
+	if let x = m { return x.to }
+	return "none"
+}
+
+test "a walk" {
+	let t = tracker(usual(), {"a": "hall", "b": "kitchen"})
+	assert _to(hear(t, "cat", "a", -60, 0))=="hall"
+	assert hear(t, "cat", "b", -40, 1000)==none // ahead, but not for long
+	assert _to(hear(t, "cat", "b", -40, 4000))=="kitchen"
+	assert _to(tick(t, "cat", 30000))==""
+	assert room(t, "cat")==""
+}

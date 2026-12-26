@@ -1,0 +1,598 @@
+// Match-3: `use puzzles/match3`. Swap two neighbours so that three or more of a color stand in a row. A move goes on
+// in rounds until nothing matches:
+// 1. runs of three or more are found, first in rows, then in columns; runs that share a cell are one group;
+// 2. a group may leave a special tile, by the first rule for its shape: at the cell where a row and a column cross,
+//    else where the player moved a tile, else at its first cell;
+// 3. specials that are cleared work in the order of their cells, those they reach after them;
+// 4. every cleared tile counts tile_score times the number of the round;
+// 5. tiles fall past holes, and new ones fill the columns from the left, each from the top.
+use puzzles
+use random
+
+const HOLE = 255 // the color of a cell that never holds a tile
+const MAX_COLORS = 8
+const MAX_ROUNDS = 64
+
+enum Special {
+	Plain
+	Row // clears its row
+	Column
+	Bomb // clears 3 x 3 cells
+	ColorBomb // clears a color: that of the tile it is swapped with, else the commonest
+}
+
+enum Shape {
+	Four // a run of 4
+	Five // a run of 5 or more
+	Corner // a row and a column that cross
+}
+
+value struct Tile {
+	color: u8 // 1 to colors, 0 for an empty cell, or HOLE
+	special: Special
+}
+
+struct Rule {
+	shape: Shape
+	special: Special
+	across: bool // Row and Column clear across the run that made them
+}
+
+struct Rules {
+	width, height: int
+	colors: int // 3 to 8
+	holes: [bool] // of each cell, or empty
+	specials: [Rule] // at most 8
+	bomb_swap: bool // a ColorBomb may be swapped with any neighbour
+	tile_score: long
+	tries: int // random orders to try when no move is left, before a fixed pattern
+	shuffles: bool // false: no move left loses the level
+}
+
+struct Need {
+	color, tiles: int
+}
+
+struct Level {
+	rules: Rules
+	moves: int
+	score: long // to reach
+	collect: [Need] // tiles to clear, by color, ascending
+	start: [Tile] // or empty for a random board
+}
+
+enum Status {
+	Playing
+	Won
+	Lost
+}
+
+struct Board {
+	tiles: [Tile]
+	collected: [int] // cleared tiles of each color; item 0 is not used
+	score: long
+	moves, shuffles, most_rounds: int
+	status: Status
+}
+
+struct Made {
+	cell: int
+	special: Special
+}
+
+struct Report {
+	rounds, cleared: int
+	score: long
+	made: [Made]
+	shuffled: bool
+}
+
+struct Swap {
+	from, to: int
+}
+
+struct Group {
+	color: int
+	cells: [int] // ascending
+	shape: Shape? // none for a run of 3
+	in_row: bool // the longest run is one
+	crossing: int // the first cell in both a row and a column, or -1
+}
+
+fn rules(width, height, colors: int) -> Rules {
+	return Rules { width: width, height: height, colors: colors, holes: [], specials: [], bomb_swap: true, tile_score: 10, tries: 32, shuffles: true }
+}
+
+fn _hole(r: Rules, c: int) -> bool {
+	return len(r.holes)>0&&r.holes[c]
+}
+
+fn _tile(color: int) -> Tile {
+	return Tile { color: color, special: Special.Plain }
+}
+
+fn _colored(t: Tile) -> bool {
+	return t.color!=0&&t.color!=HOLE
+}
+
+// Whether the rules can be played: also that a board without a move can always be mended.
+fn valid(r: Rules) -> bool {
+	if !puzzles.grid(r.width, r.height)||r.colors<3||r.colors>MAX_COLORS||len(r.holes)>0&&len(r.holes)!=r.width*r.height { return false }
+	if len(r.specials)>8||any(r.specials, s => s.special==Special.Plain)||r.tile_score<0||r.tile_score>1000000||r.tries<0||r.tries>1024 { return false }
+	return _pattern(r, 0)!=none
+}
+
+fn valid_level(l: Level) -> bool {
+	if !valid(l.rules)||l.moves<1||l.moves>100000||l.score<0 { return false }
+	for i in 0..len(l.collect) {
+		let c = l.collect[i]
+		if c.color<1||c.color>l.rules.colors||c.tiles<0||c.tiles>1000000||i>0&&l.collect[i-1].color>=c.color { return false }
+	}
+	return len(l.start)==0||len(l.start)==l.rules.width*l.rules.height
+}
+
+// Whether a board, such as one from a file, belongs to these rules.
+fn fits(r: Rules, b: Board) -> bool {
+	if len(b.tiles)!=r.width*r.height||len(b.collected)!=r.colors+1||b.score<0||b.moves<0||b.most_rounds>MAX_ROUNDS { return false }
+	for c in 0..len(b.tiles) {
+		let t = b.tiles[c]
+		if _hole(r, c)!=(t.color==HOLE)||t.color>r.colors&&t.color!=HOLE||t.color==HOLE&&t.special!=Special.Plain { return false }
+	}
+	return true
+}
+
+// ---- Matches and moves ----
+
+struct _Run {
+	cells: [int]
+	in_row: bool
+}
+
+fn _root(parent: [int], at: int) -> int {
+	var i = at
+	while parent[i]!=i { i = parent[i] }
+	return i
+}
+
+// The groups that would be cleared now, by their first cell.
+fn groups(r: Rules, tiles: [Tile]) -> [Group] {
+	let runs: [_Run] = []
+	for axis in 0..2 {
+		let outer = axis==0 ? r.height : r.width
+		let inner = axis==0 ? r.width : r.height
+		let by = axis==0 ? 1 : r.width
+		for o in 0..outer {
+			let first = axis==0 ? o*r.width : o
+			var i = 0
+			while i<inner {
+				let color = tiles[first+i*by].color
+				var j = i+1
+				while j<inner&&tiles[first+j*by].color==color { j++ }
+				if color!=0&&color!=HOLE&&j-i>=3 {
+					push(runs, _Run { cells: map(range(i, j), k => first+k*by), in_row: axis==0 })
+				}
+				i = j
+			}
+		}
+	}
+	let found: [Group] = []
+	if len(runs)==0 { return found }
+	let parent = range(0, len(runs))
+	let owner = array(len(tiles), -1)
+	let crossed = array(len(tiles), false)
+	for i in 0..len(runs) {
+		for c in runs[i].cells {
+			if owner[c]<0 {
+				owner[c] = i
+				continue
+			}
+			crossed[c] = true
+			let a = _root(parent, owner[c])
+			let b = _root(parent, i)
+			parent[max(a, b)] = min(a, b)
+		}
+	}
+	let at = array(len(runs), -1)
+	let longest: [int] = []
+	let rows: [bool] = []
+	let columns: [bool] = []
+	for i in 0..len(runs) {
+		let run = runs[i]
+		let g = _root(parent, i)
+		if at[g]<0 {
+			at[g] = len(found)
+			push(found, Group { color: tiles[run.cells[0]].color, cells: [], shape: none, in_row: false, crossing: -1 })
+			push(longest, 0)
+			push(rows, false)
+			push(columns, false)
+		}
+		let k = at[g]
+		let group = found[k]
+		for c in run.cells { push(group.cells, c) }
+		if len(run.cells)>longest[k] {
+			longest[k] = len(run.cells)
+			group.in_row = run.in_row
+		}
+		if run.in_row { rows[k] = true } else { columns[k] = true }
+	}
+	for k in 0..len(found) {
+		let g = found[k]
+		g.cells = unique(g.cells)
+		sort(g.cells)
+		for c in g.cells {
+			if crossed[c] {
+				g.crossing = c
+				break
+			}
+		}
+		if longest[k]>=5 { g.shape = Shape.Five } else if rows[k]&&columns[k] { g.shape = Shape.Corner } else if longest[k]==4 { g.shape = Shape.Four }
+	}
+	sort_by(found, g => g.cells[0])
+	return found
+}
+
+fn _in_run(r: Rules, tiles: [Tile], c: int) -> bool {
+	let color = tiles[c].color
+	if color==0||color==HOLE { return false }
+	for axis in 0..2 {
+		var n = 1
+		for d in axis*2..axis*2+2 {
+			var q = puzzles.step(r.width, r.height, c, d)
+			while q>=0&&tiles[q].color==color {
+				n++
+				q = puzzles.step(r.width, r.height, q, d)
+			}
+		}
+		if n>=3 { return true }
+	}
+	return false
+}
+
+fn _exchange(tiles: [Tile], a, b: int) {
+	let t = tiles[a]
+	tiles[a] = tiles[b]
+	tiles[b] = t
+}
+
+// Whether two cells are neighbours whose swap makes a match, or uses a ColorBomb.
+fn legal(r: Rules, tiles: [Tile], from, to: int) -> bool {
+	let n = r.width*r.height
+	if len(tiles)!=n||from<0||to<0||from>=n||to>=n||puzzles.distance(r.width, from, to)!=1 { return false }
+	let a = tiles[from]
+	let b = tiles[to]
+	if !_colored(a)||!_colored(b) { return false }
+	if r.bomb_swap&&(a.special==Special.ColorBomb||b.special==Special.ColorBomb) { return true }
+	_exchange(tiles, from, to)
+	let made = _in_run(r, tiles, from)||_in_run(r, tiles, to)
+	_exchange(tiles, from, to)
+	return made
+}
+
+fn _moves(r: Rules, tiles: [Tile], most: int) -> [Swap] {
+	let found: [Swap] = []
+	if len(tiles)!=r.width*r.height { return found }
+	for c in 0..len(tiles) {
+		for d in [1, 3] {
+			let q = puzzles.step(r.width, r.height, c, d)
+			if q>=0&&legal(r, tiles, c, q) {
+				push(found, Swap { from: c, to: q })
+				if len(found)==most { return found }
+			}
+		}
+	}
+	return found
+}
+
+// All legal swaps, by their first cell, to the right before down.
+fn moves(r: Rules, tiles: [Tile]) -> [Swap] {
+	return _moves(r, tiles, -1)
+}
+
+fn has_move(r: Rules, tiles: [Tile]) -> bool {
+	return len(_moves(r, tiles, 1))>0
+}
+
+// ---- Boards ----
+
+// Three colors in pairs, so that nothing matches and a swap next to a pair does. Four ways to lay it; the first that
+// has a move with these holes.
+fn _pattern(r: Rules, base: int) -> [Tile]? {
+	for way in 0..4 {
+		let tiles = map(range(0, r.width*r.height), c => _laid(r, base, way, c))
+		if len(groups(r, tiles))==0&&has_move(r, tiles) { return tiles }
+	}
+	return none
+}
+
+fn _laid(r: Rules, base, way, c: int) -> Tile {
+	if _hole(r, c) { return _tile(HOLE) }
+	let u = way>=2 ? c/r.width : c%r.width
+	let v = way>=2 ? c%r.width : c/r.width
+	return _tile((base+((u+way%2)/2+v)%3)%r.colors+1)
+}
+
+// Puts the tiles in a random order without a match and with a legal move; if no order is found, a pattern of new ones.
+// The rules must be valid.
+fn shuffle(r: Rules, tiles: [Tile], g: random.Pcg) {
+	let cells = filter(range(0, len(tiles)), c => !_hole(r, c))
+	if all(cells, c => tiles[c].color!=0) {
+		for i in 0..r.tries {
+			let pool = map(cells, c => tiles[c])
+			random.shuffle_with(g, pool)
+			let next = copy(tiles)
+			for k in 0..len(cells) { next[cells[k]] = pool[k] }
+			if len(groups(r, next))==0&&has_move(r, next) {
+				for k in 0..len(cells) { tiles[cells[k]] = pool[k] }
+				return
+			}
+		}
+	}
+	if let p = _pattern(r, int(random.below(g, r.colors))) {
+		for c in 0..len(tiles) { tiles[c] = p[c] }
+	}
+}
+
+// A random board without a match and with a legal move. The rules must be valid.
+fn generate(r: Rules, g: random.Pcg) -> [Tile] {
+	let tiles = array(r.width*r.height, _tile(0))
+	for c in 0..len(tiles) {
+		if _hole(r, c) {
+			tiles[c].color = HOLE
+			continue
+		}
+		var color = 1+int(random.below(g, r.colors))
+		for k in 0..r.colors {
+			let row = c%r.width>=2&&tiles[c-1].color==color&&tiles[c-2].color==color
+			let column = c/r.width>=2&&tiles[c-r.width].color==color&&tiles[c-2*r.width].color==color
+			if !row&&!column { break }
+			color = color%r.colors+1
+		}
+		tiles[c].color = color
+	}
+	if !has_move(r, tiles) { shuffle(r, tiles, g) }
+	return tiles
+}
+
+// The board a level begins with; none if the level is not valid, or its own tiles match already or have no move and
+// may not be shuffled.
+fn begin(l: Level, g: random.Pcg) -> Board? {
+	if !valid_level(l) { return none }
+	let r = l.rules
+	let tiles = len(l.start)==0 ? generate(r, g) : copy(l.start)
+	let b = Board { tiles: tiles, collected: array(r.colors+1, 0), score: 0, moves: 0, shuffles: 0, most_rounds: 0, status: Status.Playing }
+	if !fits(r, b)||any(b.tiles, t => t.color==0)||len(groups(r, b.tiles))>0 { return none }
+	if !has_move(r, b.tiles) {
+		if !r.shuffles { return none }
+		shuffle(r, b.tiles, g)
+		b.shuffles++
+	}
+	return b
+}
+
+// ---- A move ----
+
+fn _fall(r: Rules, tiles: [Tile]) {
+	for x in 0..r.width {
+		var to = r.height-1
+		for up in 0..r.height {
+			let y = r.height-1-up
+			let c = y*r.width+x
+			if _hole(r, c)||tiles[c].color==0 { continue }
+			while _hole(r, to*r.width+x) { to-- }
+			if to!=y {
+				tiles[to*r.width+x] = tiles[c]
+				tiles[c] = _tile(0)
+			}
+			to--
+		}
+	}
+}
+
+fn _refill(r: Rules, tiles: [Tile], g: random.Pcg) {
+	for x in 0..r.width {
+		for y in 0..r.height {
+			let c = y*r.width+x
+			if tiles[c].color==0 { tiles[c] = _tile(1+int(random.below(g, r.colors))) }
+		}
+	}
+}
+
+fn _commonest(r: Rules, tiles: [Tile], clear: [bool]) -> int {
+	let n = array(r.colors+1, 0)
+	for c in 0..len(tiles) {
+		if _colored(tiles[c])&&!clear[c] { n[tiles[c].color]++ }
+	}
+	var best = 0
+	for k in 1..r.colors+1 {
+		if n[k]>n[best] { best = k }
+	}
+	return best
+}
+
+// The cells that the special at `c` clears.
+fn _reach(r: Rules, tiles: [Tile], c, color: int, clear: [bool]) -> [int] {
+	let x = c%r.width
+	let y = c/r.width
+	return match tiles[c].special {
+		Row => map(range(0, r.width), k => y*r.width+k)
+		Column => map(range(0, r.height), k => k*r.width+x)
+		Bomb => filter(range(0, len(tiles)), q => abs(q%r.width-x)<=1&&abs(q/r.width-y)<=1)
+		ColorBomb => _of_color(tiles, color>0 ? color : _commonest(r, tiles, clear))
+		Plain => []
+	}
+}
+
+fn _of_color(tiles: [Tile], color: int) -> [int] {
+	return filter(range(0, len(tiles)), q => tiles[q].color==color)
+}
+
+// Clears matches until none is left. Without `g` nothing refills the board. `from` and `to` are the swap, `extra` the
+// cells it clears besides, and a ColorBomb at `bomb` clears `color`.
+fn _resolve(r: Rules, b: Board, from, to: int, extra: [bool], bomb, color: int, g: random.Pcg?) -> Report {
+	let report = Report { rounds: 0, cleared: 0, score: 0, made: [], shuffled: false }
+	let t = b.tiles
+	var clear = extra
+	for round in 1..MAX_ROUNDS+1 {
+		let found = groups(r, t)
+		if len(found)==0&&(round>1||!any(clear, x => x)) { break }
+		if round>1 { clear = array(len(t), false) }
+		let made: [Made] = []
+		let made_color: [int] = []
+		for f in found {
+			for c in f.cells { clear[c] = true }
+			if let shape = f.shape {
+				for rule in r.specials {
+					if rule.shape!=shape { continue }
+					var at = f.crossing
+					if shape!=Shape.Corner||at<0 {
+						at = f.cells[0]
+						if round==1&&contains(f.cells, to) { at = to } else if round==1&&contains(f.cells, from) { at = from }
+					}
+					var special = rule.special
+					if rule.across&&(special==Special.Row||special==Special.Column) { special = f.in_row ? Special.Column : Special.Row }
+					push(made, Made { cell: at, special: special })
+					push(made_color, f.color)
+					break
+				}
+			}
+		}
+		let queue = filter(range(0, len(t)), c => clear[c]&&t[c].special!=Special.Plain)
+		for c in queue {
+			for q in _reach(r, t, c, round==1&&c==bomb ? color : 0, clear) {
+				if !_colored(t[q])||clear[q] { continue }
+				clear[q] = true
+				if t[q].special!=Special.Plain { push(queue, q) }
+			}
+		}
+		for m in made { clear[m.cell] = false }
+		var cleared = 0
+		for c in 0..len(t) {
+			if !clear[c]||!_colored(t[c]) { continue }
+			b.collected[t[c].color]++
+			t[c] = _tile(0)
+			cleared++
+		}
+		for i in 0..len(made) {
+			t[made[i].cell] = Tile { color: made_color[i], special: made[i].special }
+			push(report.made, made[i])
+		}
+		let score = cleared*r.tile_score*round
+		b.score = min(b.score+score, 2305843009213693951)
+		report.score += score
+		report.cleared += cleared
+		report.rounds = round
+		b.most_rounds = max(b.most_rounds, round)
+		_fall(r, t)
+		if let random_tiles = g { _refill(r, t, random_tiles) }
+	}
+	return report
+}
+
+fn _swap(r: Rules, b: Board, from, to: int, g: random.Pcg?) -> Report {
+	let t = b.tiles
+	let extra = array(len(t), false)
+	_exchange(t, from, to)
+	var bomb = -1
+	if r.bomb_swap&&t[to].special==Special.ColorBomb { bomb = to } else if r.bomb_swap&&t[from].special==Special.ColorBomb { bomb = from }
+	if bomb<0 { return _resolve(r, b, from, to, extra, -1, 0, g) }
+	let other = t[from+to-bomb]
+	extra[bomb] = true
+	if other.special==Special.ColorBomb {
+		for c in 0..len(t) { extra[c] = _colored(t[c]) }
+		return _resolve(r, b, from, to, extra, -1, 0, g)
+	}
+	return _resolve(r, b, from, to, extra, bomb, other.color, g)
+}
+
+fn done(l: Level, b: Board) -> bool {
+	return b.score>=l.score&&all(l.collect, c => b.collected[c.color]>=c.tiles)
+}
+
+// Plays one swap on a board of this level. None, and nothing changes, if the swap is not legal or the level is over.
+fn play(l: Level, b: Board, from, to: int, g: random.Pcg) -> Report? {
+	let r = l.rules
+	if b.status!=Status.Playing||!legal(r, b.tiles, from, to) { return none }
+	let report = _swap(r, b, from, to, g)
+	b.moves++
+	if done(l, b) { b.status = Status.Won } else if b.moves>=l.moves { b.status = Status.Lost } else if !has_move(r, b.tiles) {
+		if r.shuffles {
+			shuffle(r, b.tiles, g)
+			b.shuffles++
+			report.shuffled = true
+		} else { b.status = Status.Lost }
+	}
+	return report
+}
+
+// The swap that promises most without knowing the new tiles: its score, 4 for each tile to collect, 25 for each
+// special. The first such one in the order of `moves`.
+fn hint(l: Level, b: Board) -> Swap? {
+	if b.status!=Status.Playing { return none }
+	var best: Swap? = none
+	var most: long = -1
+	for m in moves(l.rules, b.tiles) {
+		let next = Board { tiles: copy(b.tiles), collected: copy(b.collected), score: b.score, moves: 0, shuffles: 0, most_rounds: 0, status: b.status }
+		let report = _swap(l.rules, next, m.from, m.to, none)
+		var value = report.score+25*len(report.made)
+		for c in l.collect {
+			let before = b.collected[c.color]
+			if before<c.tiles { value += 4*(min(next.collected[c.color], c.tiles)-before) }
+		}
+		if value>most {
+			most = value
+			best = m
+		}
+	}
+	return best
+}
+
+fn _tiles(rows: str) -> [Tile] {
+	return map(filter(split(rows, " "), w => len(w)>0), w => _tile(int(w)))
+}
+
+fn _show(t: [Tile]) -> str {
+	return join(map(t, x => str(x.color)), "")
+}
+
+fn _level(width, height: int, start: [Tile]) -> Level {
+	let r = rules(width, height, 4)
+	r.specials = [Rule { shape: Shape.Four, special: Special.Row, across: true }, Rule { shape: Shape.Five, special: Special.ColorBomb, across: false }]
+	return Level { rules: r, moves: 5, score: 30, collect: [], start: start }
+}
+
+test "a swap that matches three wins" {
+	let l = _level(3, 3, _tiles("1 1 2  3 4 1  4 3 2"))
+	let g = random.pcg(1, 2)
+	if let b = begin(l, g) {
+		assert play(l, b, 0, 1, g)==none
+		assert len(moves(l.rules, b.tiles))==1
+		if let r = play(l, b, 5, 2, g) {
+			assert r.cleared>=3&&r.rounds>=1&&r.score>=30
+		} else { assert false }
+		assert b.status==Status.Won&&b.moves==1
+		assert play(l, b, 5, 2, g)==none
+	} else { assert false }
+}
+
+test "four leave a special, which clears a column" {
+	let l = _level(4, 3, _tiles("1 1 2 1  3 4 1 3  4 3 2 4"))
+	let g = random.pcg(1, 2)
+	if let b = begin(l, g) {
+		let report = _swap(l.rules, b, 6, 2, none)
+		assert report.cleared==3&&len(report.made)==1&&report.made[0].cell==2&&report.made[0].special==Special.Column
+		assert _show(b.tiles)=="001034234324"
+		assert _reach(l.rules, b.tiles, 2, 0, [])[2]==10
+	} else { assert false }
+}
+
+test "random boards have a move and no match" {
+	let r = rules(8, 8, 3)
+	let g = random.pcg(7, 7)
+	for i in 0..20 {
+		let t = generate(r, g)
+		assert len(groups(r, t))==0&&has_move(r, t)
+		shuffle(r, t, g)
+		assert len(groups(r, t))==0&&has_move(r, t)
+	}
+	assert !valid(rules(2, 2, 3))&&!valid(rules(8, 8, 2))&&!valid(rules(33, 8, 5))
+}

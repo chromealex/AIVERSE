@@ -1,0 +1,151 @@
+// Blocks to slide in a box until one is at its goal, as in Klotski and Rush Hour: `use puzzles/blocks`.
+use puzzles
+
+struct Block {
+	width, height: int
+	alike: bool // the solver may take blocks of one size for each other
+}
+
+struct Level {
+	width, height: int
+	walls: [bool] // of each cell
+	blocks: [Block] // up to 64
+	start: [int] // the top left cell of each
+	target, goal: int // the block, and where its top left cell has to be
+}
+
+struct Move {
+	block, direction: int // one cell
+}
+
+struct Solution {
+	outcome: puzzles.Outcome
+	moves: [Move]
+	nodes: int
+}
+
+// Whether the blocks are inside, off the walls and apart.
+fn free(l: Level, at: [int]) -> bool {
+	let taken = copy(l.walls)
+	for i in 0..len(l.blocks) {
+		let b = l.blocks[i]
+		if at[i]<0||at[i]%l.width+b.width>l.width||at[i]/l.width+b.height>l.height { return false }
+		for y in 0..b.height {
+			for x in 0..b.width {
+				let c = at[i]+y*l.width+x
+				if taken[c] { return false }
+				taken[c] = true
+			}
+		}
+	}
+	return true
+}
+
+fn valid(l: Level) -> bool {
+	if !puzzles.grid(l.width, l.height)||len(l.walls)!=l.width*l.height||len(l.blocks)<1||len(l.blocks)>64||len(l.start)!=len(l.blocks) { return false }
+	if l.target<0||l.target>=len(l.blocks)||l.goal<0||l.goal>=len(l.walls) { return false }
+	return all(l.blocks, b => b.width>=1&&b.height>=1&&b.width<=l.width&&b.height<=l.height)&&free(l, l.start)
+}
+
+fn solved(l: Level, at: [int]) -> bool {
+	return at[l.target]==l.goal
+}
+
+// Moves a block by one cell in `at`, the places of all; false if something is in the way.
+fn play(l: Level, at: [int], block, direction: int) -> bool {
+	if block<0||block>=len(l.blocks)||direction<0||direction>3 { return false }
+	let to = puzzles.step(l.width, l.height, at[block], direction)
+	if to<0 { return false }
+	let next = copy(at)
+	next[block] = to
+	if !free(l, next) { return false }
+	at[block] = to
+	return true
+}
+
+// The same text for places that differ only by blocks that are alike.
+fn _key(l: Level, at: [int]) -> str {
+	let kinds: {int: [int]} = {}
+	let keys = copy(at)
+	for i in 0..len(at) {
+		if !l.blocks[i].alike||i==l.target { continue }
+		let k = _kind(l, i)
+		if !has(kinds, k) { kinds[k] = [] }
+		push(kinds[k], at[i])
+	}
+	for k in keys(kinds) {
+		sort(kinds[k])
+		reverse(kinds[k])
+	}
+	for i in 0..len(at) {
+		if l.blocks[i].alike&&i!=l.target { keys[i] = pop(kinds[_kind(l, i)]) }
+	}
+	return puzzles._text(keys)
+}
+
+fn _kind(l: Level, i: int) -> int {
+	return l.blocks[i].width*64+l.blocks[i].height
+}
+
+struct _State {
+	at: [int]
+	from: int
+	move: Move
+}
+
+// The fewest moves of one cell from `at`.
+fn solve(l: Level, at: [int], nodes: int) -> Solution? {
+	if !valid(l)||len(at)!=len(l.blocks)||!free(l, at) { return none }
+	let n = puzzles._nodes(nodes)?
+	let states = [_State { at: at, from: -1, move: Move { block: -1, direction: -1 } }]
+	let seen = {_key(l, at): true}
+	var i = 0
+	while i<len(states) {
+		let s = states[i]
+		if solved(l, s.at) { return Solution { outcome: puzzles.Outcome.Solved, moves: _way(states, i), nodes: n.used } }
+		if !puzzles._take(n) { return Solution { outcome: puzzles.Outcome.Unknown, moves: [], nodes: n.used } }
+		for b in 0..len(l.blocks) {
+			for d in 0..4 {
+				let next = copy(s.at)
+				if !play(l, next, b, d) { continue }
+				let key = _key(l, next)
+				if has(seen, key) { continue }
+				seen[key] = true
+				push(states, _State { at: next, from: i, move: Move { block: b, direction: d } })
+			}
+		}
+		i++
+	}
+	return Solution { outcome: puzzles.Outcome.Unsolvable, moves: [], nodes: n.used }
+}
+
+fn _way(states: [_State], last: int) -> [Move] {
+	let way: [Move] = []
+	var i = last
+	while states[i].from>=0 {
+		push(way, states[i].move)
+		i = states[i].from
+	}
+	reverse(way)
+	return way
+}
+
+test "blocks" {
+	let car = Block { width: 2, height: 1, alike: true }
+	let gate = Block { width: 1, height: 2, alike: true }
+	let l = Level { width: 4, height: 3, walls: array(12, false), blocks: [car, gate], start: [0, 2], target: 0, goal: 2 }
+	assert valid(l)
+	if let s = solve(l, l.start, 1000) {
+		assert s.outcome==puzzles.Outcome.Solved&&len(s.moves)==3
+		let at = copy(l.start)
+		for m in s.moves { assert play(l, at, m.block, m.direction) }
+		assert solved(l, at)
+	} else { assert false }
+	l.walls[10] = true
+	assert len(solve(l, l.start, 1000)?.moves)==4
+	l.walls[7] = true
+	if let s = solve(l, l.start, 1000) { assert s.outcome==puzzles.Outcome.Unsolvable }
+	if let s = solve(l, l.start, 1) { assert s.outcome==puzzles.Outcome.Unknown }
+	l.start[1] = 1
+	assert !valid(l)
+}

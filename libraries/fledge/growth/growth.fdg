@@ -1,0 +1,76 @@
+// Production while the player is away: `use growth`. In one tick everything changes at once:
+// next[i] = constant[i] + sum of rates[i][j]*now[j]. A billion ticks take 30 steps, and no unit is lost.
+use bignum
+
+struct Law {
+	rates: [[bignum.Big]] // rates[i][j]: how much of i one j makes per tick; rates[i][i] is 1 if i stays
+	constant: [bignum.Big]
+}
+
+const MOST = 16 // kinds
+
+fn valid(law: Law) -> bool {
+	let n = len(law.constant)
+	return n>=1&&n<=MOST&&len(law.rates)==n&&all(law.rates, row => len(row)==n)
+}
+
+fn _multiplied(a, b: [[bignum.Big]]) -> [[bignum.Big]]? {
+	let n = len(a)
+	let out: [[bignum.Big]] = []
+	for i in 0..n {
+		let row = map(range(0, n), _ => bignum.of(0))
+		for k in 0..n {
+			if bignum.zero(a[i][k]) { continue }
+			for j in 0..n {
+				if !bignum.zero(b[k][j]) { row[j] = bignum.plus(row[j], bignum.times(a[i][k], b[k][j])?)? }
+			}
+		}
+		push(out, row)
+	}
+	return out
+}
+
+// The amounts after `ticks`. `none` if an argument is not valid or a number passes bignum.MAX_DIGITS digits.
+fn after(law: Law, amounts: [bignum.Big], ticks: long) -> [bignum.Big]? {
+	let n = len(amounts)
+	if !valid(law)||n!=len(law.constant)||ticks<0 { return none }
+	// The constant is one more kind that always is 1.
+	var power = map(range(0, n+1), i => map(range(0, n+1), j => i<n ? (j<n ? law.rates[i][j] : law.constant[i]) :
+		bignum.of(j==n ? 1 : 0)))
+	var now = map(range(0, n+1), i => [i<n ? amounts[i] : bignum.of(1)])
+	var rest = ticks
+	while rest>0 {
+		if rest%2==1 { now = _applied(power, now)? }
+		rest /= 2
+		if rest>0 { power = _multiplied(power, power)? }
+	}
+	return map(now[..n], row => row[0])
+}
+
+fn _applied(m, v: [[bignum.Big]]) -> [[bignum.Big]]? {
+	let out: [[bignum.Big]] = []
+	for row in m {
+		var sum = bignum.of(0)
+		for k in 0..len(row) { sum = bignum.plus(sum, bignum.times(row[k], v[k][0])?)? }
+		push(out, [sum])
+	}
+	return out
+}
+
+fn _show(v: [bignum.Big]?) -> str {
+	return join(map(v??[], n => bignum.text(n)), " ")
+}
+
+test "growth" {
+	// A mine digs 2 gold per tick; each tick brings 3 mines.
+	let law = Law { rates: [[bignum.of(1), bignum.of(2)], [bignum.of(0), bignum.of(1)]],
+		constant: [bignum.of(0), bignum.of(3)] }
+	let start = [bignum.of(10), bignum.of(1)]
+	assert _show(after(law, start, 0))=="10 1"
+	assert _show(after(law, start, 3))=="34 10"
+	assert _show(after(law, start, 1000000000))=="2999999999000000010 3000000001"
+	assert _show(after(law, start, -1))==""
+	let double = Law { rates: [[bignum.of(2)]], constant: [bignum.of(0)] }
+	assert len(_show(after(double, [bignum.of(1)], 13000)))==3914
+	assert _show(after(double, [bignum.of(1)], 14000))==""
+}

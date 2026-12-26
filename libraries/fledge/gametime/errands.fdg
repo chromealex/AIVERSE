@@ -1,0 +1,66 @@
+// Once a day some people get an errand at a random time, such as a visit to the doctor: `use gametime/errands`.
+use random
+
+struct Rules {
+	one_in: int // the chance of a person per day
+	from, to: int // minutes of the day, both included
+	per_day: int // errands that start in a day at most
+	at_once: int
+}
+
+struct Errand {
+	person: int
+	due: int // minute of the day
+	over: bool // it was started or skipped
+}
+
+struct Errands {
+	day: long // -1 before the first
+	started: int // today
+	list: [Errand]
+}
+
+// Draws the errands of a new day; before the end of a day it does nothing. Those that would be due before `minute` are left out.
+fn plan(e: Errands, day: long, minute, people: int, r: Rules, g: random.Pcg) {
+	if e.day==day { return }
+	e.day = day
+	e.started = 0
+	e.list = []
+	for i in 0..people {
+		if random.below(g, max(r.one_in, 1))!=0 { continue }
+		let due = r.from+int(random.below(g, r.to-r.from+1))
+		if due>=minute { push(e.list, Errand { person: i, due: due, over: false }) }
+	}
+}
+
+// The errands that may start now, as indexes; `active` run already. Then call `start` or `skip` for each.
+fn due(e: Errands, minute, active: int, r: Rules) -> [int] {
+	let room = max(0, min(r.at_once-active, r.per_day-e.started))
+	let ready = filter(range(0, len(e.list)), i => !e.list[i].over&&e.list[i].due<=minute)
+	return ready[..min(room, len(ready))]
+}
+
+fn start(e: Errands, i: int) {
+	if e.list[i].over { return }
+	e.list[i].over = true
+	e.started++
+}
+
+// It is not offered again.
+fn skip(e: Errands, i: int) {
+	e.list[i].over = true
+}
+
+test "errands" {
+	let e = Errands { day: -1, started: 0, list: [] }
+	let r = Rules { one_in: 2, from: 480, to: 600, per_day: 3, at_once: 2 }
+	plan(e, 0, 0, 40, r, random.pcg(1, 1))
+	assert len(e.list)>10
+	assert len(due(e, 479, 0, r))==0
+	assert len(due(e, 600, 0, r))==2
+	start(e, 0)
+	start(e, 1)
+	skip(e, 2)
+	assert due(e, 600, 0, r)[0]==3
+	assert len(due(e, 600, 0, r))==1
+}

@@ -1,0 +1,189 @@
+// Rhythm games: `use gamerules/rhythm`. Notes in lanes, some of them held. All times are microseconds of the audio
+// clock. The result depends only on the times of the presses, not on how often the game calls advance.
+const HORIZON: long = 86400000000 // 24 hours
+const EARLY: long = -1000000 // before the first note
+const POINTS = 1000 // for Perfect; half of it for Good
+
+value struct Tempo {
+	pulse: int // from here on
+	per_quarter: int // microseconds, 1 to 60000000
+}
+
+// When a pulse of a MIDI file sounds, `ppq` pulses to the quarter note. The first tempo starts at 0. Rounded down
+// once, at the end. `none` if an argument is not valid or the time is over HORIZON.
+fn pulse_time(tempos: [Tempo], ppq, pulse: int) -> long? {
+	let n = len(tempos)
+	if pulse<0||pulse>1000000000||ppq<1||ppq>96000||n<1||n>4096||tempos[0].pulse!=0 { return none }
+	var time: long = 0 // in 1/ppq microseconds
+	for i in 0..n {
+		let t = tempos[i]
+		if i>0&&t.pulse<=tempos[i-1].pulse||t.pulse>1000000000||t.per_quarter<1||t.per_quarter>60000000 { return none }
+		let end = i+1<n ? min(pulse, tempos[i+1].pulse) : pulse
+		if end>t.pulse {
+			time += long(end-t.pulse)*t.per_quarter
+			if time>HORIZON*ppq { return none }
+		}
+	}
+	return time/ppq
+}
+
+value struct Note {
+	lane: int
+	start, end: long // equal for a tap
+}
+
+struct Chart {
+	lanes: int // 1 to 32
+	perfect, good: long // how far a press may be from the start
+	notes: [Note] // by start; those of a lane do not overlap
+}
+
+enum Judgement { Pending, Holding, Perfect, Good, Miss }
+
+struct Play {
+	time: long
+	delay: long // of the player's sound and screen, taken off each press
+	score, combo, best: int
+	held: [bool] // lanes
+	results: [Judgement] // of each note
+	heads: [Judgement] // how a held note began
+}
+
+fn valid_chart(c: Chart) -> bool {
+	if c.lanes<1||c.lanes>32||c.perfect<0||c.good<c.perfect||c.good>1000000||len(c.notes)>100000 { return false }
+	let ends = array(c.lanes, long(-1))
+	var previous: long = 0
+	for n in c.notes {
+		if n.lane<0||n.lane>=c.lanes||n.start<previous||n.end<n.start||n.end>HORIZON||n.start<=ends[n.lane] { return false }
+		ends[n.lane] = n.end
+		previous = n.start
+	}
+	return true
+}
+
+// Whether a play from a file fits the chart.
+fn valid(c: Chart, p: Play) -> bool {
+	let n = len(c.notes)
+	if !valid_chart(c)||len(p.held)!=c.lanes||len(p.results)!=n||len(p.heads)!=n { return false }
+	if p.time<EARLY||p.time>HORIZON-EARLY+1||abs(p.delay)>1000000||p.combo<0||p.combo>p.best||p.best>n { return false }
+	let holding = array(c.lanes, false)
+	for i in 0..n {
+		if p.results[i]!=Judgement.Holding { continue }
+		let lane = c.notes[i].lane
+		if p.heads[i]!=Judgement.Perfect&&p.heads[i]!=Judgement.Good||!p.held[lane]||holding[lane] { return false }
+		if c.notes[i].start==c.notes[i].end { return false }
+		holding[lane] = true
+	}
+	return p.score==sum(p.results, r => _points(r))
+}
+
+fn _points(r: Judgement) -> int {
+	return r==Judgement.Perfect ? POINTS : (r==Judgement.Good ? POINTS/2 : 0)
+}
+
+fn begin(c: Chart, delay: long) -> Play? {
+	if !valid_chart(c)||delay<-1000000||delay>1000000 { return none }
+	return Play { time: EARLY, delay: delay, score: 0, combo: 0, best: 0, held: array(c.lanes, false),
+		results: array(len(c.notes), Judgement.Pending), heads: array(len(c.notes), Judgement.Pending) }
+}
+
+fn _finish(p: Play, note: int, result: Judgement) {
+	p.results[note] = result
+	p.score += _points(result)
+	p.combo = result==Judgement.Miss ? 0 : p.combo+1
+	p.best = max(p.best, p.combo)
+}
+
+value struct _Due {
+	time: long
+	note: int
+}
+
+fn _advance(c: Chart, p: Play, now: long) {
+	let due: [_Due] = []
+	for i in 0..len(c.notes) {
+		let n = c.notes[i]
+		if n.start>now { break }
+		if p.results[i]==Judgement.Pending&&n.start+c.good<now { push(due, _Due { time: n.start+c.good+1, note: i }) }
+		if p.results[i]==Judgement.Holding&&n.end<=now { push(due, _Due { time: n.end, note: i }) }
+	}
+	sort_by(due, d => d.time) // the order matters for the combo
+	for d in due { _finish(p, d.note, p.results[d.note]==Judgement.Holding ? p.heads[d.note] : Judgement.Miss) }
+	p.time = now
+}
+
+// Lets the time pass: notes nobody pressed are missed. First give all presses of that time to `press`.
+fn advance(c: Chart, p: Play, now: long) -> bool {
+	if now<p.time||now>HORIZON-EARLY+1 { return false }
+	_advance(c, p, now)
+	return true
+}
+
+// A key goes down or up at this time of the audio clock. It judges the nearest note of the lane.
+fn press(c: Chart, p: Play, lane: int, down: bool, at: long) -> bool {
+	if lane<0||lane>=c.lanes||p.held[lane]==down||at<0||at>HORIZON { return false }
+	let now = at-p.delay
+	if !advance(c, p, now) { return false }
+	p.held[lane] = down
+	var best = -1
+	var distance = c.good+1
+	for i in 0..len(c.notes) {
+		let n = c.notes[i]
+		if n.lane!=lane { continue }
+		if !down&&p.results[i]==Judgement.Holding {
+			_finish(p, i, now>=n.end-c.good ? p.heads[i] : Judgement.Miss)
+			break
+		}
+		if n.start>now+c.good { break }
+		if down&&p.results[i]==Judgement.Pending&&abs(now-n.start)<distance {
+			best = i
+			distance = abs(now-n.start)
+		}
+	}
+	if best>=0 {
+		let result = distance<=c.perfect ? Judgement.Perfect : Judgement.Good
+		p.heads[best] = result
+		if c.notes[best].end>c.notes[best].start {
+			p.results[best] = Judgement.Holding
+		} else { _finish(p, best, result) }
+	}
+	return true
+}
+
+test "tempo" {
+	let t = [Tempo { pulse: 0, per_quarter: 500000 }, Tempo { pulse: 960, per_quarter: 250000 }]
+	assert pulse_time(t, 480, 960)??-1==1000000
+	assert pulse_time(t, 480, 1440)??-1==1250000
+	assert pulse_time(t, 480, -1)??-1==-1
+}
+
+test "a play" {
+	let c = Chart { lanes: 2, perfect: 25000, good: 80000, notes: [Note { lane: 0, start: 1000000, end: 1000000 },
+		Note { lane: 1, start: 1500000, end: 2000000 }, Note { lane: 0, start: 2500000, end: 2500000 }] }
+	if let p = begin(c, 10000) {
+		assert press(c, p, 0, true, 1020000)
+		assert p.results[0]==Judgement.Perfect
+		assert press(c, p, 1, true, 1560000)
+		assert p.results[1]==Judgement.Holding
+		assert !press(c, p, 1, true, 1570000)
+		assert press(c, p, 1, false, 1950000)
+		assert p.score==1500
+		assert p.best==2
+		assert advance(c, p, 2580001)
+		assert p.results[2]==Judgement.Miss
+		assert p.combo==0
+		assert valid(c, p)
+	} else { assert false }
+}
+
+test "one held note per lane" {
+	let c = Chart { lanes: 1, perfect: 10, good: 10, notes: [Note { lane: 0, start: 100, end: 200 }, Note { lane: 0, start: 300, end: 400 }] }
+	if let p = begin(c, 0) {
+		assert press(c, p, 0, true, 100)
+		assert press(c, p, 0, false, 150)
+		assert press(c, p, 0, true, 300)
+		assert valid(c, p)
+		p.results[0] = Judgement.Holding
+		assert !valid(c, p)
+	} else { assert false }
+}
