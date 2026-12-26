@@ -503,7 +503,10 @@ vec3 fromBelow(vec3 up,vec3 V,vec3 M,float dist,float rough){
   for(int i=0;i<5;i++){ vec3 N=normalize(M+side*(float(i)-2.)*rough*.8); r=refract(d,-N,1.333); vec3 l=under; if(dot(r,r)>.5){ float ci=max(dot(d,N),0.), ct=dot(r,N), a=(1.333*ci-ct)/(1.333*ci+ct), b=(1.333*ct-ci)/(1.333*ct+ci), F=clamp(.5*(a*a+b*b),0.,1.), cs=max(dot(r,uSun.xyz),0.);
     vec3 S=skyAt(r,up,1.)+airSun(uA.w,dot(up,uSun.xyz))*.3183*(pow(cs,900.)*60.+pow(cs,60.)*2.6+pow(cs,8.)*.3); l=mix(S*1.07,under,F); } L+=l*.2; }
   return L*exp(-uLost.rgb*dist)+waterGlow(d,dist,uKd.w,up,E0); }
-void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)+vStill); float dist=length(vPos), pix=dist*uB.w; vec2 uv=gl_FragCoord.xy/uSize.xy, q=seaQ(vStill);
+void main(){ vec3 vP=vPos, calm=vStill, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)+vStill); vec2 uv=gl_FragCoord.xy/uSize.xy;
+  // Between the sand and the sea the mesh comes down from the bank like a sheet of glass before the water. What is seen through it is the water where the ray meets the still sea.
+  float mesh=length(vPos); if(vSand>0.&&uLost.w<.5){ float t=min(uUp.w/max(dot(up,V),.002),groundFar(uv,-V)); if(t>mesh){ float s=smoothstep(0.,.25,vSand); vP=-V*mix(mesh,t,s); calm=mix(vStill,-V*t,s); } }
+  float dist=length(vP), pix=dist*uB.w; vec2 q=seaQ(calm);
   bool below=uLost.w>.5; float mu=dot(up,uSun.xyz), r=uA.w;
   // Near and flat to the water the depth comes from the bed around the eye, from above from the ground's sheet: it is finer there.
   // Where the picture shows no ground (a small island on an endless sea), the bed is the one the host told.
@@ -519,11 +522,14 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   // The last way of a wave, on the sand itself: a film of water with its foam, going up and back, and the wet sand it leaves.
   float sand=0.; vec4 run=vec4(0.); if(!below&&uMore.x>0.&&uMore.z>0.&&!none&&vSand>0.&&shore>-.17){ float t=groundFar(uv,-V); vec2 g=seaQ(-V*t), slip, slope; float gp=t*uB.w, lv=bedOf(g,gp); slope=bedSoft(g,min(max(lv,.5)+1.,5.)).yz;
     float h=mix(shore,bedAt(g,lv),.8); vec4 w=seaSwash(g,h,slope,beachOpen(g,lv,slope,h).y,gp,slip);      // mostly the bed: every ripple of the sand would cut a tooth into the edge
-     sand=smoothstep(-.17,.03,shore)*smoothstep(0.,.3,vSand); if(sand>0.) run=beach(g-slip,slope+sl.xy*.12*min(w.x*12.,1.),w,gp,V,up,mu,dist); run*=smoothstep(8.5,5.,dist*dist*uB.w/max(uUp.w,.3)); if(sand>=1.){ if(run.a<=.002) discard; o=run; return; } }
+     sand=smoothstep(-.17,.03,shore)*smoothstep(0.,.3,vSand); if(sand>0.) run=beach(g-slip,slope+sl.xy*.12*min(w.x*12.,1.),w,gp,V,up,mu,dist); run*=smoothstep(8.5,5.,mesh*mesh*uB.w/max(uUp.w,.3)); if(sand>=1.){ if(run.a<=.002) discard; o=run; return; } }
   if(below){ o=vec4(seaOut(fromBelow(up,V,M,dist,sqrt((sl.z+sl.w)*.5)+.01)),1.); return; }
   // The sheet may have half the points of the picture: from orbit the water reaches one of them over the shore, for the ground leaves it a gap there.
   float cov=1.; if(uMore.x>0.){ float w=clamp(fwidth(shore)*.6,.02,30.); float edge=shore; if(dist>3e4){ vec2 z=1.2/vec2(textureSize(tex6,0)); for(int i=0;i<4;i++){ float e=shoreAt(uv+z*vec2(i<2?1.:-1.,(i&1)==0?1.:-1.)); if(e>-60.5) edge=min(edge,e); } w=clamp(w,.02,8.); }
-    cov=mix(1.,smoothstep(w,-w,edge),smoothstep(500.,2600.,dist)); if(cov<=0.) discard; }
+    cov=mix(1.,smoothstep(w,-w,edge),smoothstep(500.,2600.,dist));
+    // Close by the ground itself cuts the water, a pixel at a time: its last pixel is half water, told by how far behind it the ground lies.
+    if(dist<500.&&!none){ float gap=groundFar(uv,-V)-dist, g=fwidth(gap); if(textureSize(tex5,0).x>=int(uSize.x*.9)) cov*=mix(smoothstep(0.,max(g,1e-4),gap),1.,smoothstep(300.,500.,dist)); }
+    if(cov<=0.){ if(run.a*sand<=.002) discard; o=run*sand; return; } }
   float var=sl.z+sl.w+1e-5, sg=sqrt(var*.5), nv=dot(M,V); vec3 E=airSun(r,mu), skyE=airSky(mu)+seaLamp(vP,up); float sh=smoothstep(-.02,.02,mu);
   // Seen edge-on, the slopes that lean to the eye fill the view: the mirror looks higher into the sky than flat water would.
   vec3 Vh=V-up*dot(V,up); Vh/=max(length(Vh),1e-4); float lean=var*.5/(max(nv,0.)+sg*.8+1e-4); vec3 W=normalize(M+Vh*(lean+max(.01-nv,0.)*1.1)); nv=clamp(dot(W,V),.004,1.);
@@ -536,7 +542,7 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   // Silt: blue goes first now, and what comes back is the colour of the mud. The losses of clear and of thick water are led over by their logarithms.
   float murk=uMore.y>0.?textureLod(tex7,uv,0.).g:0.; k*=exp(vec3(.9,2.5,4.1)*murk); deepC=mix(deepC,murkOf(sheet),murk);
 #endif
-  float swell=dot(vP-vStill,up), crest=clamp((swell+.25)*1.1,0.,1.6)*wState.x; vec3 thin=vec3(.004,.034,.026)*crest*(pow(max(dot(-V,normalize(uSun.xyz-up*mu+1e-4)),0.),3.)*1.1+.12)*(1.-.6*nv);
+  float swell=dot(vP-calm,up), crest=clamp((swell+.25)*1.1,0.,1.6)*wState.x; vec3 thin=vec3(.004,.034,.026)*crest*(pow(max(dot(-V,normalize(uSun.xyz-up*mu+1e-4)),0.),3.)*1.1+.12)*(1.-.6*nv);
 #ifdef SEA_MURK
   thin*=1.-murk;
 #endif
@@ -563,7 +569,7 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
     vec3 Nf=normalize(mix(up,M,1.3)); float thick=mix(.85,.58+.45*w*w+.20*t2*t3+.12*t1,smoothstep(.15,.03,pix)); L=mix(L,vec3(.62,.64,.65)*thick*(E*max(dot(Nf,uSun.xyz)*.72+.28,0.)*sh+skyE)/3.14159,c*.94); }
   L=mix(L,vec3(.62,.68,.72)*Ed/3.14159,ice*smoothstep(.5,4.,pix)); L+=seaLampShine(vP,M,clamp(1./var,12.,400.)); vec3 hL,hT;
   // Between the points of a coarse mesh the surface sags by a hundred metres and the air over it grows thicker: from orbit that is a net over the sea.
-  float sag=r<5e8?(r-length(uUp.xyz*(uUp.w+r)+vStill))/max(dot(up,V),.12)*smoothstep(2e4,1e5,dist):0.;     // a plane does not sag
+  float sag=r<5e8?(r-length(uUp.xyz*(uUp.w+r)+calm))/max(dot(up,V),.12)*smoothstep(2e4,1e5,dist):0.;     // a plane does not sag
   airHaze(-V,max(dist-sag,dist*.5),hL,hT); L=L*hT+hL;
   o=mix(vec4(seaOut(L)*cov,cov),run,sand); }
 )";

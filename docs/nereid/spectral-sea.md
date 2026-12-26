@@ -91,6 +91,8 @@ gives, or the water of the crest would vanish and grey sand show through.
 the next front comes. `seaReach()` is the mean height, some five metres of way on a beach of any slope, none up a wall, less where fewer waves arrive.
 The mesh of the sea lies there close over the ground, and the pixel is worked out for the ground behind it: `beach()` lays a film of water, foam that rides
 on it, wet dark sand and its mirror over the picture, so shadows of the ground stay. It needs heights of the ground and works with a sheet or the depth alone.
+From an eye a hand over the sand that carrier hung before the still sea like a slanting pane of glass. The water seen through it is now worked out where the ray meets
+the still sea, and within 500 m the last pixel of water against the ground is partly covered instead of cut, when the sheet of the ground has the size of the picture.
 The film does not push things and `heightAt()` does not know it. Fronts are spaced for a beach of 3.5 in a hundred on every shore.
 
 ## Limits
