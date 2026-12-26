@@ -16,6 +16,9 @@
 #include "engine/world/TerraWeaveHorizonFrameTimingBridge.h"
 #include "engine/view/ModelPreview.h"
 #include "engine/view/game/GameView.h"
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
+#include "engine/view/game/CharacterScene.h"
+#endif
 #include "engine/view/game/GamePortrait.h"
 #include "engine/view/game/RegionSwipe.h"
 #include "engine/view/game/EntityActionControls.h"

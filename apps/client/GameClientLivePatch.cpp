@@ -138,7 +138,7 @@ void GameClient::livePatchRelaunchStep() {
         platform::syncUserData();
     };
     if(!livePatchRelaunchChecked_) {
-        if(screen_!=Screen::Menu||mapLoading_||sim_||maps_.empty()||netMatch_||city_)return;
+        if(screen_!=Screen::Menu||mapLoading_||sim_||maps_.empty()||netMatch_||remote_)return;
         livePatchRelaunchChecked_=true;
         const char* env=std::getenv("NEMI_LIVEPATCH_RELAUNCH");
         livePatchRelaunchPath_=env&&*env?std::string(env):platform::userDataDir()+"/livepatch/relaunch.lprl";
@@ -805,7 +805,7 @@ bool GameClient::reopenPausedWithRules(const Json& rules,const MatchFile& paused
 // detail surface synthesised from the cell grid the player sees, like Studio's first detail sculpt).
 bool GameClient::currentLivePatchTerrain(livepatch::TerrainState& out,std::string* why){
     auto fail=[&](const char* r){if(why)*why=r;return false;};
-    if(!sim_||netMatch_||city_||playback_||mapLoading_||!view_.get())return fail("a local paused match is required");
+    if(!sim_||netMatch_||remote_||playback_||mapLoading_||!view_.get())return fail("a local paused match is required");
     if(view_->planetMode())return fail("terrain edits on pause work on flat maps");
     if(livePatchTerrain_){out=*livePatchTerrain_;return true;}
     const auto& grid=mod().state(*sim_).grid;
@@ -846,7 +846,7 @@ bool GameClient::installLivePatchTerrain(const livepatch::TerrainState& state){
 std::unique_ptr<livepatch::PreparedPatch> GameClient::prepareLivePatchTypes(const livepatch::TypesCandidate& c,std::string* why){
     using namespace livepatch;
     auto fail=[&](const char* r)->std::unique_ptr<PreparedPatch>{if(why)*why=r;return {};};
-    if(!sim_||netMatch_||city_||playback_||mapLoading_||mapIndex_>=maps_.size())return fail("a local paused match is required");
+    if(!sim_||netMatch_||remote_||playback_||mapLoading_||mapIndex_>=maps_.size())return fail("a local paused match is required");
     if(!hostCanDebug()||!hostPaused()||pendingHostSteps_||!canRenderPausedPresentation()||runtimeTextureTask_||
        livePatchAppearanceActive_)return fail("not at the paused barrier");
     Json next;
@@ -1440,13 +1440,13 @@ std::string GameClient::livePatchLogicContext() const {
             out+="\nLua twin "+id+": "+std::to_string(n)+" runtime error(s), last: "+last.substr(0,300);
     }
     // Stage 46: new types from scratch (appended after these ids, which stay as they are).
-    if(!netMatch_&&!city_&&!playback_) {
+    if(!netMatch_&&!remote_&&!playback_) {
         out+="\nNew types: Kind Logic target types. Existing type ids:";
         std::size_t n=0;
         for(const auto& t:rules_.types){if(++n>64){out+=" ...";break;}out+=" "+t.id;}
     }
     // Terrain editor on pause: sculpt / paint strokes (engine/livepatch/TerrainPatch.h payload).
-    if(!netMatch_&&!city_&&!playback_&&view_.get()&&!view_->planetMode()&&sim_) {
+    if(!netMatch_&&!remote_&&!playback_&&view_.get()&&!view_->planetMode()&&sim_) {
         const auto& grid=core->state(*sim_).grid;
         out+="\nTerrain: Kind Logic target terrain, {\"strokes\":[{\"tool\":\"sculpt\",\"op\":\"raise|lower|smooth|flatten|noise|set|erode|stamp\","
              "\"points\":[[x,z],...],\"radius\":R,\"strength\":S,\"hardness\":0..1},{\"tool\":\"paint\",\"layer\":0..3,...}]}; map "+

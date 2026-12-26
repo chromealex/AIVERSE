@@ -21,6 +21,14 @@ inline bool hasNativeCooldowns(const World& world) {
 SystemAccess coreSystemAccess(const std::string& name);
 void sysFields(Simulation& sim);
 void sysTargeting(Simulation& sim);
+// Characters of a shared match among units (SharedMatch.cpp); called only when the host systems have characters.
+void setupSharedCharacters(Simulation& sim, const Json& rules);
+void sysSharedBodies(Simulation& sim);       // before the host's systems
+void sysSharedCharacters(Simulation& sim);   // right after them
+void sysSharedDamage(Simulation& sim);       // before "death"
+SystemAccess sharedAccess(const GameCore& core, const char* name);
+// False when the host's own walls stand between a unit and the character `target`; true for any other target.
+bool characterInSight(Simulation& sim, Vec3 from, Entity target);
 void sysWeapons(Simulation& sim);
 void sysProjectiles(Simulation& sim);
 void sysAbilities(Simulation& sim);

@@ -498,7 +498,7 @@ std::size_t nonSceneSavePoolCount() {
 }
 
 bool GameCore::serializeState(Simulation& sim, Archive& a) {
-    if (systems_) return systems_->serializeState(sim, a);
+    if (!grid_) return systems_->serializeState(sim, a);
     World& w = sim.world();
     GameState& gs = state(sim);
     if (!a.writing() && a.formatVersion < 5) {
@@ -517,6 +517,7 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
         kScriptPools::touch(w);
         kModulePoolList::touch(w);
     }
+    const size_t hostPools = systems_ && a.writing() ? systems_->touchSavePools(w) : 0;   // saved by the host below
     // A disk load into an existing world must discard future input memory.
     // The enclosing transactional load restores the old world on failure.
     if (!a.writing()) w.pool<ComputerPlayerState>().clear();
@@ -539,7 +540,7 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
     pools &= ~cadenceHash;
     // Native C++ extra pools are allowed only when registered for deterministic persistence.
     // Simulation-owned pools (player seats) are saved by the Simulation itself.
-    if (a.writing() && w.poolCount() != kPools::count + nonSceneSavePoolCount() + sim.persistentEcs().componentCount()) return false;
+    if (a.writing() && w.poolCount() != kPools::count + nonSceneSavePoolCount() + sim.persistentEcs().componentCount() + hostPools) return false;
     // Setup definitions survive the allocator swap but their entity handles may now be stale.
     std::vector<MapRegion> authored;
     std::vector<WaveDef> authoredWaves;
@@ -729,6 +730,7 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
         });
         coreScratch(sim.world()).slotClaims.clear();
     }
+    if (systems_ && a.ok()) return systems_->serializeState(sim, a);   // shared match: the host's state follows the grid's
     return a.ok();
 }
 

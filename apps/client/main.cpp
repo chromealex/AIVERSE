@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "engine/platform/GraphicsSettings.h"
 #include "engine/platform/WindowSettings.h"
@@ -55,10 +56,20 @@ int nemiMain(int argc, char** argv) {
     std::string project;
     for (int i = 1; i + 1 < argc; ++i)
         if (std::string(argv[i]) == "--project") project = argv[++i];
+    // --module NAME: which client opens a project whose match has both sides (docs/game-format.md); default game.json.
+    std::string module;
+    std::vector<char*> hostArgs;
+    for (int i = 0; i < argc; ++i) {
+        if (std::string(argv[i]) == "--module" && i + 1 < argc) module = argv[++i];
+        else hostArgs.push_back(argv[i]);
+    }
+    argc = int(hostArgs.size());
+    hostArgs.push_back(nullptr);
+    argv = hostArgs.data();
 #if defined(NEMI_CLIENT_ACTOR) || defined(NEMI_CLIENT_VOXEL)
     platform::resolveContentRoot();   // an exported game: its game.json is there, before run() looks for it
 #endif
-    const std::string module = projectModule(project);
+    if (module.empty()) module = projectModule(project);
 #if defined(NEMI_CLIENT_ACTOR)
     if (module == "actor") return actorClientMain(argc, argv);
 #elif defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
@@ -238,7 +249,7 @@ int nemiMain(int argc, char** argv) {
     };
 #endif
     // --howto: open "How to play"; --map N [--spectate]: jump straight into a match (CI screenshots, quick testing); --lang tag; --size WxH
-    std::string previewScreen, previewParams, previewProfile, previewLua;
+    std::string previewScreen, previewParams, previewProfile, previewLua, connectAddress, sessionToken;
     static bool sizeFromArgs = false;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -264,6 +275,12 @@ int nemiMain(int argc, char** argv) {
             int w = 0, h = 0;
             if (std::sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { cfg.width = w; cfg.height = h; sizeFromArgs = true; }
         }
+        // --connect udp://host:27100 [--session-token-file FILE]: a seat of a shared match on a server, played from above
+        if (a == "--connect" && i + 1 < argc) connectAddress = argv[++i];
+        if (a == "--session-token-file" && i + 1 < argc) {
+            std::ifstream file(argv[++i]);
+            if (!std::getline(file, sessionToken)) { std::fprintf(stderr, "Cannot read the session token file\n"); return 2; }
+        }
         if (a == "--map" && i + 1 < argc) autostartMap = size_t(std::stoul(argv[++i]));
         // --shader-warmup all|visible|after-first-frame (web URL ?shader-warmup=visible): overrides the build option
         if (a == "--shader-warmup" && i + 1 < argc) {
@@ -287,6 +304,11 @@ int nemiMain(int argc, char** argv) {
         if (a == "--gfx" && i + 1 < argc) cfg.graphics = argv[++i];
         // --gpu high-performance|low-power|system: which GPU of a two-GPU machine (game.json "gpu", GpuSettings.h)
         if (a == "--gpu" && i + 1 < argc) cfg.gpu = argv[++i];
+    }
+    if (!sessionToken.empty() && connectAddress.empty()) { std::fprintf(stderr, "--session-token-file requires --connect\n"); return 2; }
+    if (!connectAddress.empty()) {
+        g_client->playOn(connectAddress, sessionToken);
+        if (autostartMap == size_t(-1)) autostartMap = 0;
     }
     if (!pulseReplay.empty() && (!cb.afterFrame || autostartMap == size_t(-1) || !previewScreen.empty()))
         return 2;

@@ -472,8 +472,8 @@ void GameClient::updateUi() {
         saveSlots_ = matchFileList(false); replaySlots_ = matchFileList(true);
         slotsDirty_ = false;
     }
-    if (!netMatch_ && !city_) { s.saveSlots = saveSlots_; s.replaySlots = replaySlots_; }
-    s.canSaveMatch = sim_ && !playback_ && !netMatch_ && !city_ && !mapLoading_;
+    if (!netMatch_ && !remote_) { s.saveSlots = saveSlots_; s.replaySlots = replaySlots_; }
+    s.canSaveMatch = sim_ && !playback_ && !netMatch_ && !remote_ && !mapLoading_;
     s.watchingReplay = playback_.has_value(); s.replayPaused = playbackPaused_;
     s.replaySpeed = fmt("%.2gx",playbackSpeed_);
     s.gameName = gameName_;

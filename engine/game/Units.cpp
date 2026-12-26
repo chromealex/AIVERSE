@@ -832,6 +832,11 @@ void sysOrders(Simulation& sim) {
         if (g.inside(x, y)) g.markSoft(x, y);
         (void)e;
     });
+    w.eachExistingConst<CharacterUnit>([&](Entity e, const CharacterUnit&) {   // characters of a shared match
+        if (w.get<Unit>(e).flags & kUnitOffMap) return;
+        int x, y; g.cellXY(w.get<Transform>(e).pos, x, y);
+        if (g.inside(x, y)) g.markSoft(x, y);
+    });
     w.each<Combat>([&](Entity e, Combat& c) {
         if (c.slot >= 0 && w.alive(c.slotTarget) && sim.tick() < c.slotTick + 20) coreScratch(sim.world()).slotClaims.push_back({c.slotTarget.packed(), c.slot, e.packed()});
     });

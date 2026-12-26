@@ -2671,10 +2671,13 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
     const auto* directControl = game::directControlRules(sim.world());
     // radar / sonar contacts of the viewer outside its sight: drawn as blips (Sensors.h)
     const bool fogMemory = viewer != 0 && R.fog.memory && viewer < game::sideCount<game::SideFogMemory>(w);   // FogMemory.cpp
+    std::vector<HostCharacter> characters;
     std::vector<Entity> blips;
     if (sensorRules(sim.world()) && viewer != 0) { blips = radarBlips(sim, *m, viewer); std::sort(blips.begin(), blips.end(), [](Entity a, Entity b) { return a.index < b.index; }); }
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& t) {
         if (u.flags & (kUnitInCargo | kUnitHidden)) return;   // inside a transport (agent-mech) / hidden by a game module
+        const auto* character = std::as_const(w).tryGetConst<CharacterUnit>(e);   // shared match: moved by its own systems, on any floor
+        if (character && !R.types[u.type].view.isObject()) return;   // no model: CharacterSceneView draws it
         SceneObject so;
         so.entity = e; so.type = u.type; so.owner = o.player;
         if(const auto* controls=w.tryGetConst<ObjectDeformation>(e))so.deformation=controls->shape;
@@ -2731,6 +2734,12 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         if (auto* c = w.tryGet<Cargo>(e)) { so.carry = float(c->amount.toDouble()); so.carryRes = c->res; }
         if (auto* od = w.tryGet<Orders>(e); od && !od->queue.empty()) so.order = uint8_t(od->queue.front().type) + 1;
         if (auto* mb = w.tryGet<Mobile>(e)) so.moving = mb->moving;
+        if (character) {
+            if (characters.empty()) characters = m->systems()->characters(sim);
+            so.moving = t.prevPos != t.pos;
+            so.posed = so.poseHasY = true;
+            so.poseY = float(characters.at(size_t(character->slot - 1)).pos.y.toDouble());
+        }
         if (drivingCars) if (const vehicles::VehicleDrive* car = drivingCar(sim, e)) {
             so.steer = float(car->controller.steer.toDouble()) * 6.2831853f;
             // Suspended body (V1): pose of this tick from the authoritative controller state, blended with the

@@ -636,6 +636,7 @@ add_library(nemi_game STATIC
     engine/game/Units.cpp
     engine/game/ProjectilePrograms.cpp
     engine/game/Combat.cpp
+    engine/game/SharedMatch.cpp
     engine/game/World.cpp
     engine/game/Vision.cpp
     engine/game/FogMemory.cpp
@@ -3132,10 +3133,13 @@ add_library(nemi_game_view STATIC engine/view/game/GameView.cpp engine/view/game
     engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/game/GameAnimate.cpp
     engine/view/game/GameViewDraw.cpp engine/view/game/GamePortrait.cpp
     engine/view/game/GameLights.cpp engine/view/game/GameLightsData.cpp engine/view/game/GameGroundFx.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
-    engine/view/game/GameFieldView.cpp
+    engine/view/game/GameFieldView.cpp engine/view/game/GridSceneView.cpp
     engine/view/game/DirectControls.cpp   # top-down hero sticks / buttons / follow camera (agent-topdown-control)
     engine/view/game/EncounterDecals.cpp   # boss encounters: telegraph decals, status rings (agent-df-encounters-glue)
     engine/view/game/GamePlanetRender.cpp engine/view/game/GamePlanetView.cpp engine/view/game/GamePlanetGroundFx.cpp engine/view/game/GamePlanetFlora.cpp)
+if(NEMI_GAME_WITH_ACTOR_SYSTEMS)
+    target_sources(nemi_game_view PRIVATE engine/view/game/CharacterScene.cpp)   # characters, for the top-down client too
+endif()
 # visual terrain detail surface (agent-terrain): shared by the view and the editor core (sculpt, validate)
 # + the planet surface maths (GamePlanet*: float cube-sphere surface, detail grid synthesis; editor planet detail ops)
 add_library(nemi_terrain_detail STATIC engine/view/game/GameTerrainLook.cpp engine/view/game/GameTerrainDetail.cpp engine/view/game/GamePlanet.cpp engine/view/game/GamePlanetDetail.cpp)
@@ -4387,6 +4391,7 @@ foreach(t ${NEMI_GAME_CLIENT_TARGETS})
         target_sources(${t} PRIVATE apps/client/ClientDirectControl.cpp)   # top-down heroes (agent-topdown-control)
         target_sources(${t} PRIVATE apps/client/ClientViewCamera.cpp)   # ECS screen camera (lens.screen)
         target_sources(${t} PRIVATE apps/client/ClientCommerce.cpp)   # city economy (agent-gta2)
+        target_sources(${t} PRIVATE apps/client/ClientCommander.cpp)   # matches on a server, seats played from above
         if(NEMI_CLIENT_WITH_CITY)
             target_sources(${t} PRIVATE apps/client/ClientCity.cpp)   # a seat in a city on a server
             target_link_libraries(${t} PRIVATE nemi_net_city)
@@ -4636,7 +4641,7 @@ set(NEMI_CLIENT_CORE_SOURCES apps/client/ClientLoading.cpp ${NEMI_GAME_CLIENT_SO
     apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientFx.cpp
     apps/client/ClientPlanet.cpp apps/client/MinimapPlanet.cpp apps/client/ClientRegionInput.cpp
     apps/client/ClientBaked.cpp   # ClientBaked: the map's baked lighting (agent-lightbake)
-    apps/client/ClientDirectControl.cpp apps/client/ClientViewCamera.cpp apps/client/ClientCommerce.cpp apps/client/ClientCity.cpp
+    apps/client/ClientDirectControl.cpp apps/client/ClientViewCamera.cpp apps/client/ClientCommerce.cpp apps/client/ClientCity.cpp apps/client/ClientCommander.cpp
     apps/client/ClientGameActionsLua.cpp)   # shared sendPercent/useAbility UI Lua; independent of gamepad
 foreach(t ${NEMI_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
@@ -4919,6 +4924,14 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_definitions(nemi_ecs_real_host_replay_test PRIVATE
         NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
     add_test(NAME ecs_real_host_replay_test COMMAND nemi_ecs_real_host_replay_test)
+endif()
+# Grid systems and actor systems in one match (GameCore::hasGrid beside HostSystems).
+if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(nemi_shared_match_test tests/shared_match_test.cpp)
+    target_link_libraries(nemi_shared_match_test PRIVATE nemi_authority nemi_game nemi_actor)
+    target_compile_definitions(nemi_shared_match_test PRIVATE
+        NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
+    add_test(NAME shared_match COMMAND nemi_shared_match_test)
 endif()
 # Demonstrate that one ECS projectile/impact mechanic can serve unrelated
 # shooter and strategy hosts. Public libraries + shared collision only;

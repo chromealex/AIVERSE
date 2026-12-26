@@ -87,6 +87,7 @@ class VoxelHost final {
 public:
     void setup(Simulation&,const Json& rules,const Json& map);
     void applyCommand(Simulation&,const Command&);
+    static bool ownsCommand(const Command& c){return c.type==kInputCommand&&c.args.size()==7&&c.units.empty()&&!c.target.valid();}
     void hashState(Simulation&,Hasher&);
     bool serializeState(Simulation&,Archive&);
     int result(Simulation&){return 0;}

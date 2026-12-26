@@ -198,7 +198,7 @@ Json curveTrial(Workspace& ws,const Json& p) {
         configureTrial(leg,rules,settings,2-side);
         auto sim=makeSim(rules,leg,uint64_t(seed));
         auto& core=sim->module().as<GameCore>();
-        if (core.systems() || core.rules().scriptedAI || core.aiKind())
+        if (!core.hasGrid() || core.rules().scriptedAI || core.aiKind())
             throw std::runtime_error("Calibration requires built-in computer players");
         std::vector<ComputerPlayer> bots;
         int team=0,other=0;

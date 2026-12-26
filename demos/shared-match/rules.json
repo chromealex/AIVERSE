@@ -1,0 +1,138 @@
+{
+  "ai": {
+    "controller": "scripted"
+  },
+  "victory": {
+    "mode": "survive",
+    "seconds": 3600
+  },
+  "actor": {
+    "tickRate": 60,
+    "snapshotRate": 20,
+    "maxPlayers": 2,
+    "mode": "deathmatch",
+    "worldLimit": 128,
+    "roundTicks": 72000,
+    "weapon": {
+      "intervalTicks": 6,
+      "reloadTicks": 90
+    },
+    "commanders": true
+  },
+  "types": {
+    "grunt": {
+      "name": "Grunt",
+      "health": {
+        "max": 160
+      },
+      "move": {
+        "speed": 2.4
+      },
+      "sight": 9,
+      "weapons": [
+        {
+          "range": 5,
+          "damage": 6,
+          "cooldown": 1.2,
+          "projectile": {
+            "speed": 14
+          }
+        }
+      ],
+      "view": {
+        "shape": "soldier"
+      }
+    },
+    "worker": {
+      "name": "Worker",
+      "health": {
+        "max": 80
+      },
+      "move": {
+        "speed": 2
+      },
+      "sight": 7,
+      "view": {
+        "shape": "worker"
+      }
+    },
+    "hall": {
+      "name": "Hall",
+      "structure": {
+        "footprint": [
+          3,
+          3
+        ],
+        "height": 3
+      },
+      "health": {
+        "max": 900
+      },
+      "sight": 9,
+      "view": {
+        "shape": "house"
+      }
+    },
+    "tower": {
+      "name": "Tower",
+      "structure": {
+        "footprint": [
+          2,
+          2
+        ],
+        "height": 4
+      },
+      "health": {
+        "max": 400
+      },
+      "sight": 10,
+      "weapons": [
+        {
+          "range": 7,
+          "damage": 4,
+          "cooldown": 1.5,
+          "projectile": {
+            "speed": 16
+          }
+        }
+      ],
+      "view": {
+        "shape": "tower"
+      }
+    },
+    "barracks": {
+      "name": "Barracks",
+      "structure": {
+        "footprint": [
+          2,
+          2
+        ],
+        "height": 2
+      },
+      "health": {
+        "max": 500
+      },
+      "sight": 6,
+      "view": {
+        "shape": "workshop"
+      }
+    },
+    "tree": {
+      "name": "Tree",
+      "structure": {
+        "footprint": [
+          1,
+          1
+        ],
+        "height": 3
+      },
+      "health": {
+        "max": 100
+      },
+      "selectable": false,
+      "view": {
+        "shape": "tree"
+      }
+    }
+  }
+}

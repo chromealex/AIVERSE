@@ -1,0 +1,16 @@
+{
+  "id": "org.aiverse.demos.shared_match",
+  "name": "Shared match",
+  "version": "1.0",
+  "module": "actor",
+  "rules": "rules.json",
+  "maps": [
+    {
+      "file": "maps/outpost.json",
+      "title": "Outpost"
+    }
+  ],
+  "simulation": {
+    "numericMode": "deterministic"
+  }
+}

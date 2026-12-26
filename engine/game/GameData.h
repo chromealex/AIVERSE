@@ -217,6 +217,7 @@ struct UnitType {
     Real speed{};
     Real transitSpeed{};                      // move.transitSpeed: interplanetary transfer speed (orbit units; 0 = 10 x speed)
     int footprintW = 0, footprintH = 0;
+    Real bodyHeight{};                        // "move" / "structure" height: how tall the body is to characters of a shared match
     Real sight = Real::fromInt(8);
     std::vector<WeaponDef> weapons;
     // energy & abilities
@@ -695,6 +696,8 @@ struct Rules {
     bool matches(const ModTarget& t, uint16_t type) const;
 };
 
+// The unit type of a character in a shared match (rules actor.unitType, "character" unless named).
+std::string characterUnitType(const Json& rules);
 Rules loadRules(const Json& j);        // throws std::runtime_error with a readable message
 void loadFlowFieldRules(const Json& j, FlowFieldRules& out, const std::string& where);   // movement.flowField (rules or map)
 void loadMechRules(Rules& r, const Json& j);   // MechData.cpp, called by loadRules after types are parsed

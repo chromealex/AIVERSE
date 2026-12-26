@@ -210,6 +210,14 @@ void GameCore::moveAgents(Simulation& sim) {
         const Real extent=fxMax(Real{},v.length-v.width);
         agents.push_back(Agent{v.e,v.pos+v.axis*(extent*i),{}, {}, {},v.width+Real::fromRatio(4,100),Real{},kLayerGround,0,false,false});
     }
+    // Characters of a shared match: moving obstacles the units walk round, never pushed or asked to yield.
+    w.eachExistingConst<CharacterUnit>([&](Entity e, const CharacterUnit&) {
+        const Unit& u = w.get<Unit>(e);
+        if (u.flags & kUnitOffMap) return;
+        if (byIndex.size() <= e.index) byIndex.resize(e.index + 1, -1);
+        byIndex[e.index] = int32_t(agents.size());
+        agents.push_back(Agent{e, w.get<Transform>(e).pos.xz(), {}, {}, {}, rules_->types[u.type].radius, Real{}, rules_->types[u.type].layer, w.get<Owner>(e).player, false, false});
+    });
     struct YieldReq { Entity who, mover; Vec2 moverPos, dir; Real clear; };
     std::vector<YieldReq> yields;
     std::vector<Line> lines;
