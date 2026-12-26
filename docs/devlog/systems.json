@@ -2961,7 +2961,7 @@
         {
           "id": "video-mocap",
           "status": "in-progress",
-          "target": "5.2.0",
+          "target": null,
           "date": "2026-12-19",
           "title": "Движения пальцев в анимации по видео",
           "titleEn": "Finger animation from video",
@@ -4772,12 +4772,23 @@
         },
         {
           "id": "ecs-parallel-tick",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.2.0",
           "title": "Тик на нескольких ядрах",
           "titleEn": "The tick on several cores",
-          "text": "Поиск путей, обход юнитов, выбор целей и обзор считаются на потоках, результат бит в бит равен последовательному. Тесты прошли на Windows, Linux и macOS. Осталось измерить телефоны и проверить сетевой матч.",
-          "textEn": "Path searches, avoidance, target search and vision run on threads with results bit-identical to the serial tick. Tests pass on Windows, Linux and macOS. Speed on phones and a network match are still to be checked."
+          "text": "Поиск путей, обход юнитов, выбор целей и обзор считаются на потоках, результат бит в бит равен последовательному. Тесты прошли на Windows, Linux и macOS.",
+          "textEn": "Path searches, avoidance, target search and vision run on threads with results bit-identical to the serial tick. Tests pass on Windows, Linux and macOS.",
+          "date": "2026-12-26"
+        },
+        {
+          "id": "accept-ecs-parallel-tick",
+          "acceptanceOf": "ecs-parallel-tick",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Тик на нескольких ядрах",
+          "titleEn": "Verification — The tick on several cores",
+          "text": "Измерить скорость на телефонах и проверить сетевой матч.",
+          "textEn": "Measure the speed on phones and check a network match."
         }
       ],
       "group": "simulation"
@@ -10611,12 +10622,13 @@
         },
         {
           "id": "windows-build-cache",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.2.0",
           "title": "Повторная сборка под Windows без долгого ожидания",
           "titleEn": "Rebuilding for Windows without the long wait",
           "text": "Ninja и ccache берут уже собранные файлы из кэша. В замере клиента и сервера повторная сборка заняла меньше минуты вместо 51.",
-          "textEn": "Ninja and ccache take files that are already built from a cache. In a measurement of the client and the server a repeated build took under a minute instead of 51."
+          "textEn": "Ninja and ccache take files that are already built from a cache. In a measurement of the client and the server a repeated build took under a minute instead of 51.",
+          "date": "2026-12-26"
         }
       ],
       "group": "delivery"

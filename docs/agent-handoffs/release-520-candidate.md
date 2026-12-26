@@ -48,10 +48,13 @@ runs of 300 frames per build in alternating order. Medians of GPU ms, before and
 Runs of museum-05 span 38.6-48.2 ms before and 38.8-47.7 ms after, so its change is inside the spread. CPU encode changed by -0.5% to
 +2.0%, also inside the spread. No measurable difference.
 
-## Left
+## Release
 
-- After the owner's approval, the release commit: `releases.json` entry and `next`, README badges, release contract, `video-mocap`
-  moved off 5.2.0 in `systems.json`, live feed. Then main, the tag and the site.
+- The owner approved the release on 2026-12-26: merge into main, tag v5.2.0, packages on GitHub, site.
+- Main: 80d2d1b65a is the squash of branch 5.2.0. The release commit follows it and carries the tag. Main #704 (redirects of old site
+  addresses) came after the tested commit; engine, libraries, modules, apps and platform are unchanged since 1b5a0b8620.
+- #705 (light net and shore of the spectral sea) is not in 5.2.0: it was opened after the checks and has no Metal or Vulkan run yet.
+- `video-mocap` has no version now. Next version in `releases.json`: 6.0.0.
 
 ## NOT RUN
 
