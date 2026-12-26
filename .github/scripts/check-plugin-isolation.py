@@ -63,7 +63,7 @@ for chosen in cases:
     for n in chosen:
         c, d, r = android_bits(n)
         want_cls |= c; want_deps |= d; want_repos |= r
-    registry = set(re.findall(r'android:name="nemi\.plugin\.([^"]+)"', manifest))
+    registry = set(re.findall(r'android:name="aiverse\.plugin\.([^"]+)"', manifest))
     check(registry == {n for n in chosen if plugins.get(n, {}).get("android", {}).get("classes")},
           f"{label}: manifest registry {sorted(registry)}")
     # These three classes ship in the Android template even with no plugins.

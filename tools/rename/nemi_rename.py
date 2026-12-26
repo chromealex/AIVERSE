@@ -36,8 +36,10 @@ LEGACY_LINE = re.compile(r'(?i)[."]nemi\b.*aiverse|\(\?:Nemi\|AIVERSE|"Nemi"[^\n
 LEGACY_READERS = {
     'engine/core/UserData.h', 'apps/editor/core/FileAssoc.cpp', 'apps/editor/core/NativeBuildOps.cpp',
     'apps/editor/core/ProjectFile.cpp', 'apps/editor/core/ProjectFile.h', 'apps/editor/core/Projects.cpp',
-    'apps/studio-native/mac/StudioInfo.plist.in', 'tests/project_migrate_test.cpp', 'tests/release_index.py', 'tools/agent_bridge/start-bridge.command',
-    'libraries/modeling/AssetPack.cpp', 'tools/cloudbuild/cloud_build.py', 'tools/migrate/ProjectMigrate.cpp', 'tools/migrate/ProjectMigrate.h',
+    'apps/studio-native/mac/StudioInfo.plist.in', 'tests/project_migrate_test.cpp', 'tests/release_index.py',
+    'tools/agent_bridge/start-bridge.command', 'tools/agent_bridge/start-bridge.cmd',
+    'libraries/modeling/AssetPack.cpp', 'tools/cloudbuild/cloud_build.py', 'tools/migrate/ProjectMigrate.cpp',
+    'tools/migrate/ProjectMigrate.h',
     'tools/nemibuild/Toolchains.cpp', 'tools/nemibuild/main.cpp', 'tools/perf/android-bench.sh',
     'tools/release/publish_builds.py', 'tools/release/test_release.py',
 }
@@ -72,6 +74,7 @@ KEEP = [
     r'protected-keys|raw|root-motion-v1|save|secret-zone-(?:salt-)?v1|shatter-street-v1|slots|streamed-world|studio-1|'
     r'studio-plugin-1|studio-preview-1|telemetry|tmp|voice|write-lock)(?![\w]|-[a-z])',
     r'\becs\.persistent\.aiverse\.\w+',
+    r'\baiverse\\\.plugin\b',
     r'\baiverse-(?:asset|type|panel):',
     r'\baiverse:(?=wind-|ground-)',
     r'\baiverse(?:Macro|Lods|Subsurface|SurfaceProxy|Relay|Grant|GrantError)\b',
