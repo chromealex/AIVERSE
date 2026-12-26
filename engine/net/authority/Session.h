@@ -8,9 +8,9 @@
 #include <array>
 #include <optional>
 
-namespace aiverse::actor { class ActorPersistentSession; }
+namespace nemi::actor { class ActorPersistentSession; }
 
-namespace aiverse::net::authority {
+namespace nemi::net::authority {
 bool parseWorldId(const std::string&,std::array<uint8_t,16>&);
 constexpr uint32_t kProtocol=6;   // 6: RaceView in snapshots
 uint64_t contentId(const Json& rules,const Json& map);

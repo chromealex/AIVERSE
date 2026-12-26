@@ -4,12 +4,12 @@
 // box axis; the smallest of them by volume) and one primitive for the whole model, and can return the welded world
 // triangle mesh for static bodies. physicsBodies turns them into "bodies" entries of the physics scene JSON. Fitting
 // runs once per authoring request (rare, authoring-time), so it is out of the GPU twin rule's scope.
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <tuple>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 constexpr float kPi = 3.14159265358979f;
 Json vec(float3 v) {
@@ -214,4 +214,4 @@ Json physicsBodies(const Json &collision, const std::string &prefix, const std::
     }
     return bodies;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 struct TagQuery {std::uint64_t all=0,any=0,none=0;};
 inline bool matches(std::uint64_t tags,TagQuery q){return (tags&q.all)==q.all&&(!q.any||(tags&q.any))&&!(tags&q.none);}
 // Resolver returns optional mask; unknown names must not silently turn into unconstrained filters.

@@ -5,7 +5,7 @@
 #include "engine/sim/CommonComponents.h"
 #include <span>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Command barrier only. A queued interaction must still own a completed
 // gate when it arrives. MapGrid owns occupancy and path invalidation.
@@ -32,4 +32,4 @@ void applyGateLockCommand(World& world,Grid& grid,std::span<const UnitType> type
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

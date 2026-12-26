@@ -18,7 +18,7 @@
 #include "GameGroundFx.h"
 #include "GamePlanetRender.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct GameScene;
 
@@ -65,4 +65,4 @@ private:
     bool init_ = false, hi_ = true;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

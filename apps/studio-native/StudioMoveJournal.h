@@ -22,7 +22,7 @@
 #include <vector>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 namespace fs=std::filesystem;
 
 struct StudioMoveJournalOperation {
@@ -451,4 +451,4 @@ private:
     fs::path project_;
     fs::path folder_;
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

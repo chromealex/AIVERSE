@@ -3,8 +3,8 @@
 #include "engine/meta/Social.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::meta;
+using namespace nemi;
+using namespace nemi::meta;
 #define CHECK(x) do { if(!(x)) throw std::runtime_error(std::string("line ")+std::to_string(__LINE__)+": " #x); } while(false)
 static Config config() {
     return Config::parse(Json::parse(R"({

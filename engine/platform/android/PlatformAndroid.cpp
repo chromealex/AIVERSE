@@ -10,7 +10,7 @@
 #include "../SystemSpeech.h"
 #include "../../gfx/Gfx.h"
 #include "../../gfx/GpuTier.h"
-#if defined(AIVERSE_WITH_VULKAN)
+#if defined(NEMI_WITH_VULKAN)
 #include "../../gfx/vulkan/Vulkan.h"
 #endif
 #include <android/native_window.h>
@@ -43,7 +43,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 using detail::state;
 namespace detail { bool androidGamepadEvent(const AInputEvent* ev); }   // gamepad/GamepadAndroid.cpp
 
@@ -75,13 +75,13 @@ float g_scaleRequest = -1.0f; // pending factor, applied between frames on the g
 // controller scales them up for free (both GLES and Vulkan, no extra pass). A 2400x1080 phone drew
 // 2.6 Mpx per frame, which entry-level GPUs can't fill at 60 fps. Default: the short side at most
 // 720 px, 540 px on weak GPUs (GpuTier.h; Adreno 610: 65 -> 40 ms a frame);
-// AIVERSE_RENDER_SCALE=<0.25..1> overrides (1 = native).
+// NEMI_RENDER_SCALE=<0.25..1> overrides (1 = native).
 void applyRenderScale(ANativeWindow* win) {
     ANativeWindow_setBuffersGeometry(win, 0, 0, 0);   // back to the native size to measure it
     const int w = ANativeWindow_getWidth(win), h = ANativeWindow_getHeight(win);
     if (w <= 0 || h <= 0) return;
     float s = std::min(1.0f, (g_weakGpu ? 540.0f : 720.0f) / float(std::min(w, h))) * g_scaleFactor;
-    if (const char* e = std::getenv("AIVERSE_RENDER_SCALE"); e && *e) s = std::clamp(float(std::atof(e)), 0.25f, 1.0f);
+    if (const char* e = std::getenv("NEMI_RENDER_SCALE"); e && *e) s = std::clamp(float(std::atof(e)), 0.25f, 1.0f);
     const int bw = std::max(1, int(float(w) * s + 0.5f)), bh = std::max(1, int(float(h) * s + 0.5f));
     if (s < 1.0f) ANativeWindow_setBuffersGeometry(win, bw, bh, 0);
     g_renderScale = s < 1.0f ? float(bw) / float(w) : 1.0f;
@@ -89,15 +89,15 @@ void applyRenderScale(ANativeWindow* win) {
     state().scale = g_density * g_renderScale;   // framebuffer px per point
     static int logged = -1;
     const int logKey = int(g_weakGpu) + 2 * int(g_scaleFactor * 1000.0f + 0.5f);
-    if (logged != logKey) { logged = logKey; __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[gfx] screen %dx%d, render %dx%d (scale %.3f)", w, h, s < 1.0f ? bw : w, s < 1.0f ? bh : h, double(g_renderScale)); }
+    if (logged != logKey) { logged = logKey; __android_log_print(ANDROID_LOG_INFO, "Nemi", "[gfx] screen %dx%d, render %dx%d (scale %.3f)", w, h, s < 1.0f ? bw : w, s < 1.0f ? bh : h, double(g_renderScale)); }
 }
 
-// ---- benchmarks over adb (AIVERSE_PERF_LOG=<seconds>): frame-time windows printed to logcat as
+// ---- benchmarks over adb (NEMI_PERF_LOG=<seconds>): frame-time windows printed to logcat as
 // "[perf] ..." lines. wall = time between frame starts (what the player sees), cpu = time spent in the
 // frame callback + endFrame + swap on the game thread (GPU-bound frames show wall >> cpu).
 struct PerfLog {
     double window = 0;          // seconds per printed window; 0 = off
-    long exitAfter = 0;         // AIVERSE_EXIT_AFTER_FRAMES
+    long exitAfter = 0;         // NEMI_EXIT_AFTER_FRAMES
     long frames = 0, windows = 0;
     double windowStart = -1, last = -1;
     std::vector<float> wall, cpu, allWall, allCpu;
@@ -113,13 +113,13 @@ struct PerfLog {
         for (float x : w) { sum += x; mx = std::max(mx, x); }
         for (float x : c) csum += x;
         long jank = 0; for (float x : w) if (x > 1000.0f / 30.0f) ++jank;
-        __android_log_print(ANDROID_LOG_INFO, "AIVERSE",
+        __android_log_print(ANDROID_LOG_INFO, "Nemi",
             "[perf] %s backend=%s frames=%zu fps=%.1f wall_ms avg=%.2f p50=%.2f p95=%.2f p99=%.2f max=%.2f cpu_ms avg=%.2f p95=%.2f jank33=%ld",
             what, g_vulkan ? "vulkan" : "gles", w.size(), seconds > 0 ? double(w.size()) / seconds : 0.0,
             sum / double(w.size()), double(pct(w, 0.5)), double(pct(w, 0.95)), double(pct(w, 0.99)), double(mx),
             c.empty() ? 0.0 : csum / double(c.size()), double(pct(c, 0.95)), jank);
     }
-    // true when the run should end (AIVERSE_EXIT_AFTER_FRAMES reached)
+    // true when the run should end (NEMI_EXIT_AFTER_FRAMES reached)
     bool frame(double start, double cpuMs) {
         if (window <= 0 && exitAfter <= 0) return false;
         ++frames;
@@ -143,7 +143,7 @@ struct PerfLog {
     }
 } g_perf;
 
-// ---- on-screen keyboard (AiverseActivity.java). Java calls arrive on the UI thread; they are queued
+// ---- on-screen keyboard (NemiActivity.java). Java calls arrive on the UI thread; they are queued
 // and dispatched on the game thread, which owns the UI and the sim.
 struct TextMsg { enum Kind { Text, Backspace, Enter, Keyboard, Ended, SafeArea } kind; std::string text; int px = 0; int inset[4] = {}; };
 std::mutex g_textMutex;
@@ -200,12 +200,12 @@ JNIEnv* gameThreadEnv() {
 }
 detail::FrameClock g_clock;
 
-#if defined(AIVERSE_WITH_VULKAN)
+#if defined(NEMI_WITH_VULKAN)
 // The GPU name is known only once the device exists: a weak one gets the lower resolution right away
 // (before the renderer allocates its targets). True when the window buffers changed.
 bool lowerResolutionForWeakGpu(ANativeWindow* win) {
     if (g_weakGpu || !g_device || !win) return false;
-    if (const char* e = std::getenv("AIVERSE_RENDER_SCALE"); e && *e) return false;   // explicit choice
+    if (const char* e = std::getenv("NEMI_RENDER_SCALE"); e && *e) return false;   // explicit choice
     if (!gfx::isWeakMobileGpu(g_device->info().name)) return false;
     g_weakGpu = true;
     applyRenderScale(win);
@@ -226,7 +226,7 @@ bool initEGL() {
         // The GPU name before the window surface exists (EGL_KHR_surfaceless_context): a weak GPU gets its
         // lower render resolution now. Re-creating the surface afterwards left the window black on Adreno.
         const char* ext = eglQueryString(g_dpy, EGL_EXTENSIONS);
-        if (ext && std::strstr(ext, "EGL_KHR_surfaceless_context") && !(std::getenv("AIVERSE_RENDER_SCALE") && *std::getenv("AIVERSE_RENDER_SCALE")) &&
+        if (ext && std::strstr(ext, "EGL_KHR_surfaceless_context") && !(std::getenv("NEMI_RENDER_SCALE") && *std::getenv("NEMI_RENDER_SCALE")) &&
             eglMakeCurrent(g_dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, g_ctx)) {
             const char* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
             if (r && gfx::isWeakMobileGpu(r)) { g_weakGpu = true; applyRenderScale(g_app->window); }
@@ -235,7 +235,7 @@ bool initEGL() {
     }
     g_surf = eglCreateWindowSurface(g_dpy, g_cfg, g_app->window, nullptr);
     if (!eglMakeCurrent(g_dpy, g_surf, g_surf, g_ctx)) return false;
-    if (const char* u = std::getenv("AIVERSE_BENCH_UNCAPPED"); u && *u == '1') eglSwapInterval(g_dpy, 0);   // benchmarks
+    if (const char* u = std::getenv("NEMI_BENCH_UNCAPPED"); u && *u == '1') eglSwapInterval(g_dpy, 0);   // benchmarks
     EGLint w = 0, h = 0;
     eglQuerySurface(g_dpy, g_surf, EGL_WIDTH, &w);
     eglQuerySurface(g_dpy, g_surf, EGL_HEIGHT, &h);
@@ -258,13 +258,13 @@ void onCmd(android_app* app, int32_t cmd) {
     switch (cmd) {
     case APP_CMD_INIT_WINDOW:
         if (app->window) applyRenderScale(app->window);   // before the EGL surface / swapchain exist
-#if defined(AIVERSE_WITH_VULKAN)
+#if defined(NEMI_WITH_VULKAN)
         if (app->window && (g_vulkan || (!g_device && wantVulkan(S.cfg)))) {   // GraphicsSettings.h
             gfx::VulkanWindow vw;
             vw.kind = gfx::VulkanWindow::Kind::Android;
             vw.window = uint64_t(reinterpret_cast<uintptr_t>(app->window));
             if (app->activity && app->activity->internalDataPath) vw.shaderCacheDir = std::string(app->activity->internalDataPath) + "/vk-shader-cache";
-            if (const char* u = std::getenv("AIVERSE_BENCH_UNCAPPED"); u && *u == '1') vw.vsync = false;   // benchmarks: MAILBOX / IMMEDIATE when offered
+            if (const char* u = std::getenv("NEMI_BENCH_UNCAPPED"); u && *u == '1') vw.vsync = false;   // benchmarks: MAILBOX / IMMEDIATE when offered
             if (g_device) gfx::vulkanSetWindow(*g_device, &vw);
             else {
                 std::string err;
@@ -274,7 +274,7 @@ void onCmd(android_app* app, int32_t cmd) {
                     if (lowerResolutionForWeakGpu(app->window)) gfx::vulkanSetWindow(*g_device, &vw);   // new swapchain size
                     if (S.cb.init) S.cb.init(*g_device);
                 }
-                else __android_log_print(ANDROID_LOG_WARN, "AIVERSE", "[gfx] %s, using OpenGL ES", err.c_str());
+                else __android_log_print(ANDROID_LOG_WARN, "Nemi", "[gfx] %s, using OpenGL ES", err.c_str());
             }
             if (g_vulkan) {
                 // the swapchain size is ours (GfxVulkan: Android swapchains take any extent, the compositor scales):
@@ -291,11 +291,11 @@ void onCmd(android_app* app, int32_t cmd) {
         if (app->window && initEGL()) {
             if (!g_device) {
                 // GfxGL.cpp program binary cache: linked programs kept in the app's files (an explicit
-                // AIVERSE_GL_PROGRAM_CACHE wins; "0" turns it off).
+                // NEMI_GL_PROGRAM_CACHE wins; "0" turns it off).
                 if (app->activity && app->activity->internalDataPath) {
                     const std::string dir = std::string(app->activity->internalDataPath) + "/gl-programs";
                     mkdir(dir.c_str(), 0700);
-                    setenv("AIVERSE_GL_PROGRAM_CACHE", dir.c_str(), 0);
+                    setenv("NEMI_GL_PROGRAM_CACHE", dir.c_str(), 0);
                 }
                 g_device = gfx::createGLDevice(gfx::Backend::GLES3);
                 if (S.cb.init) S.cb.init(*g_device);
@@ -305,14 +305,14 @@ void onCmd(android_app* app, int32_t cmd) {
         }
         break;
     case APP_CMD_TERM_WINDOW:
-#if defined(AIVERSE_WITH_VULKAN)
+#if defined(NEMI_WITH_VULKAN)
         if (g_vulkan && g_device) gfx::vulkanSetWindow(*g_device, nullptr);
 #endif
         termSurface(); g_inited = false; g_clock.reset(); break;
     case APP_CMD_GAINED_FOCUS: { Event e; e.type = EventType::FocusGained; detail::dispatch(e); break; }
     case APP_CMD_LOST_FOCUS: { Event e; e.type = EventType::FocusLost; detail::dispatch(e); break; }
     case APP_CMD_DESTROY:
-        __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[android] APP_CMD_DESTROY");
+        __android_log_print(ANDROID_LOG_INFO, "Nemi", "[android] APP_CMD_DESTROY");
         S.quit = true; break;
     default: break;
     }
@@ -473,7 +473,7 @@ int32_t onInput(android_app*, AInputEvent* ev) {
 } // namespace
 
 namespace detail {
-// Haptics (engine/platform/haptics/HapticsAndroid.cpp) reaches AiverseActivity through these.
+// Haptics (engine/platform/haptics/HapticsAndroid.cpp) reaches NemiActivity through these.
 JNIEnv* androidGameThreadEnv() { return gameThreadEnv(); }
 jobject androidActivity() { return g_app && g_app->activity ? g_app->activity->clazz : nullptr; }
 void showSoftKeyboard(bool show, const TextInputArea&) {
@@ -483,7 +483,7 @@ void showSoftKeyboard(bool show, const TextInputArea&) {
     jclass cls = env->GetObjectClass(activity);
     jmethodID m = env->GetMethodID(cls, "showTextInput", "(Z)V");
     if (m) env->CallVoidMethod(activity, m, jboolean(show));
-    else __android_log_print(ANDROID_LOG_WARN, "rts", "activity has no showTextInput: not AiverseActivity?");
+    else __android_log_print(ANDROID_LOG_WARN, "rts", "activity has no showTextInput: not NemiActivity?");
     if (env->ExceptionCheck()) env->ExceptionClear(); // never let a Java error kill the game thread
     env->DeleteLocalRef(cls);
 }
@@ -491,7 +491,7 @@ void showSoftKeyboard(bool show, const TextInputArea&) {
 
 const char* name() { return "android"; }
 bool setRenderScaleFactor(float factor) {
-    if (const char* e = std::getenv("AIVERSE_RENDER_SCALE"); e && *e) return false;   // explicit absolute scale wins
+    if (const char* e = std::getenv("NEMI_RENDER_SCALE"); e && *e) return false;   // explicit absolute scale wins
     if (!std::isfinite(factor)) return false;
     factor = std::clamp(factor, 0.5f, 1.0f);
     if (factor == (g_scaleRequest > 0 ? g_scaleRequest : g_scaleFactor)) return true;
@@ -516,7 +516,7 @@ jstring toJString(JNIEnv* env, const std::string& s) {
 }
 } // namespace
 
-// ---- system text-to-speech for the screen reader (SystemSpeech.h, VOCE S5c): AiverseActivity -> SystemSpeech.java
+// ---- system text-to-speech for the screen reader (SystemSpeech.h, VOCE S5c): NemiActivity -> SystemSpeech.java
 namespace {
 bool callActivityBool(const char* name, const char* sig, const std::string* text, const std::string* lang, bool flag) {
     if (!g_app || !g_app->activity || !g_app->activity->clazz) return false;
@@ -558,7 +558,7 @@ void systemSpeechStop() {
 }
 bool systemScreenReaderActive() { return callActivityBool("screenReaderActive", "()Z", nullptr, nullptr, false); }
 
-// ---- native plugins: Java classes registered in the manifest (AiverseActivity / AiversePlugin.java)
+// ---- native plugins: Java classes registered in the manifest (NemiActivity / NemiPlugin.java)
 namespace {
 struct AndroidPluginBackend : plugins::detail::Backend {
     bool available(const std::string& name) override {
@@ -582,7 +582,7 @@ struct AndroidPluginBackend : plugins::detail::Backend {
         jmethodID m = env->GetMethodID(cls, "pluginCall", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)V");
         if (!m) {
             if (env->ExceptionCheck()) env->ExceptionClear();
-            plugins::detail::completeCall(id, false, "activity has no pluginCall: not AiverseActivity");
+            plugins::detail::completeCall(id, false, "activity has no pluginCall: not NemiActivity");
         } else {
             jstring a = toJString(env, name), b = toJString(env, method), c = toJString(env, args);
             env->CallVoidMethod(act, m, a, b, c, jlong(id));
@@ -625,7 +625,7 @@ void setClipboardText(const std::string& s) {
     if (env->ExceptionCheck()) env->ExceptionClear();
     env->DeleteLocalRef(cls);
 }
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 bool setClipboardPng(const std::vector<uint8_t>& png) {
     if (png.empty() || png.size()>16u*1024u*1024u) return false;
     if (!g_app || !g_app->activity) return false;
@@ -648,7 +648,7 @@ bool setClipboardPng(const std::vector<uint8_t>& png) {
         if(!loaderClass||env->ExceptionCheck())return false;
         jmethodID loadClass=env->GetMethodID(loaderClass,"loadClass","(Ljava/lang/String;)Ljava/lang/Class;");
         if(!loadClass||env->ExceptionCheck())return false;
-        jstring name=env->NewStringUTF("com.aiverse.platform.MarkupClipboardProvider");
+        jstring name=env->NewStringUTF("software.nemi.platform.MarkupClipboardProvider");
         if(!name||env->ExceptionCheck())return false;
         auto provider=static_cast<jclass>(env->CallObjectMethod(loader,loadClass,name));
         if(!provider||env->ExceptionCheck())return false;
@@ -795,7 +795,7 @@ void inputWatchdog(std::atomic<bool>* stop) {
 void releaseDroppedInput() {
     const int n = g_inputDropped.exchange(0);
     if (!n) return;
-    __android_log_print(ANDROID_LOG_WARN, "AIVERSE", "[android] %d input events arrived during a frame over %.0f s and were finished unread",
+    __android_log_print(ANDROID_LOG_WARN, "Nemi", "[android] %d input events arrived during a frame over %.0f s and were finished unread",
                         n, double(detail::InputStall::kStallNs) * 1e-9);
     for (const auto& t : g_held.takeTouches()) {
         Event e; e.type = EventType::TouchCancel; e.x = t.x; e.y = t.y; e.touchId = t.id;
@@ -824,8 +824,8 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     // game data: only the RHI backend matters here (game.json "graphics"); the window is the whole screen
     if (S.cb.configure) { AppConfig c = S.cfg; S.cb.configure(c); S.cfg.graphics = c.graphics; }
 
-    if (const char* e = std::getenv("AIVERSE_PERF_LOG")) g_perf.window = std::atof(e);
-    if (const char* e = std::getenv("AIVERSE_EXIT_AFTER_FRAMES")) g_perf.exitAfter = std::atol(e);
+    if (const char* e = std::getenv("NEMI_PERF_LOG")) g_perf.window = std::atof(e);
+    if (const char* e = std::getenv("NEMI_EXIT_AFTER_FRAMES")) g_perf.exitAfter = std::atol(e);
     g_app->onAppCmd = onCmd;
     g_app->onInputEvent = onInput;
     plugins::detail::setBackend(&g_pluginBackend);
@@ -872,14 +872,14 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         }
         const double frameStart = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         double dt = g_clock.tick(frameStart);
-        aiverse::pulse::timed(aiverse::pulse::Phase::Begin, [&] { g_device->beginFrame(S.fbW, S.fbH); });
+        nemi::pulse::timed(nemi::pulse::Phase::Begin, [&] { g_device->beginFrame(S.fbW, S.fbH); });
         if (g_vulkan && !g_device->gpuHealthy()) { loopExitReason = "Vulkan beginFrame unhealthy"; break; }
         if (S.cb.frame) S.cb.frame(*g_device, dt);
-        aiverse::pulse::timed(aiverse::pulse::Phase::End, [&] { g_device->endFrame(); });
+        nemi::pulse::timed(nemi::pulse::Phase::End, [&] { g_device->endFrame(); });
         // Lost devices submit no work. Do not report empty frames as FPS.
         if (g_vulkan && !g_device->gpuHealthy()) { loopExitReason = "Vulkan endFrame unhealthy"; break; }
         if (S.cb.afterFrame) S.cb.afterFrame(*g_device);
-        if (!g_vulkan) aiverse::pulse::timed(aiverse::pulse::Phase::Present, [&] { eglSwapBuffers(g_dpy, g_surf); });
+        if (!g_vulkan) nemi::pulse::timed(nemi::pulse::Phase::Present, [&] { eglSwapBuffers(g_dpy, g_surf); });
         const double frameEnd = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (g_perf.frame(frameStart, (frameEnd - frameStart) * 1000.0)) {
             loopExitReason = "benchmark frame limit"; S.quit = true;
@@ -887,14 +887,14 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     }
     // Log directly, not through the detached stdio forwarding thread:
     // startup failures can otherwise exit before its final messages drain.
-    __android_log_print(ANDROID_LOG_INFO, "AIVERSE",
+    __android_log_print(ANDROID_LOG_INFO, "Nemi",
         "[android] game loop exit: %s; backend=%s initialized=%d destroyRequested=%d gpuError=%s",
         loopExitReason, g_vulkan ? "vulkan" : "gles", int(g_inited),
         int(g_app->destroyRequested), g_device ? g_device->lastError().c_str() : "no device");
     if (!detail::finishAndroidGpu(g_device.get(), [&S] {
             if (S.cb.shutdown) S.cb.shutdown();
         })) {
-        __android_log_print(ANDROID_LOG_ERROR, "AIVERSE",
+        __android_log_print(ANDROID_LOG_ERROR, "Nemi",
             "[gpu] %s idle unavailable at exit; retaining device and owners until process exit",
             g_vulkan ? "vulkan" : "gles");
         g_quarantineGpu = true;
@@ -907,39 +907,39 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     return 0;
 }
 
-} // namespace aiverse::platform
+} // namespace nemi::platform
 
-// ---- JNI entry points of com.aiverse.platform.AiverseActivity (UI thread)
+// ---- JNI entry points of software.nemi.platform.NemiActivity (UI thread)
 
 extern "C" {
-JNIEXPORT void JNICALL Java_com_aiverse_platform_AiverseActivity_nativeText(JNIEnv* env, jclass, jstring s) {
-    aiverse::platform::pushText({aiverse::platform::TextMsg::Text, aiverse::platform::utf8(env, s)});
+JNIEXPORT void JNICALL Java_software_nemi_platform_NemiActivity_nativeText(JNIEnv* env, jclass, jstring s) {
+    nemi::platform::pushText({nemi::platform::TextMsg::Text, nemi::platform::utf8(env, s)});
 }
-JNIEXPORT void JNICALL Java_com_aiverse_platform_AiverseActivity_nativeKey(JNIEnv*, jclass, jint key) {
-    aiverse::platform::pushText({key == 0 ? aiverse::platform::TextMsg::Backspace : aiverse::platform::TextMsg::Enter, {}});
+JNIEXPORT void JNICALL Java_software_nemi_platform_NemiActivity_nativeKey(JNIEnv*, jclass, jint key) {
+    nemi::platform::pushText({key == 0 ? nemi::platform::TextMsg::Backspace : nemi::platform::TextMsg::Enter, {}});
 }
-JNIEXPORT void JNICALL Java_com_aiverse_platform_AiverseActivity_nativeKeyboard(JNIEnv*, jclass, jint px) {
-    aiverse::platform::TextMsg m{aiverse::platform::TextMsg::Keyboard, {}}; m.px = px;
-    aiverse::platform::pushText(std::move(m));
+JNIEXPORT void JNICALL Java_software_nemi_platform_NemiActivity_nativeKeyboard(JNIEnv*, jclass, jint px) {
+    nemi::platform::TextMsg m{nemi::platform::TextMsg::Keyboard, {}}; m.px = px;
+    nemi::platform::pushText(std::move(m));
 }
-JNIEXPORT void JNICALL Java_com_aiverse_platform_AiverseActivity_nativeSafeArea(JNIEnv*, jclass, jint l, jint t, jint r, jint b) {
-    aiverse::platform::TextMsg m{aiverse::platform::TextMsg::SafeArea, {}};
+JNIEXPORT void JNICALL Java_software_nemi_platform_NemiActivity_nativeSafeArea(JNIEnv*, jclass, jint l, jint t, jint r, jint b) {
+    nemi::platform::TextMsg m{nemi::platform::TextMsg::SafeArea, {}};
     m.inset[0] = l; m.inset[1] = t; m.inset[2] = r; m.inset[3] = b;
-    aiverse::platform::pushText(std::move(m));
+    nemi::platform::pushText(std::move(m));
 }
-JNIEXPORT void JNICALL Java_com_aiverse_platform_AiverseActivity_nativePluginReply(JNIEnv* env, jclass, jlong id, jboolean ok, jstring data) {
-    aiverse::plugins::detail::completeCall(uint64_t(id), ok != JNI_FALSE, aiverse::platform::utf8(env, data));
+JNIEXPORT void JNICALL Java_software_nemi_platform_NemiActivity_nativePluginReply(JNIEnv* env, jclass, jlong id, jboolean ok, jstring data) {
+    nemi::plugins::detail::completeCall(uint64_t(id), ok != JNI_FALSE, nemi::platform::utf8(env, data));
 }
-JNIEXPORT void JNICALL Java_com_aiverse_platform_AiverseActivity_nativePluginEvent(JNIEnv* env, jclass, jstring plugin, jstring event, jstring data) {
-    aiverse::plugins::emit(aiverse::platform::utf8(env, plugin), aiverse::platform::utf8(env, event), aiverse::platform::utf8(env, data));
+JNIEXPORT void JNICALL Java_software_nemi_platform_NemiActivity_nativePluginEvent(JNIEnv* env, jclass, jstring plugin, jstring event, jstring data) {
+    nemi::plugins::emit(nemi::platform::utf8(env, plugin), nemi::platform::utf8(env, event), nemi::platform::utf8(env, data));
 }
-JNIEXPORT void JNICALL Java_com_aiverse_platform_AiverseActivity_nativeTextInputEnded(JNIEnv*, jclass) {
-    aiverse::platform::pushText({aiverse::platform::TextMsg::Ended, {}});
+JNIEXPORT void JNICALL Java_software_nemi_platform_NemiActivity_nativeTextInputEnded(JNIEnv*, jclass) {
+    nemi::platform::pushText({nemi::platform::TextMsg::Ended, {}});
 }
 }
 
 namespace {
-// stdout / stderr of the engine ("[gfx] Vulkan <GPU>", warnings) go to logcat under the AIVERSE tag
+// stdout / stderr of the engine ("[gfx] Vulkan <GPU>", warnings) go to logcat under the Nemi tag
 void redirectStdioToLogcat() {
     static int fds[2] = {-1, -1};
     if (fds[0] >= 0 || pipe(fds) != 0) return;
@@ -950,15 +950,15 @@ void redirectStdioToLogcat() {
         for (ssize_t n; (n = read(fds[0], buf, sizeof buf)) > 0;) {
             line.append(buf, size_t(n));
             for (size_t nl; (nl = line.find('\n')) != std::string::npos; line.erase(0, nl + 1))
-                __android_log_write(ANDROID_LOG_INFO, "AIVERSE", line.substr(0, nl).c_str());
+                __android_log_write(ANDROID_LOG_INFO, "Nemi", line.substr(0, nl).c_str());
         }
     }).detach();
 }
 // The game thread (simulation + view + RHI submission) on the fastest cores. big.LITTLE schedulers
 // often leave a busy thread on a little core for long stretches (Galaxy A05s: 4x A53 1.9 GHz +
-// 4x A73 2.4 GHz). AIVERSE_BIG_CORES=0 leaves the choice to the scheduler.
+// 4x A73 2.4 GHz). NEMI_BIG_CORES=0 leaves the choice to the scheduler.
 void pinToBigCores() {
-    if (const char* e = std::getenv("AIVERSE_BIG_CORES"); e && *e == '0') return;
+    if (const char* e = std::getenv("NEMI_BIG_CORES"); e && *e == '0') return;
     long best = 0, freq[64] = {};
     int n = 0;
     for (; n < 64; ++n) {
@@ -976,7 +976,7 @@ void pinToBigCores() {
     for (int i = 0; i < n; ++i) if (freq[i] == best) { CPU_SET(i, &set); ++count; }
     if (count == n) return;   // all cores alike
     const int r = sched_setaffinity(0, sizeof set, &set);
-    __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[cpu] game thread on %d of %d cores (max %ld kHz)%s", count, n, best, r == 0 ? "" : " - refused");
+    __android_log_print(ANDROID_LOG_INFO, "Nemi", "[cpu] game thread on %d of %d cores (max %ld kHz)%s", count, n, best, r == 0 ? "" : " - refused");
 }
 std::string systemProperty(const char* name) {
     char v[PROP_VALUE_MAX] = {};
@@ -985,44 +985,44 @@ std::string systemProperty(const char* name) {
 } // namespace
 
 void android_main(android_app* app) {
-    aiverse::platform::g_app = app;
+    nemi::platform::g_app = app;
     redirectStdioToLogcat();
     // Testing over adb without a rebuild (only the device's shell can set debug.* properties):
-    //   adb shell setprop debug.aiverse.args "--map 0 --spectate --gfx vulkan"
-    //   adb shell setprop debug.aiverse.env0 "AIVERSE_PERF_LOG=5"   (env0..env15, one AIVERSE_NAME=value each)
-    std::vector<std::string> args{"aiverse"};
+    //   adb shell setprop debug.nemi.args "--map 0 --spectate --gfx vulkan"
+    //   adb shell setprop debug.nemi.env0 "NEMI_PERF_LOG=5"   (env0..env15, one NEMI_NAME=value each)
+    std::vector<std::string> args{"nemi"};
     {
-        std::string a = systemProperty("debug.aiverse.args");
+        std::string a = systemProperty("debug.nemi.args");
         for (size_t i = 0; i < a.size();) {
             size_t j = a.find(' ', i); if (j == std::string::npos) j = a.size();
             if (j > i) args.push_back(a.substr(i, j - i));
             i = j + 1;
         }
         for (int i = 0; i < 16; ++i) {
-            std::string kv = systemProperty(("debug.aiverse.env" + std::to_string(i)).c_str());
+            std::string kv = systemProperty(("debug.nemi.env" + std::to_string(i)).c_str());
             size_t eq = kv.find('=');
-            if (eq == std::string::npos || kv.compare(0, 8, "AIVERSE_") != 0) continue;
+            if (eq == std::string::npos || kv.compare(0, 8, "NEMI_") != 0) continue;
             setenv(kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str(), 1);
             // Never echo secrets (pairing codes, tokens) into logcat.
             const std::string key = kv.substr(0, eq);
             const bool secret = key.find("CODE") != std::string::npos || key.find("TOKEN") != std::string::npos ||
                                 key.find("SECRET") != std::string::npos;
-            __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[adb] %s", secret ? (key + "=<redacted>").c_str() : kv.c_str());
+            __android_log_print(ANDROID_LOG_INFO, "Nemi", "[adb] %s", secret ? (key + "=<redacted>").c_str() : kv.c_str());
         }
-        if (args.size() > 1) __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[adb] args: %s", a.c_str());
+        if (args.size() > 1) __android_log_print(ANDROID_LOG_INFO, "Nemi", "[adb] args: %s", a.c_str());
     }
     pinToBigCores();
     std::vector<char*> argv;
     for (auto& s : args) argv.push_back(s.data());
     argv.push_back(nullptr);
-    const int result = aiverseMain(int(args.size()), argv.data());
-    __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[android] aiverseMain returned %d", result);
+    const int result = nemiMain(int(args.size()), argv.data());
+    __android_log_print(ANDROID_LOG_INFO, "Nemi", "[android] nemiMain returned %d", result);
     app->activity->vm->DetachCurrentThread();
     // NativeActivity may call android_main again in the same process when the activity is
     // recreated, but the engine and the app keep function-level statics (platform state with
     // quit=true, the game client) that are not designed to be re-entered. Ending the process
     // gives the next launch a clean start, which is what players expect after "back".
-    if (aiverse::platform::g_quarantineGpu) {
+    if (nemi::platform::g_quarantineGpu) {
         std::fflush(nullptr);
         std::_Exit(0); // bypass static client, device and EGL teardown only on a failed barrier
     }

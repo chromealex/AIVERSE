@@ -14,7 +14,7 @@
 #include <string>
 #include <optional>
 #include <tuple>
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioPanelInputOwners {
 public:
     using View=std::uintptr_t;

@@ -2,7 +2,7 @@
 #include "spatium_gpu45_common.h"
 #include "engine/nav/GpuGraphSearch.h"
 
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 using spatial::test45::Buffers;
 using spatial::test45::Rng;
 using spatial::test45::require;
@@ -75,4 +75,4 @@ inline void runGraphSearch(gfx::Device& d){
     std::cout<<"NAV GPU graph search parity PASS ("<<nodes<<" nodes, "<<reached<<" reached, distances and next bit-identical to buildGraphFlow, "
              <<routes<<" Dijkstra routes equal, <= "<<maxBatches<<" batches of 32 sweeps)\n";
 }
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

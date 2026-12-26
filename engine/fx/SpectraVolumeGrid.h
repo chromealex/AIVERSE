@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::spectra::volume {
+namespace nemi::spectra::volume {
 using render::float3;
 inline constexpr uint32_t kMaxDimension=96,kMinDimension=8,kMaxSources=16,kMaxPressureIterations=24;
 inline constexpr float kTick=1.f/60.f,kMaxScalar=16.f;

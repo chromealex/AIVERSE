@@ -12,7 +12,7 @@ in the game's Lua, and the providers from <game>/audio/speech_providers.json:
 Each line becomes <game>/<baked>/<key>.wav where key = FNV-1a 64 (hex) of the normalized text, the same key the
 engine computes (engine/audio/SpeechPlayer.h bakedLineKey). The provider gets the text without VOCE markup
 ("+" stress marks, *emphasis*, [pause 300]). "{out}" and "{text}" are replaced in the command and in "stdin"; no
-shell is used; "{markup}" passes the line with its VOCE markup instead (for aiverse_speech_say, which renders the
+shell is used; "{markup}" passes the line with its VOCE markup instead (for nemi_speech_say, which renders the
 on-device neural voice). Existing files are kept unless --force. Writes <baked>/index.json (key -> text) for review.
 Editor-time only: the game build never calls a provider. Providers may need models or API keys of their own.
 """
@@ -115,7 +115,7 @@ def main():
                 continue
             out_dir.mkdir(parents=True, exist_ok=True)
             # {markup}: the line as written ("+" stress, *emphasis*, [pause]) for providers that read VOCE markup
-            # (aiverse_speech_say); {text}: plain text for other engines.
+            # (nemi_speech_say); {text}: plain text for other engines.
             cmd = [c.replace("{out}", str(out)).replace("{markup}", text).replace("{text}", say) for c in prov["command"]]
             stdin = prov.get("stdin")
             if stdin:

@@ -28,7 +28,7 @@
     "docs/evidence/graphite-input-1213.json",
     "docs/evidence/graphite-input-1213.log.txt",
     "docs/features/studio-panel-input.json",
-    "skills/ui/aiverse-input/SKILL.md"
+    "skills/ui/nemi-input/SKILL.md"
   ],
   "traits": {
     "editable": false,
@@ -71,7 +71,7 @@
       "status": "pass",
       "note": "The shared input instructions cover widgetSelection and cancellation for captured widgets.",
       "evidence": [
-        "skills/ui/aiverse-input/SKILL.md"
+        "skills/ui/nemi-input/SKILL.md"
       ]
     },
     "mcp": {
@@ -180,7 +180,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input"
+      "nemi-input"
     ],
     "mcp_tools": [],
     "studio_panels": [

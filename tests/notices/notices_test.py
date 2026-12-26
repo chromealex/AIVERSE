@@ -22,17 +22,17 @@ def run(*args, ok=True):
 
 class Notices(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='aiverse notices ')
+        self.tmp = tempfile.TemporaryDirectory(prefix='nemi notices ')
         self.work = Path(self.tmp.name)
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def generate(self, root=ROOT, extra=None, ok=True):
-        args = ['cmake', f'-DAIVERSE_NOTICE_ROOT={root}',
-                f'-DAIVERSE_NOTICE_OUTPUT={self.work}/THIRD_PARTY_NOTICES.txt']
+        args = ['cmake', f'-DNEMI_NOTICE_ROOT={root}',
+                f'-DNEMI_NOTICE_OUTPUT={self.work}/THIRD_PARTY_NOTICES.txt']
         if extra:
-            args.append(f'-DAIVERSE_PROJECT_NOTICES={extra}')
+            args.append(f'-DNEMI_PROJECT_NOTICES={extra}')
         args += ['-P', str(ROOT / 'platform/cmake/GenerateNotices.cmake')]
         return run(*args, ok=ok)
 
@@ -83,7 +83,7 @@ class Notices(unittest.TestCase):
     def test_native_plugin_and_asset_collection(self):
         exe = self.work / 'notices-test'
         run(os.environ.get('CXX', 'c++'), '-std=c++20', '-Wall', '-Wextra', '-I', str(ROOT),
-            str(ROOT / 'tests/notices/plugin_test.cpp'), str(ROOT / 'tools/aiversebuild/Plugins.cpp'),
+            str(ROOT / 'tests/notices/plugin_test.cpp'), str(ROOT / 'tools/nemibuild/Plugins.cpp'),
             str(ROOT / 'engine/platform/PluginJson.cpp'), str(ROOT / 'engine/platform/Plugins.cpp'), '-o', str(exe))
         run(str(exe), str(ROOT), str(self.work / 'project'))
 
@@ -99,11 +99,11 @@ class Notices(unittest.TestCase):
             (source / 'main.cpp').write_text('int main() {}\n')
             (source / 'CMakeLists.txt').write_text(f'''cmake_minimum_required(VERSION 3.22)
 project(NoticeFixture LANGUAGES CXX)
-set(AIVERSE_PLATFORM {platform})
+set(NEMI_PLATFORM {platform})
 include("{ROOT}/platform/cmake/ThirdPartyNotices.cmake")
 add_executable(game main.cpp)
 set_target_properties(game PROPERTIES MACOSX_BUNDLE {'TRUE' if platform in ('macos','ios') else 'FALSE'})
-aiverse_package_notices(game)
+nemi_package_notices(game)
 ''')
             build = source / 'build'
             run('cmake', '-S', str(source), '-B', str(build))

@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <map>
-namespace aiverse::render {
+namespace nemi::render {
 // Native host example: immutable opaque geometry captured BEFORE GPU upload,
 // explicit indirect-only sources, bounded work before render, per-view binding.
 struct DynamicGiHost {

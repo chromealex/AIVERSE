@@ -5,7 +5,7 @@
 #include <array>
 #include <optional>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct SunVsmSurfaceModelIdentity {
     const Model* model=nullptr; // identity only; never dereference old records
     uint64_t geometry=0,material=0;
@@ -78,4 +78,4 @@ struct SunVsmSurfaceReceipt {
             fence&&fence==b.fence&&models==b.models&&noncasting==b.noncasting&&overlays==b.overlays;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -11,7 +11,7 @@
 
 #include <memory>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct HumanPreviewAsset {
     std::unique_ptr<render::Model> head;
     std::unique_ptr<render::Model> hair;
@@ -53,4 +53,4 @@ struct HumanFigureOutfit {
 HumanPreviewAsset generateHumanFigure(const HumanDNA& dna,GroomQuality quality,
                                       HumanMaterialQuality materialQuality,
                                       const HumanFigureOutfit& outfit={});
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridTextureSample.h"
 #include "../gfx/VirtualTextureSampling.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline constexpr char hybridVirtualBody[]=R"S(
  if(i>=count)return;
  Query q=queries[i];vec4 r=vec4(0.0);
@@ -21,17 +21,17 @@ layout(binding=5) uniform sampler2DArray table;
 layout(std430,binding=12) readonly buffer A{Query queries[];};
 layout(std430,binding=13) writeonly buffer B{vec4 outputs[];};
 layout(std140,binding=16) uniform Params{uvec4 counts;vec4 settings;};
-#define SAMPLE(uv,layer,mip) aiverseSampleVirtualTrilinear(atlas,table,uv,int(layer),settings.x,vec4(0.0),vec2(0.0),vec2(0.0),mip,int(levels),0,0)
+#define SAMPLE(uv,layer,mip) nemiSampleVirtualTrilinear(atlas,table,uv,int(layer),settings.x,vec4(0.0),vec2(0.0),vec2(0.0),mip,int(levels),0,0)
 )S")+gfx::kVirtualTextureGLSL+hybridTextureFootprintGLSL()+"\nvoid main(){uint i=gl_GlobalInvocationID.x,count=counts.x,layers=counts.y,levels=counts.z;\n"+hybridVirtualBody+"}";
 }
 inline std::string hybridVirtualMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 struct Query{float4 uvWidthSlope,distanceStretchGrazingExtent,mipBiasRange;uint4 validity;};
 struct Params{uint4 counts;float4 settings;};
-#define SAMPLE(uv,layer,mip) aiverse_sample_virtual_trilinear(atlas,table,s,uv,layer,p.settings.x,float4(0.0),float2(0.0),float2(0.0),mip,levels,0u,0u)
-)S"))+gfx::kVirtualTextureMSL+hybridTextureFootprintMetal()+AIVERSE_MSL_SOURCE(R"S(
+#define SAMPLE(uv,layer,mip) nemi_sample_virtual_trilinear(atlas,table,s,uv,layer,p.settings.x,float4(0.0),float2(0.0),float2(0.0),mip,levels,0u,0u)
+)S"))+gfx::kVirtualTextureMSL+hybridTextureFootprintMetal()+NEMI_MSL_SOURCE(R"S(
 kernel void sampleVirtual(const device Query* queries [[buffer(0)]],device float4* outputs [[buffer(1)]],constant Params& p [[buffer(8)]],texture2d_array<float,access::sample> atlas [[texture(0)]],texture2d_array<float,access::read> table [[texture(1)]],uint i [[thread_position_in_grid]]){
  constexpr sampler s(coord::normalized,address::clamp_to_edge,filter::linear,mip_filter::linear);
  uint count=p.counts.x,layers=p.counts.y,levels=p.counts.z;

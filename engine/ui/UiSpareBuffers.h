@@ -10,7 +10,7 @@
 
 #include "engine/gfx/Gfx.h"
 
-namespace aiverse::ui {
+namespace nemi::ui {
 
 class SpareBuffers {
 public:
@@ -55,4 +55,4 @@ private:
     std::vector<Item> items_;
 };
 
-} // namespace aiverse::ui
+} // namespace nemi::ui

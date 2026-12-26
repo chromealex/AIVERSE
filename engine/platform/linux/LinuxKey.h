@@ -2,7 +2,7 @@
 #include "../Platform.h"
 #include <X11/keysym.h>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 inline Key linuxKeyFromKeysym(unsigned long k) {
     if (k >= XK_a && k <= XK_z) return Key(int(Key::A) + int(k - XK_a));
     if (k >= XK_A && k <= XK_Z) return Key(int(Key::A) + int(k - XK_A));

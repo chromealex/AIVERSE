@@ -15,17 +15,17 @@
 #include "engine/data/Json.h"
 
 #if defined(_WIN32)
-#define AIVERSE_POPEN _popen
-#define AIVERSE_PCLOSE _pclose
+#define NEMI_POPEN _popen
+#define NEMI_PCLOSE _pclose
 #else
 #include <sys/wait.h>
-#define AIVERSE_POPEN popen
-#define AIVERSE_PCLOSE pclose
+#define NEMI_POPEN popen
+#define NEMI_PCLOSE pclose
 #endif
 
 namespace fs = std::filesystem;
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 namespace {
 
@@ -109,11 +109,11 @@ struct ScratchGuard {
 bool pythonIs3() {
     static const int ok = [] {
         std::fflush(nullptr);
-        std::FILE* p = AIVERSE_POPEN("python -c \"import sys; print(sys.version_info[0])\" 2>NUL", "r");
+        std::FILE* p = NEMI_POPEN("python -c \"import sys; print(sys.version_info[0])\" 2>NUL", "r");
         if (!p) return 0;
         char buf[64] = {};
         const size_t n = std::fread(buf, 1, sizeof buf - 1, p);
-        return AIVERSE_PCLOSE(p) == 0 && n > 0 && buf[0] == '3' ? 1 : 0;
+        return NEMI_PCLOSE(p) == 0 && n > 0 && buf[0] == '3' ? 1 : 0;
     }();
     return ok != 0;
 }
@@ -138,12 +138,12 @@ bool call(const UnpackerInfo& u, const std::string& method, const std::string& r
     cmd = "\"" + cmd + "\""; // cmd.exe strips one pair of outer quotes
 #endif
     std::fflush(nullptr);
-    std::FILE* p = AIVERSE_POPEN(cmd.c_str(), "r");
+    std::FILE* p = NEMI_POPEN(cmd.c_str(), "r");
     if (!p) return fail(err, u.name + ": cannot start " + u.command[0]);
     std::string out;
     char buf[4096];
     for (size_t n; (n = std::fread(buf, 1, sizeof buf, p)) > 0;) out.append(buf, n);
-    int rc = AIVERSE_PCLOSE(p);
+    int rc = NEMI_PCLOSE(p);
 #if !defined(_WIN32)
     if (rc != -1 && WIFEXITED(rc)) rc = WEXITSTATUS(rc);
 #endif
@@ -200,7 +200,7 @@ bool UnpackerInfo::can(const std::string& cap) const { return std::find(capabili
 
 UnpackerRegistry::UnpackerRegistry() {
     UnpackerInfo r;
-    r.name = "rpak"; r.title = "AIVERSE resource pack"; r.version = "1"; r.builtin = true;
+    r.name = "rpak"; r.title = "Nemi resource pack"; r.version = "1"; r.builtin = true;
     r.extensions = {".rpak"};
     r.magic = {{0, "RPAK"}};
     r.capabilities = {"probe", "list", "extract"};
@@ -286,7 +286,7 @@ void UnpackerRegistry::addSearchDir(const std::string& dir) {
 
 void UnpackerRegistry::addDefaultDirs(const std::string& engineDir, const std::string& projectDir) {
     if (!engineDir.empty()) addSearchDir((fs::path(engineDir) / "tools" / "unpackers").string());
-    if (const char* env = std::getenv("AIVERSE_UNPACKERS")) {
+    if (const char* env = std::getenv("NEMI_UNPACKERS")) {
 #if defined(_WIN32)
         const char sep = ';';
 #else
@@ -491,12 +491,12 @@ bool scaffoldUnpacker(const std::string& dir, const std::string& name, const std
          "}\n";
     std::ofstream s(d / "unpack.py");
     s << "#!/usr/bin/env python3\n"
-         "\"\"\"Unpacker for " << name << " (AIVERSE unpacker protocol 1, see tools/unpackers/PROTOCOL.md).\"\"\"\n"
+         "\"\"\"Unpacker for " << name << " (Nemi unpacker protocol 1, see tools/unpackers/PROTOCOL.md).\"\"\"\n"
          "import os, sys\n"
          "sys.dont_write_bytecode = True\n"
          "HERE = os.path.dirname(os.path.abspath(__file__))\n"
          "sys.path[:0] = [HERE, os.path.join(HERE, '..', 'lib')]  # bundled copy first, then tools/unpackers/lib\n"
-         "from aiverseunpack import run, Entry\n"
+         "from nemiunpack import run, Entry\n"
          "\n"
          "NAME = '" << name << "'\n"
          "\n"
@@ -511,10 +511,10 @@ bool scaffoldUnpacker(const std::string& dir, const std::string& name, const std
          "if __name__ == '__main__':\n"
          "    run(NAME, '0.1.0', probe, entries)\n";
     if (!m || !s) return fail(error, "cannot write plugin files in " + d.string());
-    // Bundle the helper so the plugin works from any folder (game repo, $AIVERSE_UNPACKERS, shared).
-    fs::path lib = fs::path(engineDir) / "tools" / "unpackers" / "lib" / "aiverseunpack.py";
-    if (!engineDir.empty() && fs::exists(lib, ec)) copyFileReplace(lib, d / "aiverseunpack.py", ec);
+    // Bundle the helper so the plugin works from any folder (game repo, $NEMI_UNPACKERS, shared).
+    fs::path lib = fs::path(engineDir) / "tools" / "unpackers" / "lib" / "nemiunpack.py";
+    if (!engineDir.empty() && fs::exists(lib, ec)) copyFileReplace(lib, d / "nemiunpack.py", ec);
     return true;
 }
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

@@ -7,7 +7,7 @@ static void check(bool ok) {
     if(!ok){std::cerr<<"SPATIUM wide BVH parity failure\n";std::exit(1);}
 }
 template<size_t N> static void integerTrees() {
-    using Index=aiverse::lib::algorithms::AdaptiveSpatial<N>;
+    using Index=nemi::lib::algorithms::AdaptiveSpatial<N>;
     using Backend=typename Index::Backend;
     using Entry=typename Index::Entry;
     using Bounds=typename Index::Bounds;
@@ -70,7 +70,7 @@ template<size_t N> static void integerTrees() {
 }
 
 static void floatTrees() {
-    using namespace aiverse::spatial;
+    using namespace nemi::spatial;
     std::vector<GpuBounds> rows;
     for(uint32_t i=0;i<2049;++i){
         float x=float(int(i%65)-32)*128.f;

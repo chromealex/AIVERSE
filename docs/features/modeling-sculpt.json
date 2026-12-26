@@ -32,13 +32,13 @@
     "docs/features/modeling-sculpt.json",
     "docs/modeling.md",
     "engine/compute/ComputeTwinCatalog.h",
-    "libraries/include/aiverselib/modeling/GpuSculpt.h",
-    "libraries/include/aiverselib/modeling/Sculpt.h",
-    "libraries/include/aiverselib/modeling/SculptDocument.h",
+    "libraries/include/nemilib/modeling/GpuSculpt.h",
+    "libraries/include/nemilib/modeling/Sculpt.h",
+    "libraries/include/nemilib/modeling/SculptDocument.h",
     "libraries/modeling/Document.cpp",
     "libraries/modeling/Geometry.cpp",
     "libraries/modeling/Sculpt.cpp",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "tests/modeling/modeling.cpp",
     "tests/modeling/sculpt.cpp",
     "tests/render/compute_gpu_fixture.h",
@@ -55,7 +55,7 @@
       "status": "pass",
       "note": "Brushes push/pull/smooth/flatten/mask/unmask/maskInvert/maskClear, x/y/z symmetry, pen pressure; strokes stored as the sculpt modifier and replayed on build.",
       "evidence": [
-        "libraries/include/aiverselib/modeling/Sculpt.h",
+        "libraries/include/nemilib/modeling/Sculpt.h",
         "libraries/modeling/Sculpt.cpp",
         "docs/evidence/modeling-sculpt-s5-web-e7ad58f1.json",
         "docs/evidence/modeling-sculpt-s4-panel-input-52e8fd6e.json",
@@ -65,9 +65,9 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Library layer (AIVERSE::lib_modeling) only; engine untouched except the twin catalog entry. Studio input through InputFlow panel input (Pressure action). Authoring geometry, not simulation state: float with a tolerance-checked GPU twin.",
+      "note": "Library layer (NEMI::lib_modeling) only; engine untouched except the twin catalog entry. Studio input through InputFlow panel input (Pressure action). Authoring geometry, not simulation state: float with a tolerance-checked GPU twin.",
       "evidence": [
-        "libraries/include/aiverselib/modeling/SculptDocument.h",
+        "libraries/include/nemilib/modeling/SculptDocument.h",
         "docs/evidence/modeling-sculpt-s2-c71bffc0.json"
       ]
     },
@@ -75,21 +75,21 @@
       "status": "pass",
       "note": "Sculpt.h (sculptDabs, sculptDab, sculptApply), GpuSculpt.h, SculptDocument.h (sculptStroke, sculptDocument, sculptScreenStroke, sculptOperation).",
       "evidence": [
-        "libraries/include/aiverselib/modeling/SculptDocument.h",
+        "libraries/include/nemilib/modeling/SculptDocument.h",
         "docs/evidence/modeling-sculpt-s2-c71bffc0.json"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-modeling skill lists modeling_sculpt and the remesh-first rule.",
+      "note": "nemi-modeling skill lists modeling_sculpt and the remesh-first rule.",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md",
+        "skills/visuals/nemi-modeling/SKILL.md",
         "docs/evidence/modeling-sculpt-s2-c71bffc0.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "modeling_sculpt (preview points or node-local stroke; one revision per stroke), allowlisted in the Studio modeling panel. Built aiversemcp registry audit: registered. MCP stroke/undo/stale-revision checks in modeling_authoring.",
+      "note": "modeling_sculpt (preview points or node-local stroke; one revision per stroke), allowlisted in the Studio modeling panel. Built nemimcp registry audit: registered. MCP stroke/undo/stale-revision checks in modeling_authoring.",
       "evidence": [
         "apps/editor/core/ModelingOps.cpp",
         "docs/evidence/modeling-sculpt-s2-mcp-c71bffc0.json",
@@ -142,13 +142,13 @@
       "status": "pass",
       "note": "No new third-party dependencies: uses MeshOps.h topology, the existing pick/preview camera and GpuComputeKernel.",
       "evidence": [
-        "libraries/include/aiverselib/modeling/Sculpt.h",
+        "libraries/include/nemilib/modeling/Sculpt.h",
         "docs/evidence/modeling-sculpt-s2-c71bffc0.json"
       ]
     },
     "headless": {
       "status": "pass",
-      "note": "modeling_sculpt and the library run headless (aiversemcp, tests).",
+      "note": "modeling_sculpt and the library run headless (nemimcp, tests).",
       "evidence": [
         "tests/modeling/sculpt.cpp",
         "docs/evidence/modeling-sculpt-s2-c71bffc0.json"
@@ -198,7 +198,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [
       "modeling_sculpt"

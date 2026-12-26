@@ -3,7 +3,7 @@
 #include "engine/core/ECS.h"
 #include "engine/core/Fixed.h"
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 // Detached presentation component. Only the mixer owns a playback voice.
 struct AudioEmitter {
@@ -54,4 +54,4 @@ inline void finishEmitters(Pool<AudioEmitter>& rows, AudioEngine& mixer) {
     }
 }
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

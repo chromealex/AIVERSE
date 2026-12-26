@@ -4,7 +4,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 void ComputerPlayerSystem::mech(Simulation& sim, GameCore& m) {
@@ -230,4 +230,4 @@ bool ComputerPlayerSystem::mechTurnAI(Simulation& sim, GameCore& m) {
     return true;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

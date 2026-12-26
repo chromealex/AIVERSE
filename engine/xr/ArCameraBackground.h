@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE XR · the phone camera picture behind the 3D scene (roadmap xr-ar, stage X8d).
+// Nemi XR · the phone camera picture behind the 3D scene (roadmap xr-ar, stage X8d).
 //
 //   ArCameraBackground bg;  bg.init(dev);
 //   per frame, after Renderer3D::beginScene:
@@ -31,14 +31,14 @@
 
 #include <cstdio>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 namespace ar_background_shaders {
 // U0: vec4 uvA (a, b, c, d), vec4 uvT (tx, ty, has image, unused), vec4 dA (depth map a, b, c, d),
 //     vec4 dT (tx, ty, has depth, unused), vec4 dP (A, B, zeroToOne, unused): window depth of d metres is
 //     ndc = −A + B / d (render::mat4::perspective depth rows), mapped to 0..1 unless zeroToOne.
-#define AIVERSE_AR_BG_GLSL_U0 "layout(std140) uniform U0 { vec4 u_uvA; vec4 u_uvT; vec4 u_dA; vec4 u_dT; vec4 u_dP; };\n"
-AIVERSE_WEB_SHADER_SOURCE(kVS, AIVERSE_AR_BG_GLSL_U0 R"(
+#define NEMI_AR_BG_GLSL_U0 "layout(std140) uniform U0 { vec4 u_uvA; vec4 u_uvT; vec4 u_dA; vec4 u_dT; vec4 u_dP; };\n"
+NEMI_WEB_SHADER_SOURCE(kVS, NEMI_AR_BG_GLSL_U0 R"(
 out vec2 v_view;
 void main() {
     vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;
@@ -46,7 +46,7 @@ void main() {
     gl_Position = vec4(p, 0.9999, 1.0);
 }
 )");
-AIVERSE_WEB_SHADER_SOURCE(kFS, AIVERSE_AR_BG_GLSL_U0 R"(
+NEMI_WEB_SHADER_SOURCE(kFS, NEMI_AR_BG_GLSL_U0 R"(
 in vec2 v_view;
 out vec4 o_color;
 uniform sampler2D tex0;   // luma (R8)
@@ -74,7 +74,7 @@ void main() {
     gl_FragDepth = depth;
 }
 )");
-#if !AIVERSE_MSL_SOURCE_KEPT
+#if !NEMI_MSL_SOURCE_KEPT
 inline constexpr const char* kMSL = "";
 #else
 inline const char* kMSL =
@@ -286,4 +286,4 @@ private:
     bool hasImage_ = false;
 };
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

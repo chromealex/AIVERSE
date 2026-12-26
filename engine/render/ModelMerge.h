@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct ModelMergeOptions {
     // Largest bound extent (model units) that is still merged. Merged parts are culled and

@@ -12,7 +12,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -351,4 +351,4 @@ void GameCore::hashFidelity(Simulation& sim, Hasher& h) {
     w.each<TeleportBack>([&](Entity e, TeleportBack& tb) { h.u64(e.packed()); h.v3(tb.home); h.u32(tb.at); });
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

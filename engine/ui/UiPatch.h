@@ -4,7 +4,7 @@
 #include <cmath>
 #include <string_view>
 
-namespace aiverse::ui {
+namespace nemi::ui {
 // Register after Rml::Initialise and before parsing any RCSS.
 void registerUiPatch();
 
@@ -108,4 +108,4 @@ struct Layout {
     }
 };
 } // namespace patch
-} // namespace aiverse::ui
+} // namespace nemi::ui

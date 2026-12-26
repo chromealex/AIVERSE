@@ -12,7 +12,7 @@
 #include <optional>
 #include <string>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr std::size_t kStatusMaxInstances=256;
 enum class StatusKind:uint8_t {Slow,Root,Stun,Burn};
 enum class StatusStacking:uint8_t {Independent,Refresh,Reject};

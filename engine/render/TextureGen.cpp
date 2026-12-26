@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 
@@ -338,4 +338,4 @@ void generateTexture(const Json& j, Image& out) {
         }
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

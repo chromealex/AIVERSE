@@ -1,6 +1,6 @@
 #include "Native.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 std::vector<NativeDefinition>& registeredNativeModules() {
     static std::vector<NativeDefinition> modules;
@@ -16,4 +16,4 @@ NativeRegistrar::NativeRegistrar(std::vector<NativeDefinition> definitions) {
 std::vector<NativeDefinition> compiledNativeModules() {
     return registeredNativeModules();
 }
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -6,7 +6,7 @@
 #include <set>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 // Shared by registration, offer and replay. Do not construct the broad
 // legacy fallback for a module that supplied a declaration.
@@ -59,7 +59,7 @@ void NativeModules::load(GameCore& rts, Simulation& sim, const Json& rules,
             for (const auto& d : definitions) have += (have.empty() ? "" : ", ") + d.id;
             throw std::runtime_error("native module '" + id + "': not compiled into this build (compiled: " +
                                      (have.empty() ? std::string("none") : have) +
-                                     "); rebuild the engine with -DAIVERSE_CONTENT_DIR=<project folder> so it compiles <project>/native, "
+                                     "); rebuild the engine with -DNEMI_CONTENT_DIR=<project folder> so it compiles <project>/native, "
                                      "then open the project in that editor (docs/native-modules.md)");
         }
         Json config = item.has("config") ? item["config"] : Json::object();
@@ -197,7 +197,7 @@ void NativeModules::load(GameCore& rts, Simulation& sim, const Json& rules,
         if (!sim.registerLiveData(std::move(owner)))
             throw std::runtime_error("native module '" + entries_[i].id + "': code target is invalid");
     }
-#if !defined(AIVERSE_GAME_NO_USER_SCRIPTS)
+#if !defined(NEMI_GAME_NO_USER_SCRIPTS)
     // Stage 39: lua:<id> — run the module's Lua twin instead of its C++ hooks (Debug builds that cannot load code).
     // Payload: the whole twin source, or "static" for the C++ hooks again. The source travels in the reload command,
     // so replays and save states carry it.
@@ -247,7 +247,7 @@ void NativeModules::load(GameCore& rts, Simulation& sim, const Json& rules,
         const std::string id = item.getStr("id");
         for (size_t i = 0; i < entries_.size(); ++i) {
             if (entries_[i].id != id) continue;
-#if defined(AIVERSE_GAME_NO_USER_SCRIPTS)
+#if defined(NEMI_GAME_NO_USER_SCRIPTS)
             std::fprintf(stderr, "[mods] native module '%s': this build has no simulation Lua, the mod's logic is ignored\n", id.c_str());
 #else
             std::string why;
@@ -520,4 +520,4 @@ bool NativeModules::serialize(Simulation& sim, Archive& a) const {
     }
     return a.ok();
 }
-} // namespace aiverse::game
+} // namespace nemi::game

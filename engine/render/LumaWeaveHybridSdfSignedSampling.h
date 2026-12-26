@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfSignedPublish.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Shared shader fragment. Caller validates page identity, slot range,
 // ghost-inclusive coordinates and buffer bounds before loading words.
 inline constexpr char sdfUnifiedSampleMath[]=R"S(

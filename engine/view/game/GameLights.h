@@ -46,7 +46,7 @@
 //   Spot fields as for types; "yaw" is absolute here (0 = +X, 90 = +Z).
 //   "bake": "mixed" | "baked": the light baker (docs/lightbake.md) uses it; "baked" lights stop lighting in realtime.
 // Without the block the scene keeps the renderer's default (noon) lighting.
-// Testing: AIVERSE_TIME_OF_DAY=0..1 sets the start time, AIVERSE_NIGHT=0..1 forces a fixed night amount.
+// Testing: NEMI_TIME_OF_DAY=0..1 sets the start time, NEMI_NIGHT=0..1 forces a fixed night amount.
 // At night emissive materials glow brighter (Renderer3D::lights.setNightGlow).
 #pragma once
 #include <cstdint>
@@ -59,7 +59,7 @@
 #include "../../game/GameData.h"
 #include "engine/nav/MapGrid.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct GameScene;
 class GameView;
@@ -214,4 +214,4 @@ private:
     }
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

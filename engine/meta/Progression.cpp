@@ -1,6 +1,6 @@
 #include "EconomyInternal.h"
 #include <algorithm>
-namespace aiverse::meta {
+namespace nemi::meta {
 Result Economy::record(const std::string &metric, Amount delta, const std::string &op) {
     if (metric.empty() || metric.rfind("@meta/", 0) == 0 || delta < 0 || delta > kMaxAmount)
         return {Code::Invalid, "metric"};
@@ -134,4 +134,4 @@ Result Economy::regenerate(const std::string &id, Time now) {
     i->second = ticks >= needed ? now : i->second + ticks * e.interval;
     return publish(std::move(next));
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

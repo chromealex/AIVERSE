@@ -23,8 +23,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::neural;
+using namespace nemi;
+using namespace nemi::neural;
 
 namespace seek {
 struct Seeker {
@@ -142,9 +142,9 @@ int main(int argc, char** argv) {
         NeuralPolicyConfig rec;
         rec.recorder = std::make_shared<NeuralDataset>();
         Run teacher = make("", PolicyMode::Teacher, rec, argc > 3 ? 11 : 7);
-        aiverse::runtime_test::traceAccess(*teacher.sim);
+        nemi::runtime_test::traceAccess(*teacher.sim);
         for (int i = 0; i < ticks; ++i) teacher.sim->step();
-        aiverse::runtime_test::checkAccess(*teacher.sim, {"neural.policy", "neural.record"});
+        nemi::runtime_test::checkAccess(*teacher.sim, {"neural.policy", "neural.record"});
         const uint32_t teacherReached = teacher.reached();
         check(rec.recorder->rows() == size_t(ticks) * 16, "recorder rows " + std::to_string(rec.recorder->rows()));
         check(rec.recorder->observationSize() == 2 && rec.recorder->actionSize() == 2, "dataset sizes");

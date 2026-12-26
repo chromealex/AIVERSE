@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 // Mutable state is owned by ECS, not copied into a per-game state machine.
 struct WeaponReloadComponent {
@@ -164,4 +164,4 @@ inline void addTimedExpirySystem(Simulation& sim,std::string systemName) {
     });
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

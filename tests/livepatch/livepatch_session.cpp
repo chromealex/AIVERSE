@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::livepatch;
+using namespace nemi::livepatch;
 static void check(bool b) {if(!b){std::cerr<<"LivePatch invariant failed\n";std::abort();}}
 struct TestVerifier final : Verifier {
     bool allow=false;
@@ -41,7 +41,7 @@ int main(){
     check(s.open(remote)==R::UnsafeBarrier);
     check(s.open(b)==R::Ok);
     check(s.open(b)==R::WrongPhase);
-    aiverse::lib::runtime::HotReload<int> live(10);
+    nemi::lib::runtime::HotReload<int> live(10);
     SettingsAdapter<int> adapter(live,"visual.test",
         [](std::span<const std::uint8_t> v)->std::optional<int>{
             if(v.size()!=1)return {};
@@ -100,7 +100,7 @@ int main(){
     check(s.rollback(fresh,patch.patchId)==R::RollbackFailed&&!s.resumeAllowed());
     check(s.accept(fresh,patch.patchId)==R::Ok);
     check(s.close(fresh)==R::Ok);
-    const aiverse::markup::FrameKey before{7,18,1280,720},after{7,19,1280,720};
+    const nemi::markup::FrameKey before{7,18,1280,720},after{7,19,1280,720};
     check(matchesPausedRefresh(before,after,b.tick,b.tick));
     check(matchesPausedRefresh(before,after,0,0));
     check(!matchesPausedRefresh(before,before,b.tick,b.tick));

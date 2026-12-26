@@ -3,7 +3,7 @@ export type BuildSizeSettings = { optimizeSize: boolean; engineModules: 'all' | 
 export type BuildSizeChanges = Partial<{ optimizeSize: boolean; autoModules: boolean; androidEmulatorAbi: boolean }>;
 export type BuildSizeInfo = { optimizeSize?: boolean; engineModules?: string; androidAbis?: unknown } | null | undefined;
 
-/** Defaults match aiversebuild: size optimisation on, engine modules selected automatically (since 4.1.0), Release APK arm64-v8a only. */
+/** Defaults match nemibuild: size optimisation on, engine modules selected automatically (since 4.1.0), Release APK arm64-v8a only. */
 export function buildSizeSettings(info: BuildSizeInfo): BuildSizeSettings {
   const modules = info?.engineModules === 'all' || info?.engineModules === 'custom' ? info.engineModules : 'auto';
   const abis = Array.isArray(info?.androidAbis) ? info.androidAbis : [];

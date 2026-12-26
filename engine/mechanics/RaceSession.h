@@ -19,7 +19,7 @@
 #include <optional>
 #include <span>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr uint32_t kRaceSessionMaxTicks=100000000;
 struct RaceSessionConfig{
     uint32_t countdownTicks=180;      // brakes held on the grid this long after the session starts

@@ -4,13 +4,13 @@
 #include "engine/render/MacroAnalytic.h"
 #include <bit>
 #include "tests/render/macro_terrain_ray_fixture.h"
-#if defined(AIVERSE_MACRO_TEST_METAL)
+#if defined(NEMI_MACRO_TEST_METAL)
 #include "engine/render/GiGpuBvhMetalShader.h"
 #include "engine/render/LumaWeavePbrMetalShader.h"
-#elif defined(AIVERSE_MACRO_TEST_VULKAN)
+#elif defined(NEMI_MACRO_TEST_VULKAN)
 #include "engine/render/LumaWeaveVulkanShaders.h"
 #endif
-#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#if defined(NEMI_MACRO_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
 #include <algorithm>
@@ -25,9 +25,9 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::render::macro;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::render::macro;
 
 namespace {
 
@@ -79,11 +79,11 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
               ScreenConfig config,uint32_t count,const char* label) {
     config.clipDepthZeroToOne=dev.info().clipDepthZeroToOne;
     ScreenGrid grid;
-    AIVERSE_TEST_CHECK(makeScreenGrid(config,grid)&&grid.sampleCount>=count);
+    NEMI_TEST_CHECK(makeScreenGrid(config,grid)&&grid.sampleCount>=count);
     const auto first=grid.sampleCount-count;
     const auto matrix=mat4::identity();
     GpuScreenParams params;
-    AIVERSE_TEST_CHECK(makeGpuScreenParams(grid,matrix,first,count,params));
+    NEMI_TEST_CHECK(makeGpuScreenParams(grid,matrix,first,count,params));
     std::vector<GpuScreenSurface> input(count);
     std::vector<GpuScreenPoint> expected(count);
     for(uint32_t i=0;i<count;++i){
@@ -94,7 +94,7 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
         s.dPositionDy={0,.002f,0};
         s.uv={.01f*float(i),.3f};
         s.bitangent={0,i%2?-1.f:1.f,0};
-        AIVERSE_TEST_CHECK(packGpuScreenSurface(s,{0,.6f,.8f},.005f*float(i%3),
+        NEMI_TEST_CHECK(packGpuScreenSurface(s,{0,.6f,.8f},.005f*float(i%3),
                  static_cast<DetailLevel>(1+i%3),input[i]));
     }
     // Hidden site, malformed tangent frame, out-of-frustum centre.
@@ -104,13 +104,13 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
         input[2].positionDepth[0]=2.f;
     }
     for(uint32_t i=0;i<count;++i)
-        AIVERSE_TEST_CHECK(evaluateGpuScreenPoint(params,i,input[i],expected[i]));
+        NEMI_TEST_CHECK(evaluateGpuScreenPoint(params,i,input[i],expected[i]));
     gfx::BufferDesc desc;
     desc.type=gfx::BufferType::Storage;desc.size=input.size()*sizeof(input[0]);
     desc.data=input.data();desc.label="MACRO parity surfaces";
-    const auto surfaces=dev.createBuffer(desc);AIVERSE_TEST_CHECK(surfaces.valid());
+    const auto surfaces=dev.createBuffer(desc);NEMI_TEST_CHECK(surfaces.valid());
     desc.size=expected.size()*sizeof(expected[0]);desc.data=nullptr;desc.label="MACRO parity points";
-    const auto points=dev.createBuffer(desc);AIVERSE_TEST_CHECK(points.valid());
+    const auto points=dev.createBuffer(desc);NEMI_TEST_CHECK(points.valid());
 
     GpuScreenBudget budget{count,1};
     GpuScreenSubmission submitted;
@@ -119,11 +119,11 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
     dev.beginFrame(16,16);
     if(!evaluator.dispatch(dev,grid,matrix,first,count,surfaces,points,budget,submitted)){
         std::fprintf(stderr,"[macro-gpu] dispatch rejected: %s\n",dev.lastError().c_str());
-        AIVERSE_TEST_CHECK(false);
+        NEMI_TEST_CHECK(false);
     }
-    AIVERSE_TEST_CHECK(submitted.valid()&&submitted.firstSample==first&&submitted.count==count);
-    AIVERSE_TEST_CHECK(budget.remainingSamples==0&&budget.remainingDispatches==0);
-    AIVERSE_TEST_CHECK(dev.readBufferAsync(points,desc.size,[&](std::vector<uint8_t> bytes){
+    NEMI_TEST_CHECK(submitted.valid()&&submitted.firstSample==first&&submitted.count==count);
+    NEMI_TEST_CHECK(budget.remainingSamples==0&&budget.remainingDispatches==0);
+    NEMI_TEST_CHECK(dev.readBufferAsync(points,desc.size,[&](std::vector<uint8_t> bytes){
         result=std::move(bytes);ready=true;
     }));
     dev.endFrame();
@@ -131,16 +131,16 @@ void runBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,
         dev.beginFrame(16,16);dev.endFrame();
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    AIVERSE_TEST_CHECK(ready&&result.size()==desc.size&&dev.gpuHealthy());
+    NEMI_TEST_CHECK(ready&&result.size()==desc.size&&dev.gpuHealthy());
     for(uint32_t i=0;i<count;++i){
         GpuScreenPoint actual{};
         std::memcpy(&actual,result.data()+size_t(i)*sizeof(actual),sizeof(actual));
         if(!equalPoint(actual,expected[i])){
             std::fprintf(stderr,"[macro-gpu] %s mismatch at %u\n",label,i);
-            AIVERSE_TEST_CHECK(false);
+            NEMI_TEST_CHECK(false);
         }
     }
-    AIVERSE_TEST_CHECK(dev.waitForResourceIdle());
+    NEMI_TEST_CHECK(dev.waitForResourceIdle());
     dev.destroyBuffer(surfaces);dev.destroyBuffer(points);
     std::printf("[macro-gpu] PASS %s: %u records from %llu logical sites\n",
         label,count,static_cast<unsigned long long>(grid.sampleCount));
@@ -150,9 +150,9 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
                      uint32_t tileId=UINT32_MAX){
     const bool tiled=tileId!=UINT32_MAX;
     ScreenConfig config;config.width=tiled?65:13;config.height=tiled?67:7;config.samplesPerAxis=rate;
-    ScreenGrid grid;AIVERSE_TEST_CHECK(makeScreenGrid(config,grid));
+    ScreenGrid grid;NEMI_TEST_CHECK(makeScreenGrid(config,grid));
     ScreenTile tile;
-    if(tiled)AIVERSE_TEST_CHECK(makeScreenTile(grid.width,grid.height,tileId,rate,tile));
+    if(tiled)NEMI_TEST_CHECK(makeScreenTile(grid.width,grid.height,tileId,rate,tile));
     const uint32_t pixels=tiled?uint32_t(tile.pixelCount()):67;
     const uint32_t n=rate*rate;
     const uint64_t first=tiled?uint64_t(tile.y)*grid.width+tile.x:uint64_t(grid.width)*grid.height-pixels;
@@ -160,7 +160,7 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     std::vector<ScreenResolvedPixel> expected(pixels);
     for(uint32_t p=0;p<pixels;++p)for(uint32_t i=0;i<n;++i){
         auto& s=input[size_t(p)*n+i];
-        uint64_t id=0;AIVERSE_TEST_CHECK(tiled?screenTileSampleId(grid,tile,p,i,id):screenPixelSampleId(grid,first+p,i,id));
+        uint64_t id=0;NEMI_TEST_CHECK(tiled?screenTileSampleId(grid,tile,p,i,id):screenPixelSampleId(grid,first+p,i,id));
         s.sites[0]=s.sites[1]=uint32_t(id);
         s.sites[2]=resolveSiteStamped|resolveSiteBaseEligible;
         s.depths[0]=.6f;s.depths[1]=.4f;s.depths[2]=s.depths[3]=1.f;
@@ -178,35 +178,35 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
         const std::span<const ScreenResolveSample> group(input.data()+size_t(p)*n,n);
         const bool ok=tiled?resolveScreenTilePixelAt(grid,tile,p,group,expected[p]):
                             resolveScreenPixelAt(grid,first+p,group,expected[p]);
-        AIVERSE_TEST_CHECK(ok==(p<pixels-2));
+        NEMI_TEST_CHECK(ok==(p<pixels-2));
     }
     gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;
     desc.size=input.size()*sizeof(input[0]);desc.data=input.data();desc.label="MACRO resolve parity samples";
-    const auto src=dev.createBuffer(desc);AIVERSE_TEST_CHECK(src.valid());
+    const auto src=dev.createBuffer(desc);NEMI_TEST_CHECK(src.valid());
     desc.size=expected.size()*sizeof(expected[0]);desc.data=nullptr;desc.label="MACRO resolve parity pixels";
-    const auto dst=dev.createBuffer(desc);AIVERSE_TEST_CHECK(dst.valid());
+    const auto dst=dev.createBuffer(desc);NEMI_TEST_CHECK(dst.valid());
     GpuScreenBudget budget{uint64_t(pixels)*n,1};GpuScreenResolveSubmission submitted;
     bool ready=false;std::vector<uint8_t> result;
     dev.beginFrame(16,16);
-    AIVERSE_TEST_CHECK(tiled?evaluator.dispatchResolveTile(dev,grid,tile,src,dst,budget,submitted):
+    NEMI_TEST_CHECK(tiled?evaluator.dispatchResolveTile(dev,grid,tile,src,dst,budget,submitted):
                  evaluator.dispatchResolve(dev,grid,first,pixels,src,dst,budget,submitted));
-    AIVERSE_TEST_CHECK(submitted.valid()&&submitted.firstPixel==first&&submitted.samplesPerPixel==n&&
+    NEMI_TEST_CHECK(submitted.valid()&&submitted.firstPixel==first&&submitted.samplesPerPixel==n&&
            submitted.rowPixels==(tiled?tile.width:0));
-    AIVERSE_TEST_CHECK(!budget.remainingSamples&&!budget.remainingDispatches);
-    AIVERSE_TEST_CHECK(dev.readBufferAsync(dst,desc.size,[&](std::vector<uint8_t> bytes){result=std::move(bytes);ready=true;}));
+    NEMI_TEST_CHECK(!budget.remainingSamples&&!budget.remainingDispatches);
+    NEMI_TEST_CHECK(dev.readBufferAsync(dst,desc.size,[&](std::vector<uint8_t> bytes){result=std::move(bytes);ready=true;}));
     dev.endFrame();
     for(unsigned frame=0;frame<120&&!ready;++frame){
         dev.beginFrame(16,16);dev.endFrame();
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    AIVERSE_TEST_CHECK(ready&&result.size()==desc.size&&dev.gpuHealthy());
+    NEMI_TEST_CHECK(ready&&result.size()==desc.size&&dev.gpuHealthy());
     for(uint32_t p=0;p<pixels;++p){
         ScreenResolvedPixel actual;
         std::memcpy(&actual,result.data()+size_t(p)*sizeof(actual),sizeof(actual));
-        AIVERSE_TEST_CHECK(equalRow(actual.color,expected[p].color)&&equalRow(actual.depthRange,expected[p].depthRange));
-        for(unsigned i=0;i<4;++i)AIVERSE_TEST_CHECK(actual.masks[i]==expected[p].masks[i]);
+        NEMI_TEST_CHECK(equalRow(actual.color,expected[p].color)&&equalRow(actual.depthRange,expected[p].depthRange));
+        for(unsigned i=0;i<4;++i)NEMI_TEST_CHECK(actual.masks[i]==expected[p].masks[i]);
     }
-    AIVERSE_TEST_CHECK(dev.waitForResourceIdle());dev.destroyBuffer(src);dev.destroyBuffer(dst);
+    NEMI_TEST_CHECK(dev.waitForResourceIdle());dev.destroyBuffer(src);dev.destroyBuffer(dst);
     std::printf("[macro-gpu] PASS resolve %ux%u: %u pixel groups\n",rate,rate,pixels);
 }
 
@@ -214,7 +214,7 @@ void runResolveBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
 // chain. They are fixtures, not a visibility/rasterization acceptance.
 void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rate,uint32_t tileId,bool top,bool localMeta=false,bool feather=false){
     ScreenGrid grid;ScreenTile tile;
-    AIVERSE_TEST_CHECK(makeTileScreenGrid(65,67,rate,true,grid)&&makeScreenTile(65,67,tileId,rate,tile));
+    NEMI_TEST_CHECK(makeTileScreenGrid(65,67,rate,true,grid)&&makeScreenTile(65,67,tileId,rate,tile));
     const uint32_t n=rate*rate,pixels=uint32_t(tile.pixelCount());
     const uint32_t tw=tile.width*rate,th=tile.height*rate,count=tw*th;
     std::array<std::vector<std::array<float,4>>,4> data;
@@ -241,7 +241,7 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
             data[0][texel][j]=b.color[j];data[1][texel][j]=b.metadata[j];
             data[2][texel][j]=c.color[j];data[3][texel][j]=c.metadata[j];
         }
-        AIVERSE_TEST_CHECK(packTileRasterSample(grid,tile,p,lane,b,c,expected[i]));
+        NEMI_TEST_CHECK(packTileRasterSample(grid,tile,p,lane,b,c,expected[i]));
     }
     for(uint32_t p=0;p<pixels;++p)
         (void)resolveScreenTilePixelAt(grid,tile,p,
@@ -249,26 +249,26 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     gfx::TextureDesc td;td.width=int(tw);td.height=int(th);td.format=gfx::PixelFormat::RGBA32F;
     td.filter=gfx::Filter::Nearest;td.label="MACRO capture fixture";
     std::array<gfx::TextureHandle,4> textures{};
-    for(unsigned i=0;i<4;++i){td.data=data[i].data();textures[i]=dev.createTexture(td);AIVERSE_TEST_CHECK(textures[i].valid());}
+    for(unsigned i=0;i<4;++i){td.data=data[i].data();textures[i]=dev.createTexture(td);NEMI_TEST_CHECK(textures[i].valid());}
     gfx::BufferDesc bd;bd.type=gfx::BufferType::Storage;
     bd.size=expected.size()*sizeof(expected[0]);const auto samples=dev.createBuffer(bd);
     bd.size=resolved.size()*sizeof(resolved[0]);const auto output=dev.createBuffer(bd);
-    AIVERSE_TEST_CHECK(samples.valid()&&output.valid());
+    NEMI_TEST_CHECK(samples.valid()&&output.valid());
     const bool compose=dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D);
-    AIVERSE_TEST_CHECK(compose); // full native fixture must exercise the HDR store, not just capture
+    NEMI_TEST_CHECK(compose); // full native fixture must exercise the HDR store, not just capture
     const bool nativeTop=dev.info().backend==gfx::Backend::Metal;
     const auto feathered=compose&&feather?dev.createBuffer(bd):gfx::BufferHandle{};
-    AIVERSE_TEST_CHECK(!compose||!feather||feathered.valid());
+    NEMI_TEST_CHECK(!compose||!feather||feathered.valid());
     gfx::TextureHandle scene{},nativeMeta{},sceneDepth{};
     gfx::TextureReadbackResult sceneRead;
     bool readyScene=!compose;
     if(compose){
         gfx::TextureDesc sceneDesc;sceneDesc.width=65;sceneDesc.height=67;
         sceneDesc.format=gfx::PixelFormat::RGBA16F;sceneDesc.renderTarget=true;sceneDesc.storage=true;
-        scene=dev.createTexture(sceneDesc);AIVERSE_TEST_CHECK(scene.valid());
+        scene=dev.createTexture(sceneDesc);NEMI_TEST_CHECK(scene.valid());
         gfx::TextureDesc depthDesc;depthDesc.width=65;depthDesc.height=67;
         depthDesc.format=gfx::PixelFormat::Depth;depthDesc.renderTarget=true;depthDesc.filter=gfx::Filter::Nearest;
-        sceneDepth=dev.createTexture(depthDesc);AIVERSE_TEST_CHECK(sceneDepth.valid());
+        sceneDepth=dev.createTexture(depthDesc);NEMI_TEST_CHECK(sceneDepth.valid());
         const uint32_t mw=localMeta?tile.width:65u,mh=localMeta?tile.height:67u;
         const bool metaTop=localMeta?top:nativeTop;
         std::vector<std::array<float,4>> meta(size_t(mw)*mh);
@@ -279,7 +279,7 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
         }
         gfx::TextureDesc metaDesc;metaDesc.width=int(mw);metaDesc.height=int(mh);
         metaDesc.format=gfx::PixelFormat::RGBA32F;metaDesc.filter=gfx::Filter::Nearest;metaDesc.data=meta.data();
-        nativeMeta=dev.createTexture(metaDesc);AIVERSE_TEST_CHECK(nativeMeta.valid());
+        nativeMeta=dev.createTexture(metaDesc);NEMI_TEST_CHECK(nativeMeta.valid());
     }
     GpuScreenBudget budget{uint64_t(count)*2,2};GpuTileCaptureSubmission captured;
     GpuScreenResolveSubmission submitted;
@@ -289,60 +289,60 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
     GpuTileRasterCapture base{key,textures[0],textures[1],top};
     GpuTileRasterCapture candidate{key,textures[2],textures[3],top};
     auto wrong=candidate;wrong.key.viewEpoch++;
-    AIVERSE_TEST_CHECK(!evaluator.dispatchTileCapture(dev,grid,tile,key,base,wrong,samples,budget,captured));
+    NEMI_TEST_CHECK(!evaluator.dispatchTileCapture(dev,grid,tile,key,base,wrong,samples,budget,captured));
     wrong=candidate;wrong.rowZeroTop=!top;
-    AIVERSE_TEST_CHECK(!evaluator.dispatchTileCapture(dev,grid,tile,key,base,wrong,samples,budget,captured));
-    AIVERSE_TEST_CHECK(!captured.valid()&&budget.remainingSamples==uint64_t(count)*2);
-    AIVERSE_TEST_CHECK(evaluator.dispatchTileCapture(dev,grid,tile,key,base,candidate,samples,budget,captured));
+    NEMI_TEST_CHECK(!evaluator.dispatchTileCapture(dev,grid,tile,key,base,wrong,samples,budget,captured));
+    NEMI_TEST_CHECK(!captured.valid()&&budget.remainingSamples==uint64_t(count)*2);
+    NEMI_TEST_CHECK(evaluator.dispatchTileCapture(dev,grid,tile,key,base,candidate,samples,budget,captured));
     auto stale=captured;stale.key.fence++;
-    AIVERSE_TEST_CHECK(!evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,stale,output,budget,submitted));
-    AIVERSE_TEST_CHECK(evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,captured,output,budget,submitted));
-    AIVERSE_TEST_CHECK(submitted.captureKey==key&&submitted.captureSamples==samples);
-    AIVERSE_TEST_CHECK(!budget.remainingSamples&&!budget.remainingDispatches);
+    NEMI_TEST_CHECK(!evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,stale,output,budget,submitted));
+    NEMI_TEST_CHECK(evaluator.dispatchCapturedTileResolve(dev,grid,tile,key,captured,output,budget,submitted));
+    NEMI_TEST_CHECK(submitted.captureKey==key&&submitted.captureSamples==samples);
+    NEMI_TEST_CHECK(!budget.remainingSamples&&!budget.remainingDispatches);
     if(compose){
         gfx::RenderTargetPassDesc clear;
         clear.colorCount=1;clear.colors[0].texture=scene;
         clear.depth.texture=sceneDepth;clear.clearDepth=.75f;
         clear.colors[0].clearColor[0]=.25f;clear.colors[0].clearColor[1]=.5f;
         clear.colors[0].clearColor[2]=.75f;clear.colors[0].clearColor[3]=1.f;
-        AIVERSE_TEST_CHECK(dev.beginRenderTargets(clear));dev.endPass();
+        NEMI_TEST_CHECK(dev.beginRenderTargets(clear));dev.endPass();
         GpuNativeTileTarget target{key,scene,nativeMeta,nativeTop,localMeta,top,sceneDepth};
         if(feather){target.featherPixels=4;target.featheredPixels=feathered;}
         GpuScreenBudget compositionBudget{uint64_t(pixels)*(feather?2u:1u),feather?2u:1u};
         if(feather){
             auto alias=target;alias.featheredPixels=output;
-            AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,alias,submitted,compositionBudget));
+            NEMI_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,alias,submitted,compositionBudget));
             GpuScreenBudget shortBudget{pixels,1};
-            AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,target,submitted,shortBudget));
+            NEMI_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,target,submitted,shortBudget));
         }
         auto invalid=target;invalid.key.viewEpoch++;
-        AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
+        NEMI_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
         invalid=target;invalid.nativeMetadata=scene;
-        AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
+        NEMI_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
         invalid=target;invalid.sceneDepth={};
-        AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
+        NEMI_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
         invalid=target;invalid.sceneDepth=scene;
-        AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
+        NEMI_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,invalid,submitted,compositionBudget));
         auto unproven=submitted;unproven.captureKey={};unproven.captureSamples={};
-        AIVERSE_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,target,unproven,compositionBudget));
-        AIVERSE_TEST_CHECK(compositionBudget.remainingSamples==uint64_t(pixels)*(feather?2u:1u)&&
+        NEMI_TEST_CHECK(!evaluator.dispatchTileComposition(dev,grid,tile,target,unproven,compositionBudget));
+        NEMI_TEST_CHECK(compositionBudget.remainingSamples==uint64_t(pixels)*(feather?2u:1u)&&
                compositionBudget.remainingDispatches==(feather?2u:1u));
-        AIVERSE_TEST_CHECK(evaluator.dispatchTileComposition(dev,grid,tile,target,submitted,compositionBudget));
-        AIVERSE_TEST_CHECK(!compositionBudget.remainingSamples&&!compositionBudget.remainingDispatches);
-        AIVERSE_TEST_CHECK(dev.readTextureAsync(scene,{},[&](gfx::TextureReadbackResult r){
+        NEMI_TEST_CHECK(evaluator.dispatchTileComposition(dev,grid,tile,target,submitted,compositionBudget));
+        NEMI_TEST_CHECK(!compositionBudget.remainingSamples&&!compositionBudget.remainingDispatches);
+        NEMI_TEST_CHECK(dev.readTextureAsync(scene,{},[&](gfx::TextureReadbackResult r){
             sceneRead=std::move(r);readyScene=true;
         }));
     }
-    AIVERSE_TEST_CHECK(readFixtureBuffer(dev,samples,expected.size()*sizeof(expected[0]),sampleBytes,readySamples));
-    AIVERSE_TEST_CHECK(dev.readBufferAsync(output,resolved.size()*sizeof(resolved[0]),[&](std::vector<uint8_t> bytes){
+    NEMI_TEST_CHECK(readFixtureBuffer(dev,samples,expected.size()*sizeof(expected[0]),sampleBytes,readySamples));
+    NEMI_TEST_CHECK(dev.readBufferAsync(output,resolved.size()*sizeof(resolved[0]),[&](std::vector<uint8_t> bytes){
         pixelBytes=std::move(bytes);readyPixels=true;
     }));
     dev.endFrame();
     for(unsigned frame=0;frame<120&&(!readySamples||!readyPixels||!readyScene);++frame){
         dev.beginFrame(16,16);dev.endFrame();std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    AIVERSE_TEST_CHECK(readySamples&&readyPixels&&readyScene&&dev.gpuHealthy());
-    AIVERSE_TEST_CHECK(sampleBytes.size()==expected.size()*sizeof(expected[0])&&pixelBytes.size()==resolved.size()*sizeof(resolved[0]));
+    NEMI_TEST_CHECK(readySamples&&readyPixels&&readyScene&&dev.gpuHealthy());
+    NEMI_TEST_CHECK(sampleBytes.size()==expected.size()*sizeof(expected[0])&&pixelBytes.size()==resolved.size()*sizeof(resolved[0]));
     // Preserve the full byte-for-byte oracle and identify the first
     // mismatching record if the real GPU capture differs.
     if(std::memcmp(sampleBytes.data(),expected.data(),sampleBytes.size())!=0){
@@ -353,16 +353,16 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
                 break;
             }
         }
-        AIVERSE_TEST_CHECK(false);
+        NEMI_TEST_CHECK(false);
     }
     for(uint32_t p=0;p<pixels;++p){
         ScreenResolvedPixel actual;
         std::memcpy(&actual,pixelBytes.data()+size_t(p)*sizeof(actual),sizeof actual);
-        AIVERSE_TEST_CHECK(equalRow(actual.color,resolved[p].color)&&equalRow(actual.depthRange,resolved[p].depthRange));
-        for(unsigned i=0;i<4;++i)AIVERSE_TEST_CHECK(actual.masks[i]==resolved[p].masks[i]);
+        NEMI_TEST_CHECK(equalRow(actual.color,resolved[p].color)&&equalRow(actual.depthRange,resolved[p].depthRange));
+        for(unsigned i=0;i<4;++i)NEMI_TEST_CHECK(actual.masks[i]==resolved[p].masks[i]);
     }
     if(compose){
-        AIVERSE_TEST_CHECK(sceneRead.success()&&sceneRead.width==65&&sceneRead.height==67&&
+        NEMI_TEST_CHECK(sceneRead.success()&&sceneRead.width==65&&sceneRead.height==67&&
                sceneRead.format==gfx::PixelFormat::RGBA16F&&sceneRead.pixels.size()==65u*67u*8u);
         const std::array<uint16_t,4> untouched{0x3400,0x3800,0x3a00,0x3c00};
         const std::array<uint16_t,4> selected{0x4400,0x4000,0x3c00,0x3c00};
@@ -389,17 +389,17 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
                              rate,tileId,unsigned(top),unsigned(localMeta),unsigned(feather),x,y,distance,
                              unsigned(actual[0]),unsigned(actual[1]),unsigned(actual[2]),unsigned(actual[3]),
                              unsigned(fades[distance][0]),unsigned(fades[distance][1]),unsigned(fades[distance][2]),unsigned(fades[distance][3]));
-                AIVERSE_TEST_CHECK(false);
+                NEMI_TEST_CHECK(false);
             }
             changed+=uint32_t(distance!=0);partial+=uint32_t(distance>0&&distance<4);
         }
         if(feather){
-            AIVERSE_TEST_CHECK(changed>0&&changed<(pixels+7u)/8u&&partial>0);
+            NEMI_TEST_CHECK(changed>0&&changed<(pixels+7u)/8u&&partial>0);
             std::puts("[macro-gpu] PASS spatial feather");
-        }else AIVERSE_TEST_CHECK(changed==(pixels+7u)/8u);
+        }else NEMI_TEST_CHECK(changed==(pixels+7u)/8u);
         std::printf("[macro-gpu] PASS guarded HDR composition: %u changed, %u preserved\n",changed,65u*67u-changed);
     }
-    AIVERSE_TEST_CHECK(dev.waitForResourceIdle());for(auto t:textures)dev.destroyTexture(t);
+    NEMI_TEST_CHECK(dev.waitForResourceIdle());for(auto t:textures)dev.destroyTexture(t);
     if(compose){dev.destroyTexture(scene);dev.destroyTexture(nativeMeta);dev.destroyTexture(sceneDepth);}
     dev.destroyBuffer(samples);dev.destroyBuffer(output);
     if(feathered.valid())dev.destroyBuffer(feathered);
@@ -409,11 +409,11 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
 // a tiny diagnostic ALR2 wire fixture without Model/runtime linkage.
 // The production receipt/packer/slot path is covered by the recording test.
 void runReliefRayBatch(gfx::Device& dev){
-#if defined(AIVERSE_MACRO_TEST_METAL)
+#if defined(NEMI_MACRO_TEST_METAL)
     const char* source=
         "#include <metal_stdlib>\nusing namespace metal;\n"
         "#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n"
-        AIVERSE_MSL_GI_BVH_RAYQUERY
+        NEMI_MSL_GI_BVH_RAYQUERY
         R"MSL(
 kernel void cs_main(uint i [[thread_position_in_grid]],device const Tri* tris [[buffer(0)]],
     device const Node* nodes [[buffer(1)]],device const float4* queries [[buffer(2)]],
@@ -439,7 +439,7 @@ layout(set=0,binding=2,std430) readonly buffer Queries { vec4 queries[]; };
 layout(set=0,binding=3,std430) writeonly buffer Results { float result[]; };
 layout(push_constant) uniform Params { uvec4 control; } p;
 )GLSL"
-        AIVERSE_GLSL_LUMA_VK_RAYQUERY
+        NEMI_GLSL_LUMA_VK_RAYQUERY
         R"GLSL(
 void main(){
     uint i=gl_GlobalInvocationID.x;if(i>=6u)return;
@@ -451,7 +451,7 @@ void main(){
         gfx::VulkanComputeLayout::BufferPushConstants});
 #endif
     if(!compute.valid())std::fprintf(stderr,"[macro-gpu] ALR2 compile: %s\n",dev.lastError().c_str());
-    AIVERSE_TEST_CHECK(compute.valid());
+    NEMI_TEST_CHECK(compute.valid());
     const auto allocate=[&](size_t size,const void* bytes){
         gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.size=size;b.data=bytes;
         return dev.createBuffer(b);
@@ -498,58 +498,58 @@ void main(){
         const auto node=allocate(nodes.size()*sizeof(nodes[0]),nodes.data());
         const auto input=allocate(sizeof queries,queries.data());
         const auto output=allocate(6*sizeof(float),nullptr);
-        AIVERSE_TEST_CHECK(tri.valid()&&node.valid()&&input.valid()&&output.valid());
+        NEMI_TEST_CHECK(tri.valid()&&node.valid()&&input.valid()&&output.valid());
         bool ready=false;std::vector<uint8_t> result;
         dev.beginFrame(16,16);
-        AIVERSE_TEST_CHECK(dev.beginCompute(compute));
+        NEMI_TEST_CHECK(dev.beginCompute(compute));
         dev.setComputeBuffer(0,tri);dev.setComputeBuffer(1,node);
         dev.setComputeBuffer(2,input);dev.setComputeBuffer(3,output);
-#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#if defined(NEMI_MACRO_TEST_VULKAN)
         const std::array<uint32_t,4> params{1,0,0,0};
         dev.setComputeUniforms(params.data(),sizeof params);
-        AIVERSE_TEST_CHECK(dev.dispatchChecked(6));
+        NEMI_TEST_CHECK(dev.dispatchChecked(6));
 #else
-        dev.dispatch(6);AIVERSE_TEST_CHECK(dev.computeDispatchSucceeded());
+        dev.dispatch(6);NEMI_TEST_CHECK(dev.computeDispatchSucceeded());
 #endif
         dev.endCompute();
-        AIVERSE_TEST_CHECK(readFixtureBuffer(dev,output,6*sizeof(float),result,ready));
+        NEMI_TEST_CHECK(readFixtureBuffer(dev,output,6*sizeof(float),result,ready));
         dev.endFrame();
         for(unsigned frame=0;frame<120&&!ready;++frame){
             dev.beginFrame(16,16);dev.endFrame();std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
-        AIVERSE_TEST_CHECK(ready&&result.size()==6*sizeof(float)&&dev.gpuHealthy());
+        NEMI_TEST_CHECK(ready&&result.size()==6*sizeof(float)&&dev.gpuHealthy());
         std::array<float,6> actual{};std::memcpy(actual.data(),result.data(),result.size());
-        AIVERSE_TEST_CHECK(std::abs(actual[1]-(mixed?.97f:.98f))<1e-5f&&std::abs(actual[2]-1.f)<1e-5f&&
+        NEMI_TEST_CHECK(std::abs(actual[1]-(mixed?.97f:.98f))<1e-5f&&std::abs(actual[2]-1.f)<1e-5f&&
             std::abs(actual[4]-2.f)<1e-5f);
-        if(!composite)AIVERSE_TEST_CHECK(std::abs(actual[0]-.96f)<1e-5f&&std::abs(actual[5]-.96f)<1e-5f);
-        else AIVERSE_TEST_CHECK(std::abs(actual[3]-.95f)<1e-5f);
-        AIVERSE_TEST_CHECK(dev.waitForResourceIdle());
+        if(!composite)NEMI_TEST_CHECK(std::abs(actual[0]-.96f)<1e-5f&&std::abs(actual[5]-.96f)<1e-5f);
+        else NEMI_TEST_CHECK(std::abs(actual[3]-.95f)<1e-5f);
+        NEMI_TEST_CHECK(dev.waitForResourceIdle());
         for(auto h:{tri,node,input,output})dev.destroyBuffer(h);
     }
     dev.destroyCompute(compute);
     // Compile the actual checked PBR permutation as well, not only the
     // isolated ray query kernel. Dispatch uses the real post producer.
-#if defined(AIVERSE_MACRO_TEST_METAL)
-    const auto pbr=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF,nullptr,"MACRO ALR2 PBR compile"});
+#if defined(NEMI_MACRO_TEST_METAL)
+    const auto pbr=dev.createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF,nullptr,"MACRO ALR2 PBR compile"});
 #else
     const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrRelief,"MACRO ALR2 PBR compile"});
 #endif
-    AIVERSE_TEST_CHECK(pbr.valid());dev.destroyCompute(pbr);
-#if defined(AIVERSE_MACRO_TEST_METAL)
-    const auto statusPbr=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS,nullptr,"MACRO ALR2 status PBR compile"});
+    NEMI_TEST_CHECK(pbr.valid());dev.destroyCompute(pbr);
+#if defined(NEMI_MACRO_TEST_METAL)
+    const auto statusPbr=dev.createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS,nullptr,"MACRO ALR2 status PBR compile"});
 #else
     const auto statusPbr=dev.createCompute({nullptr,luma_vk::kDirectPbrReliefStatus,"MACRO ALR2 status PBR compile"});
 #endif
-    AIVERSE_TEST_CHECK(statusPbr.valid());dev.destroyCompute(statusPbr);
+    NEMI_TEST_CHECK(statusPbr.valid());dev.destroyCompute(statusPbr);
     std::puts("[macro-gpu] ALR2 continuous/composite native ray fixture PASS");
 }
 void runTerrainReliefRayBatch(gfx::Device& dev){
-#if defined(AIVERSE_MACRO_TEST_METAL)
+#if defined(NEMI_MACRO_TEST_METAL)
     const char* source=
         "#include <metal_stdlib>\nusing namespace metal;\n"
         "#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n"
         "#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1\n"
-        AIVERSE_MSL_GI_BVH_RAYQUERY
+        NEMI_MSL_GI_BVH_RAYQUERY
         R"MSL(
 kernel void cs_main(uint i [[thread_position_in_grid]],device const Tri* tris [[buffer(0)]],
     device const Node* nodes [[buffer(1)]],device const float4* queries [[buffer(2)]],
@@ -563,7 +563,7 @@ kernel void cs_main(uint i [[thread_position_in_grid]],device const Tri* tris [[
 #else
     // Same exact production traversal, with the isolated four-buffer
     // layout. Refit status uses the physical service node after the root.
-#define AIVERSE_ALR3_FIXTURE_GLSL_HEADER R"GLSL(
+#define NEMI_ALR3_FIXTURE_GLSL_HEADER R"GLSL(
 #define LUMAWEAVE_ALPHA_VISIBILITY 1
 #define LUMAWEAVE_RELIEF_VISIBILITY 1
 #define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1
@@ -576,36 +576,36 @@ layout(set=0,binding=2,std430) readonly buffer Queries { vec4 queries[]; };
 layout(set=0,binding=3,std430) writeonly buffer Results { float result[]; };
 layout(push_constant) uniform Params { uvec4 control; } p;
 )GLSL"
-#define AIVERSE_ALR3_FIXTURE_GLSL_MAIN R"GLSL(
+#define NEMI_ALR3_FIXTURE_GLSL_MAIN R"GLSL(
 void main(){
     uint i=gl_GlobalInvocationID.x;if(i>=11u)return;
     vec4 a=queries[i*2u],b=queries[i*2u+1u];
     result[i]=traceDistance(a.xyz,b.xyz,a.w,p.control.x,vec2(b.w));
 }
 )GLSL"
-    const char* source="#version 450\n" AIVERSE_ALR3_FIXTURE_GLSL_HEADER
-        AIVERSE_GLSL_LUMA_VK_RAYQUERY AIVERSE_ALR3_FIXTURE_GLSL_MAIN;
+    const char* source="#version 450\n" NEMI_ALR3_FIXTURE_GLSL_HEADER
+        NEMI_GLSL_LUMA_VK_RAYQUERY NEMI_ALR3_FIXTURE_GLSL_MAIN;
     const char* statusSource="#version 450\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
-        AIVERSE_ALR3_FIXTURE_GLSL_HEADER AIVERSE_GLSL_LUMA_VK_RAYQUERY AIVERSE_ALR3_FIXTURE_GLSL_MAIN;
-#undef AIVERSE_ALR3_FIXTURE_GLSL_HEADER
-#undef AIVERSE_ALR3_FIXTURE_GLSL_MAIN
+        NEMI_ALR3_FIXTURE_GLSL_HEADER NEMI_GLSL_LUMA_VK_RAYQUERY NEMI_ALR3_FIXTURE_GLSL_MAIN;
+#undef NEMI_ALR3_FIXTURE_GLSL_HEADER
+#undef NEMI_ALR3_FIXTURE_GLSL_MAIN
     const auto compute=dev.createCompute({nullptr,source,"MACRO ALR3 Vulkan terrain ray acceptance",
         gfx::VulkanComputeLayout::BufferPushConstants});
     const auto statusCompute=dev.createCompute({nullptr,statusSource,"MACRO ALR3 Vulkan status ray acceptance",
         gfx::VulkanComputeLayout::BufferPushConstants});
-    AIVERSE_TEST_CHECK(statusCompute.valid());
+    NEMI_TEST_CHECK(statusCompute.valid());
 #endif
     if(!compute.valid())std::fprintf(stderr,"[macro-gpu] ALR3 compile: %s\n",dev.lastError().c_str());
-    AIVERSE_TEST_CHECK(compute.valid());
+    NEMI_TEST_CHECK(compute.valid());
     const auto allocate=[&](size_t size,const void* bytes){
         gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.size=size;b.data=bytes;
         return dev.createBuffer(b);
     };
-    using Variant=aiverse::render::test::TerrainRayFixtureVariant;
+    using Variant=nemi::render::test::TerrainRayFixtureVariant;
     const auto run=[&](Variant variant,gfx::ComputeHandle pipeline,bool statusGate=false,
                        uint32_t statusWord=0x80000000u,bool truncated=false){
-        auto fixture=aiverse::render::test::makeTerrainRayFixture(variant);
-        AIVERSE_TEST_CHECK(fixture.expected.size()==11u&&fixture.queries.size()==22u);
+        auto fixture=nemi::render::test::makeTerrainRayFixture(variant);
+        NEMI_TEST_CHECK(fixture.expected.size()==11u&&fixture.queries.size()==22u);
         if(statusGate){
             GiGpuBvhNode status{};status.meta[0]=statusWord;
             fixture.nodes.insert(fixture.nodes.begin()+1,status);
@@ -619,26 +619,26 @@ void main(){
         const auto node=allocate(fixture.nodes.size()*sizeof(GiGpuBvhNode),fixture.nodes.data());
         const auto input=allocate(fixture.queries.size()*sizeof(float4),fixture.queries.data());
         const auto output=allocate(fixture.expected.size()*sizeof(float),nullptr);
-        AIVERSE_TEST_CHECK(tri.valid()&&node.valid()&&input.valid()&&output.valid());
+        NEMI_TEST_CHECK(tri.valid()&&node.valid()&&input.valid()&&output.valid());
         bool ready=false;std::vector<uint8_t> result;
         dev.beginFrame(16,16);
-        AIVERSE_TEST_CHECK(dev.beginCompute(pipeline));
+        NEMI_TEST_CHECK(dev.beginCompute(pipeline));
         dev.setComputeBuffer(0,tri);dev.setComputeBuffer(1,node);
         dev.setComputeBuffer(2,input);dev.setComputeBuffer(3,output);
-#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#if defined(NEMI_MACRO_TEST_VULKAN)
         const std::array<uint32_t,4> params{1,0,0,0};
         dev.setComputeUniforms(params.data(),sizeof params);
-        AIVERSE_TEST_CHECK(dev.dispatchChecked(uint32_t(fixture.expected.size())));
+        NEMI_TEST_CHECK(dev.dispatchChecked(uint32_t(fixture.expected.size())));
 #else
-        dev.dispatch(uint32_t(fixture.expected.size()));AIVERSE_TEST_CHECK(dev.computeDispatchSucceeded());
+        dev.dispatch(uint32_t(fixture.expected.size()));NEMI_TEST_CHECK(dev.computeDispatchSucceeded());
 #endif
         dev.endCompute();
-        AIVERSE_TEST_CHECK(readFixtureBuffer(dev,output,fixture.expected.size()*sizeof(float),result,ready));
+        NEMI_TEST_CHECK(readFixtureBuffer(dev,output,fixture.expected.size()*sizeof(float),result,ready));
         dev.endFrame();
         for(unsigned frame=0;frame<120&&!ready;++frame){
             dev.beginFrame(16,16);dev.endFrame();std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
-        AIVERSE_TEST_CHECK(ready&&result.size()==fixture.expected.size()*sizeof(float)&&dev.gpuHealthy());
+        NEMI_TEST_CHECK(ready&&result.size()==fixture.expected.size()*sizeof(float)&&dev.gpuHealthy());
         for(size_t i=0;i<fixture.expected.size();++i){
             float actual=0;std::memcpy(&actual,result.data()+i*sizeof(float),sizeof actual);
             // The complete bounded interval path deliberately accepts a
@@ -648,14 +648,14 @@ void main(){
                 std::fprintf(stderr,"[macro-gpu] ALR3 variant %u status gate %u status %08x truncated %u query %zu: %.9g != %.9g\n",
                     unsigned(variant),unsigned(statusGate),unsigned(statusWord),unsigned(truncated),i,
                     double(actual),double(fixture.expected[i]));
-            AIVERSE_TEST_CHECK(std::isfinite(actual)&&std::abs(actual-fixture.expected[i])<=tolerance);
+            NEMI_TEST_CHECK(std::isfinite(actual)&&std::abs(actual-fixture.expected[i])<=tolerance);
         }
-        AIVERSE_TEST_CHECK(dev.waitForResourceIdle());
+        NEMI_TEST_CHECK(dev.waitForResourceIdle());
         for(auto h:{tri,node,input,output})dev.destroyBuffer(h);
     };
     for(auto variant:{Variant::Contrast,Variant::PaintOnly,Variant::MissingContrast,Variant::BadHeightOffset,Variant::BadMagic})
         run(variant,compute);
-#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#if defined(NEMI_MACRO_TEST_VULKAN)
     // Accepted, incomplete, explicitly invalid, and completed-but-invalid
     // status words. Also exercise truncated sorted and status SSBO tails.
     run(Variant::Contrast,statusCompute,true);
@@ -665,22 +665,22 @@ void main(){
     dev.destroyCompute(statusCompute);
 #endif
     dev.destroyCompute(compute);
-#if defined(AIVERSE_MACRO_TEST_METAL)
-    const auto pbr=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF,nullptr,"MACRO ALR3 PBR compile"});
-    const auto status=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS,nullptr,"MACRO ALR3 status PBR compile"});
+#if defined(NEMI_MACRO_TEST_METAL)
+    const auto pbr=dev.createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF,nullptr,"MACRO ALR3 PBR compile"});
+    const auto status=dev.createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS,nullptr,"MACRO ALR3 status PBR compile"});
 #else
     const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrTerrainRelief,"MACRO ALR3 PBR compile"});
     const auto status=dev.createCompute({nullptr,luma_vk::kDirectPbrTerrainReliefStatus,"MACRO ALR3 status PBR compile"});
 #endif
-    AIVERSE_TEST_CHECK(pbr.valid()&&status.valid());dev.destroyCompute(pbr);dev.destroyCompute(status);
+    NEMI_TEST_CHECK(pbr.valid()&&status.valid());dev.destroyCompute(pbr);dev.destroyCompute(status);
     std::puts("[macro-gpu] native ALR3 MACRO2/MACRO3 terrain mixed ray fixture PASS");
 }
 } // namespace
 
 // PlatformMac.mm owns main() in the production runtime archive.
 // Match the native macOS host contract; Vulkan remains standalone.
-#if defined(AIVERSE_MACRO_TEST_METAL)
-int aiverseMain(int, char**){
+#if defined(NEMI_MACRO_TEST_METAL)
+int nemiMain(int, char**){
 #else
 int main(){
 #endif
@@ -688,12 +688,12 @@ int main(){
     // Preserve all per-case native evidence in its JUnit report.
     std::puts("CTEST_FULL_OUTPUT");
     std::unique_ptr<gfx::Device> dev;
-#if defined(AIVERSE_MACRO_TEST_METAL)
+#if defined(NEMI_MACRO_TEST_METAL)
     dev=gfx::createMetalDevice(nullptr);
     if(!dev||dev->info().backend!=gfx::Backend::Metal||!dev->supportsCompute()){
         std::fprintf(stderr,"[macro-gpu] real Metal compute unavailable\n");return 2;
     }
-#elif defined(AIVERSE_MACRO_TEST_VULKAN)
+#elif defined(NEMI_MACRO_TEST_VULKAN)
     std::string error;
     dev=gfx::createVulkanDevice({},&error);
     if(!dev||dev->info().backend!=gfx::Backend::Vulkan||!dev->supportsCompute()){
@@ -705,7 +705,7 @@ int main(){
     std::printf("[macro-gpu] device: %s\n",dev->info().name.c_str());
     if(!dev->supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D)){
         std::fprintf(stderr,"[macro-gpu] full native fixture unavailable: storage RGBA16F required\n");
-#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#if defined(NEMI_MACRO_TEST_VULKAN)
         return 77; // an explicit skip; strict acceptance rejects it
 #else
         return 2;
@@ -726,7 +726,7 @@ int main(){
     c.width=c.height=maxScreenDimension;c.detail=DetailLevel::Macro3;
     c.samplesPerAxis=4;c.sampleBudget=maxScreenSamples;
     runBatch(*dev,evaluator,c,16,"uint32 maximum sample ID");
-    AIVERSE_TEST_CHECK(evaluator.initResolve(*dev,life.lease()));
+    NEMI_TEST_CHECK(evaluator.initResolve(*dev,life.lease()));
     for(uint32_t rate:{1u,2u,4u})runResolveBatch(*dev,evaluator,rate);
     for(uint32_t rate:{2u,4u}){
         runResolveBatch(*dev,evaluator,rate,4); // 32x32 interior, row stride != width
@@ -736,7 +736,7 @@ int main(){
     // or device limit) instead of a bare CHECK, so a device-only failure is diagnosable.
     const auto initStage=[&](const char* stage,bool ok){
         if(!ok)std::fprintf(stderr,"[macro-gpu] %s init failed: %s\n",stage,dev->lastError().c_str());
-        AIVERSE_TEST_CHECK(ok);
+        NEMI_TEST_CHECK(ok);
     };
     initStage("tile capture",evaluator.initTileCapture(*dev,life.lease()));
     initStage("tile composition",evaluator.initTileComposition(*dev,life.lease()));
@@ -747,7 +747,7 @@ int main(){
         runCaptureBatch(*dev,evaluator,rate,8,top,true); // clipped local native metadata, independent orientation
         runCaptureBatch(*dev,evaluator,rate,4,top,true,true); // exact native-colour spatial fade
     }
-    AIVERSE_TEST_CHECK(evaluator.shutdown(*dev));life.retire();
+    NEMI_TEST_CHECK(evaluator.shutdown(*dev));life.retire();
     std::puts("[macro-gpu] real device screen point evaluation parity PASS");
     // All comparisons above are assertion-enabled even in Release.
     // Uploaded attachment/compute fixtures, NOT scene raster replay.

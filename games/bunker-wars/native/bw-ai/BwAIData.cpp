@@ -4,7 +4,7 @@
 #include "engine/data/Json.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 [[noreturn]] void fail(const std::string& where, const std::string& msg) { throw std::runtime_error(where + ": " + msg); }
@@ -510,4 +510,4 @@ std::shared_ptr<const BwAIConfig> loadBwAIConfig(const Json& rulesAi, const Json
     return cfg;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

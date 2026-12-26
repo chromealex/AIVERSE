@@ -36,9 +36,9 @@
     "engine/sim/SystemAccess.h",
     "tools/ecs/check_ecs.py",
     "tests/ecs/strict_gate.py",
-    "libraries/include/aiverselib/world/WorldProcessReportJobs.h",
+    "libraries/include/nemilib/world/WorldProcessReportJobs.h",
     "tests/world_processes_linked_test.cpp",
-    "skills/world/aiverse-world-processes/SKILL.md",
+    "skills/world/nemi-world-processes/SKILL.md",
     "tests/run_ecs_gameplay_compare.sh",
     ".github/workflows/ecs-experiments.yml",
     "docs/features/ecs-only-migration.json",
@@ -89,7 +89,7 @@
     "engine/view/game/DirectControls.cpp",
     "apps/client/ClientDirectControl.cpp",
     "apps/battle/UnitBattle.cpp",
-    "tools/aiversebuild/SimModuleEvidence.h",
+    "tools/nemibuild/SimModuleEvidence.h",
     "tools/citygen/add_arsenal.py",
     "tools/citygen/make_city.py",
     "docs/direct-control.md",
@@ -172,11 +172,11 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-release-build already requires the CLI or project_migrate preview before migrating 4.x projects.",
+      "note": "nemi-release-build already requires the CLI or project_migrate preview before migrating 4.x projects.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
         "docs/evidence/legacy-removal-5.json",
-        "skills/workflow/aiverse-release-build/SKILL.md"
+        "skills/workflow/nemi-release-build/SKILL.md"
       ]
     },
     "mcp": {
@@ -334,7 +334,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-release-build"
+      "nemi-release-build"
     ],
     "mcp_tools": [
       "project_migrate"

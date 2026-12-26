@@ -18,7 +18,7 @@
     "engine/net/replica/Replica.h",
     "engine/net/replica/ReplicaServer.cpp",
     "examples/place/prefabs.json",
-    "skills/network/aiverse-replica/SKILL.md",
+    "skills/network/nemi-replica/SKILL.md",
     "tests/editor/replica_fields_mcp.py",
     "tests/place/place_tests.cpp",
     "tests/replica/replica_interest_tests.cpp"
@@ -56,7 +56,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-replica describes setup and mirror renewal.",
+      "note": "nemi-replica describes setup and mirror renewal.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-three.md",
         "docs/evidence/multiplayer-wave-three-6d13cbc018.json"
@@ -180,7 +180,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-replica"
+      "nemi-replica"
     ],
     "mcp_tools": [
       "game_file_read",

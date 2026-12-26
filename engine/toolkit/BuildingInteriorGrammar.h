@@ -4,7 +4,7 @@
 #include "BuildingStructure.h"
 #include "BuildingStructureGraph.h"
 
-namespace aiverse::lib::systems::buildingInteriorDetail {
+namespace nemi::lib::systems::buildingInteriorDetail {
 struct Form {
     buildingStyleDetail::Mesher& mesh;
     float x,y,z,w,h,d;
@@ -154,4 +154,4 @@ inline void decor(Form& f,const BuildingStyle& style,int frame,int accent){
         default:f.box(frame,.35f,.13f,.35f,.65f,.71f,.65f);f.box(accent,.05f,.71f,.05f,.95f,1,.95f);break;
     }
 }
-} // namespace aiverse::lib::systems::buildingInteriorDetail
+} // namespace nemi::lib::systems::buildingInteriorDetail

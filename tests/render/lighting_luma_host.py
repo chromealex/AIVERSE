@@ -45,7 +45,7 @@ for mode in ('off','on','moving','conflict'):
           '--output',str(report),'--capture',str(capture)]
     if mode=='moving':args += ['--motion-yaw','0.001']
     with (root/(mode+'.log')).open('w') as log:
-        result=subprocess.run(args,env=dict(os.environ,AIVERSE_BENCH_QUICK='1'),stdout=log,stderr=subprocess.STDOUT,timeout=90)
+        result=subprocess.run(args,env=dict(os.environ,NEMI_BENCH_QUICK='1'),stdout=log,stderr=subprocess.STDOUT,timeout=90)
     assert report.exists(), mode
     data=json.loads(report.read_text())
     if mode=='conflict':

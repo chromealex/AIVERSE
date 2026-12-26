@@ -8,15 +8,15 @@
 // (JointSweep.h / GpuJointSweep.h, catalog modeling.joint_sweep).
 // GPU-TWIN: exempt — joint parsing, clip key expansion and physics export are control code over at most 512 nodes,
 // run once per edit (catalog modeling.joints).
-#include <aiverselib/modeling/Joints.h>
-#include <aiverselib/modeling/JointSweep.h>
+#include <nemilib/modeling/Joints.h>
+#include <nemilib/modeling/JointSweep.h>
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <map>
 #include <set>
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 constexpr float kPi = 3.14159265358979f;
 constexpr float kDeg = kPi / 180.f;
@@ -749,4 +749,4 @@ Json jointCatalog() {
       "clipPath":"joint"})");
 }
 
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

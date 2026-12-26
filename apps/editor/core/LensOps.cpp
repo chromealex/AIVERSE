@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace lens {
 namespace {
 namespace fs = std::filesystem;
@@ -283,4 +283,4 @@ void registerLensOps(Workspace& ws) {
             throw std::runtime_error("camera id not found");
         });
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

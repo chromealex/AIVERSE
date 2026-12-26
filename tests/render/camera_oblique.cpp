@@ -2,7 +2,7 @@
 #include "engine/render/CameraCaptureViews.h"
 #include <cmath>
 #include <stdexcept>
-using namespace aiverse::render;
+using namespace nemi::render;
 static void check(bool b){if(!b)throw std::runtime_error("camera oblique clip");}
 int main(){
  Camera camera;

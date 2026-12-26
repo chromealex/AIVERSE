@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace sparse_terrain_ops {
 inline int32_t checked(const Json& j,const char* key,int64_t def,
@@ -180,4 +180,4 @@ inline void registerTerraWeaveSparseOps(Workspace& ws){
             return result;
         }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

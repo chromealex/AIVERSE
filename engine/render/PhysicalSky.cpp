@@ -4,7 +4,7 @@
 #include "Renderer3D.h"
 #include "Shaders.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 struct Uniforms {
     mat4 invVP,lightVP;
@@ -47,7 +47,7 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
             "void main(){v_screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0,1);"+layerLight+"}";
         const std::string fs=block+"uniform sampler2D tex0;uniform highp sampler2D tex1;uniform highp sampler2D tex2;uniform sampler2D tex3;uniform sampler2D tex4;\nin vec2 v_screen;flat in vec3 layerSolar;flat in vec3 layerLunar;flat in vec3 ambientSky;out vec4 o_color;\n"
             "#define COLOR(p) texture(tex0,p)\n#define DEPTH(p) texture(tex1,p).r\n#define RETURN(c) {o_color=(c);return;}\n"
-            AIVERSE_GLSL_SUN_FILTER("tex2")
+            NEMI_GLSL_SUN_FILTER("tex2")
             "#define SHADOW(p,z) sunCompare(p,z)\n#define SHAFT_LIGHT(p) texture(tex3,p).r\n#define CLOUD_LAYER(p) texture(tex4,p)\n"+uv+optical+"void main(){vec2 s=v_screen;"+physicalsky::body+"}";
         const std::string msl="#include <metal_stdlib>\nusing namespace metal;\n#define mat4 float4x4\n#define vec2 float2\n#define vec3 float3\n#define vec4 float4\nstruct U0{"+fields+"};\n"
             "struct VIn{float2 pos [[attribute(0)]];};struct VOut{float4 pos [[position]];float2 screen;float3 layerSolar [[flat]],layerLunar [[flat]],ambientSky [[flat]];};\n"+
@@ -55,7 +55,7 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
             "const float4 sun=u.sun,sunColor=u.sunColor,layer=u.layer,air=u.air,moon=u.moon,moonLight=u.moonLight,budget=u.budget,globe=u.globe,aero=u.aero,albedo=u.albedo;"
             "float3 layerSolar,layerLunar,ambientSky;"+layerLight+
             "o.layerSolar=layerSolar;o.layerLunar=layerLunar;o.ambientSky=ambientSky;return o;}\n"
-            AIVERSE_MSL_SUN_FILTER
+            NEMI_MSL_SUN_FILTER
             "#define COLOR(p) tex0.sample(s0,p)\n#define DEPTH(p) tex1.sample(s1,p)\n#define SHADOW(p,z) sunCompare(tex2,p,z)\n#define SHAFT_LIGHT(p) tex3.sample(s3,p).r\n#define CLOUD_LAYER(p) tex4.sample(s4,p)\n#define RETURN(c) return (c)\n"+uv+
             "fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]],sampler s0 [[sampler(0)]],depth2d<float> tex1 [[texture(1)]],sampler s1 [[sampler(1)]],depth2d<float> tex2 [[texture(2)]],texture2d<float> tex3 [[texture(3)]],sampler s3 [[sampler(3)]],texture2d<float> tex4 [[texture(4)]],sampler s4 [[sampler(4)]]){"
             "const mat4 invVP=u.invVP,lightVP=u.lightVP;const vec4 px=u.px,world=u.world,sun=u.sun,sunColor=u.sunColor,air=u.air,layer=u.layer,weather=u.weather,budget=u.budget,options=u.options,celX=u.celX,celY=u.celY,celZ=u.celZ,moon=u.moon,moonLight=u.moonLight,night=u.night,night2=u.night2,shaftGrid=u.shaftGrid,globe=u.globe,aero=u.aero,albedo=u.albedo;vec2 s=in.screen;"

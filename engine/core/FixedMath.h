@@ -4,7 +4,7 @@
 #pragma once
 #include "Fixed.h"
 
-namespace aiverse {
+namespace nemi {
 
 Fixed fxSinTurns(Fixed turns);           // |error| <= 2 raw units (Q16)
 Fixed fxCosTurns(Fixed turns);
@@ -37,4 +37,4 @@ inline FloatVec3 fxNormalize(FloatVec3 v) {
 }
 inline FloatVec3 fxCross(FloatVec3 a, FloatVec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 
-} // namespace aiverse
+} // namespace nemi

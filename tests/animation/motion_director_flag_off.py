@@ -1,6 +1,6 @@
-"""Motion Director: with AIVERSE_MOTION_DIRECTOR=OFF (the 4.0.0 default) the MCP server registers no motion_* tools.
+"""Motion Director: with NEMI_MOTION_DIRECTOR=OFF (the 4.0.0 default) the MCP server registers no motion_* tools.
 
-Usage: motion_director_flag_off.py <aiversemcp-binary> <engine-root>"""
+Usage: motion_director_flag_off.py <nemimcp-binary> <engine-root>"""
 import json, subprocess, sys
 binary, root = sys.argv[1:]
 lines = ['{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}',

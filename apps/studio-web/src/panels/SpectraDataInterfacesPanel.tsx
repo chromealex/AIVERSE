@@ -312,7 +312,7 @@ export default function SpectraDataInterfacesPanel({projectPath,onSaved}:Props) 
             {available.map(asset=><button key={asset.name+String(asset.draft)}
               className={'spectra-di__asset '+(selected!==null&&selected.name===asset.name&&selected.draft===asset.draft?'is-selected':'')}
               disabled={busy} type="button" draggable
-              onDragStart={e=>e.dataTransfer.setData('application/x-aiverse-spectra-graph',JSON.stringify(asset))}
+              onDragStart={e=>e.dataTransfer.setData('application/x-nemi-spectra-graph',JSON.stringify(asset))}
               onClick={()=>void openAsset(asset)}>
               <GitBranch size={14}/><span>{asset.name}</span>
               <StudioBadge tone={asset.draft?'warning':asset.valid?'success':'danger'}>{asset.draft?'Draft':asset.valid?'Live':'Error'}</StudioBadge>
@@ -324,8 +324,8 @@ export default function SpectraDataInterfacesPanel({projectPath,onSaved}:Props) 
         </StudioSection>
       </aside>
       <main className="spectra-di__editor"
-        onDragOver={e=>{if(e.dataTransfer.types.includes('application/x-aiverse-spectra-graph'))e.preventDefault();}}
-        onDrop={e=>{const raw=e.dataTransfer.getData('application/x-aiverse-spectra-graph');if(!raw)return;e.preventDefault();
+        onDragOver={e=>{if(e.dataTransfer.types.includes('application/x-nemi-spectra-graph'))e.preventDefault();}}
+        onDrop={e=>{const raw=e.dataTransfer.getData('application/x-nemi-spectra-graph');if(!raw)return;e.preventDefault();
           try{const value=JSON.parse(raw) as AssetEntry;if(safeGraphName(value.name))void openAsset(value);}catch{setError('Invalid dropped graph.');}}}>
         {legacy&&!graph&&selected?<StudioSection title={selected.name}>
           <p>This file uses SpectraFX Graph v1. Upgrade a local copy to edit its nodes and links.</p>
@@ -399,8 +399,8 @@ export default function SpectraDataInterfacesPanel({projectPath,onSaved}:Props) 
             {!selectedName?<p className="spectra-di__hint">Select an existing scalar parameter above.</p>:<>
               <p className="spectra-di__hint">Bound to <strong>{selectedName}</strong>. Provider IDs are supplied by the native host, not asset file paths.</p>
               <div className="spectra-di__form spectra-di__form--binding"
-                onDragOver={e=>{if(e.dataTransfer.types.includes('text/x-aiverse-spectra-provider'))e.preventDefault();}}
-                onDrop={e=>{const value=e.dataTransfer.getData('text/x-aiverse-spectra-provider');if(value){e.preventDefault();setBinding(b=>({...b,provider:value}));}}}>
+                onDragOver={e=>{if(e.dataTransfer.types.includes('text/x-nemi-spectra-provider'))e.preventDefault();}}
+                onDrop={e=>{const value=e.dataTransfer.getData('text/x-nemi-spectra-provider');if(value){e.preventDefault();setBinding(b=>({...b,provider:value}));}}}>
                 <StudioField label="Provider" htmlFor="spectra-provider">
                   <StudioInput id="spectra-provider" value={binding.provider}
                     onChange={e=>setBinding(b=>({...b,provider:e.target.value}))}/>
@@ -431,7 +431,7 @@ export default function SpectraDataInterfacesPanel({projectPath,onSaved}:Props) 
             </StudioField>
             <div className="spectra-di__providers">
               {providers.map(name=><button key={name} type="button" draggable
-                onDragStart={e=>e.dataTransfer.setData('text/x-aiverse-spectra-provider',name)}
+                onDragStart={e=>e.dataTransfer.setData('text/x-nemi-spectra-provider',name)}
                 onClick={()=>setBinding(b=>({...b,provider:name}))}>
                 <GripVertical size={13}/> {name}
               </button>)}

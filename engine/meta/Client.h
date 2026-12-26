@@ -1,7 +1,7 @@
 #pragma once
 #include "Protocol.h"
 
-namespace aiverse::meta {
+namespace nemi::meta {
 // Host/UI request lifecycle. Persist the outbox BEFORE sending a mutation. The host
 // owns authenticated transport and Backend lifetime; never call from simulation ticks.
 class Client {
@@ -31,4 +31,4 @@ ServiceRequest claim(std::string track, int64_t tier, std::string operation);
 ServiceRequest chatSend(std::string channel, std::string text, std::string operation);
 ServiceRequest boardSubmit(std::string board, int64_t score, std::string operation);
 } // namespace requests
-} // namespace aiverse::meta
+} // namespace nemi::meta

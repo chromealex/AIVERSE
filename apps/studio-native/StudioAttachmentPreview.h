@@ -11,7 +11,7 @@
 #include <iterator>
 #include <chrono>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 class StudioAttachmentPreview {
     using Imported=view::ImportedAttachmentAuthoring;
@@ -36,7 +36,7 @@ class StudioAttachmentPreview {
     std::unique_ptr<Session> session_;
     std::vector<std::unique_ptr<Session>> retired_;
     view::AnimatedSceneAttachmentSources animatedSources_;
-    ::aiverse::View presentationView_,animatedPreviewView_;
+    ::nemi::View presentationView_,animatedPreviewView_;
     render::Pose previewPose_;
     std::vector<render::mat4> previewMatrices_;
     float time_=0,yaw_=.6f,pitch_=.4f;

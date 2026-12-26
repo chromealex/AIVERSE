@@ -2,7 +2,7 @@
 // Do not edit: change the JSON and rerun the script.
 #pragma once
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline constexpr const char* kSubsurfacePresetsJson = R"json({
   "schema": 1,
@@ -77,4 +77,4 @@ inline constexpr const char* kSubsurfacePresetsJson = R"json({
 }
 )json";
 
-} // namespace aiverse::render
+} // namespace nemi::render

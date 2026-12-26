@@ -22,7 +22,7 @@
 #include <thread>
 #include <tuple>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct GrownTreeModelSettings {
     int sprigPixels = 384;     // a sprig in the foliage colour; relief and surface take half
@@ -220,4 +220,4 @@ inline std::unique_ptr<render::Model> makeBareGrownTreeModel(const TreeProfile& 
     return model;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

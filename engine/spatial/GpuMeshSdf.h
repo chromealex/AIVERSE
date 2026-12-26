@@ -2,7 +2,7 @@
 #include "GpuComputeKernel.h"
 #include "MeshSdf.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of MeshSdf / SdfVolume (SPATIUM stage 45).
 //  bake:   one thread per grid point walks the uploaded FloatBoxHierarchy
@@ -143,4 +143,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

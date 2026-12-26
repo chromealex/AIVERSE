@@ -2,7 +2,7 @@
 #include "engine/view/RuntimeTextureGraphTask.h"
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::view;
+using namespace nemi::view;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     const LiveAppearanceMaterialTarget t{9007199254740993ull,17,2};

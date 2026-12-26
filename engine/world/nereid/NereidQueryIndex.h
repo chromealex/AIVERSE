@@ -1,4 +1,4 @@
-// AIVERSE NEREID stage 4 -- transient, deterministic X/Z water broadphase.
+// Nemi NEREID stage 4 -- transient, deterministic X/Z water broadphase.
 // Construct per read phase / simulation tick. Never persist this derived index.
 // This header depends on the generic NEREID ECS policy, not on any game.
 #pragma once
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 struct WaterBoundsXZ {
     Real minX{},maxX{},minZ{},maxZ{};
@@ -161,4 +161,4 @@ inline void addIndexedWaterSamplingSystem(Simulation& sim,std::string name) {
     });
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

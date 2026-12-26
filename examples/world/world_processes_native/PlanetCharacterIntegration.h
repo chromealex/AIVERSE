@@ -3,9 +3,9 @@
 #pragma once
 #include "engine/physics/Character.h"
 #include "engine/physics/PhysisBox3D.h"
-#include "aiverselib/world/PlanetCharacterGravityFrame.h"
+#include "nemilib/world/PlanetCharacterGravityFrame.h"
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 using physics::Scene;
 using physics::CharacterParams;
 using physics::CharacterState;
@@ -43,4 +43,4 @@ inline bool stepPlanetCharacter(Scene& scene,const World& world,const game::Surf
     if(out)*out=std::move(pushes);
     return true;
 }
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

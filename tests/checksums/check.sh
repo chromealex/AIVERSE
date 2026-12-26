@@ -11,7 +11,7 @@ OUT=$(mktemp)
 trap 'rm -f "$OUT"' EXIT
 export LC_ALL=C
 # sample games: the official template packages of the catalog (installed on first use, then cached)
-TPL=${AIVERSE_TEMPLATES_DIR:-$(python3 tools/pkg/fetch_templates.py)} || { echo "cannot install the template packages"; exit 1; }
+TPL=${NEMI_TEMPLATES_DIR:-$(python3 tools/pkg/fetch_templates.py)} || { echo "cannot install the template packages"; exit 1; }
 # sample games + fixtures that exercise mechanics the samples don't (tests/checksums/games)
 for gd in "$TPL"/* "$DIR"/games/*; do
   [ -f "$gd/game.json" ] || continue
@@ -20,7 +20,7 @@ for gd in "$TPL"/* "$DIR"/games/*; do
   [ "$module" = "game" ] || continue
   g=$(basename "$gd")
   for s in 1 2 3; do
-    if ! line=$("$B/aiverse_headless" --project "$gd" --seed "$s" --quiet 2>&1); then
+    if ! line=$("$B/nemi_headless" --project "$gd" --seed "$s" --quiet 2>&1); then
       printf '%s seed %s: headless match failed\n%s\n' "$g" "$s" "$line" >&2
       exit 1
     fi

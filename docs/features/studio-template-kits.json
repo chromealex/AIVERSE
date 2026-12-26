@@ -41,14 +41,14 @@
     "examples/native/libraries/AppConsumer.cpp",
     "examples/native/libraries/CMakeLists.txt",
     "libraries/catalog.json",
-    "libraries/include/aiverselib/app/Genre.h",
+    "libraries/include/nemilib/app/Genre.h",
     "libraries/presets/desktop-mouse.json",
     "libraries/presets/desktop-rts.json",
     "libraries/presets/mobile-rts.json",
     "libraries/presets/mobile-touch.json",
     "skills/catalog.json",
-    "skills/editor/aiverse-template-kits/SKILL.md",
-    "skills/gameplay/aiverse-template-kits/SKILL.md",
+    "skills/editor/nemi-template-kits/SKILL.md",
+    "skills/gameplay/nemi-template-kits/SKILL.md",
     "tests/libraries/app_tests.cpp",
     "tests/libraries/app_tools.py",
     "tools/genre/check_engine_genre_free.py",
@@ -79,16 +79,16 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Removed header aiverselib/app/Genre.h and package template-kits; no engine code used them.",
+      "note": "Removed header nemilib/app/Genre.h and package template-kits; no engine code used them.",
       "evidence": [
         "docs/agent-handoffs/studio-template-kits-initial.md"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "skills/editor/aiverse-template-kits rewritten for the Studio data file; catalog regenerated.",
+      "note": "skills/editor/nemi-template-kits rewritten for the Studio data file; catalog regenerated.",
       "evidence": [
-        "skills/editor/aiverse-template-kits/SKILL.md"
+        "skills/editor/nemi-template-kits/SKILL.md"
       ]
     },
     "mcp": {
@@ -178,7 +178,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-template-kits"
+      "nemi-template-kits"
     ],
     "mcp_tools": [
       "gen_presets"

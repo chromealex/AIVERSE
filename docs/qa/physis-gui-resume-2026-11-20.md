@@ -4,7 +4,7 @@ Tested source: `076139d12d9ea2380a5445f823323f4e2c096811`, branch `codex/physis-
 
 ## Environment and preparation
 
-macOS 15.6 Apple Silicon; Debug x86_64 executable under Rosetta. Editor rebuilt from the tested worktree with `cmake --build $BUILD_VOLUME/AIVERSE-builds/physis-system-qa/build --target aiverse_editor --parallel 4`: PASS. CMake enabled AIVERSE_BUILD_EDITOR and then set AIVERSE_EDITOR_BUNDLE_ID=com.aiverse.physis.qa. All build outputs, TMPDIR and CLANG_MODULE_CACHE_PATH remained on BUILD_VOLUME. Build logs: gui-resume-configure.log, gui-resume-build.log, gui-identity-configure.log, gui-identity-build.log in that artifact root.
+macOS 15.6 Apple Silicon; Debug x86_64 executable under Rosetta. Editor rebuilt from the tested worktree with `cmake --build $BUILD_VOLUME/AIVERSE-builds/physis-system-qa/build --target nemi_editor --parallel 4`: PASS. CMake enabled NEMI_BUILD_EDITOR and then set NEMI_EDITOR_BUNDLE_ID=com.aiverse.physis.qa. All build outputs, TMPDIR and CLANG_MODULE_CACHE_PATH remained on BUILD_VOLUME. Build logs: gui-resume-configure.log, gui-resume-build.log, gui-identity-configure.log, gui-identity-build.log in that artifact root.
 
 Built app copied to `PHYSIS QA.app` in that root; only bundle display/name metadata changed to distinguish the concurrent user editor. Disposable `gui-resume-project` copied from templates/skirmish. Initial timed launch exited; selecting the QA bundle relaunched its project chooser. Opened the disposable Iron and Gold entry through UI and opened Мир → PHYSIS · Природа. No user project selected.
 

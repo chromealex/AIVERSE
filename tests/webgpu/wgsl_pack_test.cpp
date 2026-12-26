@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <string>
 
-using namespace aiverse::gfx::webgpu;
+using namespace nemi::gfx::webgpu;
 
 static int g_fail = 0;
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++g_fail; } } while (0)

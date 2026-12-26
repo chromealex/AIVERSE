@@ -1,11 +1,11 @@
 #pragma once
-// aiverse_tests helpers: extraction raid rules and maps.
+// nemi_tests helpers: extraction raid rules and maps.
 #include "UnitTests.h"
 #include "engine/game/Script.h"
 #include "engine/game/Raid.h"
 // from tests/tests_raid.inc
 namespace {
-const std::string kRaidDir = std::string(AIVERSE_TEMPLATES_DIR) + "/extraction";
+const std::string kRaidDir = std::string(NEMI_TEMPLATES_DIR) + "/extraction";
 
 inline std::unique_ptr<Simulation> raidSample(const std::string& mapFile, uint64_t seed) {
     Json rules = Json::parseFile(kRaidDir + "/rules.json");

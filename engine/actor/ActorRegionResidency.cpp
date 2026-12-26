@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::actor {
+namespace nemi::actor {
 namespace {
 constexpr int kRegionCell=32;   // the ActorHost ownership grid (synchronizeRegionOwnership)
 }
@@ -207,4 +207,4 @@ void ActorHost::stepResidency(Simulation& sim) {
     }
     residencyDiagnostics_=diag;
 }
-} // namespace aiverse::actor
+} // namespace nemi::actor

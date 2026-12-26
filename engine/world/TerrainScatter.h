@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::world::terrain_scatter {
+namespace nemi::world::terrain_scatter {
 
 inline constexpr int kMaxPerDab = 256;        // placements one dab can return
 inline constexpr int kMaxCandidates = 1024;   // hashed candidates tested per dab
@@ -88,4 +88,4 @@ std::vector<Placement> scatter(const Settings& s, HeightFn&& height, const std::
     return out;
 }
 
-} // namespace aiverse::world::terrain_scatter
+} // namespace nemi::world::terrain_scatter

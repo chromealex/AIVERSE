@@ -15,7 +15,7 @@
 
 #include <string>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 namespace gpu_splat_detail {
 
 inline constexpr char kProjectBody[] = R"S(
@@ -122,7 +122,7 @@ inline constexpr char kProjectBody[] = R"S(
 inline std::string source(bool metal) {
     std::string s;
     if (metal) {
-        s = AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+        s = NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define uvec2 uint2
@@ -167,7 +167,7 @@ inline constexpr char kGatherBody[] = R"S(
 inline std::string gatherSource(bool metal) {
     std::string s;
     if (metal) {
-        s = AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+        s = NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 struct Proj { float4 a, b; };
 struct Params { uint4 info; };
@@ -275,4 +275,4 @@ private:
     gfx::Device* owner_ = nullptr;
 };
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

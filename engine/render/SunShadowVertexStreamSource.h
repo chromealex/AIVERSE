@@ -4,7 +4,7 @@
 #pragma once
 #include "Renderer3D.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 inline bool sunVsmVertexStreamFrameCurrent(const gfx::Device& dev,const ModelDraw& d,
         bool requireOwner=false){
     if(!d.sunVsmVertexStreamFrame&&!d.sunVsmVertexStreamFence)return !requireOwner;
@@ -20,4 +20,4 @@ inline bool sunVsmVertexStreamFrameCurrent(const gfx::Device& dev,const ModelDra
         d.sunVsmVertexStreamFrame==dev.frameSerial()&&
         d.sunVsmVertexStreamFence==dev.gpuSubmissionFence();
 }
-} // namespace aiverse::render
+} // namespace nemi::render

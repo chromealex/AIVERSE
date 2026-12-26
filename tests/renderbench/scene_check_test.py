@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""aiverse_scene_check: repo scenes pass, a broken recipe reports every problem in one pass,
+"""nemi_scene_check: repo scenes pass, a broken recipe reports every problem in one pass,
 the key table covers every top-level key renderbench reads, and the reference page is current."""
 import glob, json, os, re, subprocess, sys
 
@@ -60,5 +60,5 @@ assert not missing, f'keys read by renderbench but missing from RecipeCheck.h re
 code, out, _ = run('--reference')
 assert code == 0
 doc = open('docs/renderbench-scene-reference.md', encoding='utf-8').read()
-assert doc == out, 'docs/renderbench-scene-reference.md is stale: aiverse_scene_check --reference > docs/renderbench-scene-reference.md'
+assert doc == out, 'docs/renderbench-scene-reference.md is stale: nemi_scene_check --reference > docs/renderbench-scene-reference.md'
 print(f'renderbench scene check passed ({checked} recipes, {report["errors"]} errors in the broken one)')

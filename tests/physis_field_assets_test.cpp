@@ -1,8 +1,8 @@
 #include "engine/physis/PhysisProjectConfig.h"
 #include <cstdio>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 
 namespace {
 int failures=0;

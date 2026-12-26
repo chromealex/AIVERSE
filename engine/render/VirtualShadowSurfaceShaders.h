@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::render::local_vsm_surface_shader {
+namespace nemi::render::local_vsm_surface_shader {
 inline bool replace(std::string& s,std::string_view a,std::string_view b){
     auto i=s.find(a);
     if(i==std::string::npos||s.find(a,i+a.size())!=std::string::npos)return false;
@@ -193,7 +193,7 @@ inline bool injectModel(std::string& fs,std::string& msl){
           "depth2d<float> tex24 [[texture(24)]], constant LocalSurfaceU& localU [[buffer(8)]], depth2d<float> tex25 [[texture(25)]], texture2d_array<float,access::read> tex26 [[texture(26)]], depth2d<float> tex27 [[texture(27)]]\n#endif")||
        !replace(m,"float3 dd,ds;float ambientVisibility;dynLight(lu,tex9,s9,in.wpos,n,V,rough,dd,ds,ambientVisibility,ao);",
           "float ambientVisibility=interiorSky(lu,in.wpos,n);LocalSurfaceLobes localLobes=localSurfacePbr(in.wpos,n,V,rough,localU,tex27,tex25,tex26);float3 dd=localLobes.diffuse,ds=localLobes.specular;"))return false;
-    m.insert(0,"#if defined(AIVERSE_ICB_PBR) || defined(AIVERSE_MESH_STAGE)\n#error Local VSM direct receiver variant only\n#endif\n");
+    m.insert(0,"#if defined(NEMI_ICB_PBR) || defined(NEMI_MESH_STAGE)\n#error Local VSM direct receiver variant only\n#endif\n");
     fs.swap(g);msl.swap(m);return true;
 }
 // Inject local first, relocate only its newly introduced resource names,
@@ -224,4 +224,4 @@ inline bool injectCombined(std::string& vs,std::string& fs,std::string& msl,bool
     if(!sun_vsm_sampling_shader::injectReceiverVariant(v,g,m,model,split))return false;
     vs.swap(v);fs.swap(g);msl.swap(m);return true;
 }
-} // namespace aiverse::render::local_vsm_surface_shader
+} // namespace nemi::render::local_vsm_surface_shader

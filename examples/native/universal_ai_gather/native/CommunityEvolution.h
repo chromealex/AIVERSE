@@ -1,6 +1,6 @@
 #pragma once
 #include "Community.h"
-#include <aiverselib/BehaviorEvolutionEcs.h>
+#include <nemilib/BehaviorEvolutionEcs.h>
 
 namespace ai_gather_demo {
 inline constexpr std::uint32_t communityGenomeCount=3;

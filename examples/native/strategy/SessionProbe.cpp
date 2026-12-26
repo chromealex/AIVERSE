@@ -1,4 +1,4 @@
-#include <aiverselib/net/LocalTickets.h>
+#include <nemilib/net/LocalTickets.h>
 #include "engine/actor/Project.h"
 #include <fstream>
 #include <iterator>
@@ -8,8 +8,8 @@
 #include "engine/net/Udp.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::lib::session;
+using namespace nemi;
+using namespace nemi::lib::session;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 void rejected(){
     for(int scenario=0;scenario<5;++scenario){
@@ -60,7 +60,7 @@ void authority(bool udpMode){
 }
 void remote(const std::string& project,const std::string& address,const std::string& tokenFile,bool expectRevoke=false){
     auto data=actor::readProject([&](const auto& name,std::string& text){std::ifstream file(project+"/"+name);if(!file)return false;text.assign(std::istreambuf_iterator<char>(file),{});return true;});
-    std::ifstream file(tokenFile);std::string token;std::getline(file,token);CHECK(file&&aiverse::lib::session::detail::tokenValid(token));
+    std::ifstream file(tokenFile);std::string token;std::getline(file,token);CHECK(file&&nemi::lib::session::detail::tokenValid(token));
     auto connection=net::connectTo(address);CHECK(connection);
     net::authority::Client client(data.rules,data.map,std::make_unique<ClientAdmission>(std::move(connection),token));
     auto started=net::nowMs();bool ready=false;

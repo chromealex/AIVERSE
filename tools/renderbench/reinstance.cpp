@@ -13,8 +13,8 @@
 #include <set>
 #include <stdexcept>
 #include <vector>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace fs=std::filesystem;
 namespace {
 struct Vertex { float3 p,n; float2 uv; };
@@ -65,7 +65,7 @@ struct Output {
 int main(int argc,char** argv){
     try{
         static_assert(std::endian::native==std::endian::little);
-        if(argc!=4)throw std::runtime_error("usage: aiverse_reinstance input.gltf output.gltf instance-root-name");
+        if(argc!=4)throw std::runtime_error("usage: nemi_reinstance input.gltf output.gltf instance-root-name");
         fs::path input=argv[1],output=argv[2];Json doc=Json::parseFile(input.string());
         if(doc["meshes"].size()!=1||doc["buffers"].size()!=1||doc["images"].size()!=0||doc["skins"].size()!=0||doc["animations"].size()!=0)throw std::runtime_error("requires one untextured static mesh and one external buffer");
         std::string uri=doc["buffers"][0].getStr("uri");if(uri.empty()||uri.find(':')!=std::string::npos)throw std::runtime_error("requires an external buffer");auto bytes=read(input.parent_path()/uri);

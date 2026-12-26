@@ -10,18 +10,18 @@
 #include "LumaWeaveMetalCommon.h"
 #include "LumaWeaveMetalScreenCommon.h"
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
-#define AIVERSE_MSL_LUMAWEAVE_PBR_REFLECTED ""
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR ""
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS ""
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA ""
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA_STATUS ""
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF ""
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS ""
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF ""
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS ""
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#define NEMI_MSL_LUMAWEAVE_PBR_REFLECTED ""
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR ""
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_STATUS ""
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA ""
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA_STATUS ""
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF ""
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS ""
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF ""
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS ""
 #else
-#define AIVERSE_MSL_LUMAWEAVE_PBR_REFLECTED \
+#define NEMI_MSL_LUMAWEAVE_PBR_REFLECTED \
     "static float3 lumaPbrReflected(LumaLight l,float3 p,float3 n,float3 v,\n" \
     "                               float3 base,float metallic,float rough) {\n" \
     "    float3 cosineRadiance=directUnshadowed(l,p,n);\n" \
@@ -62,16 +62,16 @@
     "}\n" \
     "\n"
 
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR \
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR \
     "\n" \
     "#include <metal_stdlib>\n" \
     "using namespace metal;\n" \
-    AIVERSE_MSL_GI_BVH_RAYQUERY \
-    AIVERSE_MSL_LUMAWEAVE_COMMON \
+    NEMI_MSL_GI_BVH_RAYQUERY \
+    NEMI_MSL_LUMAWEAVE_COMMON \
     "\n" \
-    AIVERSE_MSL_LUMAWEAVE_SCREEN_COMMON \
+    NEMI_MSL_LUMAWEAVE_SCREEN_COMMON \
     "\n" \
-    AIVERSE_MSL_LUMAWEAVE_PBR_REFLECTED \
+    NEMI_MSL_LUMAWEAVE_PBR_REFLECTED \
     "static bool lumaShadowVisibleAt(float3 target,float3 world,float3 N,\n" \
     "                                device const Tri* triangles,device const Node* nodes,uint nodeCount,float2 cone) {\n" \
     "    const float3 origin=world+N*.02f;\n" \
@@ -314,33 +314,33 @@
     "}\n"
 
 // GPU-produced caster packets are admitted only through this explicit variant.
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS \
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_STATUS \
     "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
-    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR
+    NEMI_MSL_LUMAWEAVE_SCREEN_PBR
 
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA \
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA \
     "\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n" \
-    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR
+    NEMI_MSL_LUMAWEAVE_SCREEN_PBR
 
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA_STATUS \
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA_STATUS \
     "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
-    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA
+    NEMI_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA
 
 // Distinct ALR2 consumers. Status-gated refit reads the same existing
 // Metal atomic status before the ALR2 header at the logical node count.
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF \
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF \
     "\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n" \
-    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA
+    NEMI_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA
 
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS \
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS \
     "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
-    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF
+    NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF
 
 // Distinct staged ALR3 Metal PBR consumers; no current host admits them.
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF \
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF \
     "\n#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1\n" \
-    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF
-#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS \
+    NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF
+#define NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS \
     "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
-    AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF
+    NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF
 #endif

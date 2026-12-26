@@ -22,8 +22,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 int g_errors = 0, g_checks = 0;
@@ -73,7 +73,7 @@ Colour classify(const float c[3]) {
 const char* name(Colour c) { return c == Red ? "red" : c == Green ? "green" : c == Blue ? "blue" : "other"; }
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     std::string err;
     auto dev = gfx::createVulkanDevice(gfx::VulkanWindow{}, &err);
     if (!dev) { std::printf("rt_reflection_chain_vulkan: SKIPPED (no Vulkan: %s)\n", err.c_str()); return 77; }

@@ -12,7 +12,7 @@
 #include <system_error>
 #include <utility>
 
-namespace aiverse::platform::enhanced_config {
+namespace nemi::platform::enhanced_config {
 
 class UserProfiles {
 public:
@@ -120,4 +120,4 @@ private:
     std::map<UserId,Profile> profiles_;
 };
 
-} // namespace aiverse::platform::enhanced_config
+} // namespace nemi::platform::enhanced_config

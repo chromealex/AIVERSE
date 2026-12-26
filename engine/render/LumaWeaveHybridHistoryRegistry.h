@@ -3,7 +3,7 @@
 #include <map>
 #include <tuple>
 #include <limits>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridHistoryKey {
  uint64_t world,camera,effect;
  bool operator<(const HybridHistoryKey& b)const{return std::tie(world,camera,effect)<std::tie(b.world,b.camera,b.effect);}

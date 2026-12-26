@@ -2,9 +2,9 @@
 #include "compute_gpu_common.h"
 #include "engine/fluid/GpuLiquaMesh.h"
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 inline void runLiquaMesh(gfx::Device& d) {
-    using namespace aiverse::fluid;
+    using namespace nemi::fluid;
     const LiquaMeshGrid g{17,15,13,{-1.f,-0.875f,-0.75f},0.125f,0.231f};
     const std::vector<LiquaMeshParticle> particles{
         {{-0.18f,0.02f,0},0.48f,{1.f,0.15f,-0.3f},0.9f},
@@ -48,4 +48,4 @@ inline void runLiquaMesh(gfx::Device& d) {
     kernel.shutdown(d);
     std::cout << "LIQUA mesh " << active << " edges, exact topology, max error " << error << '\n';
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

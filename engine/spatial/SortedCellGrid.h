@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 
 // Immutable compressed sparse cell snapshot (CSR). Build sorts (cell, entry)
 // references once into flat arrays: no per-cell containers, no tree maps.
@@ -150,4 +150,4 @@ private:
     std::vector<uint32_t> offsets_{0},refs_,large_;
 };
 
-} // namespace aiverse::lib::algorithms
+} // namespace nemi::lib::algorithms

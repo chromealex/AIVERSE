@@ -16,7 +16,7 @@
 #include "engine/render/splat/SplatAspl.h"
 #include "engine/render/splat/SplatConvert.h"
 
-using namespace aiverse::render::splat;
+using namespace nemi::render::splat;
 
 namespace {
 int usage() {

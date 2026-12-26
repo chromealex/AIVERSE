@@ -3,7 +3,7 @@
 #include "engine/render/GiAttention.h"
 #include <cstdio>
 #include <cmath>
-using namespace aiverse::render;
+using namespace nemi::render;
 int fails=0;
 #define CHECK(c) do{ if(!(c)){std::printf("FAIL %s:%d %s\n",__FILE__,__LINE__,#c);++fails;} }while(0)
 int main(){

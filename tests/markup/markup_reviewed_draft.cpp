@@ -1,7 +1,7 @@
 #include "apps/studio-native/StudioMarkupReviewedDraft.h"
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::studio;
+using namespace nemi::studio;
 static unsigned count=0;
 static void check(bool result) {
     if(!result){std::cerr<<"MARKUP reviewed draft check "<<count+1<<" failed\n";std::abort();}

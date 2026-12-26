@@ -4,7 +4,7 @@
 #include "MacroSurfaceRayPlanarModel.h"
 #include "MacroSurfaceRayVirtualBvh.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 static_assert(maxSurfaceRayVirtualFaces==maxSurfaceRayTriangleVirtualPatchFaces);
 inline constexpr uint32_t surfaceRayVirtualPageWidth=64;
 inline constexpr uint32_t maxSurfaceRayVirtualPageHeight=(2u+10u*maxSurfaceRayVirtualFaces+
@@ -67,4 +67,4 @@ inline bool packSurfaceRayVirtualPage(const SurfaceRayTrianglePatch& patch,Surfa
         out=std::move(staged);return true;
     }catch(...){return false;}
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

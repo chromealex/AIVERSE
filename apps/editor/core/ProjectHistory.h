@@ -12,7 +12,7 @@
 #include <chrono>
 #include <atomic>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 class ProjectHistory {
 public:
     static constexpr size_t MaxSteps=64, MaxBytes=16u*1024u*1024u;
@@ -96,4 +96,4 @@ private:
     size_t position_=0,bytes_=0;
     uint64_t version_=0;
 };
-} // namespace aiverse::editor
+} // namespace nemi::editor

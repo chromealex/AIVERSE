@@ -18,7 +18,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 struct LiquaRenderMaterial {
     render::float3 color{0.55f, 0.80f, 0.95f}; // transmitted tint (transparent) or albedo (opaque)
@@ -158,4 +158,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

@@ -27,7 +27,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::net::shard {
+namespace nemi::net::shard {
 using EntityId = world::RegionEntityId;
 using world::Cell;
 
@@ -231,4 +231,4 @@ private:
     ShardStats stats_;
     std::string fault_;
 };
-} // namespace aiverse::net::shard
+} // namespace nemi::net::shard

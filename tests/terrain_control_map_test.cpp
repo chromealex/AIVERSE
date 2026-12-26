@@ -7,9 +7,9 @@
 #include <map>
 #include <set>
 
-using namespace aiverse::terrain;
-using namespace aiverse::render;
-using namespace aiverse::gfx;
+using namespace nemi::terrain;
+using namespace nemi::render;
+using namespace nemi::gfx;
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 template<class F> void reject(F&& f,const char* why){
@@ -317,15 +317,15 @@ void testVirtualContracts(){
         const auto color=shaders::geometryClipmapVirtualShaderSource(seam,false);
         const auto feedback=shaders::geometryClipmapVirtualShaderSource(seam,true);
         require(color.vertex==feedback.vertex,"same displacement and seam geometry in feedback");
-        require(color.fragment.find("aiverseSampleVirtualTrilinear")!=std::string::npos&&
-                color.metal.find("aiverse_sample_virtual_trilinear")!=std::string::npos,
+        require(color.fragment.find("nemiSampleVirtualTrilinear")!=std::string::npos&&
+                color.metal.find("nemi_sample_virtual_trilinear")!=std::string::npos,
                 "canonical VT sampling reused");
         for(int slot=7;slot<=12;++slot)
             require(color.fragment.find("sampler2DArray tex"+std::to_string(slot)+";")!=std::string::npos&&
                     color.metal.find("[[texture("+std::to_string(slot)+")]]")!=std::string::npos,
                     "six canonical VT texture slots");
-        require(feedback.fragment.find("o_feedback=aiverseMaterialFeedback")!=std::string::npos&&
-                feedback.metal.find("return aiverse_material_feedback(t.uv")!=std::string::npos&&
+        require(feedback.fragment.find("o_feedback=nemiMaterialFeedback")!=std::string::npos&&
+                feedback.metal.find("return nemi_material_feedback(t.uv")!=std::string::npos&&
                 feedback.fragment.find("rtsEncodeScene")==std::string::npos&&
                 feedback.metal.find("rtsEncodeScene")==std::string::npos,
                 "lossless feedback output without HDR/display transform");

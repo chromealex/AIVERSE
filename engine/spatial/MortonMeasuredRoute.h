@@ -5,7 +5,7 @@
 #include <array>
 #include <cmath>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Caller-owned workload identity. Change epoch on device, scene, camera,
 // workload, selector settings or timing scope changes. Compare only
@@ -88,4 +88,4 @@ private:
     std::array<bool,5> preferred_{};
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

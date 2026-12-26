@@ -1,4 +1,4 @@
-// AIVERSE bounded asynchronous virtual texture disk-page source.
+// Nemi bounded asynchronous virtual texture disk-page source.
 // A single I/O worker reads immutable packed RGBA8 page files. The render
 // thread polls ready results and submits them to VirtualTextureStreamer.
 // No GPU calls, Editor state, ECS authority, or background renderer work here.
@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 struct VirtualDiskPageTicket {
     uint64_t id = 0;
@@ -316,4 +316,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <chrono>
 
-namespace aiverse::net {
+namespace nemi::net {
 
 static bool canonicalLess(const Command& a, const Command& b) {
     return a.player != b.player ? a.player < b.player : a.seq < b.seq;
@@ -224,4 +224,4 @@ int RollbackSession::update(double seconds, uint64_t nowMs) {
     return stepped;
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net

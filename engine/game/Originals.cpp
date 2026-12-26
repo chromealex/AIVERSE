@@ -14,7 +14,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -609,4 +609,4 @@ void GameCore::hashOriginals(Simulation& sim, Hasher& h) {
     w.each<Hero>([&](Entity e, Hero& hr) { h.u64(e.packed()); h.u32(hr.points); for (auto s : hr.skill) h.u32(s); });
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

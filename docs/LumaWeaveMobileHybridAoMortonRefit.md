@@ -24,7 +24,7 @@ Base: 39006bc1. This stage upgrades the GPU-only software AO builder with opt-in
 Independent JavaScript CPU emulation of the committed merge-rank formula passed 3093 datasets / 1761795 keys (random, duplicate and all-equal keys, non-power-of-two tail runs through 16385 elements); checked all 1024 single-axis Morton bit expansions against direct interleaving. This verifies the arithmetic model, **not** shader compilation, real GPU sorting or C++ test execution. Source review and GitHub diff checked. The expanded registered CTest and the full repository build were not run in this session. No Metal/Vulkan execution, timings, image parity or main merge. No skill schema/catalog change.
 
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_lumaweave_hybrid_ao_gpu_layout_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_lumaweave_hybrid_ao_gpu_layout_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^lumaweave_hybrid_ao_gpu_layout$'
 ```
 

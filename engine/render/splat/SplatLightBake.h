@@ -6,7 +6,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 inline bake::LightmapData splatLightBake(const std::array<float, 12>& coefficients, const float at[3]) {
     for (float value : coefficients)
@@ -28,4 +28,4 @@ inline bake::LightmapData splatLightBake(const std::array<float, 12>& coefficien
     return data;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

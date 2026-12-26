@@ -37,7 +37,7 @@
 // This is NOT the final chunk-streamed GPU BVH: a snapshot still flattens
 // changed geometry on publication. It removes per-ray O(all triangles) scans.
 
-namespace aiverse::render::legacy43_gi {
+namespace nemi::render::legacy43_gi {
 
 struct GiGpuBvhTri {
     float4 a{}, b{}, c{}, albedo{};
@@ -206,7 +206,7 @@ private:
         return max3(xyz(t.a),max3(xyz(t.b),xyz(t.c)));
     }
     static bool box(const GiGpuBvhNode& node,float3 origin,float3 direction,float maxDist) {
-        return aiverse::spatial::rayAabbDirect(
+        return nemi::spatial::rayAabbDirect(
             std::array<float,3>{node.lo.x,node.lo.y,node.lo.z},
             std::array<float,3>{node.hi.x,node.hi.y,node.hi.z},
             std::array<float,3>{origin.x,origin.y,origin.z},
@@ -252,7 +252,7 @@ private:
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render
 
 // ---- verbatim legacy copy of engine/render/GiGpuChunkBvhCache.h (before SPATIUM stage 43)
 // CPU-side per-chunk GPU BVH cache. Rebuilds triangle BLAS only for chunks whose
@@ -261,7 +261,7 @@ private:
 // A publish still uploads the combined buffers; per-chunk persistent GPU pages are
 // a later stage and MUST be fenced before relocation or reuse.
 
-namespace aiverse::render::legacy43_gi {
+namespace nemi::render::legacy43_gi {
 
 class GiGpuChunkBvhCache {
 public:
@@ -418,7 +418,7 @@ private:
     std::map<uint64_t,std::shared_ptr<const Entry>> entries_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render
 
 // ---- verbatim legacy copy of engine/render/GiChunkedGeometry.h (before SPATIUM stage 43)
 // Immutable GI ray-query snapshot of individually replaceable world chunks.
@@ -427,10 +427,10 @@ private:
 // Suitable for terrain tiles, fallen-tree proxies, buildings and cave segments.
 // This is render-presentation data, not an authoritative ECS state.
 
-namespace aiverse::render::legacy43_chunked {
+namespace nemi::render::legacy43_chunked {
 
 // Declared here so the friend below names this namespace's builder: MSVC otherwise binds it to
-// aiverse::render::GiChunkedGeometryBuilder from the enclosing namespace (C2248 on chunks_/rebuild).
+// nemi::render::GiChunkedGeometryBuilder from the enclosing namespace (C2248 on chunks_/rebuild).
 class GiChunkedGeometryBuilder;
 
 class GiChunkedGeometrySnapshot {
@@ -671,11 +671,11 @@ private:
     std::map<uint64_t,GiChunkedGeometrySnapshot::Chunk> chunks_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render
 
 // ---- verbatim legacy copy of engine/render/StaticPointShadows.h (before SPATIUM stage 43)
 
-namespace aiverse::render::legacy43_shadow {
+namespace nemi::render::legacy43_shadow {
 struct StaticPointShadow {
     int resolution=0;
     float bias=.025f;
@@ -770,7 +770,7 @@ private:
 }
 
 // ---- verbatim legacy copy of engine/render/LumaWeaveHybridSdfBvh.h (before SPATIUM stage 43)
-namespace aiverse::render::hybrid::legacy43_hybrid {
+namespace nemi::render::hybrid::legacy43_hybrid {
 struct SdfBounds {
  SdfVec3 lo{INFINITY,INFINITY,INFINITY},hi{-INFINITY,-INFINITY,-INFINITY};
  void add(SdfVec3 p){lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};}
@@ -874,7 +874,7 @@ public:
 // Reusable offline double precision mesh distance and winding queries.
 // No rendering, ECS, GPU or light-baker target dependency.
 
-namespace aiverse::bake::legacy43_mesh {
+namespace nemi::bake::legacy43_mesh {
 struct MeshDistanceQueryStats {
     uint64_t nodeVisits=0,distanceTests=0,rayTests=0,solidAngleTests=0;
     uint64_t rayRetries=0,exactFallbacks=0;
@@ -1082,10 +1082,10 @@ public:
     }
 };
 } // distance_detail
-} // aiverse::bake
+} // nemi::bake
 
 // ---- verbatim legacy copy of buildSurfaceRayVirtualBvh (engine/render/MacroSurfaceRayVirtualBvh.h)
-namespace aiverse::render::macro::legacy43 {
+namespace nemi::render::macro::legacy43 {
 inline bool buildSurfaceRayVirtualBvh(std::span<const SurfaceRayVirtualBounds> faces,SurfaceRayVirtualBvh& out)noexcept{
     out={};if(faces.empty()||faces.size()>maxSurfaceRayVirtualFaces)return false;
     std::array<uint32_t,maxSurfaceRayVirtualFaces> ids{};

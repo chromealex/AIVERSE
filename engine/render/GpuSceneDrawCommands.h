@@ -17,7 +17,7 @@
 #include <vector>
 #include <span>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // A shared sequence of coarser levels. The base range stays in command.
 // Binding 3 starts with the compact draw count, followed by this std430 array.
@@ -68,15 +68,15 @@ struct GpuDrawPolicy {
     }
     static const GpuDrawPolicy& current() {
         static const GpuDrawPolicy p{
-            enabled(std::getenv("AIVERSE_GPU_AUTHORED_DRAWS")),
-            enabled(std::getenv("AIVERSE_GPU_ICB_LOD")),
-            enabled(std::getenv("AIVERSE_GPU_TWO_PASS_HIZ")),
-            requested(std::getenv("AIVERSE_GPU_AUTHORED_DRAWS"))};
+            enabled(std::getenv("NEMI_GPU_AUTHORED_DRAWS")),
+            enabled(std::getenv("NEMI_GPU_ICB_LOD")),
+            enabled(std::getenv("NEMI_GPU_TWO_PASS_HIZ")),
+            requested(std::getenv("NEMI_GPU_AUTHORED_DRAWS"))};
         return p;
     }
     bool available(const gfx::Device& d) const {
         // WebGPU (W6): the Vulkan kernel through the WGSL pack, resident compute only. Opt-in until real-device
-        // checks: AIVERSE_GPU_AUTHORED_DRAWS=1 (web: ?env AIVERSE_GPU_AUTHORED_DRAWS=1 or the host's setenv).
+        // checks: NEMI_GPU_AUTHORED_DRAWS=1 (web: ?env NEMI_GPU_AUTHORED_DRAWS=1 or the host's setenv).
         if (d.info().backend==gfx::Backend::WebGPU)
             return authored && explicitAuthored && d.supportsResidentCompute() &&
                    d.supportsGpuAuthoredIndirectDraw() && d.gpuHealthy();
@@ -133,7 +133,7 @@ public:
         const size_t inputBytes = records.size() * sizeof(GpuPrimitiveDrawRecord);
         const size_t outputBytes = records.size() * sizeof(gfx::DrawIndexedIndirectCommand);
         static const bool compact = [] {
-            const char* value = std::getenv("AIVERSE_GPU_COMPACT_DRAW_RECORDS");
+            const char* value = std::getenv("NEMI_GPU_COMPACT_DRAW_RECORDS");
             return value && std::strcmp(value, "1") == 0;
         }();
         const bool resizedInput = !slot.input.valid() || slot.inputCapacity < inputBytes;
@@ -343,7 +343,7 @@ private:
         return true;
     }
 
-    static constexpr const char* kMetalSource = AIVERSE_MSL_SOURCE(R"MSL(
+    static constexpr const char* kMetalSource = NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct DrawArgs {
@@ -509,4 +509,4 @@ kernel void cs_main(device const Record* records [[buffer(0)]],
 )MSL");
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

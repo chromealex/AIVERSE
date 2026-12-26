@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline Json actorLightingView(const Json& document) {
     Json result = Json::object();
     result.set("ok", Json::fromBool(true));
@@ -100,4 +100,4 @@ inline Json editActorLighting(Json document, const std::string& method, const Js
     editor::ensureDocumentLightIds(document);
     return document;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -1,4 +1,4 @@
-// AIVERSE RHI: one owner-thread GPU timing collector per gfx::Device.
+// Nemi RHI: one owner-thread GPU timing collector per gfx::Device.
 // Multiple unrelated clients submit tagged timing requests and independently
 // consume completed samples without draining another client's results.
 // Backend implementations remain unchanged. No GPU stalls/readbacks.
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 class GpuTimingRouter {
 public:
@@ -183,4 +183,4 @@ private:
     std::deque<Sample> legacy_;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

@@ -4,7 +4,7 @@
 //              OpenGL ES 3  -> Android, Web (WebGL2), Linux (dev/CI via EGL)
 //              WebGPU       -> Web when the browser has it (webgpu/WebGPU.h, docs/webgpu.md), else WebGL2
 //              OpenGL 3.3   -> Windows (WGL)
-//              Vulkan       -> Windows, Linux, Android on request (AIVERSE_GFX / game.json "graphics"),
+//              Vulkan       -> Windows, Linux, Android on request (NEMI_GFX / game.json "graphics"),
 //                              same GL conventions and GLSL sources (vulkan/Vulkan.h, docs/vulkan.md)
 //
 // Conventions shared by every backend:
@@ -22,8 +22,8 @@
 //     MSL [[attribute(location)]] via [[stage_in]] at buffer(0).
 // A macro guard also protects against path aliases on external volumes
 // where a compiler may not identify the same file for #pragma once.
-#ifndef AIVERSE_ENGINE_GFX_GFX_H_INCLUDED
-#define AIVERSE_ENGINE_GFX_GFX_H_INCLUDED
+#ifndef NEMI_ENGINE_GFX_GFX_H_INCLUDED
+#define NEMI_ENGINE_GFX_GFX_H_INCLUDED
 #pragma once
 #include "BufferTextureCopy.h"
 #include <algorithm>
@@ -41,7 +41,7 @@
 #include "engine/gfx/GpuBackgroundWorkBudget.h"
 #include "engine/gfx/GpuPresentationWorkBudget.h"
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 template <class Tag> struct Handle {
     uint32_t id = 0;
@@ -601,7 +601,7 @@ struct ShaderDesc {
     int textureSlots = 0;               // number of sampled textures (tex0..)
     int uniformSlots = 1;               // number of uniform blocks (U0..)
     const char* label = nullptr;
-    bool linearTarget = false; // internal variant: AIVERSE_HDR=1, selected for RGBA16F passes
+    bool linearTarget = false; // internal variant: NEMI_HDR=1, selected for RGBA16F passes
     CpuShader cpu = CpuShader::None;
     // Native Direct3D source with vs_main and ps_main. Input TEXCOORDn maps to attribute location n.
     const char* hlsl9 = nullptr;  // vs_3_0 / ps_3_0
@@ -627,8 +627,8 @@ struct ComputeDesc {
     uint32_t sampledTextureSlots=8; // Vulkan mixed layout: slots 8..11 map to bindings 18..21.
     uint32_t storageUniformSlots=19; // slots [0,N), binding 8 reserved for uniform block
     // Opt-in bindless texture table (TextureResources layout only). 0 = none (unchanged layout).
-    // Vulkan: set = 1, binding = 0, `uniform sampler2D aiverseTextureTable[N]` (partially bound,
-    // update-after-bind, nonuniformEXT indexing). Metal: `constant AiverseTextureTable& [[buffer(10)]]`
+    // Vulkan: set = 1, binding = 0, `uniform sampler2D nemiTextureTable[N]` (partially bound,
+    // update-after-bind, nonuniformEXT indexing). Metal: `constant NemiTextureTable& [[buffer(10)]]`
     // holding `array<texture2d<float>, N>` (tier-2 argument buffer, resource IDs). Must be
     // <= textureTableCaps().maxTextures and equal to the capacity of the bound table.
     uint32_t textureTableCapacity=0;
@@ -1574,6 +1574,6 @@ std::unique_ptr<Device> createMetalDevice(void* nativeSurface);
 std::unique_ptr<Device> createGLDevice(Backend glFlavor);
 std::unique_ptr<Device> createCpuDevice(); // headless, top-down RGBA8
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx
 
-#endif // AIVERSE_ENGINE_GFX_GFX_H_INCLUDED
+#endif // NEMI_ENGINE_GFX_GFX_H_INCLUDED

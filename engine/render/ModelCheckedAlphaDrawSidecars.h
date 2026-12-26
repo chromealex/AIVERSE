@@ -8,7 +8,7 @@
 #include "engine/render/LumaCasterDrawRoute.h"
 #include <algorithm>
 
-namespace aiverse::render::detail {
+namespace nemi::render::detail {
 struct CheckedAlphaImageReceipt {
     const Model* model=nullptr;
     uint64_t geometryRevision=0,materialRevision=0;
@@ -233,4 +233,4 @@ struct CheckedAlphaDrawSidecars {
             mat.uvScale,mat.uvOffset,mat.uvRotation,mat.vertexColors&&!mat.vertexOcclusion};
     }
 };
-} // namespace aiverse::render::detail
+} // namespace nemi::render::detail

@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::animation::director {
+namespace nemi::animation::director {
 
 inline constexpr const char* kExternalMotionProtocol = "aiverse.motion/1";
 
@@ -132,4 +132,4 @@ inline bool registerExternalMotionProvider(MotionProviderRegistry& registry, Ext
     });
 }
 
-} // namespace aiverse::animation::director
+} // namespace nemi::animation::director

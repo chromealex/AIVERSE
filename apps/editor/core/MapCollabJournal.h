@@ -15,7 +15,7 @@
 #include <string>
 #include "engine/collab/Session.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 struct CollabHistoryEntry {
     uint64_t seq = 0;
@@ -69,4 +69,4 @@ private:
 
 Json collabHistoryJson(const std::deque<CollabHistoryEntry>& history, size_t limit);
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

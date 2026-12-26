@@ -7,7 +7,7 @@
 #include "MacroScreenDemand.h"
 #include "MacroSelectedCommands.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 enum class TileReplayPhase : uint8_t { NativeCentre, Base, Candidate };
 
@@ -184,4 +184,4 @@ bool replaySelectedMacroTile(gfx::Device& dev,GpuScreenEvaluator& evaluator,
         },featherPixels);
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

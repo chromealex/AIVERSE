@@ -11,7 +11,7 @@
 #include <filesystem>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 audio::SoundPoint point(const Json& j, const std::string& where) {
     audio::SoundPoint p{};
@@ -131,4 +131,4 @@ void registerSoundSpaceOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -6,7 +6,7 @@
 #include <utility>
 
 int main() {
-    using namespace aiverse;
+    using namespace nemi;
     static_assert(std::is_same_v<decltype(std::declval<view::ModelPreview&>().prepare(
         std::declval<gfx::Device&>(),std::declval<const view::PortraitOptions&>(),
         render::float3{},0.0)),bool>);

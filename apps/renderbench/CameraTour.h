@@ -6,7 +6,7 @@
 #include <cmath>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 // Presentation-only shot track. Sample absolute time so frame rate cannot change the path.
 struct CameraTour {
     struct Shot { render::Camera from, to; double duration; };

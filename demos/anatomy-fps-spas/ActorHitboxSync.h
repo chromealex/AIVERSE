@@ -7,7 +7,7 @@
 
 #include "engine/render/Animation.h"
 #include "engine/render/Renderer3D.h"
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -15,7 +15,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct ZoneHitboxBinding {
     int64_t zoneId = 0;
@@ -371,4 +371,4 @@ private:
     bool synced_ = false;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

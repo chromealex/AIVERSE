@@ -20,9 +20,9 @@
     "engine/render/PortableShader.h",
     "tests/render/metal_two_pass_hiz.mm",
     "tests/tests_services_build.inc",
-    "tools/aiversebuild/Plugins.cpp",
-    "tools/pkg/aiverse_pkg.py",
-    "tools/pkg/test_aiverse_pkg.py"
+    "tools/nemibuild/Plugins.cpp",
+    "tools/pkg/nemi_pkg.py",
+    "tools/pkg/test_nemi_pkg.py"
   ],
   "traits": {
     "editable": false,

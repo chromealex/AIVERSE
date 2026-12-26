@@ -14,7 +14,7 @@
     "engine/render/CameraShoulder.h",
     "engine/sim/CameraRigComponents.h",
     "engine/sim/CameraSceneAsset.h",
-    "skills/gameplay/aiverse-follow-camera/SKILL.md"
+    "skills/gameplay/nemi-follow-camera/SKILL.md"
   ],
   "traits": {
     "editable": false,
@@ -45,16 +45,16 @@
       "note": "render::CameraShoulder and CameraRigEvaluator::shoulderSweep (skill). Appended rig mode keeps numeric IDs 0-6. camera_behavior (which evaluates the disabled, unobstructed and left-side shoulder cases) passed in Mac job 52 on 5fae97c92 (main f723e550b plus handoffs only), macOS arm64, Metal, Release.",
       "evidence": [
         "engine/render/CameraShoulder.h",
-        "skills/gameplay/aiverse-follow-camera/SKILL.md",
+        "skills/gameplay/nemi-follow-camera/SKILL.md",
         "docs/evidence/roadmap-small-dec05-mac.log.txt",
         "tests/render/camera_behavior.cpp"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "skills/gameplay/aiverse-follow-camera/SKILL.md documents the LENS Shoulder rig and binding the view-relative obstacle query through CameraRigEvaluator::shoulderSweep. Skill catalog check passed on d298efd79.",
+      "note": "skills/gameplay/nemi-follow-camera/SKILL.md documents the LENS Shoulder rig and binding the view-relative obstacle query through CameraRigEvaluator::shoulderSweep. Skill catalog check passed on d298efd79.",
       "evidence": [
-        "skills/gameplay/aiverse-follow-camera/SKILL.md",
+        "skills/gameplay/nemi-follow-camera/SKILL.md",
         "docs/evidence/feature-gate-skill-catalog-d298efd79.log.txt"
       ]
     },
@@ -150,8 +150,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-follow-camera",
-      "aiverse-lens-native"
+      "nemi-follow-camera",
+      "nemi-lens-native"
     ],
     "mcp_tools": [],
     "studio_panels": [],

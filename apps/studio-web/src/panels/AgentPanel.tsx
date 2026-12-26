@@ -14,7 +14,7 @@ import { StudioLoader } from '../ui';
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 
 /**
- * In-editor agent: Claude Code driving this Studio through the aiverse MCP tools. Every map edit it makes is a
+ * In-editor agent: Claude Code driving this Studio through the nemi MCP tools. Every map edit it makes is a
  * Owner-native History step when supported. Reviewed batches coordinate supported map, project and metadata edits.
  */
 export default function AgentPanel({ snapshot, commitSnapshot }: { snapshot: StudioSnapshot | null; commitSnapshot: (s: StudioSnapshot) => void }) {
@@ -179,7 +179,7 @@ export default function AgentPanel({ snapshot, commitSnapshot }: { snapshot: Stu
         <option value="claude-code" disabled={!info?.cli}>Claude Code{!info?.cli && ' · unavailable'}</option>
         <option value="codex" disabled={!info?.codexCli}>Codex CLI{!info?.codexCli && ' · unavailable'}</option>
       </select></label>
-      {!!info?.port && <span className="agent__meta" title="Local agent link (aiversemcp connects here)">port {info.port}{info.clients ? ` · ${info.clients} linked` : ''}</span>}
+      {!!info?.port && <span className="agent__meta" title="Local agent link (nemimcp connects here)">port {info.port}{info.clients ? ` · ${info.clients} linked` : ''}</span>}
       <span className="agent__fill"/>
       {info?.hasWizardReport && <StudioButton size="sm" variant="ghost" disabled={readingReport} onClick={() => void openReport()}>View report</StudioButton>}
       {(edits.length>0 || info?.batchUndo?.available || info?.batchRedo?.available) && <>

@@ -1,5 +1,5 @@
 // Optional production KTX2 ETC1S/BasisLZ + UASTC LDR decoding using Khronos
-// libktx. No vendored codec: enable AIVERSE_TEXTURE_WITH_LIBKTX in CMake and
+// libktx. No vendored codec: enable NEMI_TEXTURE_WITH_LIBKTX in CMake and
 // link the actual libktx library. Never interpret an unsupported block format
 // as raw pixels. All output still passes the Ktx2Transcode.h layout validator.
 #pragma once
@@ -15,11 +15,11 @@
 #include <string_view>
 #include <vector>
 
-#if defined(AIVERSE_TEXTURE_WITH_LIBKTX)
+#if defined(NEMI_TEXTURE_WITH_LIBKTX)
 #include <ktx.h>
 #endif
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct Ktx2LibktxOptions {
     bool preferNativeCompression = true;
@@ -28,7 +28,7 @@ struct Ktx2LibktxOptions {
     bool allowRgba8Fallback = true;
 };
 
-#if defined(AIVERSE_TEXTURE_WITH_LIBKTX)
+#if defined(NEMI_TEXTURE_WITH_LIBKTX)
 namespace ktx2_libktx_detail {
 struct Target {
     ktx_transcode_fmt_e transcode;
@@ -71,7 +71,7 @@ inline bool choose(const gfx::Device& device, bool srgb,
 // uploadKtx2WithTranscoder returns. Callback execution is synchronous.
 inline Ktx2Transcoder makeLibktxBasisTranscoder(
         const gfx::Device& device, Ktx2LibktxOptions options = {}) {
-#if defined(AIVERSE_TEXTURE_WITH_LIBKTX)
+#if defined(NEMI_TEXTURE_WITH_LIBKTX)
     return [&device,options](std::string_view encoded,
                              CompressedImage& out,std::string& error)->bool {
         out={};
@@ -185,7 +185,7 @@ inline Ktx2Transcoder makeLibktxBasisTranscoder(
     (void)device;(void)options;
     return [](std::string_view,CompressedImage& out,std::string& error) {
         out={};
-        error="KTX2 libktx codec is unavailable: enable AIVERSE_TEXTURE_WITH_LIBKTX";
+        error="KTX2 libktx codec is unavailable: enable NEMI_TEXTURE_WITH_LIBKTX";
         return false;
     };
 #endif
@@ -209,7 +209,7 @@ inline gfx::TextureHandle uploadKtx2WithLibktx(
 inline gfx::TextureHandle uploadKtx2UastcHdrWithLibktx(
     gfx::Device& device,std::string_view encoded,std::string& error) {
     error.clear();
-#if defined(AIVERSE_TEXTURE_WITH_LIBKTX)
+#if defined(NEMI_TEXTURE_WITH_LIBKTX)
     ktx2_bridge_detail::Source src;
     if (!ktx2_bridge_detail::inspect(encoded,src,error)) return {};
     if (!src.basis || encoded.size()>size_t(512)<<20 ||
@@ -348,9 +348,9 @@ inline gfx::TextureHandle uploadKtx2UastcHdrWithLibktx(
     return output;
 #else
     (void)device;(void)encoded;
-    error="KTX2 UASTC HDR requires AIVERSE_TEXTURE_WITH_LIBKTX=ON";
+    error="KTX2 UASTC HDR requires NEMI_TEXTURE_WITH_LIBKTX=ON";
     return {};
 #endif
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

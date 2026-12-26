@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Find where two AIVERSE simulation runs stop being identical.
+"""Find where two Nemi simulation runs stop being identical.
 
-Compare two checksum logs (aiverse_headless --checksum-log F):
+Compare two checksum logs (nemi_headless --checksum-log F):
   python3 tools/determinism/diff.py logs A.txt B.txt
 Run a match twice (same build, or two builds with --headless-b) and narrow the divergence:
-  python3 tools/determinism/diff.py run --headless build/linux-release/aiverse_headless --project templates/skirmish \
-      [--headless-b other/aiverse_headless] [--map maps/valley.json] [--seed 3] [--max-seconds 600] [--out /tmp/det]
+  python3 tools/determinism/diff.py run --headless build/linux-release/nemi_headless --project templates/skirmish \
+      [--headless-b other/nemi_headless] [--map maps/valley.json] [--seed 3] [--max-seconds 600] [--out /tmp/det]
 
 'run' writes both checksum logs, reports the last equal and first different checksum tick, then saves the state of
 both runs at the last equal whole second before the divergence (--save/--save-at) and one second after it, and
 reports the first differing byte of the serialized states. Exit 0 = identical, 1 = diverged, 2 = runner error.
-Field-level comparison of native state: skills/verification/aiverse-state-diff.
+Field-level comparison of native state: skills/verification/nemi-state-diff.
 """
 import argparse
 import subprocess

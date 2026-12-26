@@ -2,26 +2,26 @@
 
 ## CLI und Zwischendaten
 
-Python 3.8+; keine Python-Pakete nötig. Der ausführbare Starter ist `tools/importers/port/aiverse_port` (oder die explizite
+Python 3.8+; keine Python-Pakete nötig. Der ausführbare Starter ist `tools/importers/port/nemi_port` (oder die explizite
 Python-Form unten):
 
 ```sh
-python3 tools/importers/port/aiverse_port.py scan /path/to/UnityProject
-python3 tools/importers/port/aiverse_port.py extract /path/to/UnityProject --out /tmp/port.json
-python3 tools/importers/port/aiverse_port.py emit /tmp/port.json --out /path/to/Imported
-python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
-python3 tools/importers/port/aiverse_port.py report /path/to/Imported
-python3 tools/importers/port/aiverse_port.py item /path/to/Imported --id ITEM_ID
-python3 tools/importers/port/aiverse_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
+python3 tools/importers/port/nemi_port.py scan /path/to/UnityProject
+python3 tools/importers/port/nemi_port.py extract /path/to/UnityProject --out /tmp/port.json
+python3 tools/importers/port/nemi_port.py emit /tmp/port.json --out /path/to/Imported
+python3 tools/importers/port/nemi_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
+python3 tools/importers/port/nemi_port.py report /path/to/Imported
+python3 tools/importers/port/nemi_port.py item /path/to/Imported --id ITEM_ID
+python3 tools/importers/port/nemi_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
 ```
 
 Jeder Befehl gibt JSON aus; bei einem Fehler endet er mit Status 2. `scan` schreibt nichts. Eingabe- und Ausgabeordner
 dürfen sich nicht überschneiden. Keine gleichzeitigen Importe in dasselbe Ziel. `extract` zeichnet Quellpfade, vollständig
 serialisierte Komponenten, Felder, Skriptquellcode und deren Verwendung auf. `emit` schreibt ein Spielmanifest, Regeln,
-Karten, `.aiverse`, kopierte Assets, optional Sprites/Tiles/Audio/Effekte, `port.json` sowie JSON-/Markdown-Berichte.
+Karten, `.nemi`, kopierte Assets, optional Sprites/Tiles/Audio/Effekte, `port.json` sowie JSON-/Markdown-Berichte.
 `sourceRoot` muss beim Schreiben kopierter Assets noch existieren. Die erzeugte `.rpakignore` schließt den Zwischenindex der
 Skripte und die Berichte aus den Laufzeit-Paketen aus. Das Manifest markiert importierte Inhalte mit `external: true`, und
-aiversebuild überträgt das in die Ressourcenpakete.
+nemibuild überträgt das in die Ressourcenpakete.
 
 `--scale` bedeutet Zellen pro Meter; `--mode auto|2d|3d` wählt Szenenebene und Kamera. Unity 3D spiegelt Z; Unity 2D
 projiziert XY auf die Bodenebene. Godot-Vector2 wird auf XZ abgebildet. Ursprünge werden verschoben, damit Kartenpositionen
@@ -59,7 +59,7 @@ Registrierte Operationen (Importeinstellungen können auch in `options` verschac
 - `port_item {path?,id}`: Quellelement, Komponenten, verknüpfte Skripte und erzeugte Typen.
 - `port_resolve {path?,id,how,reason}`: geprüfte Arbeit vermerken (`rules`, `lua`, `native`, `dropped`).
 
-Der Import über MCP ist synchron, wie beim bestehenden VFX-Importer; große Projekte können dauern. `AIVERSE_PYTHON` wählt
+Der Import über MCP ist synchron, wie beim bestehenden VFX-Importer; große Projekte können dauern. `NEMI_PYTHON` wählt
 den Interpreter. Windows-Shell-Metazeichen `%`, `!`, Anführungszeichen und Zeilenumbrüche in Befehlsargumenten werden
 abgelehnt, nicht eingesetzt.
 
@@ -102,14 +102,14 @@ handgeschriebene CC0-`tests/data/models/cube.fbx`. Heruntergeladene Spiel-Assets
 - 34 bestehende Tests des VFX-Importers bestehen nach dem Verschieben des gemeinsamen Codes.
 - 15 Tests des Projekt-Importers decken Ablehnung ungeeigneter Serialisierung, Prefab-Overrides, Einheiten, geschützte
   Bearbeitungen, Idempotenz (inklusive erneutem Schreiben von `port.json`), Invalidierung bei geänderter Quelle,
-  Pfadsicherheit, Sprites/Tiles und Lösung per CLI ab. Mit `AIVERSE_PORT_HEADLESS` laden alle fünf Projekte in der echten
+  Pfadsicherheit, Sprites/Tiles und Lösung per CLI ab. Mit `NEMI_PORT_HEADLESS` laden alle fünf Projekte in der echten
   Engine, und das Unity-Kampfprojekt endet mit einem Sieg von Spieler 1.
 - C++-Suite: 5857 Prüfungen, ein nur in der Sandbox auftretender Fehler eines localhost-Listeners; dieser Test bestand
   separat außerhalb der Netzwerk-Sandbox (27 Prüfungen). Ein zusätzlicher MCP-Brückentest bestand (5 Prüfungen).
 - Grundlegende Compiler-Warnung außerhalb dieser Änderung: unbenutztes `fb` in `engine/fx/FxEffect.cpp:1058`.
 
 Zwei öffentliche RTS-Repositories wurden nur nach `/tmp` geladen und importiert; **jede erzeugte Karte wurde einzeln mit
-`aiverse_headless --max-seconds 0` geladen**, nicht nur die erste/Standardkarte:
+`nemi_headless --max-seconds 0` geladen**, nicht nur die erste/Standardkarte:
 
 | Quelle | Revision | Ergebnis | Bericht |
 |---|---|---|---|
@@ -131,11 +131,11 @@ Branches neu veröffentlichen; dieser Branch veröffentlicht keine Builds.
 
 Abschließende Prüfung nach dem master-Merge und dem Kompatibilitäts-Fix:
 
-- macOS-Editor (Metal), aiversemcp, aiverse_headless und aiverse_tests erfolgreich neu gebaut.
+- macOS-Editor (Metal), nemimcp, nemi_headless und nemi_tests erfolgreich neu gebaut.
 - Vollständige C++-Suite außerhalb der socketbeschränkten Sandbox: **5930 Prüfungen, 0 Fehler**.
 - CTest: bestehende Ziele des VFX- und des Projekt-Importers bestehen (34 + 15 Python-Tests).
 - Gezielte MCP-Brücke: 5 Prüfungen; Build-Helfer des nativen Editors: 42 Prüfungen, alle bestanden.
-- Durchgehender Import über `aiversemcp --no-editor` akzeptiert verschachtelte `options`, wendet scale=2 an und verarbeitet
+- Durchgehender Import über `nemimcp --no-editor` akzeptiert verschachtelte `options`, wendet scale=2 an und verarbeitet
   einen Ausgabepfad mit Leerzeichen und Apostroph.
 - `skirmish --seed 3`: Blau gewinnt bei 470 Spielsekunden; `mushrooms --seed 3`: Rot gewinnt bei 92 Sekunden.
 <!-- internal:end -->

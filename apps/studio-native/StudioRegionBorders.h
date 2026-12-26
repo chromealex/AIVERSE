@@ -3,7 +3,7 @@
 #include "apps/studio-native/StudioTerrainGeometry.h"
 #include <array>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioRegionEdge { render::float3 a,b; char letter; };
 struct StudioRegionBorders {
     std::vector<StudioRegionEdge> edges;

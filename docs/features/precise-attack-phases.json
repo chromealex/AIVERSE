@@ -10,7 +10,7 @@
     "engine/mechanics/AttackTiming.h",
     "tests/libraries/systems_engine_tests.cpp",
     "tests/tests.cpp",
-    "skills/gameplay/aiverse-weapon-policies/SKILL.md"
+    "skills/gameplay/nemi-weapon-policies/SKILL.md"
   ],
   "traits": {
     "runtime": true,
@@ -51,7 +51,7 @@
       "status": "pass",
       "note": "Existing weapon-policies recipe now documents shared Fixed phase/remainder API, release cap, single state owner, scope of adapter wiring and required regression cases.",
       "evidence": [
-        "skills/gameplay/aiverse-weapon-policies/SKILL.md"
+        "skills/gameplay/nemi-weapon-policies/SKILL.md"
       ]
     },
     "mcp": {
@@ -156,7 +156,7 @@
       "note": "Game-format describes Fixed remainder, concurrent rest,32release cap, legacy/charge scope, existing events and ATP1 persistence.",
       "evidence": [
         "docs/game-format.md",
-        "skills/gameplay/aiverse-weapon-policies/SKILL.md"
+        "skills/gameplay/nemi-weapon-policies/SKILL.md"
       ]
     },
     "publishing": {
@@ -170,7 +170,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-weapon-policies"
+      "nemi-weapon-policies"
     ],
     "mcp_tools": [],
     "studio_panels": [],

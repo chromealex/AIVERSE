@@ -18,7 +18,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 enum class DebugColorMode : uint8_t {
     Cluster,   // stable hash per (primitive, node): neighbouring chunks differ
@@ -118,4 +118,4 @@ struct SelectionDepthSummary {
 SelectionDepthSummary summarizeSelectionDepth(const ModelAsset& asset,
                                               const std::vector<SelectedCluster>& selection);
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

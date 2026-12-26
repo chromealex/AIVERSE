@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridIrradiance.h"
 #include "LumaWeaveHybridProbeOwner.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridGiFrameBuffers {
  HybridLightingBuffer resolved,rays,identities,updates,ranges,probes;
 };

@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <cstdlib>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct SculptGpuColorPixelResult {
     enum class Verdict : std::uint8_t {
@@ -77,4 +77,4 @@ inline SculptGpuDepthComparison compareSculptGpuDepthPixels(
     return result;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

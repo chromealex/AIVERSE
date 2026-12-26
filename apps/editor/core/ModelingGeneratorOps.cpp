@@ -2,11 +2,11 @@
 // "Generators"): catalogue, one generated document, seeded variants with their sizes. Saving goes through the
 // existing versioned modeling_create / modeling_edit transactions, so revisions and undo behave as everywhere else.
 #include "ModelingOps.h"
-#include <aiverselib/modeling/Generators.h>
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Generators.h>
+#include <nemilib/modeling/Modeling.h>
 #include <cmath>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 using modeling::require;
 
@@ -119,4 +119,4 @@ void registerModelingGeneratorOps(Workspace& ws) {
         });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

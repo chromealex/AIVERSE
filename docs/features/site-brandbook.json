@@ -181,7 +181,7 @@
       "status": "pass",
       "note": "Plugin authors must use the brand guide and ship all supported README languages.",
       "evidence": [
-        "skills/workflow/aiverse-packages/SKILL.md",
+        "skills/workflow/nemi-packages/SKILL.md",
         "AGENTS.md"
       ]
     },
@@ -279,7 +279,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-packages"
+      "nemi-packages"
     ],
     "mcp_tools": [],
     "studio_panels": [],

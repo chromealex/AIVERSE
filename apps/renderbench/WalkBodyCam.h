@@ -1,7 +1,7 @@
 // Chest-mounted body camera motion for renderbench --walk (presentation only, no simulation state).
 // Recipe: "walk": {"bodyCam": {...}} (all keys optional; absent block = the plain first-person look).
 // Upstreamed from the external walk demo (#485, #486). Off for --capture stills, --still / ?still and the
-// autopilot, so fixed-pose captures stay pixel-identical. AIVERSE_BODYCAM=0 turns it off too.
+// autopilot, so fixed-pose captures stay pixel-identical. NEMI_BODYCAM=0 turns it off too.
 // It turns the steady first-person eye into a worn camera: the view follows the mouse through a short
 // critically damped lag (the torso turns, not a gimbal), the gait drives a vertical dip on every footfall,
 // a lateral sway once per stride and a matching roll, footfalls add a short pitch jolt, landings compress,
@@ -14,7 +14,7 @@
 #include <cmath>
 #include <cstdlib>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct WalkBodyCam {
     bool enabled = false;
     float stride = 0.74f;          // metres per footstep
@@ -41,7 +41,7 @@ struct WalkBodyCam {
     void configure(const Json& j, float walk) {
         enabled = j.isObject() && j.getBool("enabled", true);
         seeded = false;
-        if (const char* e = std::getenv("AIVERSE_BODYCAM"); e && *e == '0') enabled = false;
+        if (const char* e = std::getenv("NEMI_BODYCAM"); e && *e == '0') enabled = false;
         if (!enabled) return;
         auto num = [&](const char* k, float v) { return float(j[k].toDouble(v)); };
         stride = std::max(0.2f, num("strideLength", stride));
@@ -113,4 +113,4 @@ struct WalkBodyCam {
         return cam;
     }
 };
-}  // namespace aiverse::bench
+}  // namespace nemi::bench

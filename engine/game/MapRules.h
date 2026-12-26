@@ -2,7 +2,7 @@
 #pragma once
 #include "../data/Json.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Returns `rules` with the map's "rules" patch merged over it: objects merge key by key (recursively), any other
 // value (numbers, strings, lists such as an xp table) replaces the rules value, `null` removes the key. Only the
@@ -13,4 +13,4 @@ Json applyMapRules(const Json& rules, const Json& map);
 // The patchable paths, for errors and docs: "block" (the whole block) or "block.key".
 const char* mapRulesAllowed();
 
-} // namespace aiverse::game
+} // namespace nemi::game

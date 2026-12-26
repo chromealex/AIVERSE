@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace aiverse::place {
+namespace nemi::place {
 namespace {
 float yawOf(const replica::Value& q) { return 2 * std::atan2(q.f[1], q.f[3]); }
 }

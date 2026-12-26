@@ -7,7 +7,7 @@
 #include <limits>
 #include <utility>
 
-namespace aiverse::lib::mechanics::transmute {
+namespace nemi::lib::mechanics::transmute {
 
 // An opt-in ECS component per property. The existing owner holds the only value.
 // Choose one canonical unit per owner field. No runtime field offsets or casts.
@@ -78,7 +78,7 @@ struct Transfer {
 namespace detail {
 
 inline bool finite(Real value) {
-#if AIVERSE_NUMERIC_FLOAT
+#if NEMI_NUMERIC_FLOAT
     return std::isfinite(value.toDouble());
 #else
     (void)value;
@@ -122,7 +122,7 @@ struct Balances { Real source{}, target{}; };
 
 inline Result calculate(Real x, Real y, Real amount, Balances& next) {
     if (!finite(amount) || amount <= Real{}) return Result::InvalidAmount;
-#if !AIVERSE_NUMERIC_FLOAT
+#if !NEMI_NUMERIC_FLOAT
     // Both thresholds are representable because amount is strictly positive.
     constexpr Real lowest = realFromBits(uint64_t(std::numeric_limits<int64_t>::min()));
     constexpr Real highest = realFromBits(uint64_t(std::numeric_limits<int64_t>::max()));
@@ -130,7 +130,7 @@ inline Result calculate(Real x, Real y, Real amount, Balances& next) {
         return Result::Overflow;
 #endif
     next = {x - amount, y + amount};
-#if AIVERSE_NUMERIC_FLOAT
+#if NEMI_NUMERIC_FLOAT
     if (!finite(next.source) || !finite(next.target)) return Result::Overflow;
     // FastTwoSum residual: subtract the larger-magnitude operand first.
     // Reject a debit or credit that loses even part of the requested amount.
@@ -280,4 +280,4 @@ Result exchange(World& world, Transfer command) {
     return detail::commit<Property>(world, Operation::Exchange, command);
 }
 
-} // namespace aiverse::lib::mechanics::transmute
+} // namespace nemi::lib::mechanics::transmute

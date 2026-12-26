@@ -1,6 +1,6 @@
 # Procedural cables
 
-`AIVERSE::cables` (`engine/cables/Cables.h`) is a separately linkable CPU geometry
+`NEMI::cables` (`engine/cables/Cables.h`) is a separately linkable CPU geometry
 module. It has no GPU, physics, editor, networking or simulation dependency. Units
 are metres; coordinates are local to the resulting model. Generate on creation or
 when an anchor changes, cache the result, and submit/upload through the existing
@@ -8,13 +8,13 @@ model renderer. No per-frame rebuild is required for static street wires.
 
 ```cpp
 #include "engine/cables/Cables.h"
-aiverse::cables::Options options;
+nemi::cables::Options options;
 options.anchors = {{0, 5, 0}, {8, 6, 0}, {15, 5, 3}};
 options.sag = 0.7f;
 options.radius = 0.025f;
 options.strands = 3;
 options.spacing = 0.4f;
-auto mesh = aiverse::cables::build(options);
+auto mesh = nemi::cables::build(options);
 ```
 
 Each adjacent pair of anchors forms an independent span. The curve is
@@ -83,7 +83,7 @@ and 1,500,000 indices. Invalid/nonfinite inputs and excessive budgets fail befor
 allocation. Bundle spacing must be at least the wire diameter. Caller geometry
 must still avoid intersecting tubes and obstacles. Cancellation is checked per span.
 
-`aiverse_cables_tests` covers endpoint attachment, midpoint sag, metric UVs, bundle
+`nemi_cables_tests` covers endpoint attachment, midpoint sag, metric UVs, bundle
 placement, winding, finite normals, vertical spans, malformed inputs, budgets and
-cancellation. `aiverse_modeling_tests` additionally exercises the document adapter
+cancellation. `nemi_modeling_tests` additionally exercises the document adapter
 and exported GLB roundtrip. No simulation state/schema changed.

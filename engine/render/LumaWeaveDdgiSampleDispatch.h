@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveDdgiSamplePass.h"
 #include "LumaWeaveDdgiIrradianceDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createDdgiSamplePipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=ddgiSamplePassSource(true),g=ddgiSamplePassSource(false);

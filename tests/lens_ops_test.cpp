@@ -5,7 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 namespace fs = std::filesystem;
 void require(bool yes, const char* why) { if (!yes) throw std::runtime_error(why); }
 int main() {

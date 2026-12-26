@@ -1,11 +1,11 @@
-// AIVERSE NEREID -- deterministic optional geometry for ECS water bodies.
+// Nemi NEREID -- deterministic optional geometry for ECS water bodies.
 // Pure geometry policy: no unit map, rendering, floating point or global cache.
 #pragma once
 #include "NereidWater.h"
 #include <cstddef>
 #include <vector>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 enum class WaterGeometryKind : uint8_t { Polygon=0, RiverSpline=1 };
 
@@ -111,4 +111,4 @@ inline void io(Archive& a,WaterGeometryComponent& geometry) {
     for(uint32_t i=0;i<n && a.ok();++i)a(geometry.points[i]);
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

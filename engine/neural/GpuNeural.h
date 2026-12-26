@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 namespace gpu_neural_detail {
 
@@ -754,4 +754,4 @@ public:
     }
 };
 
-}  // namespace aiverse::neural
+}  // namespace nemi::neural

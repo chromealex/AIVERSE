@@ -32,7 +32,7 @@ Base: bc3664f7. This stage extends the persistent regional and object-local inst
 Independent JavaScript CPU model of the offset-indexed merge/scatter arithmetic passed 1024 regional sort cases / 261140 keys and 1024 permutation refits over 256 four-range layouts, including nonzero sparse offsets, ties, non-power-of-two lengths, and checking that neighboring ranges were unchanged. This is arithmetic-model validation, NOT a C++ test run or GPU execution. Source and GitHub diff reviewed. The registered CTest, full checkout/build, actual Metal/Vulkan shader compilation, GPU image parity and performance remain unverified in this session.
 
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_lumaweave_hybrid_ao_gpu_layout_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_lumaweave_hybrid_ao_gpu_layout_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^lumaweave_hybrid_ao_gpu_layout$'
 ```
 

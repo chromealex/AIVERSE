@@ -3,7 +3,7 @@
 #include "engine/spatial/GpuRadixSort.h"
 #include "GridPathfinding.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU kernel scaffolding shared with SPATIUM (engine/spatial/GpuComputeKernel.h).
 using spatial::GpuKernelBinding;
@@ -257,4 +257,4 @@ inline std::vector<std::vector<uint32_t>> gpuHpaTables(const GridHpa& hpa,const 
     return out;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

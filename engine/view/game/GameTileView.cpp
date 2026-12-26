@@ -5,7 +5,7 @@
 #include "../../platform/Platform.h"
 #include "Game2DView.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -100,4 +100,4 @@ void Rts2DView::refreshTiles(gfx::Device& dev, const MapGrid& grid, float lh) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

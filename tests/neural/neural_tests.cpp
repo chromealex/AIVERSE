@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::neural;
+using namespace nemi::neural;
 
 namespace {
 
@@ -269,7 +269,7 @@ void dynamicTest(const std::string& dir) {
 
 // CPU fast paths (convolution rows and channel blocks, matrix rows, pointwise runs, worker pool) against the per-element reference loop: bit-identical outputs.
 void fastPathTest(const std::string& dir) {
-    aiverse::WorkerPool pool(aiverse::WorkerPool::recommendedWorkers(3));   // none on WebAssembly
+    nemi::WorkerPool pool(nemi::WorkerPool::recommendedWorkers(3));   // none on WebAssembly
     for (const char* name : {"cnn_pose", "conv1d_vocoder", "image_ops", "attention_block", "reduce_pointwise", "stft_atan"}) {
         NeuralModel m;
         std::string error;
@@ -372,7 +372,7 @@ void profilerTest(const std::string& dir) {
     NeuralModel m;
     std::string error;
     check(loadOnnx(readFile(dir + "/attention_block.onnx"), m, error), "attention_block: " + error);
-    aiverse::compute::ComputeProfiler profiler;
+    nemi::compute::ComputeProfiler profiler;
     SessionOptions o;
     NeuralSession plain, profiled;
     check(plain.create(m, o, error), "plan: " + error);
@@ -400,7 +400,7 @@ void profilerTest(const std::string& dir) {
     for (const auto& fr : profiler.frames())
         for (const auto& [twin, calls] : expected)
             check(fr.twins[size_t(twin)].cpuCalls == calls && fr.twins[size_t(twin)].gpuCalls == 0,
-                  std::string("profiler row ") + std::string(aiverse::compute::computeTwins()[size_t(twin)].id) + " calls " +
+                  std::string("profiler row ") + std::string(nemi::compute::computeTwins()[size_t(twin)].id) + " calls " +
                       std::to_string(fr.twins[size_t(twin)].cpuCalls) + ", expected " + std::to_string(calls));
     std::cout << "  profiler           " << profiled.stepGroups().size() << " family runs, " << expected.size()
               << " catalog rows counted on the CPU path\n";
@@ -410,13 +410,13 @@ void profilerTest(const std::string& dir) {
 
 // --compare <model.onnx> <reference.ref>: one model against onnxruntime outputs written by
 // tools/neural/compare_with_onnxruntime.py (any model, also ones that are not in the repository, e.g. a speech voice).
-// AIVERSE_NEURAL_DUMP=<prefix> also writes each output as raw float32 to <prefix>.<n>.
+// NEMI_NEURAL_DUMP=<prefix> also writes each output as raw float32 to <prefix>.<n>.
 int compareMain(const std::string& modelPath, const std::string& refPath) {
     NeuralModel m;
     std::string error;
     if (!loadOnnxFile(modelPath, m, error)) { std::cout << error << "\n"; return 1; }
     const auto ref = readRef(refPath);
-    aiverse::WorkerPool pool(aiverse::WorkerPool::recommendedWorkers());
+    nemi::WorkerPool pool(nemi::WorkerPool::recommendedWorkers());
     SessionOptions o;
     o.workers = &pool;
     for (const RefTensor& t : ref)
@@ -447,7 +447,7 @@ int compareMain(const std::string& modelPath, const std::string& refPath) {
         }
         const double snr = noise > 0 ? 10.0 * std::log10(sig / noise) : 999.0;
         std::printf("%s: %zu values, max err %.3e, SNR %.1f dB\n", t.name.c_str(), out.size(), worst, snr);
-        if (const char* dump = std::getenv("AIVERSE_NEURAL_DUMP")) {   // raw float32 of every output: <dump>.<index>
+        if (const char* dump = std::getenv("NEMI_NEURAL_DUMP")) {   // raw float32 of every output: <dump>.<index>
             static int dumped = 0;
             if (FILE* f = std::fopen((std::string(dump) + "." + std::to_string(dumped++)).c_str(), "wb")) {
                 std::fwrite(out.data(), sizeof(float), out.size(), f);

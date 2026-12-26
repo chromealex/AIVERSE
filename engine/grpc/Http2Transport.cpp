@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include <map>
 
-namespace aiverse::grpc::detail {
+namespace nemi::grpc::detail {
 namespace {
 
 class H2Transport;
@@ -308,5 +308,5 @@ std::unique_ptr<Transport> makeHttp2Transport(const ChannelConfig &cfg, const Ta
     return std::make_unique<H2Transport>(cfg, target);
 }
 
-} // namespace aiverse::grpc::detail
+} // namespace nemi::grpc::detail
 #endif

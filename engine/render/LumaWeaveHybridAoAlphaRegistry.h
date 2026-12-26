@@ -4,7 +4,7 @@
 #include <map>
 #include <optional>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class HybridAoResourceAlphaMode:uint8_t { AllMipsEnvelope,BaseLevel,SpatialMipEnvelope };
 struct HybridAoResourceAlphaPolicy {
  bool enabled{};

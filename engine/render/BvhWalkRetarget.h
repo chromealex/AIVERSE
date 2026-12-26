@@ -8,7 +8,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // BVH source data stays outside the engine package. The caller supplies its text
 // and an explicit map from source joint names to target skeleton node IDs.
@@ -239,4 +239,4 @@ inline AnimClip retargetBvhMotion(const BvhMotion& motion, const Model& model,
     return clip;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

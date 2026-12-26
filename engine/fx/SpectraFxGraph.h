@@ -13,7 +13,7 @@
 
 #include "SpectraFxCueBridge.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 enum class SpectraFxNodeKind : uint8_t {
     Input, Scale, Tint, Emit,
@@ -199,4 +199,4 @@ private:
     std::vector<SpectraFxNode> nodes_;
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

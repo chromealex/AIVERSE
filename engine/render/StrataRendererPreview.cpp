@@ -3,7 +3,7 @@
 
 #include <cmath>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 PreviewCounts previewModelDraw(const ModelDraw& draw,
                                const ModelAsset& staged,
@@ -79,9 +79,9 @@ PreviewCounts previewModelDraw(const ModelDraw& draw,
     }
     return stats;
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata
 
-namespace aiverse::render {
+namespace nemi::render {
 bool Renderer3D::strataSpatialDiagnosticPass(const gfx::Device& device,
         GpuIndexedPass pass,float errorPixels,uint32_t capacity,
         strata::GpuPassConfig& out) const {
@@ -130,4 +130,4 @@ void Renderer3D::previewStrataModel(
     strataPreviewStats_.fullyCulled += p.fullyCulled;
     strataPreviewStats_.skippedUnsafeDraws += p.skippedUnsafeDraws;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

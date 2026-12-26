@@ -4,7 +4,7 @@
 #include "engine/game/GameState.h"
 #include "engine/i18n/Localization.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 inline std::string resourceHudLabel(const game::ResourceDef& resource,
                                     const game::PlayerEconomy& economy, size_t slot) {
@@ -20,4 +20,4 @@ inline std::string resourceHudLabel(const game::ResourceDef& resource,
         .num("value", value).num("cap", limit));
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

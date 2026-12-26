@@ -50,7 +50,7 @@ def check(directory, api):
     env = os.environ.copy()
     if api == "gles":
         env["EGL_PLATFORM"] = "surfaceless"
-    result = subprocess.run([str(directory / ("aiverse_compute_gpu_" + api)), "--liqua-5"],
+    result = subprocess.run([str(directory / ("nemi_compute_gpu_" + api)), "--liqua-5"],
                             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, errors="replace", timeout=600, check=False)
     if result.returncode == 77:
@@ -62,7 +62,7 @@ def check(directory, api):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("bin_dir", type=Path, help="directory containing aiverse_compute_gpu_*")
+    parser.add_argument("bin_dir", type=Path, help="directory containing nemi_compute_gpu_*")
     parser.add_argument("--metal", action="store_true", help="check Metal only on macOS")
     args = parser.parse_args(argv)
     failed = False

@@ -22,7 +22,7 @@ folder must be assigned to a tier. Existing inversions are listed under "debt" i
 fails, a fixed one must be removed with --update).
 
 The build is checked too: an engine target (a library whose sources are all under engine/) never links a library
-package (AIVERSE::lib_*, AIVERSE::libraries, ...) and never adds libraries/include to its include path; no allowlist.
+package (NEMI::lib_*, NEMI::libraries, ...) and never adds libraries/include to its include path; no allowlist.
 
 Usage: tools/layers/check_layers.py [--update]   (--update removes resolved edges only)"""
 import json, re, sys
@@ -122,8 +122,8 @@ def engine_tier_edges(top=None):
     return out, problems
 
 
-LIB_TARGET = re.compile(r"AIVERSE::(lib_\w+|libraries|gameplay_native|mechanics|genre|strategy|navmesh|session|aiverse_bots|fps_bots|"
-                        r"animation_ecs|MotionWeave|motionweave|InputFlow)\b|\baiverse_(lib_\w+|libraries|gameplay_native|mechanics_library|"
+LIB_TARGET = re.compile(r"NEMI::(lib_\w+|libraries|gameplay_native|mechanics|genre|strategy|navmesh|session|nemi_bots|fps_bots|"
+                        r"animation_ecs|MotionWeave|motionweave|InputFlow)\b|\bnemi_(lib_\w+|libraries|gameplay_native|mechanics_library|"
                         r"strategy_library|navmesh_library|session_library|animation_ecs|motionweave)\b")
 
 
@@ -150,8 +150,8 @@ def cmake_violations():
                 parts.append(x)
         return "/".join(parts)
     engine_targets = {t for t, s in sources.items() if s and all(norm(x).startswith("engine/") for x in s)}
-    engine_targets |= {"aiverse_engine", "aiverse_game", "aiverse_world", "aiverse_actor", "aiverse_vehicles", "aiverse_view",
-                       "aiverse_motionweave_core", "aiverse_net", "aiverse_authority"}   # also INTERFACE and generated-source targets
+    engine_targets |= {"nemi_engine", "nemi_game", "nemi_world", "nemi_actor", "nemi_vehicles", "nemi_view",
+                       "nemi_motionweave_core", "nemi_net", "nemi_authority"}   # also INTERFACE and generated-source targets
     out = []
     for f, kind, target, body in calls:
         if target not in engine_targets:

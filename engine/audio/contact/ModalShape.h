@@ -15,11 +15,11 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 class Json;
 }
 
-namespace aiverse::audio::contact {
+namespace nemi::audio::contact {
 
 using Vec = std::array<float, 3>;
 
@@ -60,4 +60,4 @@ std::shared_ptr<const ModalModel> analyse(const Shape& shape, float poisson);
 double dot(const double* a, const double* b, int n, simd::SimdBackend backend = simd::SimdBackend::Auto);
 void add(double* y, double w, const double* x, int n, simd::SimdBackend backend = simd::SimdBackend::Auto);
 
-} // namespace aiverse::audio::contact
+} // namespace nemi::audio::contact

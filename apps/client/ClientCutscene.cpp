@@ -12,7 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 namespace in = lib::gameplay::inputflow;
 
@@ -22,7 +22,7 @@ struct ClientCutscene::Impl {
     video::VideoOverlay overlay;
     in::InputFlow flow;
     platform::InputFlowAdapter adapter{flow};
-    Json intro;                        // game.json "intro" (or AIVERSE_INTRO)
+    Json intro;                        // game.json "intro" (or NEMI_INTRO)
     bool introStarted = false;
     // What shows this frame (own world first, then the match's).
     World* shownWorld = nullptr;
@@ -39,7 +39,7 @@ struct ClientCutscene::Impl {
         h.threaded = false;
 #endif
         // Capture runs step by a fixed 1/60 s: picture by game time, decoded in the frame (the same on every machine).
-        if (std::getenv("AIVERSE_EXIT_AFTER_FRAMES")) { h.audioClock = false; h.threaded = false; }
+        if (std::getenv("NEMI_EXIT_AFTER_FRAMES")) { h.audioClock = false; h.threaded = false; }
         return h;
     }
     Entity spawn(const std::string& path, bool skippable, video::VideoFit fit) {
@@ -64,7 +64,7 @@ ClientCutscene::~ClientCutscene() { shutdown(impl_->audio, impl_->device); }
 void ClientCutscene::configure(const Json& manifest) {
     Impl& m = *impl_;
     m.intro = manifest["intro"];
-    if (const char* p = std::getenv("AIVERSE_INTRO"); p && *p) {
+    if (const char* p = std::getenv("NEMI_INTRO"); p && *p) {
         m.intro = Json::object();
         if (std::string(p) != "off") m.intro.set("video", Json::string(p));
     }
@@ -156,4 +156,4 @@ void ClientCutscene::shutdown(audio::AudioEngine* audio, gfx::Device* device) {
     m.shownWorld = nullptr;
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

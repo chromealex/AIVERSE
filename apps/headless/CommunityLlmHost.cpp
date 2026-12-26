@@ -1,8 +1,8 @@
 // Optional local authoritative host for the Gather Lab. No network listener,
 // no client command sink, no external inference during replay or ECS ticks.
 #include "examples/native/universal_ai_gather/native/CommunityLlmStrategy.h"
-#include <aiverselib/BehaviorLlmHostPump.h>
-#include <aiverselib/BehaviorLlmSpoolTransport.h>
+#include <nemilib/BehaviorLlmHostPump.h>
+#include <nemilib/BehaviorLlmSpoolTransport.h>
 #include "engine/sim/Replay.h"
 #include "engine/game/GameCore.h"
 #include <array>
@@ -10,8 +10,8 @@
 #include <iostream>
 #include <thread>
 
-using namespace aiverse;
-using namespace aiverse::lib;
+using namespace nemi;
+using namespace nemi::lib;
 using namespace ai_gather_demo;
 namespace {
 std::unique_ptr<Simulation> make(const std::string& rules,const std::string& map,const SimConfig& cfg){
@@ -145,7 +145,7 @@ int main(int argc,char** argv){
             if(parsed!=count.size()||!ticks||ticks>100000)throw std::invalid_argument("Invalid tick count");
             return live(argv[2],argv[3],argv[4],argv[5],static_cast<std::uint32_t>(ticks));
         }
-        std::cerr<<"Usage: aiverse_community_llm_host --live RULES MAP FRESH_SPOOL REPLAY TICKS\n"
-                 <<"       aiverse_community_llm_host --replay REPLAY\n";return 2;
+        std::cerr<<"Usage: nemi_community_llm_host --live RULES MAP FRESH_SPOOL REPLAY TICKS\n"
+                 <<"       nemi_community_llm_host --replay REPLAY\n";return 2;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 2;}
 }

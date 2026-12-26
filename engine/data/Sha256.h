@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace aiverse::data {
+namespace nemi::data {
 
 class Sha256 {
 public:
@@ -75,4 +75,4 @@ inline std::array<uint8_t, 32> sha256(const void* data, size_t n) {
     return s.finish();
 }
 
-} // namespace aiverse::data
+} // namespace nemi::data

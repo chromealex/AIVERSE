@@ -9,7 +9,7 @@
 #include <tuple>
 #include <utility>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 // Fixed world-centimetre half-open ownership rectangles. Membership is
 // independent of presentation residency and of the camera. Geometry bounds
 // (including crown overhang) are a separate renderer certificate.
@@ -147,4 +147,4 @@ private:
     VegetationOwnershipRect domain_{};
     std::vector<VegetationOwnershipGroup> groups_;
 };
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

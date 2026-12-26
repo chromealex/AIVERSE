@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <unordered_map>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 struct NativeBodies {
@@ -40,21 +40,21 @@ void sequentialAppend() {
         catch (const std::logic_error&) { return true; }
         return false;
     };
-    AIVERSE_TEST_CHECK(rejects(first) && rejects(kNullEntity) && rejects(Entity{2, 0}));
+    NEMI_TEST_CHECK(rejects(first) && rejects(kNullEntity) && rejects(Entity{2, 0}));
     pool.setPaged(true);
-    AIVERSE_TEST_CHECK(rejects(next));
+    NEMI_TEST_CHECK(rejects(next));
     pool.setPaged(false);
     bool threw = false;
     try { pool.appendSequential(next, Value(-1)); }
     catch (const std::runtime_error&) { threw = true; }
-    AIVERSE_TEST_CHECK(threw && pool.size() == 1 && pool.hasEntity(first) && !pool.hasEntity(next));
+    NEMI_TEST_CHECK(threw && pool.size() == 1 && pool.hasEntity(first) && !pool.hasEntity(next));
     pool.appendSequential(next, pool.dataAt(0));
-    AIVERSE_TEST_CHECK(pool.hasEntity(next) && pool.get(1).n == 42);
+    NEMI_TEST_CHECK(pool.hasEntity(next) && pool.get(1).n == 42);
     pool.remove(first.index);
-    AIVERSE_TEST_CHECK(rejects(next) && pool.hasEntity(next) && !pool.hasEntity(first));
+    NEMI_TEST_CHECK(rejects(next) && pool.hasEntity(next) && !pool.hasEntity(first));
     pool.clear();
     pool.appendSequential(first, Value(7));
-    AIVERSE_TEST_CHECK(pool.hasEntity(first) && pool.size() == 1 && pool.get(0).n == 7);
+    NEMI_TEST_CHECK(pool.hasEntity(first) && pool.size() == 1 && pool.get(0).n == 7);
 }
 
 void presentationEntities() {
@@ -71,15 +71,15 @@ void presentationEntities() {
     game::GameScene scene;
     game::sceneFromSim(sim, scene, 0.5f, 0);
     auto& rows = scene.objects;
-    AIVERSE_TEST_CHECK(rows.size() == 3 && rows[0].entity == source);
-    AIVERSE_TEST_CHECK(!rows[1].entity.valid() && !rows[2].entity.valid());
-    AIVERSE_TEST_CHECK(rows[1].pos.x == 3 && rows[2].pos.x == 5);
+    NEMI_TEST_CHECK(rows.size() == 3 && rows[0].entity == source);
+    NEMI_TEST_CHECK(!rows[1].entity.valid() && !rows[2].entity.valid());
+    NEMI_TEST_CHECK(rows[1].pos.x == 3 && rows[2].pos.x == 5);
     const auto old = rows.entityAt(1);
     game::sceneFromSim(sim, scene, 0.5f, 0);
-    AIVERSE_TEST_CHECK(rows.size() == 3 && rows.entityAt(1).index == old.index);
-    AIVERSE_TEST_CHECK(rows.entityAt(1).gen != old.gen && !rows.find(old));
-    AIVERSE_TEST_CHECK(rows[0].entity == source && scene.visibleObject(source) == &rows[0]);
-    AIVERSE_TEST_CHECK(!saved.empty() && sim.serialize() == saved && sim.checksum() == checksum);
+    NEMI_TEST_CHECK(rows.size() == 3 && rows.entityAt(1).index == old.index);
+    NEMI_TEST_CHECK(rows.entityAt(1).gen != old.gen && !rows.find(old));
+    NEMI_TEST_CHECK(rows[0].entity == source && scene.visibleObject(source) == &rows[0]);
+    NEMI_TEST_CHECK(!saved.empty() && sim.serialize() == saved && sim.checksum() == checksum);
 
     game::SceneObject preview;
     preview.persistentKey = 17;
@@ -91,34 +91,34 @@ void presentationEntities() {
     remembered.remembered = true;
     remembered.entity = Entity{source.index, source.gen + 1};
     rows.push_back(std::move(remembered));
-    AIVERSE_TEST_CHECK(!rows[3].entity.valid() && rows[4].persistentKey == 17);
-    AIVERSE_TEST_CHECK(rows[5].entity == source && rows[6].entity.gen == source.gen + 1);
-    AIVERSE_TEST_CHECK(!rows.find(kNullEntity));
+    NEMI_TEST_CHECK(!rows[3].entity.valid() && rows[4].persistentKey == 17);
+    NEMI_TEST_CHECK(rows[5].entity == source && rows[6].entity.gen == source.gen + 1);
+    NEMI_TEST_CHECK(!rows.find(kNullEntity));
     size_t i = 0;
     for (auto& row : rows) {
         const auto local = rows.entityAt(i);
-        AIVERSE_TEST_CHECK(local.valid() && local.index == i && rows.find(local) == &row);
-        AIVERSE_TEST_CHECK(&rows.values()[i] == &row && &row == &rows[i]);
+        NEMI_TEST_CHECK(local.valid() && local.index == i && rows.find(local) == &row);
+        NEMI_TEST_CHECK(&rows.values()[i] == &row && &row == &rows[i]);
         ++i;
     }
-    AIVERSE_TEST_CHECK(i == 7);
+    NEMI_TEST_CHECK(i == 7);
     using Events = game::EventObjects;
     const Events first(rows, Events::Duplicate::First), last(rows, Events::Duplicate::Last);
-    AIVERSE_TEST_CHECK(first.find(source.packed()) == &rows[0] && last.find(source.packed()) == &rows[5]);
-    AIVERSE_TEST_CHECK(first.find(rows[6].entity.packed()) == &rows[6]);
+    NEMI_TEST_CHECK(first.find(source.packed()) == &rows[0] && last.find(source.packed()) == &rows[5]);
+    NEMI_TEST_CHECK(first.find(rows[6].entity.packed()) == &rows[6]);
     const Entity handle = rows.entityAt(3);
     auto copy = scene;
     copy.objects[3].heldWeapon.clear();
-    AIVERSE_TEST_CHECK(copy.objects.find(handle) == &copy.objects[3] && rows[3].heldWeapon == preview.heldWeapon);
+    NEMI_TEST_CHECK(copy.objects.find(handle) == &copy.objects[3] && rows[3].heldWeapon == preview.heldWeapon);
     auto moved = std::move(copy);
-    AIVERSE_TEST_CHECK(copy.objects.empty() && moved.objects.find(handle) == &moved.objects[3]);
+    NEMI_TEST_CHECK(copy.objects.empty() && moved.objects.find(handle) == &moved.objects[3]);
     copy.objects = {preview, preview, preview, preview};
-    AIVERSE_TEST_CHECK(!copy.objects.find(handle));
+    NEMI_TEST_CHECK(!copy.objects.find(handle));
     copy = scene;
     moved = std::move(copy);
-    AIVERSE_TEST_CHECK(moved.objects[3].heldWeapon == preview.heldWeapon && copy.objects.empty());
+    NEMI_TEST_CHECK(moved.objects[3].heldWeapon == preview.heldWeapon && copy.objects.empty());
     moved.objects.clear();
-    AIVERSE_TEST_CHECK(!moved.objects.find(handle) && rows.find(handle) == &rows[3]);
+    NEMI_TEST_CHECK(!moved.objects.find(handle) && rows.find(handle) == &rows[3]);
     std::puts("scene_history: native, preview, duplicate, generation, simulation isolation and snapshot checks passed");
 }
 
@@ -142,7 +142,7 @@ void frameBenchmark() {
         for (uint32_t tick = 1; tick <= 64; ++tick) {
             fill(rows, tick);
             for (const auto& o : rows) sum += uint64_t(o.pos.x) + o.entity.gen;
-            AIVERSE_TEST_CHECK(&rows.front() == address && rows.size() == count);
+            NEMI_TEST_CHECK(&rows.front() == address && rows.size() == count);
         }
         us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
         return sum;
@@ -155,7 +155,7 @@ void frameBenchmark() {
             if ((pair + pass) % 2) a = run(vector, legacy[pair]);
             else b = run(components, current[pair]);
         }
-        AIVERSE_TEST_CHECK(a == b && b != 0);
+        NEMI_TEST_CHECK(a == b && b != 0);
     }
     std::sort(legacy.begin(), legacy.end());
     std::sort(current.begin(), current.end());
@@ -171,34 +171,34 @@ void sparseLifetime() {
     const Entity e{7, 0}, replacement{7, 1};
     view::beginSceneHistory(1, revision, frame, rows, vehicles);
     const auto& first = view::sampleScene(rows, e, 8, 1, frame);
-    AIVERSE_TEST_CHECK(first.prev == 8 && first.cur == 8);
+    NEMI_TEST_CHECK(first.prev == 8 && first.cur == 8);
     const auto& next = view::sampleScene(rows, e, 9, 2, frame);
-    AIVERSE_TEST_CHECK(next.prev == 8 && next.cur == 9);
+    NEMI_TEST_CHECK(next.prev == 8 && next.cur == 9);
     const auto& again = view::sampleScene(rows, e, 11, 2, frame);
-    AIVERSE_TEST_CHECK(again.prev == 8 && again.cur == 9);
+    NEMI_TEST_CHECK(again.prev == 8 && again.cur == 9);
     const auto& snapped = view::sampleScene(rows, e, 12, 3, frame, true);
-    AIVERSE_TEST_CHECK(snapped.prev == 12 && snapped.cur == 12);
+    NEMI_TEST_CHECK(snapped.prev == 12 && snapped.cur == 12);
     const auto& reused = view::sampleScene(rows, replacement, 71, 3, frame);
-    AIVERSE_TEST_CHECK(rows.size() == 1 && reused.prev == 71 && !rows.hasEntity(e));
-    AIVERSE_TEST_CHECK(rows.hasEntity(replacement) && rows.entityAt(0) == replacement);
+    NEMI_TEST_CHECK(rows.size() == 1 && reused.prev == 71 && !rows.hasEntity(e));
+    NEMI_TEST_CHECK(rows.hasEntity(replacement) && rows.entityAt(0) == replacement);
     view::VehicleBodyPose pose{};
     pose.pitch = 0.25f;
     view::sampleScene(vehicles, replacement, pose, 3, frame);
     pose.pitch = 0.75f;
     const auto& turn = view::sampleScene(vehicles, replacement, pose, 4, frame);
-    AIVERSE_TEST_CHECK(turn.prev.pitch == 0.25f && turn.cur.pitch == 0.75f);
+    NEMI_TEST_CHECK(turn.prev.pitch == 0.25f && turn.cur.pitch == 0.75f);
     frame = 255;
     view::beginSceneHistory(1, revision, frame, rows, vehicles);
-    AIVERSE_TEST_CHECK(rows.size() == 1 && vehicles.size() == 1);
+    NEMI_TEST_CHECK(rows.size() == 1 && vehicles.size() == 1);
     view::sampleScene(rows, Entity{2, 1}, 22, 8, frame);
     view::sampleScene(rows, Entity{5, 1}, 55, 8, frame);
     frame = 511;
     view::beginSceneHistory(1, revision, frame, rows, vehicles);
-    AIVERSE_TEST_CHECK(rows.size() == 2 && vehicles.size() == 0 && !rows.hasEntity(replacement));
-    AIVERSE_TEST_CHECK(rows.get(2).cur == 22 && rows.get(5).cur == 55);
+    NEMI_TEST_CHECK(rows.size() == 2 && vehicles.size() == 0 && !rows.hasEntity(replacement));
+    NEMI_TEST_CHECK(rows.get(2).cur == 22 && rows.get(5).cur == 55);
     view::sampleScene(vehicles, replacement, pose, 9, frame);
     view::beginSceneHistory(2, revision, frame, rows, vehicles);
-    AIVERSE_TEST_CHECK(rows.size() == 0 && vehicles.size() == 0);
+    NEMI_TEST_CHECK(rows.size() == 0 && vehicles.size() == 0);
 }
 
 void sceneRollback(bool cow) {
@@ -211,31 +211,31 @@ void sceneRollback(bool cow) {
     w.get<game::Unit>(e).facing = Vec3{1_fx, {}, {}};
     game::GameScene scene;
     const auto saved = sim.serialize();
-    AIVERSE_TEST_CHECK(!saved.empty());
+    NEMI_TEST_CHECK(!saved.empty());
     const auto hash = sim.checksum();
     SimSnapshot snap;
     sim.saveState(snap);
     game::sceneFromSim(sim, scene, 0.5f, 0);
-    AIVERSE_TEST_CHECK(scene.facingTracks.hasEntity(e) && scene.objects.front().entity == e);
-    AIVERSE_TEST_CHECK(sim.checksum() == hash && sim.serialize() == saved);
+    NEMI_TEST_CHECK(scene.facingTracks.hasEntity(e) && scene.objects.front().entity == e);
+    NEMI_TEST_CHECK(sim.checksum() == hash && sim.serialize() == saved);
     sim.step();
     w.get<Transform>(e).prevPos.x -= 1_fx;
     w.get<game::Unit>(e).facing = Vec3{1_fx, {}, 1_fx};
     game::sceneFromSim(sim, scene, 0.5f, 0);
     const auto facing = scene.objects.front().facing;
-    AIVERSE_TEST_CHECK(std::abs(facing.x - 0.8944272f) < 1e-6f && std::abs(facing.z - 0.4472136f) < 1e-6f);
+    NEMI_TEST_CHECK(std::abs(facing.x - 0.8944272f) < 1e-6f && std::abs(facing.z - 0.4472136f) < 1e-6f);
     sim.loadState(snap);
     game::sceneFromSim(sim, scene, 0.5f, 0);
-    AIVERSE_TEST_CHECK(scene.facingTracks.get(e.index).prev.z == 0 && sim.checksum() == hash);
+    NEMI_TEST_CHECK(scene.facingTracks.get(e.index).prev.z == 0 && sim.checksum() == hash);
     w.get<game::Unit>(e).facing = Vec3{{}, {}, 1_fx};
     SimSnapshot fork;
     sim.saveState(fork);
     sim.loadState(fork);
     game::sceneFromSim(sim, scene, 0.5f, 0);
-    AIVERSE_TEST_CHECK(scene.facingTracks.get(e.index).cur.z == 1);
-    AIVERSE_TEST_CHECK(sim.deserialize(saved));
+    NEMI_TEST_CHECK(scene.facingTracks.get(e.index).cur.z == 1);
+    NEMI_TEST_CHECK(sim.deserialize(saved));
     game::sceneFromSim(sim, scene, 0.5f, 0);
-    AIVERSE_TEST_CHECK(scene.objects.front().facing.x == 1 && scene.facingTracks.get(e.index).cur.z == 0 && sim.serialize() == saved);
+    NEMI_TEST_CHECK(scene.objects.front().facing.x == 1 && scene.facingTracks.get(e.index).cur.z == 0 && sim.serialize() == saved);
 }
 
 // Compare the former map and the ECS pool in the same process, with identical input.
@@ -270,7 +270,7 @@ void benchmark() {
             const auto elapsed = std::chrono::steady_clock::now() - start;
             (pool ? newTimes : oldTimes)[pair] = std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
         }
-        AIVERSE_TEST_CHECK(oldSum == newSum && newSum != 0);
+        NEMI_TEST_CHECK(oldSum == newSum && newSum != 0);
     }
     std::sort(oldTimes.begin(), oldTimes.end());
     std::sort(newTimes.begin(), newTimes.end());
@@ -278,7 +278,7 @@ void benchmark() {
 }
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     sequentialAppend();
     presentationEntities();
     frameBenchmark();

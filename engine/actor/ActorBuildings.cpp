@@ -2,7 +2,7 @@
 // generated at setup into static collision (ids from kBuildingColliderBase) plus loot on the generated spots.
 // {"buildings":[{"pos":[x,y,z],"yaw":0,"seed":1,"building":{...BuildingDef JSON...},"loot":[1,2,101]}]}
 #include "ActorModule.h"
-namespace aiverse::actor {
+namespace nemi::actor {
 std::vector<Loot> ActorHost::buildMapBuildings(const Json& map) {
     std::vector<Loot> loot;const auto& list=map["buildings"];
     if(list.isNull())return loot;

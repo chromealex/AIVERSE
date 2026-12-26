@@ -13,7 +13,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::render::renderer3d_detail {
+namespace nemi::render::renderer3d_detail {
 
 struct DrawItem {
     const Mesh* mesh; mat4 model; float4 color;
@@ -39,7 +39,7 @@ struct ModelItem {
     // real renderer-selected mesh and source primitive ordinals.
     uint32_t nodeIndex=0,meshIndex=0,primitiveIndex=0;
     uint64_t drawInvocation=0;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     std::optional<std::uint64_t> markupEntity{};
     std::optional<std::uint32_t> markupAuthoredToken{};
 #endif
@@ -104,4 +104,4 @@ struct ModelItem {
     int32_t sourceNode = -1; // producer node for per-view packet replay
 };
 
-} // namespace aiverse::render::renderer3d_detail
+} // namespace nemi::render::renderer3d_detail

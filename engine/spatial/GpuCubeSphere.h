@@ -3,7 +3,7 @@
 #include "GpuComputeKernel.h"
 #include "GpuFixedPoint.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of CubeSphere::cellFromDir (SPATIUM stage 48): one thread per direction, the same face choice
 // (largest |component|, ties X then Y then Z), exact Fixed dot with the face axes, Fixed division (xDiv) and
@@ -109,4 +109,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

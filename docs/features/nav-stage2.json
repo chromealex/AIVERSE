@@ -60,12 +60,12 @@
     "engine/nav/PathScheduler.h",
     "engine/nav/Steering.h",
     "engine/nav/VolumeNavigation.h",
-    "libraries/include/aiverselib/bots/NavLinks.h",
-    "libraries/include/aiverselib/bots/VolumeNav.h",
-    "skills/ai/aiverse-nav-links/SKILL.md",
-    "skills/ai/aiverse-volume-nav/SKILL.md",
+    "libraries/include/nemilib/bots/NavLinks.h",
+    "libraries/include/nemilib/bots/VolumeNav.h",
+    "skills/ai/nemi-nav-links/SKILL.md",
+    "skills/ai/nemi-volume-nav/SKILL.md",
     "skills/catalog.json",
-    "skills/core/aiverse-nav/SKILL.md",
+    "skills/core/nemi-nav/SKILL.md",
     "tests/UnitTests.h",
     "tests/libraries/nav_circles.cpp",
     "tests/libraries/nav_composite.cpp",
@@ -115,16 +115,16 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "aiverse::nav headers; optional const GridLinks* parameters keep every old call and result unchanged.",
+      "note": "nemi::nav headers; optional const GridLinks* parameters keep every old call and result unchanged.",
       "evidence": [
         "docs/nav.md"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-nav and aiverse-nav-links updated.",
+      "note": "nemi-nav and nemi-nav-links updated.",
       "evidence": [
-        "skills/core/aiverse-nav/SKILL.md"
+        "skills/core/nemi-nav/SKILL.md"
       ]
     },
     "mcp": {
@@ -173,7 +173,7 @@
     },
     "headless": {
       "status": "not_run",
-      "note": "Game searches covered by aiverse_tests golden.",
+      "note": "Game searches covered by nemi_tests golden.",
       "evidence": []
     },
     "examples": {
@@ -208,8 +208,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-nav",
-      "aiverse-nav-links"
+      "nemi-nav",
+      "nemi-nav-links"
     ],
     "mcp_tools": [],
     "studio_panels": [],

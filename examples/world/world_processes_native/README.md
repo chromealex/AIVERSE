@@ -1,4 +1,4 @@
-# AIVERSE — MORPH + GRANULAR physical native host
+# Nemi — MORPH + GRANULAR physical native host
 
 This is an **opt-in** integration layer above the engine. It reuses the
 canonical ECS World, Box3D Scene, Renderer3D, GPU Device, and TerraWeave soil
@@ -18,14 +18,14 @@ authority. It does not implement another physics or renderer.
 The minimal module in examples/native/world_processes does **not** link
 Box3D or Renderer3D. A native game that wants physical presentation must
 also include this directory and link its own scene host target against
-the existing render/model and optional AIVERSE::physics libraries.
+the existing render/model and optional NEMI::physics libraries.
 
 ## Example lifecycle (native project C++20)
 
 ~~~cpp
 #include "examples/world/world_processes_native/PhysicalSceneHost.h"
-using namespace aiverse;
-using namespace aiverse::examples::world_processes_native;
+using namespace nemi;
+using namespace nemi::examples::world_processes_native;
 
 // Your existing host owns the Simulation, gfx::Device, Renderer3D,
 // physics::Scene, terrain ECS authority and source imported Model.
@@ -131,7 +131,7 @@ Include the new optional native facade:
 
 ~~~cpp
 #include "examples/world/world_processes_native/WorldProcessGameplayHost.h"
-using namespace aiverse::examples::world_processes_native;
+using namespace nemi::examples::world_processes_native;
 WorldProcessGameplayHost bindings;
 
 // Connect a real existing Box3D kinematic door to its CIRCUIT Device Entity.
@@ -247,7 +247,7 @@ your original project or an existing destination**:
 python3 examples/world/world_processes_native/create_showcase.py \
   --source-project /path/to/ExistingGame \
   --source-map maps/duel.json \
-  --destination /path/to/AiverseWorldProcessesShowcase \
+  --destination /path/to/NemiWorldProcessesShowcase \
   --carrier-type VALID_SPAWNABLE_NON_COLLIDER_TYPE \
   --owner 0
 ~~~

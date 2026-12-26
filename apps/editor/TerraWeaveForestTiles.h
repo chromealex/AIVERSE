@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/world/TerraWeaveTreeColliders.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 // A bounded Scene window. Tile identifiers use generator space, while both
 // rendering and SpatialWorld receive the same filtered map-local placements.
@@ -66,4 +66,4 @@ private:
     world::SpatialWorld spatial_;
     terraweave::TreeTrunkCollisionPublisher publisher_;
 };
-} // namespace aiverse::editor
+} // namespace nemi::editor

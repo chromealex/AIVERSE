@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <unordered_set>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 FaceShapeBinding FaceShapeBinding::compile(const SparseMorphLibrary& library,
                                            std::span<const ShapeRoute> routes) {
@@ -46,4 +46,4 @@ bool FaceShapeBinding::evaluate(const FaceFrame& face, std::span<float> weights,
     return true;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

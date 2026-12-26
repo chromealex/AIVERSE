@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 // Only GeneratedBuildings/*.glb.recipe.json is a valid source. Browser
 // requests cannot choose an arbitrary filesystem path or a non-building
@@ -139,4 +139,4 @@ inline Json studioBuildingRegenerate(
     return result;
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

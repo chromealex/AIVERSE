@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <vector>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 inline Real trafficCarriageway(const TrafficNet& net, const TrafficPiece& p) {
     return trafficKerbAcross(net, p, 1) - trafficKerbAcross(net, p, -1) - Real::fromInt(1);
@@ -118,4 +118,4 @@ std::vector<Vec2> trafficLocalDetour(Vec2 start, Vec2 goal, Clear clear, const T
     return simple;
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

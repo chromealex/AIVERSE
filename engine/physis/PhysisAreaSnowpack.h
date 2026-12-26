@@ -7,7 +7,7 @@
 #include <limits>
 #include <cstddef>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 constexpr uint64_t snowMaxAreaCm2=100000000000ull;
 constexpr uint64_t snowMaxTotalAreaCm2=1000000000000ull;
 constexpr std::size_t snowMaxAreaColumns=4096;
@@ -137,4 +137,4 @@ inline void applyAreaSnowTransfer(AreaSnowColumn& donor,AreaSnowColumn& receiver
     donor.water-=t.water;receiver.water+=t.water;
     donor.bulk-=t.bulk;receiver.bulk+=t.bulk;
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

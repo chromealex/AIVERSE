@@ -2,7 +2,7 @@
 #pragma once
 #include "engine/world/MorphEcs.h"
 
-namespace aiverse::morph {
+namespace nemi::morph {
 struct GravityBinding {
     Entity frameOwner=kNullEntity;
     int32_t unitsPerMetre=100;
@@ -28,4 +28,4 @@ inline bool bindGravity(World& world,Entity node,GravityBinding binding){
 inline void registerGravityPersistence(Simulation& sim){
     sim.registerPersistentComponent<GravityBinding>("morph.gravity_binding",1);
 }
-} // namespace aiverse::morph
+} // namespace nemi::morph

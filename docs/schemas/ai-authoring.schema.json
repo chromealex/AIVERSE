@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "AIVERSE AI authoring schema definitions",
+  "title": "Nemi AI authoring schema definitions",
   "description": "Select the appropriate $defs entry by fragment. Runtime C++ validation additionally checks canonical decimal spelling, exact uint64 bounds, IDs, graph topology, fact conflicts and budgets.",
   "$defs": {
     "condition": {

@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <limits>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 inline constexpr std::size_t rgba8CopyAlignment=256;
 struct BufferTextureCopy2D {
     int width=0,height=0;
@@ -34,4 +34,4 @@ inline constexpr bool validBufferTextureCopy2D(const BufferTextureCopy2D& c,
         c.rowPitchBytes==layout.rowPitchBytes&&c.sourceOffset%rgba8CopyAlignment==0&&
         c.sourceOffset<=sourceBytes&&layout.bytes<=sourceBytes-c.sourceOffset;
 }
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

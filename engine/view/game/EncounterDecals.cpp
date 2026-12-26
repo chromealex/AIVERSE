@@ -5,7 +5,7 @@
 #include "engine/mechanics/TelegraphDecals.h"
 #include <cmath>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 ViewGroundVertex toGround(const lib::mechanics::DecalVertex& v) { return {v.x, v.y, v.z, 0.f, 0.f, v.rgba}; }
@@ -71,4 +71,4 @@ void appendEncounterDecals(Simulation& sim, GameCore& m, const GameView& view, u
     if (!b.verts.empty()) out.push_back(std::move(b));
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

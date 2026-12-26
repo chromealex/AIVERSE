@@ -31,8 +31,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 int g_errors = 0, g_checks = 0;
@@ -168,11 +168,11 @@ void writePpm(const std::string& path, const Shot& s) {
     for (size_t i = 0; i < size_t(W) * size_t(H); ++i) std::fwrite(s.rgba.data() + i * 4, 1, 3, f);
     std::fclose(f);
 }
-std::string g_dumpDir;   // AIVERSE_RT_DENOISE_DUMP=<dir>: write the test frames as PPM (evidence)
+std::string g_dumpDir;   // NEMI_RT_DENOISE_DUMP=<dir>: write the test frames as PPM (evidence)
 } // namespace
 
-int aiverseMain(int, char**) {
-    if (const char* dump = std::getenv("AIVERSE_RT_DENOISE_DUMP")) g_dumpDir = dump;
+int nemiMain(int, char**) {
+    if (const char* dump = std::getenv("NEMI_RT_DENOISE_DUMP")) g_dumpDir = dump;
     std::string err;
     auto dev = gfx::createVulkanDevice(gfx::VulkanWindow{}, &err);
     if (!dev) { std::printf("rt_denoise_vulkan: SKIPPED (no Vulkan: %s)\n", err.c_str()); return 77; }
@@ -568,5 +568,5 @@ int aiverseMain(int, char**) {
 }
 
 #ifdef __ANDROID__
-int main(int argc, char** argv) { return aiverseMain(argc, argv); }
+int main(int argc, char** argv) { return nemiMain(argc, argv); }
 #endif

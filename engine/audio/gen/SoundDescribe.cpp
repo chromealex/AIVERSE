@@ -6,7 +6,7 @@
 #include <functional>
 #include "../../data/Json.h"
 
-namespace aiverse::audio::gen {
+namespace nemi::audio::gen {
 
 namespace {
 
@@ -438,4 +438,4 @@ Json synthToJson(const std::vector<SynthLayer>& layers) {
     return arr;
 }
 
-} // namespace aiverse::audio::gen
+} // namespace nemi::audio::gen

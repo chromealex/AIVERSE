@@ -8,9 +8,9 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 # Stable folder is kept separate from earlier TerraWeave/PHYSIS QA builds.
-build="${AIVERSE_INTEGRATION_BUILD_DIR:-build/terraweave-main-acceptance}"
-jobs="${AIVERSE_INTEGRATION_JOBS:-4}"
-ctest_jobs="${AIVERSE_INTEGRATION_CTEST_JOBS:-2}"
+build="${NEMI_INTEGRATION_BUILD_DIR:-build/terraweave-main-acceptance}"
+jobs="${NEMI_INTEGRATION_JOBS:-4}"
+ctest_jobs="${NEMI_INTEGRATION_CTEST_JOBS:-2}"
 mkdir -p "$build"
 build="$(cd "$build" && pwd)"
 reports="$build/acceptance-reports"
@@ -30,9 +30,9 @@ fi
 
 # The default is the last audited main ancestor. Callers can pin a newer
 # main or an exact target HEAD without rewriting this QA script.
-required_main="${AIVERSE_ACCEPTANCE_REQUIRED_MAIN_SHA:-d6c8fa4646cf6aa205eea5f6a0b7c0c34ac479cb}"
+required_main="${NEMI_ACCEPTANCE_REQUIRED_MAIN_SHA:-d6c8fa4646cf6aa205eea5f6a0b7c0c34ac479cb}"
 actual_head="$(git rev-parse HEAD)"
-if [[ -n "${AIVERSE_ACCEPTANCE_REQUIRED_HEAD:-}" && "$actual_head" != "$AIVERSE_ACCEPTANCE_REQUIRED_HEAD" ]]; then
+if [[ -n "${NEMI_ACCEPTANCE_REQUIRED_HEAD:-}" && "$actual_head" != "$NEMI_ACCEPTANCE_REQUIRED_HEAD" ]]; then
   echo "[integration] FAIL: unexpected HEAD $actual_head" >&2
   exit 1
 fi
@@ -69,18 +69,18 @@ bash "$root/tools/studio/build-validation-web.sh"
 echo '========== configure merged native/editor/physics =========='
 cmake -S . -B "$build" \
   -DCMAKE_BUILD_TYPE=Debug \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON \
-  -DAIVERSE_BUILD_CLIENT=OFF \
-  -DAIVERSE_BUILD_HEADLESS=ON \
-  -DAIVERSE_BUILD_TOOLS=ON \
-  -DAIVERSE_ENABLE_PHYSICS=ON \
-  -DAIVERSE_BUILD_PHYSICS_DEMO=OFF \
-  -DAIVERSE_PLACE_FAST_DEBUG=ON \
-  -DAIVERSE_FBX=OFF \
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=ON \
+  -DNEMI_BUILD_CLIENT=OFF \
+  -DNEMI_BUILD_HEADLESS=ON \
+  -DNEMI_BUILD_TOOLS=ON \
+  -DNEMI_ENABLE_PHYSICS=ON \
+  -DNEMI_BUILD_PHYSICS_DEMO=OFF \
+  -DNEMI_PLACE_FAST_DEBUG=ON \
+  -DNEMI_FBX=OFF \
   2>&1 | tee "$reports/configure.log"
 
-grep -E '^(CMAKE_BUILD_TYPE|AIVERSE_BUILD_TESTS|AIVERSE_ENABLE_PHYSICS|AIVERSE_PLACE_FAST_DEBUG|AIVERSE_BUILD_EDITOR):' \
+grep -E '^(CMAKE_BUILD_TYPE|NEMI_BUILD_TESTS|NEMI_ENABLE_PHYSICS|NEMI_PLACE_FAST_DEBUG|NEMI_BUILD_EDITOR):' \
   "$build/CMakeCache.txt" | tee "$reports/cmake-cache-flags.txt"
 
 echo '========== build ALL enabled native targets =========='
@@ -94,7 +94,7 @@ ctest --test-dir "$build" -N \
 # CTest exits successfully even when no tests are registered. Explicitly
 # require the primary end-to-end and saved-nutrient fixtures before running.
 required_tests=(
-  aiverse_tests
+  nemi_tests
   terraweave
   terraweave_micro_nutrient
   physis_terraweave_fall_bridge

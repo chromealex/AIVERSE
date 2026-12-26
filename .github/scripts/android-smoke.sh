@@ -49,7 +49,7 @@ fail() {
   # The artifact is not always reachable: put the cause into the job log too.
   echo "--- crash buffer ---"; tail -n 80 "$out/logcat-crash.txt"
   echo "--- app and crash lines ---"
-  grep -E "FATAL|Fatal signal|Abort message|backtrace|#[0-9]+ pc |AndroidRuntime|libc|aiverse|AIVERSE|\[(compute|gfx|init|boot)\]" "$out/logcat.txt" | tail -n 150
+  grep -E "FATAL|Fatal signal|Abort message|backtrace|#[0-9]+ pc |AndroidRuntime|libc|nemi|Nemi|\[(compute|gfx|init|boot)\]" "$out/logcat.txt" | tail -n 150
   exit 1
 }
 

@@ -7,8 +7,8 @@
 #include <emscripten/html5.h>
 #include <cstdio>
 
-using namespace aiverse;
-using namespace aiverse::fluid;
+using namespace nemi;
+using namespace nemi::fluid;
 
 namespace {
 struct Streams {

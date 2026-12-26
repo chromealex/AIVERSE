@@ -3,7 +3,7 @@
 #include <optional>
 #include <algorithm>
 
-namespace aiverse::net {
+namespace nemi::net {
 // Replaceable, unordered snapshots. Loss never blocks the reliable command stream.
 // At most one incomplete message and one completed message are retained per peer.
 class LatestChannel {

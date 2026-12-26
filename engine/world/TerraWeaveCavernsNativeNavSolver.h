@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 inline CavePathResult findCaveNativeNavPath(
     const CavePathQuery& query,
     std::shared_ptr<const CaveNavigationDataProvider> provider,
@@ -65,4 +65,4 @@ inline bool registerCaveNativeNavSolver(
             return findCaveNativeNavPath(query,std::move(provider),config);
         });
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

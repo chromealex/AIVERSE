@@ -1,5 +1,5 @@
 #include "ServicePolicy.h"
-namespace aiverse::meta {
+namespace nemi::meta {
 using namespace detail;
 using namespace policy;
 namespace {
@@ -58,4 +58,4 @@ void modules::backend(Modules &m) {
     m.features.insert("backend");
     m.handlers["entitlement"] = handle;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

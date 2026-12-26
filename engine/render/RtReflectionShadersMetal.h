@@ -27,34 +27,34 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::render::rtrefl {
+namespace nemi::render::rtrefl {
 
-// LumaWeave lights at hits: AIVERSE_MSL_LUMAWEAVE_COMMON (struct LumaLight, lumaLightPoint, directUnshadowed) and
+// LumaWeave lights at hits: NEMI_MSL_LUMAWEAVE_COMMON (struct LumaLight, lumaLightPoint, directUnshadowed) and
 // the PBR-reflected lumaPbrReflected of the LumaWeave Metal PBR kernel (its text, without buffers / kernel).
 // WebGL2 cannot execute hardware ray-query compute. Keep source APIs empty.
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline std::string rtLumaMsl() { return {}; }
 inline std::string mslKernel(uint32_t) { return {}; }
 #else
 inline std::string rtLumaMsl() {
-    return "#define RT_LUMA 1\n" AIVERSE_MSL_LUMAWEAVE_COMMON AIVERSE_MSL_LUMAWEAVE_PBR_REFLECTED;
+    return "#define RT_LUMA 1\n" NEMI_MSL_LUMAWEAVE_COMMON NEMI_MSL_LUMAWEAVE_PBR_REFLECTED;
 }
 
 inline std::string mslKernel(uint32_t textureCapacity) {
     std::string s = "#include <metal_stdlib>\n#include <metal_raytracing>\nusing namespace metal;\n"
                     "using namespace metal::raytracing;\n";
-    s += "#define AIVERSE_TEXTURE_TABLE_CAPACITY " + std::to_string(textureCapacity) + "\n#define RT_HIT_ENVIRONMENT 1\n";
+    s += "#define NEMI_TEXTURE_TABLE_CAPACITY " + std::to_string(textureCapacity) + "\n#define RT_HIT_ENVIRONMENT 1\n";
     s += rt::kRtHitMsl;
     // Raster lighting at hits: the model shader's light block, dynamic GI overlay and box probes (same functions).
     // The probe functions read only U1::reflectionProbe, so U1 here holds just the probe constants.
-    s += "#define DYNAMIC_GI 1\n#define AIVERSE_REFLECTION_PROBES 1\n";
+    s += "#define DYNAMIC_GI 1\n#define NEMI_REFLECTION_PROBES 1\n";
     // Uniforms and traversal arguments first: the raster dynLight takes them through the light shadow hook
-    // (AIVERSE_LIGHT_SHADOW_PARAMS, LightShaders.h), so point / spot lights get TLAS shadow rays (shadowRays).
+    // (NEMI_LIGHT_SHADOW_PARAMS, LightShaders.h), so point / spot lights get TLAS shadow rays (shadowRays).
     s += R"(
 // Traversal arguments (TLAS, records, texture table for alpha tests): what rtrTrace needs.
 // rtrBounds = (rows of the instance table, records of the material table): rtrRecordOk.
 #define RTR_TRACE instance_acceleration_structure tlas, const device RtMaterial* materials, \
-    const device RtInstance* instances, constant AiverseTextureTable& table, sampler smp, uint2 rtrBounds
+    const device RtInstance* instances, constant NemiTextureTable& table, sampler smp, uint2 rtrBounds
 #define RTR_TRACE_ARGS tlas, materials, instances, table, smp, rtrBounds
 struct RtrU {
     float4x4 invViewProj; float4 eye; float4 size; float4 params0; float4 params1;
@@ -62,14 +62,14 @@ struct RtrU {
     float4 glass; float4 ao; float4 luma; float4 lumaOrigin; float4 lumaCell; float4 lumaDims;
 };
 static float rtrLightShadow(RTR_TRACE, constant RtrU& u, float3 p, float3 l, float d);
-#define AIVERSE_LIGHT_SHADOW_PARAMS , RTR_TRACE, constant RtrU& rtrShadowU
-#define AIVERSE_LIGHT_SHADOW(p, l, d) rtrLightShadow(RTR_TRACE_ARGS, rtrShadowU, p, l, d)
+#define NEMI_LIGHT_SHADOW_PARAMS , RTR_TRACE, constant RtrU& rtrShadowU
+#define NEMI_LIGHT_SHADOW(p, l, d) rtrLightShadow(RTR_TRACE_ARGS, rtrShadowU, p, l, d)
 )";
-    s += AIVERSE_MSL_LIGHTS;
-    s += AIVERSE_MSL_SUBSURFACE_LOCAL;   // subsurface lamps behind the hit (shared with the model shader)
-    s += AIVERSE_MSL_DYNAMIC_GI;
+    s += NEMI_MSL_LIGHTS;
+    s += NEMI_MSL_SUBSURFACE_LOCAL;   // subsurface lamps behind the hit (shared with the model shader)
+    s += NEMI_MSL_DYNAMIC_GI;
     s += "struct U1 { float4 reflectionProbe[25]; };\n";
-    s += AIVERSE_MSL_REFLECTION_PROBES;
+    s += NEMI_MSL_REFLECTION_PROBES;
     s += rtLumaMsl();
     s += R"(
 // Same 112-byte record as RtInstance, read with Metal 3 GPU-address pointers (MTLBuffer.gpuAddress written by
@@ -126,7 +126,7 @@ static RtrHit rtrTraceGlass(RTR_TRACE, float3 o, float3 d, float tMax, int maxLa
     if (h.hit) while (g.count > 0 && g.t[g.count - 1] >= h.t) g.count -= 1;
     return h;
 }
-// Point / spot light shadow rays at hits (dynLight's AIVERSE_LIGHT_SHADOW hook), the GLSL rtrLightShadow.
+// Point / spot light shadow rays at hits (dynLight's NEMI_LIGHT_SHADOW hook), the GLSL rtrLightShadow.
 static float rtrLightShadow(RTR_TRACE, constant RtrU& u, float3 p, float3 l, float d) {
     if (u.params1.w < 0.5f) return 1.0f;
     return rtrTrace(RTR_TRACE_ARGS, p + l * 0.02f, l, max(d - 0.05f, 0.0f), 5u, true).hit ? 0.0f : 1.0f;
@@ -167,7 +167,7 @@ static float3 rtrOct(float2 e) {
     return normalize(n);
 }
 // Same terms as the GLSL rtrLocalLights (model shader: dynLight dd/ds, dynamic GI, ambient visibility).
-// Per-pixel point / spot lights take TLAS shadow rays with shadowRays (AIVERSE_LIGHT_SHADOW hook); the static
+// Per-pixel point / spot lights take TLAS shadow rays with shadowRays (NEMI_LIGHT_SHADOW hook); the static
 // grid keeps its baked cube shadows.
 // RT ambient occlusion at a hit (hitAo), as the GLSL rtrHitAo.
 static float rtrHitAo(RTR_TRACE, constant RtrU& u, float3 P, float3 n, uint2 p, float sampleIndex) {
@@ -245,8 +245,8 @@ static float3 rtrLocalLights(RTR_SCENE, constant RtrU& u, RtSurface s, float3 P,
         dynLight(lights, lightTex, smp, P, s.normal, V, s.roughness, dd, ds, ambientVisibility, s.occlusion, RTR_TRACE_ARGS, u);
         float3 F0 = mix(float3(0.04f), s.base, s.metallic);
         col += diff * dd + (F0 + 0.15f * (1.0f - s.roughness) * (1.0f - s.metallic)) * ds;
-        if (aiverseSssActive(s.sss) && fmod(s.sss.c4.w, 2.0f) >= 1.0f)
-            col += diff * aiverseSssLocal(s.sss, lights, lightTex, P, s.normal, V, aiverseSssThin(s.sss, s.metallic), s.sss.c2.w * 0.5f, s.sss.c0.rgb);
+        if (nemiSssActive(s.sss) && fmod(s.sss.c4.w, 2.0f) >= 1.0f)
+            col += diff * nemiSssLocal(s.sss, lights, lightTex, P, s.normal, V, nemiSssThin(s.sss, s.metallic), s.sss.c2.w * 0.5f, s.sss.c0.rgb);
     }
     if (u.pad1.y > 0.5f) col += diff * dynamicGiAt(giTex, gi, P, s.normal) * s.occlusion;
 #ifdef RT_LUMA
@@ -267,7 +267,7 @@ static float3 rtrSubsurface(RTR_SCENE, texture2d<float> environment, constant Rt
     float4 envParams = float4(u.groundColor.w, u.skyColor.w, 0.0f, 0.0f);
     float3 ambBack = envOn ? environmentBand(environment, smp, envParams, -n, 4.0f) * u.sunColor.w * ambVis
                            : mix(groundC, skyC, -n.y * 0.5f + 0.5f) * u.sunColor.w;
-    return aiverseSssSunAmbient(s.sss, s.base * (1.0f - s.metallic), s.metallic, n, V, L, sun, vis, visBack, amb, ambBack, s.occlusion);
+    return nemiSssSunAmbient(s.sss, s.base * (1.0f - s.metallic), s.metallic, n, V, L, sun, vis, visBack, amb, ambBack, s.occlusion);
 }
 static float3 rtrShadeHit(RTR_SCENE, texture2d<float> environment, constant RtrU& u, RtSurface s, float3 P, float3 V,
                           bool shadowRay) {
@@ -317,7 +317,7 @@ static float3 rtrShadeHit(RTR_SCENE, texture2d<float> environment, constant RtrU
     }
     float3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis + env * (F0 * AB.x + AB.y) * s.occlusion;
     col += amb * s.occlusion * s.base * pow(1.0f - ndv, 3.0f) * 0.25f;
-    if (aiverseSssActive(s.sss)) col += rtrSubsurface(RTR_SCENE_ARGS, environment, u, s, P, V, L, sun, vis, shadowRay, envOn, amb, skyC, groundC, ambVis);
+    if (nemiSssActive(s.sss)) col += rtrSubsurface(RTR_SCENE_ARGS, environment, u, s, P, V, L, sun, vis, shadowRay, envOn, amb, skyC, groundC, ambVis);
     return col + local + s.emissive;
 }
 )" R"(// Multi-bounce (bounces > 1), same split and path as the GLSL kernel (rtrShadeHitParts / rtrPath).
@@ -371,7 +371,7 @@ static float3 rtrShadeHitParts(RTR_SCENE, texture2d<float> environment, constant
     envSpec = env * Ws;
     float3 col = diff * (amb * s.occlusion + sun * ndl * vis) + sun * spec * vis;
     col += amb * s.occlusion * s.base * pow(1.0f - ndv, 3.0f) * 0.25f;
-    if (aiverseSssActive(s.sss)) col += rtrSubsurface(RTR_SCENE_ARGS, environment, u, s, P, V, L, sun, vis, shadowRay, envOn, amb, skyC, groundC, ambVis);
+    if (nemiSssActive(s.sss)) col += rtrSubsurface(RTR_SCENE_ARGS, environment, u, s, P, V, L, sun, vis, shadowRay, envOn, amb, skyC, groundC, ambVis);
     return col + local + s.emissive;
 }
 static float3 rtrPath(RTR_SCENE, texture2d<float> environment, constant RtrU& u, uint2 p, float sampleIndex,
@@ -464,7 +464,7 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
                     const device uint4* lumaData [[buffer(5)]],
                     texture2d<float> probeAtlas [[texture(8)]],
                     constant RtrU& u [[buffer(8)]],
-                    constant AiverseTextureTable& table [[buffer(10)]],
+                    constant NemiTextureTable& table [[buffer(10)]],
                     instance_acceleration_structure tlas [[buffer(11)]],
                     uint2 p [[thread_position_in_grid]]) {
     if (p.x >= uint(u.size.x) || p.y >= uint(u.size.y)) return;
@@ -597,4 +597,4 @@ kernel void cs_main(texture2d<float, access::write> outReflection [[texture(0)]]
 
 #endif
 
-} // namespace aiverse::render::rtrefl
+} // namespace nemi::render::rtrefl

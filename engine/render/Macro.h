@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 constexpr uint32_t maxSideCells = 32768;
 constexpr uint32_t maxPlanNodes = 1u << 20;
@@ -143,4 +143,4 @@ struct ScenePlan {
 bool planScene(std::span<const ScenePatch> patches, const ViewConfig& view,
                ScenePlan& out, std::string* error = nullptr);
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

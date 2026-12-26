@@ -6,7 +6,7 @@
 #include "engine/core/Hash.h"
 #include "engine/net/replica/ReplicaWire.h"
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 
 namespace {
 constexpr int kMaxFields = 63;   // + the owner pseudo-field = 64 mask bits
@@ -333,4 +333,4 @@ bool readValue(ByteReader& r, const FieldLayout& f, Value& v) {
 }
 
 } // namespace wire
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

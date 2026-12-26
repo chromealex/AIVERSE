@@ -2,7 +2,7 @@
 """LivePatch Stage 36: hot relaunch helper (Android, iOS; devices that never load code).
 
   inspect BUNDLE                          header of an LPRLN1 relaunch bundle (no save bytes)
-  fetch --db DB --patch-id ID --out FILE  agent: the bundle a device uploaded (token in AIVERSE_BRIDGE_TOKEN)
+  fetch --db DB --patch-id ID --out FILE  agent: the bundle a device uploaded (token in NEMI_BRIDGE_TOKEN)
   android-deploy --bundle FILE --package PKG [--serial S] [--dry-run]
                                           put the bundle where the rebuilt Debug build restores it at start
                                           (app files folder: livepatch/relaunch.lprl, through adb run-as)
@@ -10,7 +10,7 @@
                                           agent: record the rebuilt build's parity report (status restored)
 
 The flow (docs/livepatch.md Stage 36): the owner chooses "relaunch" in MARKUP; the device uploads the bundle; the
-agent carries the C++ project patch over (carry_over.py), builds and installs the commit (aiversebuild / Mac job),
+agent carries the C++ project patch over (carry_over.py), builds and installs the commit (nemibuild / Mac job),
 marks it built, deploys the bundle with android-deploy and starts the app; the rebuilt build restores the snapshot,
 pauses in MARKUP at the same tick and writes its parity report (log line "LIVEPATCH RELAUNCH PARITY {json}" and
 livepatch/relaunch-parity.json next to the bundle).
@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from store import Store, BridgeError, parse_relaunch, MAX_RELAUNCH  # noqa: E402
 
 DEVICE_PATH = "files/livepatch/relaunch.lprl"   # relative to the app data folder (run-as working folder)
-STAGING = "/data/local/tmp/aiverse-relaunch.lprl"
+STAGING = "/data/local/tmp/nemi-relaunch.lprl"
 
 
 def read_bundle(path):
@@ -68,7 +68,7 @@ def main(argv=None):
                 "target": preview.get("target"), "ticks": len(preview["state"]), "probes": preview.get("probes")}
             print(json.dumps(summary, indent=2))
         elif args.action == "fetch":
-            token = os.environ.get("AIVERSE_BRIDGE_TOKEN", "")
+            token = os.environ.get("NEMI_BRIDGE_TOKEN", "")
             got = Store(args.db).get_relaunch(token, args.patch_id, bundle=True)
             import base64
             data = base64.b64decode(got.pop("bundle_base64"))
@@ -82,7 +82,7 @@ def main(argv=None):
                 if not args.dry_run:
                     subprocess.run(cmd, check=True)
         else:
-            token = os.environ.get("AIVERSE_BRIDGE_TOKEN", "")
+            token = os.environ.get("NEMI_BRIDGE_TOKEN", "")
             report = json.loads(Path(args.report).read_text(encoding="utf-8"))
             print(json.dumps(Store(args.db).mark_relaunch(token, args.patch_id, "restored", args.build, report)))
     except (BridgeError, OSError, ValueError, subprocess.CalledProcessError) as e:

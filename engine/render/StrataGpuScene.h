@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Version 1, explicit 16-byte-aligned storage layout, shared with future MSL/
 // GLSL compute. All offsets are BYTE offsets within ONE metadata storage buffer.
@@ -141,4 +141,4 @@ private:
     std::map<std::string, Entry> entries_;
     std::vector<std::string> warnings_;
 };
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

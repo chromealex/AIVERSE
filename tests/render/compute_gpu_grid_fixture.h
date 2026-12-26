@@ -1,10 +1,10 @@
 #pragma once
 #include "compute_gpu_common.h"
-#include "libraries/include/aiverselib/algorithms/GpuGridFields.h"
+#include "libraries/include/nemilib/algorithms/GpuGridFields.h"
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace gridf {
-using namespace aiverse::lib;
+using namespace nemi::lib;
 inline std::vector<uint8_t> blobs(size_t n,size_t w,uint64_t seed,int density){
     Rng r(seed);std::vector<uint8_t> m(n);
     for(auto& v:m)v=int(r.next()%1000)<density;
@@ -89,7 +89,7 @@ inline void volume(gfx::Device& d,GpuGridFields& g,GridVolume v,int density,uint
 } // namespace gridf
 
 inline void runGridFields(gfx::Device& d){
-    using namespace aiverse::lib;
+    using namespace nemi::lib;
     if(!GpuGridFields::supported(d)){std::cout<<"COMPUTE GPU grid fields SKIP\n";return;}
     GpuGridFields g;require(g.initialize(d),"compile grid field kernels",d);
     gridf::edt(d,g,1,1,500,1);
@@ -110,4 +110,4 @@ inline void runGridFields(gfx::Device& d){
     g.shutdown(d);
     std::cout<<"COMPUTE GPU grid fields parity PASS\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

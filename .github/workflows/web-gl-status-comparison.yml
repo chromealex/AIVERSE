@@ -33,8 +33,8 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build
-          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          cmake --build build/web --target aiverse_client
+          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/web --target nemi_client
           mkdir -p "$RUNNER_TEMP/candidate"
           cp build/web/index.* "$RUNNER_TEMP/candidate/"
       - name: Rebuild with original checked-upload implementation
@@ -46,12 +46,12 @@ jobs:
           cp "$file" "$RUNNER_TEMP/candidate-GfxGL.cpp"
           trap 'cp "$RUNNER_TEMP/candidate-GfxGL.cpp" "$file"' EXIT
           git show 466bbd7bf0fe588d9d35eb63d0cc07d2167d19e2:"$file" > "$file"
-          cmake --build build/web --target aiverse_client
+          cmake --build build/web --target nemi_client
           mkdir -p "$RUNNER_TEMP/baseline"
           cp build/web/index.* "$RUNNER_TEMP/baseline/"
       - name: Repeat alternating startup profiles
         env:
-          AIVERSE_PROFILE_SWIFTSHADER: '1'
+          NEMI_PROFILE_SWIFTSHADER: '1'
         run: |
           npm install --no-save playwright@1.48.2
           npx playwright install --with-deps chromium

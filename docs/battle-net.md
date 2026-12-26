@@ -24,9 +24,9 @@ leaderboards) ships as the online backend: `docs/online-backend.md`, `tools/onli
 | Hosted battles | `engine/net/server/ServerHosted.cpp`, `BattleProtocol.*` | allocation, seating by ticket, start payload, result consensus, reports |
 | Control plane | `engine/net/server/BattleControl.*` | signed JSON over TCP: allocate / release / status / reports |
 | Client lifecycle | `NetClient::suspend / resume / matchPayload / setResultReporter` | background / foreground, payload, result blob |
-| Tools | `apps/battle` (`aiverse_battle`), `aiverse_server --battle-port ...` | keys, tickets, control client, ping, headless load test |
+| Tools | `apps/battle` (`nemi_battle`), `nemi_server --battle-port ...` | keys, tickets, control client, ping, headless load test |
 | RTS battles | `apps/battle/UnitBattle.*` | a top-down GameCore project (topdown_arena, extraction, Drone Fall) on the load harness |
-| Tests | `tests/net_mobile/battle_tests.cpp` (`aiverse_battle_tests`) | everything above |
+| Tests | `tests/net_mobile/battle_tests.cpp` (`nemi_battle_tests`) | everything above |
 
 ## Flow of one battle
 
@@ -37,7 +37,7 @@ leaderboards) ships as the online backend: `docs/online-backend.md`, `tools/onli
    control port: `allocate` with match id, game id, compatibility key, map, seed, players (player id,
    slot, team, name, loadout bytes), game data, join timeout and time limit.
 3. Matchmaking issues one ticket per player with the server key it shares with the battle servers
-   (`issueTicket`, or `aiverse_battle ticket`) and sends it to the player over its own TLS channel.
+   (`issueTicket`, or `nemi_battle ticket`) and sends it to the player over its own TLS channel.
 4. The client connects: `connectSecure(ClientTicket)` and hands the connection to `NetClient`.
    The server seats the player by the ticket's player id and slot. It never trusts names, slots or
    ids that the client sends.
@@ -75,7 +75,7 @@ A handshake works like netcode.io connect tokens, with its own wire format:
 - Half-open handshakes are limited to 256, expire after 5 s, and the oldest is dropped first.
   Sessions are limited to `maxSessions`.
 - Keys stay off the command line: servers read them from files (`--server-key-file`,
-  `--control-key-file`, create them with `aiverse_battle keygen`, mode 0600). Tickets are
+  `--control-key-file`, create them with `nemi_battle keygen`, mode 0600). Tickets are
   secrets for the client. The game never sees session keys: `SecureAccepted::claims` has them wiped.
 
 Web builds have no UDP. A browser battle client would need a WebSocket-over-TLS gateway. That
@@ -175,7 +175,7 @@ a JSON object becomes the map's `"battle"` key — and attaches the simulation. 
 connect (rejected tickets get no answer: the 10 s connect timeout), a lost battle after the reconnect window or a
 payload for another build ends the battle, goes back to the menu and emits `battleFailed {reason, text}`.
 Web builds return `"unsupported"` (no UDP). Test: `battle_join_by_ticket_payload_and_compat`
-(`aiverse_battle_tests`).
+(`nemi_battle_tests`).
 
 
 
@@ -202,13 +202,13 @@ client, `MatchPayload` from the server.
 ### Dedicated process and orchestration
 
 ```sh
-aiverse_battle keygen > server.key; aiverse_battle keygen > control.key; chmod 600 *.key
-aiverse_server --udp-port 0 --ws-port 0 --hosted-only --battle-port 27017 --server-key-file server.key \
+nemi_battle keygen > server.key; nemi_battle keygen > control.key; chmod 600 *.key
+nemi_server --udp-port 0 --ws-port 0 --hosted-only --battle-port 27017 --server-key-file server.key \
   --control-port 27018 --control-key-file control.key --max-matches 64 --public-address play-eu1.example.com:27017
-aiverse_battle control --key-file control.key --address 10.0.0.5:27018 allocate match.json   # see BattleControl.h
-aiverse_battle control --key-file control.key --address 10.0.0.5:27018 status | reports | release 42
-aiverse_battle ticket --key-file server.key --match 42 --player u1 --slot 1 --compat "1.2.3|protocol:14|map:square"
-aiverse_battle ping play-eu1.example.com:27017
+nemi_battle control --key-file control.key --address 10.0.0.5:27018 allocate match.json   # see BattleControl.h
+nemi_battle control --key-file control.key --address 10.0.0.5:27018 status | reports | release 42
+nemi_battle ticket --key-file server.key --match 42 --player u1 --slot 1 --compat "1.2.3|protocol:14|map:square"
+nemi_battle ping play-eu1.example.com:27017
 ```
 
 Each control line is `<hex BLAKE2b-mac> <json>`. A request carries `ts` (within 30 s of the server's
@@ -222,7 +222,7 @@ There is no fleet autoscaler or cross-region directory. Both are backend work.
 ## Load test
 
 ```sh
-aiverse_battle load --matches 50 --players 2 --seconds 30 --profile bad [--suspend] [--rebind] [--json]
+nemi_battle load --matches 50 --players 2 --seconds 30 --profile bad [--suspend] [--rebind] [--json]
 ```
 
 This runs one hosted battle server with N HeroDuel matches (`apps/battle/HeroDuel.h`, a stand-in

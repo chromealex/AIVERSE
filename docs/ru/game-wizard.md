@@ -1,7 +1,7 @@
 # Мастер «Сделать игру»
 
 Одно окно (хаб проектов → **Сделать игру** или **Проект → Сделать игру…**) или один вызов MCP (`game_make`) создают
-целый игровой проект со своим `.aiverse`: игру на шаблоне, подобранном по идее, арт / модели / музыку / звуки
+целый игровой проект со своим `.nemi`: игру на шаблоне, подобранном по идее, арт / модели / музыку / звуки
 пользователя, карту жёсткого обучения, мягкие подсказки в матчах, сгенерированные уровни, мету (меню, улучшения,
 магазин, награда дня, профиль, настройки, результат), покупки и рекламу по запросу, языки, брендинг и проверку ботами.
 Всё, что он пишет, — обычные данные игры, которые потом можно править.
@@ -13,7 +13,7 @@
 
 | Группа | Ключи |
 |---|---|
-| Контент | `artDir` (папка: png/jpg/tga, glb/gltf/obj/fbx, wav/ogg/mp3/flac, ttf/otf, md/txt), `artUrl` (файл или .zip / .tar.gz; скачивается системным curl в `~/.aiverse/wizard/<время>`) |
+| Контент | `artDir` (папка: png/jpg/tga, glb/gltf/obj/fbx, wav/ogg/mp3/flac, ttf/otf, md/txt), `artUrl` (файл или .zip / .tar.gz; скачивается системным curl в `~/.nemi/wizard/<время>`) |
 | Идея | `idea` (на любом языке; .md/.txt из папки тоже читаются), `genre` (id шаблона или `auto`), `features` (economy base army garrison lanes waves territory heroes spells survival planets 2d casual portrait scifi modern) |
 | Проект | `title`, `location`, `studio` (bundle id `com.<studio>.<slug>`), `version`, `orientation`, `languages`, `platforms`, `seed` |
 | Обучение | `tutorial` (`both` / `hard` / `soft` / `none`), `tutorialForced`, `tutorialSkippable`, `tutorialDim`, `hints` |
@@ -66,9 +66,9 @@
 проверяет `rules_lint`, `map_validate`, `match_run` и пишет «## Агент: что сделано» в WIZARD.md.
 
 - Подключение: мастер показывает ту же панель «подключить AI-агента», что и окно Agent (`EditorMcpConnect.*`,
-  `core/McpInstall.h`): один клик записывает aiversemcp в конфигурацию клиента, и это одно подключение служит обоим.
+  `core/McpInstall.h`): один клик записывает nemimcp в конфигурацию клиента, и это одно подключение служит обоим.
 - Запуск из редактора (`core/WizardAgent.*`, через login shell пользователя, чтобы CLI нашёлся):
-  Claude Code `claude -p --output-format stream-json --allowedTools mcp__aiverse` и Codex CLI `codex exec --full-auto`,
+  Claude Code `claude -p --output-format stream-json --allowedTools mcp__nemi` и Codex CLI `codex exec --full-auto`,
   задание — на stdin, рабочая папка — папка проекта. CLI ищется в PATH, обычных папках установки, shell пользователя и
   внутри настольных приложений (Claude Code в `~/Library/Application Support/Claude/claude-code/<version>/…/claude.app`,
   Codex в `ChatGPT.app/Contents/Resources/codex-cli`). Ход работы — в ленте активности (окно Agent), строке состояния и на
@@ -83,7 +83,7 @@
 
 Обучение в окне Game редактора: у редактора нет игрового интерфейса для панели шагов, поэтому view-скрипт шлёт
 `wiz_tut_off`, и карта обучения играется там как обычный матч. Панель, стрелка и фильтр команд работают в игровом
-клиенте (AiverseGame, сборки). Редактор открывает первый уровень, а не обучение.
+клиенте (NemiGame, сборки). Редактор открывает первый уровень, а не обучение.
 
 ## Проверка
 

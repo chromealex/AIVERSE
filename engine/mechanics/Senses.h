@@ -18,7 +18,7 @@
 #include <tuple>
 #include <utility>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr Real kSensesCoordLimit=Real::fromInt(100000);
 inline constexpr std::size_t kSensesMaxAgents=4096,kSensesMaxNoises=4096,kSensesMaxCandidates=4096,kSensesMaxMarkers=65536,
     kSensesMaxAlerts=65536,kSensesMaxPoints=64,kSensesMaxList=64;
@@ -258,7 +258,7 @@ inline std::vector<SearchPoint> planSearch(const SearchConfig& c,Vec3 lastKnown,
     const auto r=c.candidateRadius*c.candidateRadius;
     const auto before=[](const Ranked& a,const Ranked& b){return a.first<b.first;};
     if(c.maxPoints<=kSensesMaxPoints){
-        aiverse::spatial::BoundedRanking<Ranked,kSensesMaxPoints> near(c.maxPoints-1);
+        nemi::spatial::BoundedRanking<Ranked,kSensesMaxPoints> near(c.maxPoints-1);
         for(const auto& x:sorted){
             const auto d=(x.position-lastKnown).lengthSq();
             if(d<=r)near.consider({d,&x},before,[](const Ranked&,const Ranked&){return false;});
@@ -314,7 +314,7 @@ inline bool validInput(const SensesConfig& c,const SenseDefinitions& defs,const 
 // All inputs are validated within +/-100000 m (+100 m eye offset); raw
 // addition/subtraction and squared distances therefore remain in int64.
 class SensePointCandidates {
-    using Tree=aiverse::lib::algorithms::Bvh<3,std::size_t>;
+    using Tree=nemi::lib::algorithms::Bvh<3,std::size_t>;
     Tree tree_;
     bool indexed_=false;
     std::vector<std::size_t> candidates_;

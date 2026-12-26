@@ -7,7 +7,7 @@
 #include <mutex>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 class AnimationPreviewSessions {
     struct Preview {

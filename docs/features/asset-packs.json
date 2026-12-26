@@ -4,7 +4,7 @@
   "owner": "build",
   "changed_paths": [
     "tools/pkg/asset_packs.py",
-    "tools/pkg/aiverse_pkg.py",
+    "tools/pkg/nemi_pkg.py",
     "tools/pkg/test_asset_packs.py",
     "tools/vivid-dna-import/catalog_packs.py",
     "apps/editor/core/PackageOps.cpp",
@@ -18,7 +18,7 @@
     "CMakeLists.txt",
     "docs/asset-packs.md",
     "docs/packages.md",
-    "skills/workflow/aiverse-packages/SKILL.md"
+    "skills/workflow/nemi-packages/SKILL.md"
   ],
   "traits": {
     "editable": true,
@@ -29,10 +29,10 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "aiverse_pkg assets/copy, pack lock fields, copy rules per item type, reference guard on remove; catalog categories characters/scenes in AIVERSE-PACKAGES #15; VIVID packs released in #16.",
+      "note": "nemi_pkg assets/copy, pack lock fields, copy rules per item type, reference guard on remove; catalog categories characters/scenes in AIVERSE-PACKAGES #15; VIVID packs released in #16.",
       "evidence": [
         "tools/pkg/asset_packs.py",
-        "tools/pkg/aiverse_pkg.py"
+        "tools/pkg/nemi_pkg.py"
       ]
     },
     "architecture": {
@@ -44,21 +44,21 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Workspace ops pack_assets, pack_copy, scene_add_from_pack and extended package_search/package_remove in PackageOps.cpp (used by Studio and aiversemcp).",
+      "note": "Workspace ops pack_assets, pack_copy, scene_add_from_pack and extended package_search/package_remove in PackageOps.cpp (used by Studio and nemimcp).",
       "evidence": [
         "apps/editor/core/PackageOps.cpp"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-packages skill gained the asset packs section (assets/copy, MCP ops, VIVID packs).",
+      "note": "nemi-packages skill gained the asset packs section (assets/copy, MCP ops, VIVID packs).",
       "evidence": [
-        "skills/workflow/aiverse-packages/SKILL.md"
+        "skills/workflow/nemi-packages/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "aiversemcp tools/list includes pack_assets, pack_copy, scene_add_from_pack; pack_copy of vivid-heads/looks/ama followed by human_look_get returned the look (Linux, aiversemcp Release build).",
+      "note": "nemimcp tools/list includes pack_assets, pack_copy, scene_add_from_pack; pack_copy of vivid-heads/looks/ama followed by human_look_get returned the look (Linux, nemimcp Release build).",
       "evidence": [
         "apps/editor/core/PackageOps.cpp"
       ]
@@ -98,7 +98,7 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Linux (tests, aiversemcp) and macOS (Release aiversemcp + Studio build, real catalog install of vivid-heads 1.0.0, MCP ops, ctest). Windows not run; tool code is Python stdlib with pathlib.",
+      "note": "Linux (tests, nemimcp) and macOS (Release nemimcp + Studio build, real catalog install of vivid-heads 1.0.0, MCP ops, ctest). Windows not run; tool code is Python stdlib with pathlib.",
       "evidence": [
         "docs/agent-handoffs/asset-packs-a1.md"
       ]
@@ -112,7 +112,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "aiverse_pkg.py assets/copy and MCP ops work without Studio.",
+      "note": "nemi_pkg.py assets/copy and MCP ops work without Studio.",
       "evidence": [
         "tools/pkg/test_asset_packs.py"
       ]
@@ -127,7 +127,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "tools/pkg/test_asset_packs.py, tools/pkg/test_aiverse_pkg.py, apps/studio-web/tests/assetPacks.test.mjs, mock test, tsc.",
+      "note": "tools/pkg/test_asset_packs.py, tools/pkg/test_nemi_pkg.py, apps/studio-web/tests/assetPacks.test.mjs, mock test, tsc.",
       "evidence": [
         "tools/pkg/test_asset_packs.py",
         "apps/studio-web/tests/assetPacks.test.mjs"
@@ -158,7 +158,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-packages"
+      "nemi-packages"
     ],
     "mcp_tools": [
       "pack_assets",

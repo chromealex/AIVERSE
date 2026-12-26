@@ -1,7 +1,7 @@
 // Minimal PNG encoder contract: magic, IHDR, IEND, dimensions.
 #include "engine/render/CameraPng.h"
 #include <stdexcept>
-using namespace aiverse::render;
+using namespace nemi::render;
 static void check(bool b){if(!b)throw std::runtime_error("camera png");}
 int main(){
  const uint8_t rgba[]={255,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255};

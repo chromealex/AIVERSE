@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct MechOutcomeSummary {
     bool anyFracture = false;
@@ -381,4 +381,4 @@ private:
     std::set<int64_t> armorBrokenZones_;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

@@ -1,6 +1,6 @@
 #include "ReplayKeyframes.h"
 
-namespace aiverse {
+namespace nemi {
 
 void ReplayKeyframes::observe(Simulation& sim) {
     const uint32_t t = sim.tick();
@@ -29,4 +29,4 @@ bool ReplayKeyframes::seek(Simulation& sim, uint32_t tick) {
     return true;
 }
 
-} // namespace aiverse
+} // namespace nemi

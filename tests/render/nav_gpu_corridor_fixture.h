@@ -8,7 +8,7 @@
 // steering must equal Mesh::raycast, Mesh::moveAlongSurface, smoothPath and steerAgents bit for bit.
 // Float numeric mode: the Q16 kernels against the double CPU; values within 1e-3, discrete outcomes (rectangle,
 // reached, visited list, point count) equal for at least 99% of the queries (tests/NumericCheck.h TwinTally).
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 inline void runCorridor(gfx::Device& d) {
     if (!GpuNavCorridor::supported(d)) { std::cout << "NAV GPU corridor SKIP\n"; return; }
@@ -46,7 +46,7 @@ inline void runCorridor(gfx::Device& d) {
     const auto res = bf.read<std::array<uint32_t, 4>>(rb, qs.size() * 3);
     const auto vis = bf.read<uint32_t>(vb, qs.size() * cap * 2);
     uint32_t reached = 0, steps = 0;
-    ::aiverse::test::TwinTally rays, smooths, steers;
+    ::nemi::test::TwinTally rays, smooths, steers;
     for (size_t i = 0; i < qs.size(); ++i) {
         std::vector<uint32_t> cv, cvia;
         const auto h = m.raycast(qs[i].start, qs[i].from, qs[i].to, &cv, &cvia);
@@ -56,8 +56,8 @@ inline void runCorridor(gfx::Device& d) {
         const std::string at = "ray " + std::to_string(i);
         if constexpr (!kDeterministicSimulation) {
             bool same = r0[0] == (h.reached ? 1u : 0u) && r0[1] == h.rect && r0[2] == cv.size() && (r0[3] & 0xff) == h.side &&
-                        ::aiverse::test::realNear(fromQ16(int64_t(uint64_t(res[3 * i + 1][0]) | (uint64_t(res[3 * i + 1][1]) << 32))), h.t, 1e-3) &&
-                        ::aiverse::test::vecNear(gpuVec2Read(res[3 * i + 2]), moved, 1e-3);
+                        ::nemi::test::realNear(fromQ16(int64_t(uint64_t(res[3 * i + 1][0]) | (uint64_t(res[3 * i + 1][1]) << 32))), h.t, 1e-3) &&
+                        ::nemi::test::vecNear(gpuVec2Read(res[3 * i + 2]), moved, 1e-3);
             for (size_t k = 0; same && k < cv.size(); ++k) same = vis[i * cap * 2 + 2 * k] == cv[k] && vis[i * cap * 2 + 2 * k + 1] == cvia[k];
             rays.add(same);
             reached += h.reached;
@@ -114,7 +114,7 @@ inline void runCorridor(gfx::Device& d) {
         if constexpr (!kDeterministicSimulation) {
             bool same = outHead[4 * i + 3] == 0 && outHead[4 * i] == cpu.size();
             const size_t base = i * pcap * 2 + outHead[4 * i + 1] * pcap;
-            for (size_t k = 0; same && k < cpu.size(); ++k) same = ::aiverse::test::vecNear(gpuVec2Read(outPts[base + k]), cpu[k], 1e-3);
+            for (size_t k = 0; same && k < cpu.size(); ++k) same = ::nemi::test::vecNear(gpuVec2Read(outPts[base + k]), cpu[k], 1e-3);
             smooths.add(same);
             smoothed += uint32_t(cpu.size());
             continue;
@@ -162,7 +162,7 @@ inline void runCorridor(gfx::Device& d) {
         steerAgents(ag, first, list, dt);
         for (size_t i = 0; i < ag.size(); ++i) {
             if constexpr (!kDeterministicSimulation) {
-                steers.add(::aiverse::test::vecNear(gpuVec2Read(out[2 * i]), ag[i].pos, 1e-3) && ::aiverse::test::vecNear(gpuVec2Read(out[2 * i + 1]), ag[i].vel, 1e-3));
+                steers.add(::nemi::test::vecNear(gpuVec2Read(out[2 * i]), ag[i].pos, 1e-3) && ::nemi::test::vecNear(gpuVec2Read(out[2 * i + 1]), ag[i].vel, 1e-3));
                 continue;
             }
             require(gpuVec2Read(out[2 * i]) == ag[i].pos && gpuVec2Read(out[2 * i + 1]) == ag[i].vel, "steer agent " + std::to_string(i) +  " tick " + std::to_string(tick), d);
@@ -176,4 +176,4 @@ inline void runCorridor(gfx::Device& d) {
     std::cout << "NAV GPU corridor parity PASS (" << qs.size() << " rays/moves, " << reached << " reached, " << steps << " visited rectangles; "
               << paths.size() << " smoothed paths, " << smoothed << " points; 256 agents x 8 steering ticks, " << pairs << " neighbour pairs)\n";
 }
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

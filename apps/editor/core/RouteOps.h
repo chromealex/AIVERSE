@@ -6,7 +6,7 @@
 #include <vector>
 #include "Workspace.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 void registerRouteOps(Workspace& ws);
 
@@ -14,4 +14,4 @@ struct RoutePreviewLine { int route = 0, line = 0; std::vector<std::array<float,
 // Lines of every valid route of the open map (routes with bad data are skipped).
 std::vector<RoutePreviewLine> routePreviewLines(const game::Rules& rules, const MapDoc& doc);
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

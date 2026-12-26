@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Online backend end to end: the reference server (tools/online/server.py) with the meta service, a real battle server
-(aiverse_server --battle-port --control-port) behind its matchmaker, and the C++ client (aiverse_online_tests).
+(nemi_server --battle-port --control-port) behind its matchmaker, and the C++ client (nemi_online_tests).
 Also checks the server's HTTP surface directly: config validation, body limits, auth throttle, battle report collection
 through a signed control channel, and authority-only endpoints.
 
 Parties: join codes, leader-only queueing, party seating on one team, a member dropping out takes the party out of the
-queue, voice tickets from aiverse_voicerelay, schema migration 1 -> 3.
+queue, voice tickets from nemi_voicerelay, schema migration 1 -> 3.
 
-Usage: online_backend_test.py --client aiverse_online_tests --battle aiverse_battle --server aiverse_server --meta aiverse_meta_service
-       --voice aiverse_voicerelay
+Usage: online_backend_test.py --client nemi_online_tests --battle nemi_battle --server nemi_server --meta nemi_meta_service
+       --voice nemi_voicerelay
 """
 import argparse
 import base64
@@ -933,7 +933,7 @@ def main():
                                    '--max-matches', '4', '--public-address', '127.0.0.1:%d' % battle_port],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             procs.append(bs)
-            wait_port(control_port, bs, 'aiverse_server')
+            wait_port(control_port, bs, 'nemi_server')
             srv = subprocess.Popen(tool + ['serve', '--config', str(tmp / 'online.json'), '--port', str(http_port),
                                            '--meta-binary', a.meta, '--meta-config', str(meta_cfg),
                                            '--battle-tool', a.battle, '--server-key-file', str(tmp / 'server.key'),

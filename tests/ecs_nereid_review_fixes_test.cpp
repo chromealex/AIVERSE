@@ -11,8 +11,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-namespace nw=aiverse::lib::nereid;
+using namespace nemi;
+namespace nw=nemi::lib::nereid;
 
 static void rockIsNotErodible(){
     nw::ShoreErosionCell rock;
@@ -27,7 +27,7 @@ static void rockIsNotErodible(){
     violent.bankSlopePermille=8000;
     for(int i=0;i<100;++i){
         const auto out=nw::erodeShore(rock,violent,1000);
-        AIVERSE_TEST_CHECK(!out.changed && out.removedCm==0 &&
+        NEMI_TEST_CHECK(!out.changed && out.removedCm==0 &&
                            out.depositedCm==0 && out.cell.groundCm==500 &&
                            out.cell.suspendedCm==200);
     }
@@ -35,13 +35,13 @@ static void rockIsNotErodible(){
     quiet.wetContactPermille=1000; // still water: formerly max deposition
     nw::ShoreErosionSettings fast;fast.ratePermille=10000;
     const auto still=nw::erodeShore(rock,quiet,1000,fast);
-    AIVERSE_TEST_CHECK(!still.changed && still.depositedCm==0 &&
+    NEMI_TEST_CHECK(!still.changed && still.depositedCm==0 &&
                        still.cell.groundCm==500);
     // Erodible soils keep their behaviour.
     nw::ShoreErosionCell sand=rock;
     sand.soil=nw::ShoreSoil::Sand;
-    AIVERSE_TEST_CHECK(nw::erodeShore(sand,violent,1000).removedCm>0);
-    AIVERSE_TEST_CHECK(nw::erodeShore(sand,quiet,1000,fast).depositedCm>0);
+    NEMI_TEST_CHECK(nw::erodeShore(sand,violent,1000).removedCm>0);
+    NEMI_TEST_CHECK(nw::erodeShore(sand,quiet,1000,fast).depositedCm>0);
 }
 
 static nw::WaterFloodResource twoCells(uint32_t wetCm,Entity body){
@@ -62,53 +62,53 @@ static void partialObstructionPassesWater(){
     for(uint32_t t=0;t<8;++t)
         moved+=nw::stepNereidFlood(r,t,16,{},log).movedCm;
     // 25% permeability: 1 cm every 4 ticks (formerly 0: watertight).
-    AIVERSE_TEST_CHECK(moved==2);
-    AIVERSE_TEST_CHECK(r.cells[0].volumeCm==8 && r.cells[1].volumeCm==2);
+    NEMI_TEST_CHECK(moved==2);
+    NEMI_TEST_CHECK(r.cells[0].volumeCm==8 && r.cells[1].volumeCm==2);
     const auto r9=[&]{auto c=r;(void)nw::stepNereidFlood(c,8,16,{},log);return c;}();
-    AIVERSE_TEST_CHECK(r9.cells[0].carryXMilliCm==250);
+    NEMI_TEST_CHECK(r9.cells[0].carryXMilliCm==250);
 
     // Carries are persisted in schema v2 and absent from v1 payloads.
     auto saved=r9;
     std::string bytes;
     {Archive out(&bytes);out.formatVersion=2;nw::io(out,saved);
-     AIVERSE_TEST_CHECK(out.ok());}
+     NEMI_TEST_CHECK(out.ok());}
     nw::WaterFloodResource loaded;
     {Archive in(bytes);in.formatVersion=2;nw::io(in,loaded);
-     AIVERSE_TEST_CHECK(in.ok() && in.remaining()==0);}
-    AIVERSE_TEST_CHECK(loaded.cells==saved.cells);
+     NEMI_TEST_CHECK(in.ok() && in.remaining()==0);}
+    NEMI_TEST_CHECK(loaded.cells==saved.cells);
     std::string legacy;
     {Archive out(&legacy);out.formatVersion=1;nw::io(out,saved);}
-    AIVERSE_TEST_CHECK(legacy.size()+2*4==bytes.size());
+    NEMI_TEST_CHECK(legacy.size()+2*4==bytes.size());
     nw::WaterFloodResource old;
     {Archive in(legacy);in.formatVersion=1;nw::io(in,old);
-     AIVERSE_TEST_CHECK(in.ok() && in.remaining()==0);}
-    AIVERSE_TEST_CHECK(old.cells[0].carryXMilliCm==0 &&
+     NEMI_TEST_CHECK(in.ok() && in.remaining()==0);}
+    NEMI_TEST_CHECK(old.cells[0].carryXMilliCm==0 &&
                        old.cells[0].volumeCm==saved.cells[0].volumeCm);
 
     // Unobstructed routing is unchanged (no carry accumulates).
     auto open=twoCells(10,body);
     (void)nw::stepNereidFlood(open,0,16);
-    AIVERSE_TEST_CHECK(open.cells[1].volumeCm==1 &&
+    NEMI_TEST_CHECK(open.cells[1].volumeCm==1 &&
                        open.cells[0].carryXMilliCm==0);
     // A solid obstruction stays watertight.
     auto solid=twoCells(10,body);
     const nw::WaterFloodPermeability wall=
         [](Entity,int64_t,int64_t,int32_t){return 0u;};
     for(uint32_t t=0;t<20;++t)
-        AIVERSE_TEST_CHECK(nw::stepNereidFlood(solid,t,16,{},wall).movedCm==0);
+        NEMI_TEST_CHECK(nw::stepNereidFlood(solid,t,16,{},wall).movedCm==0);
 }
 
 static void floodFlowHasVelocityUnits(){
     const Entity body{3,1};
     auto r=twoCells(100,body);
     const auto tick=nw::stepNereidFlood(r,0,16);
-    AIVERSE_TEST_CHECK(tick.movedCm==1);
+    NEMI_TEST_CHECK(tick.movedCm==1);
     // 1 column-cm across a 100 cm cell in 16 ms over a 99 cm deep column:
     // 1*100*1000/(99*16) = 63 cm/s (formerly 0: units were cells/s).
-    AIVERSE_TEST_CHECK(r.cells[0].flowXcmPerSec==63);
+    NEMI_TEST_CHECK(r.cells[0].flowXcmPerSec==63);
     // 1 cm deep destination: 1*100*1000/(1*16)=6250 cm/s.
-    AIVERSE_TEST_CHECK(r.cells[1].flowXcmPerSec==6250);
-    AIVERSE_TEST_CHECK(r.cells[0].flowZcmPerSec==0);
+    NEMI_TEST_CHECK(r.cells[1].flowXcmPerSec==6250);
+    NEMI_TEST_CHECK(r.cells[0].flowZcmPerSec==0);
 }
 
 static void portsMustBeInsideGrid(){
@@ -120,13 +120,13 @@ static void portsMustBeInsideGrid(){
     r.ports={outside};
     bool threw=false;
     try{nw::validateNereidFlood(r);}catch(const std::invalid_argument&){threw=true;}
-    AIVERSE_TEST_CHECK(threw);
+    NEMI_TEST_CHECK(threw);
     // ...so a save carrying it is rejected at load, not on every tick.
     std::string bytes;
     {Archive out(&bytes);out.formatVersion=2;nw::io(out,r);}
     nw::WaterFloodResource loaded;
     Archive in(bytes);in.formatVersion=2;nw::io(in,loaded);
-    AIVERSE_TEST_CHECK(!in.ok());
+    NEMI_TEST_CHECK(!in.ok());
 }
 
 static void obstructionIndexMatchesScan(){
@@ -167,10 +167,10 @@ static void obstructionIndexMatchesScan(){
             for(int64_t z=-800;z<=800;z+=50)
                 for(int32_t s=-150;s<=300;s+=30){
                     const uint32_t want=scan(body,x,z,s);
-                    AIVERSE_TEST_CHECK(index.permeability(body,x,z,s)==want);
+                    NEMI_TEST_CHECK(index.permeability(body,x,z,s)==want);
                     blocked+=want<1000u;
                 }
-    AIVERSE_TEST_CHECK(blocked>0);
+    NEMI_TEST_CHECK(blocked>0);
 }
 
 static void wakeTileCullMatchesShaderEllipse(){
@@ -192,16 +192,16 @@ static void wakeTileCullMatchesShaderEllipse(){
     world::NereidRippleField wake;
     wake.ingest(event(nw::WaterInteractionKind::SurfaceWake),1);
     const auto ahead=wake.shaderPacketForTile(bodyId,0,0,5.0,5.5,-0.1,0.1);
-    AIVERSE_TEST_CHECK(ahead.rings[0].w>0.f && ahead.shapes[0].w>0.5f &&
+    NEMI_TEST_CHECK(ahead.rings[0].w>0.f && ahead.shapes[0].w>0.5f &&
                        ahead.shapes[0].z==1.35f);
-    AIVERSE_TEST_CHECK(wake.shaderPacketForTile(
+    NEMI_TEST_CHECK(wake.shaderPacketForTile(
         bodyId,0,0,6.5,7.0,-0.1,0.1).rings[0].w==0.f);
     // A plain ring keeps its circular bound.
     world::NereidRippleField ring;
     ring.ingest(event(nw::WaterInteractionKind::Enter),1);
-    AIVERSE_TEST_CHECK(ring.shaderPacketForTile(
+    NEMI_TEST_CHECK(ring.shaderPacketForTile(
         bodyId,0,0,5.0,5.5,-0.1,0.1).rings[0].w==0.f);
-    AIVERSE_TEST_CHECK(ring.shaderPacketForTile(
+    NEMI_TEST_CHECK(ring.shaderPacketForTile(
         bodyId,0,0,4.0,4.4,-0.1,0.1).rings[0].w>0.f);
 }
 
@@ -211,12 +211,12 @@ static void cascadeMeshAddressSurvivesSetCascades(){
     world::NereidCascadeSource b;b.id=8;b.cascade.enabled=false;
     scene.setCascades({a});
     const render::Mesh* before=scene.meshFor(7);
-    AIVERSE_TEST_CHECK(before!=nullptr);
+    NEMI_TEST_CHECK(before!=nullptr);
     // Renderer3D items_ keep &mesh until render: the object must not move.
     scene.setCascades({a,b});
-    AIVERSE_TEST_CHECK(scene.meshFor(7)==before && scene.meshFor(8)!=nullptr);
+    NEMI_TEST_CHECK(scene.meshFor(7)==before && scene.meshFor(8)!=nullptr);
     scene.setCascades({b});
-    AIVERSE_TEST_CHECK(scene.meshFor(7)==nullptr && scene.count()==1);
+    NEMI_TEST_CHECK(scene.meshFor(7)==nullptr && scene.count()==1);
 }
 
 static void duplicateCascadeIdsPreserveScene(){
@@ -227,8 +227,8 @@ static void duplicateCascadeIdsPreserveScene(){
     bool threw=false;
     try{scene.setCascades({a,a});}
     catch(const std::invalid_argument&){threw=true;}
-    AIVERSE_TEST_CHECK(threw);
-    AIVERSE_TEST_CHECK(scene.count()==1 && scene.meshFor(7)==before);
+    NEMI_TEST_CHECK(threw);
+    NEMI_TEST_CHECK(scene.count()==1 && scene.meshFor(7)==before);
 }
 
 static void reAddedSurfaceGetsFreshRevision(){
@@ -244,8 +244,8 @@ static void reAddedSurfaceGetsFreshRevision(){
     scene.setSurfaces({});            // removed (a job could be pending)
     scene.setSurfaces({lake});        // re-added
     const uint64_t again=scene.surfaceRevision(10);
-    for(const uint64_t old:seen)AIVERSE_TEST_CHECK(again!=old);
-    AIVERSE_TEST_CHECK(seen[0]!=seen[1] && again!=0);
+    for(const uint64_t old:seen)NEMI_TEST_CHECK(again!=old);
+    NEMI_TEST_CHECK(seen[0]!=seen[1] && again!=0);
 }
 
 static void duplicateSedimentLinksDoNotThrow(){
@@ -265,11 +265,11 @@ static void duplicateSedimentLinksDoNotThrow(){
     for(int i=0;i<600;++i){
         nw::WaterConfluenceComponent j;
         j.inletCount=2;j.inlets[0]=a;j.inlets[1]=b;j.outlet=c;
-        AIVERSE_TEST_CHECK(nw::validWaterConfluence(j));
+        NEMI_TEST_CHECK(nw::validWaterConfluence(j));
         w.add<nw::WaterConfluenceComponent>(w.create(),j);
     }
     const auto result=terraweave::transportNereidBankSediment(w,1,100,16);
-    AIVERSE_TEST_CHECK(result.visitedBanks==0 && result.transferCount==0);
+    NEMI_TEST_CHECK(result.visitedBanks==0 && result.transferCount==0);
 }
 
 // The routing system steps the resource in place (no extra copy): a COW
@@ -307,13 +307,13 @@ static void floodSystemStepsInPlace(){
     const auto start=volumes();
     for(int i=0;i<6;++i)sim.step();
     const auto* r=sim.world().resourceConst<nw::WaterFloodResource>();
-    AIVERSE_TEST_CHECK(r->ports.size()==2);
-    AIVERSE_TEST_CHECK(volumes()!=start);
+    NEMI_TEST_CHECK(r->ports.size()==2);
+    NEMI_TEST_CHECK(volumes()!=start);
     const auto after=volumes();
     sim.loadState(before);
-    AIVERSE_TEST_CHECK(volumes()==start);
+    NEMI_TEST_CHECK(volumes()==start);
     for(int i=0;i<6;++i)sim.step();
-    AIVERSE_TEST_CHECK(volumes()==after);
+    NEMI_TEST_CHECK(volumes()==after);
 }
 
 static void rippleIndexPacketParity(){
@@ -343,9 +343,9 @@ static void rippleIndexPacketParity(){
             const auto deferred=render::resolveDeferredRipplePacket(q);
             for(size_t i=0;i<16;++i){
                 const auto eqArray=[](auto l,const auto& r){return l.x==r[0]&&l.y==r[1]&&l.z==r[2]&&l.w==r[3];};
-                AIVERSE_TEST_CHECK(eqArray(a.rings[i],deferred.rings[i])&&eqArray(a.shapes[i],deferred.shapes[i]));
+                NEMI_TEST_CHECK(eqArray(a.rings[i],deferred.rings[i])&&eqArray(a.shapes[i],deferred.shapes[i]));
                 const auto eq=[](auto l,auto r){return l.x==r.x&&l.y==r.y&&l.z==r.z&&l.w==r.w;};
-                AIVERSE_TEST_CHECK(eq(a.rings[i],b.rings[i])&&eq(a.shapes[i],b.shapes[i]));
+                NEMI_TEST_CHECK(eq(a.rings[i],b.rings[i])&&eq(a.shapes[i],b.shapes[i]));
             }
         }
     };
@@ -354,13 +354,13 @@ static void rippleIndexPacketParity(){
     field.setLimit(32);compare();
     field.setShaderPacketBudget(4);
     auto p=field.shaderPacket(Entity{4,1}.packed()+1,0,0,0,0);
-    for(size_t i=4;i<16;++i)AIVERSE_TEST_CHECK(p.rings[i].w==0.f);
+    for(size_t i=4;i<16;++i)NEMI_TEST_CHECK(p.rings[i].w==0.f);
     const auto owned=field.selectionSource(100,50);
     const auto q=field.selectionQuery(owned,Entity{4,1}.packed()+1,100,50,-10,400,-10,130);
     const auto before=render::resolveDeferredRipplePacket(q);
     field.clear();compare();
     const auto after=render::resolveDeferredRipplePacket(q);
-    AIVERSE_TEST_CHECK(before.rings==after.rings&&before.shapes==after.shapes);
+    NEMI_TEST_CHECK(before.rings==after.rings&&before.shapes==after.shapes);
 }
 int main(){
     rippleIndexPacketParity();

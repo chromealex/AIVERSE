@@ -8,7 +8,7 @@
 #include "engine/core/Hash.h"
 #include <map>
 
-namespace aiverse::evolve {
+namespace nemi::evolve {
 struct PlanetDeadwoodResource {
     uint64_t topology=0;
     uint32_t baselineNutrientsPermille=500;
@@ -117,4 +117,4 @@ inline std::optional<terraweave::ForestDeadwoodDecayOutcome> advancePlanetDeadwo
         world.setResource<PlanetDeadwoodResource>(std::move(next));return result;
     }catch(const std::exception&){return {};}
 }
-} // namespace aiverse::evolve
+} // namespace nemi::evolve

@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSdfClipmap.h"
 #include <queue>
 #include <algorithm>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfRequest {SdfBrickKey key{};double priority{};};
 struct SdfRequestLess {
  bool operator()(const SdfRequest& a,const SdfRequest& b)const{

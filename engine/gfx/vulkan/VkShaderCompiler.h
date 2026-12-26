@@ -5,7 +5,7 @@
 #include <vector>
 #include "VkGlslText.h"
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 
 struct SpirvProgram {
     std::vector<uint32_t> vertex, fragment;
@@ -41,4 +41,4 @@ bool compileComputeProgram(const std::string& source,
                            std::vector<uint32_t>& spirv,
                            std::string* error = nullptr);
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

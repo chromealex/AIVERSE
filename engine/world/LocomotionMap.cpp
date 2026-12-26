@@ -2,7 +2,7 @@
 #include "NereidContactManifest.h"
 #include "nereid/NereidWaterSystems.h"
 
-namespace aiverse::world {
+namespace nemi::world {
 std::shared_ptr<const LocomotionMap> LocomotionMap::read(const Json& map, const SpatialWorld& collision) {
     struct Surface {
         uint64_t id{};
@@ -72,4 +72,4 @@ void LocomotionMap::sample(lib::mechanics::LocomotionEnvironment& env, const Spa
         env.ledgeHeight = rise;
     }
 }
-} // namespace aiverse::world
+} // namespace nemi::world

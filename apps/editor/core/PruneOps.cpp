@@ -13,8 +13,8 @@
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
 
-namespace aiverse::editor {
-using namespace aiverse::game;
+namespace nemi::editor {
+using namespace nemi::game;
 
 namespace {
 // Read by the view / UI too (a different default there would change the look): never pruned.
@@ -215,4 +215,4 @@ void registerPruneOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

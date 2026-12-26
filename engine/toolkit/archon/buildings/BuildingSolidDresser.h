@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::lib::systems::archon {
+namespace nemi::lib::systems::archon {
 
 class BuildingSolidDresser final {
 public:
@@ -359,4 +359,4 @@ public:
     }
 };
 
-} // namespace aiverse::lib::systems::archon
+} // namespace nemi::lib::systems::archon

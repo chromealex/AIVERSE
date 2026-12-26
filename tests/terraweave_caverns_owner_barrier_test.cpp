@@ -1,7 +1,7 @@
 #include "engine/world/TerraWeaveCavernsOwnerBarrier.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 int main(){
     CaveOwnerBarrier barrier;
     auto first=barrier.begin(7,40,2);

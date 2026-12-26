@@ -1,6 +1,6 @@
 #pragma once
 // MIMIC (video mocap) — the "neural" pose estimator: a top-down keypoint network run on the device through SYNAPSE
-// (engine/neural, CPU reference or GPU kernels). Needs the AIVERSE::neural target.
+// (engine/neural, CPU reference or GPU kernels). Needs the NEMI::neural target.
 //
 // The model is the project's own ONNX file (nothing is downloaded or shipped). Presets cover the common exports:
 //   rtmpose-coco17     RTMPose (mmpose / mmdeploy), SimCC, 192x256, split ratio 2, outputs simcc_x / simcc_y
@@ -17,7 +17,7 @@
 #include <cstdlib>
 #include <sstream>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 enum class PoseDecoder : uint8_t { SimCC, Heatmap };
 
@@ -180,7 +180,7 @@ inline bool neuralPoseSettingsFromOptions(const EstimatorOptions& o, NeuralPoseS
     return true;
 }
 
-// Registers the "neural" backend (call once at startup in hosts that link AIVERSE::neural).
+// Registers the "neural" backend (call once at startup in hosts that link NEMI::neural).
 inline void registerNeuralPoseEstimator() {
     registerPoseEstimator("neural", "on-device keypoint network (ONNX through SYNAPSE): RTMPose / RTMW SimCC, ViTPose / HRNet heatmaps",
                           [](PoseEstimator& state, const EstimatorOptions& options, std::string* error) {
@@ -196,4 +196,4 @@ inline void registerNeuralPoseEstimator() {
                           }, estimateNeuralPose);
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

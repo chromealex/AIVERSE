@@ -14,7 +14,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "The iOS preset now matches the Xcode application target and aiversebuild at iOS 15.0.",
+      "note": "The iOS preset now matches the Xcode application target and nemibuild at iOS 15.0.",
       "evidence": [
         "docs/agent-handoffs/ios-minimum-initial.md"
       ]
@@ -96,7 +96,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The ios preset generated the Xcode project at 15.0. Its IPHONEOS_DEPLOYMENT_TARGET matches the application and aiversebuild.",
+      "note": "The ios preset generated the Xcode project at 15.0. Its IPHONEOS_DEPLOYMENT_TARGET matches the application and nemibuild.",
       "evidence": [
         "docs/evidence/aiv292-platform-checks-9ab4e3ab.json",
         "docs/agent-handoffs/aiv292-integration.md"

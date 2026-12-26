@@ -12,7 +12,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 
 template<class S, class = void> struct CurveScalar {
     // Fixed, FloatReal and other Real-like types.
@@ -88,4 +88,4 @@ template<class S> inline S curveArcParameter(const std::vector<S>& a, S distance
     return (CurveScalar<S>::fromInt(int64_t(i - 1)) + t) / CurveScalar<S>::fromInt(int64_t(a.size() - 1));
 }
 
-} // namespace aiverse
+} // namespace nemi

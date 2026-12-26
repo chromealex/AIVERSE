@@ -61,7 +61,7 @@ def window_routes(root: Path) -> dict[str, str]:
     registered = {}
     for path in sorted(windows.glob("*.cpp")):
         code = path.read_text(encoding="utf-8")
-        count = len(re.findall(r"^\s*AIVERSE_EDITOR_WINDOW\s*\(", code, re.M))
+        count = len(re.findall(r"^\s*NEMI_EDITOR_WINDOW\s*\(", code, re.M))
         if not count:
             continue
         ids = re.findall(r'\bid\s*\(\s*\)\s*const\s*(?:override\s*)?\{\s*return\s*"([^"]+)"', code)

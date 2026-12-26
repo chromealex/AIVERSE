@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 class NativeTerraWeaveWorldBinding {
 public:
@@ -209,4 +209,4 @@ private:
     bool initialized_=false;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

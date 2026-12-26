@@ -16,8 +16,8 @@ if (args.action === 'camera') {
       if (e.code === 'ArrowRight') ++probe.extended;
       if (e.target === button('Reset camera')) ++probe.routed;
     }, true);
-    const receive = window.__aiverseReceive;
-    window.__aiverseReceive = message => {
+    const receive = window.__nemiReceive;
+    window.__nemiReceive = message => {
       const r = message?.result;
       if (r && [r.yaw,r.pitch,r.distance,r.particles].every(Number.isFinite)) {
         Object.assign(probe, {yaw:r.yaw, pitch:r.pitch, distance:r.distance});

@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-using namespace aiverse;
+using namespace nemi;
 namespace {
 void check(bool ok, const char* reason) {
     if (!ok) { std::fprintf(stderr, "FAIL %s\n", reason); std::exit(1); }

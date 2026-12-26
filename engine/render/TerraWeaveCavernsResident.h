@@ -5,7 +5,7 @@
 #include "engine/render/TerraWeaveTerrainPatchRender.h"
 #include <cmath>
 #include <memory>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CutNativePayload {
     world::Cell cell{};
     uint64_t revision=0;
@@ -165,4 +165,4 @@ private:
     int32_t cellSizeMetres_=0;
     std::vector<SurfaceRectCm> dirty_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

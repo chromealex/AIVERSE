@@ -3,12 +3,12 @@
 // runModelingScript runs a sandboxed Lua 5.4 chunk that builds an ordinary model document (the same JSON the
 // MCP operations edit), so a loop or a formula can place hundreds of nodes in a few lines. The state has only
 // base/string/table/math/utf8, no load/dofile/require/os/io, a memory cap and an instruction budget. Floats are
-// allowed: a model script is authoring, not simulation (the float guard of aiverse_luaconf.h stays off).
+// allowed: a model script is authoring, not simulation (the float guard of nemi_luaconf.h stays off).
 //
 // livePatchModelPacket wraps an exported GLB in the LivePatch LPMDL1 frame (engine/livepatch/AssetPatch.h), so
 // an agent can show a changed model on a paused game through livepatch_propose without rebuilding the game.
-#include <aiverselib/modeling/Modeling.h>
-#include <aiverselib/modeling/Generators.h>
+#include <nemilib/modeling/Modeling.h>
+#include <nemilib/modeling/Generators.h>
 #include <cstdio>
 #include "engine/livepatch/AssetPatch.h"
 #include <algorithm>
@@ -22,7 +22,7 @@ extern "C" {
 #include "lua.h"
 #include "lualib.h"
 }
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 constexpr size_t kMaxSource = 256 * 1024;
 constexpr size_t kMaxMemory = 64u * 1024u * 1024u;
@@ -479,4 +479,4 @@ std::string livePatchModelPacket(const std::string &glb) {
     return out;
 }
 bool liveModelTarget(const std::string &target) { return livepatch::parseModelAddress(target).has_value(); }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

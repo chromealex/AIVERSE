@@ -1,6 +1,6 @@
 // STRATA load-time benchmark on a real asset: loadModel -> prepareModelUpload ->
 // SceneStaging::stage (the same order GeometryScene uses for portable STRATA).
-//   aiverse_strata_stage_bench <file.glb> [repeats]
+//   nemi_strata_stage_bench <file.glb> [repeats]
 // Prints wall-clock milliseconds per phase plus staging counters and warnings.
 // Not a CTest: it needs an external asset. Exit 0 when the source was staged.
 #include "engine/render/Model.h"
@@ -12,7 +12,7 @@
 #include <fstream>
 #include <sstream>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 
 int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "usage: %s <model.glb> [repeats]\n", argv[0]); return 2; }

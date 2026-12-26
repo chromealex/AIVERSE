@@ -1,6 +1,6 @@
 #pragma once
 
-namespace aiverse {
+namespace nemi {
 class World;
 
 // Policy for local command producers stored on permanent seats. During a
@@ -10,4 +10,4 @@ struct LocalInputHistory {
     void (*carryToPrediction)(const World& current, World& prediction) = nullptr;
 };
 
-} // namespace aiverse
+} // namespace nemi

@@ -10,7 +10,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct SpasAudioSynths final {
     static constexpr int kSampleRate = 44100;
@@ -324,4 +324,4 @@ struct SpasAudioSynths final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/aiverse-engine-dark.svg">
-    <img src="docs/images/aiverse-engine-light.svg" alt="AIVERSE ENGINE" width="480">
+    <img src="docs/images/aiverse-engine-light.svg" alt="Nemi ENGINE" width="480">
   </picture>
 </p>
 
@@ -45,14 +45,14 @@
   <a href="docs/ru/overview.md">Полный обзор</a>
 </p>
 
-> **Используете AIVERSE из другого проекта?** Агентам и людям, которые начинают в пустом проекте, сначала сюда: [docs/agents/using-aiverse.md](docs/agents/using-aiverse.md). Там первая команда, какие правила действуют и как найти готовую возможность движка по описанию задачи.
+> **Используете Nemi из другого проекта?** Агентам и людям, которые начинают в пустом проекте, сначала сюда: [docs/agents/using-nemi.md](docs/agents/using-nemi.md). Там первая команда, какие правила действуют и как найти готовую возможность движка по описанию задачи.
 
 ---
 
 ## 📸 Скриншоты
 
 <p align="center">
-  <img src="docs/images/readme/museum-atrium.jpg" alt="AIVERSE museum atrium: GI, reflections, volumetric light and a tree" width="860">
+  <img src="docs/images/readme/museum-atrium.jpg" alt="Nemi museum atrium: GI, reflections, volumetric light and a tree" width="860">
 </p>
 
 <p align="center">
@@ -66,14 +66,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the aiverse-roads and aiverse-city-blocks skills" width="860">
+  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the nemi-roads and nemi-city-blocks skills" width="860">
 </p>
 
 ---
 
 ## ✨ Коротко
 
-**AIVERSE** — движок на C++20, написанный с нуля под одну задачу: игру **любого жанра** должно быть
+**Nemi** — движок на C++20, написанный с нуля под одну задачу: игру **любого жанра** должно быть
 можно **описать**, а не программировать с нуля.
 
 Игра — это папка с данными: объекты, правила, уровни, интерфейс, звук, эффекты. Движок — библиотека
@@ -90,18 +90,18 @@ MCP-сервер, через которые с проектом работает
 ## 💡 Зачем он нужен
 
 Сделать игру тяжело не из-за графики. Тяжело то, что под капотом: движение, бой, ИИ, сеть, баланс,
-прогрессия. Универсальные движки дают рендер, а всё это оставляют вам. AIVERSE даёт сами механики и
+прогрессия. Универсальные движки дают рендер, а всё это оставляют вам. Nemi даёт сами механики и
 делает так, чтобы с игрой мог работать агент.
 
-| Проблема | Как её решает AIVERSE |
+| Проблема | Как её решает Nemi |
 |---|---|
 | **Универсальные движки не дают геймплея.** Unity, Unreal и Godot дают рендер и физику; поиск пути для толп, бой с комбо и парированием, ИИ противника, очерёдность ходов, правила карт, экономику каждая студия месяцами пишет сама. | Механики — строительные блоки движка: полные модули RTS и FPS плюс 166 детерминированных библиотек для остальных жанров. Настраиваются данными, а когда данных мало — расширяются собственными C++-модулями проекта; Lua — для логики интерфейса. |
 | **AI-агенту неудобно в классических движках.** Бинарные сцены, всё через GUI, нет быстрой обратной связи — агент работает вслепую. | Проект — читаемые текстовые файлы. ~190 MCP-инструментов: карты, правила, рельеф, UI, эффекты, свет, сборка. Агент сам проверяет результат: матчи ботов, сценарии с pass/fail, матрицы баланса, линтер правил с подсказками «did you mean…», скриншоты. |
 | **Мультиплеер = вечные рассинхроны.** Достаточно одного `float`, чтобы матч на iPhone и Android разошёлся. | Симуляция побитово одинакова везде: fixed-point вместо float, свой RNG, контрольные суммы. CI на каждом push сверяет матчи на Linux x64/ARM64, Windows и macOS. По сети идут только команды, есть lockstep с откатами, сервер с матчмейкингом и вердиктом по реплею. |
 | **Мобильные GPU слабые, а игра должна быть красивой.** | Каждая дорогая функция — тени, частицы, рельеф, постэффекты — имеет уровни качества и сама подстраивается под GPU: от старых Mali и Adreno до Apple Silicon. |
-| **Выпустить игру на все платформы — отдельный проект.** Подписи, иконки, SDK сторов и рекламы. | `aiversebuild` одной командой делает .app, проект Xcode, Gradle/APK, web и .exe. Иконки и заставки генерируются. Плагины App Store, Google Play, RuStore, Yandex Games, Steam, AdMob, AppLovin и других — в билд попадают только выбранные. |
+| **Выпустить игру на все платформы — отдельный проект.** Подписи, иконки, SDK сторов и рекламы. | `nemibuild` одной командой делает .app, проект Xcode, Gradle/APK, web и .exe. Иконки и заставки генерируются. Плагины App Store, Google Play, RuStore, Yandex Games, Steam, AdMob, AppLovin и других — в билд попадают только выбранные. |
 | **Каждая новая игра начинается с нуля.** | 30+ играбельных шаблонов, жанровые наборы с чек-листами приёмки, 354 навыка для агентов. Новая игра начинается с работающей. |
-| **Мета и LiveOps переписываются в каждом проекте.** | `aiverse::meta`: магазин, валюты, задания, пассы, ежедневные награды, энергия, кланы, турниры, сундуки с pity — настраивается JSON-ом. |
+| **Мета и LiveOps переписываются в каждом проекте.** | `nemi::meta`: магазин, валюты, задания, пассы, ежедневные награды, энергия, кланы, турниры, сундуки с pity — настраивается JSON-ом. |
 
 ---
 
@@ -125,7 +125,7 @@ MCP-сервер, через которые с проектом работает
 | **Idle, фабрики, колонии** | `big-numbers`, `offline-production` (точный офлайн-прогресс), `production-networks`, `logistics`, `tasks` |
 | **Ритм-игры** | `rhythm-timing`: карты темпа и оценка попаданий, не зависящая от частоты кадров |
 | **Гонки, транспорт** | `vehicle-controllers`: машины (момент, передачи, сцепление, дрифт), танки, ховеры, самолёты, места, зоны повреждений; гоночная сессия: сетка, отсчёт, чекпоинты по порядку, круги, позиции, езда не туда, гоночные боты; блок `race` карты в любом проекте, общий HUD и камера за машиной, 2 шаблона |
-| **Любая мобильная игра** | `aiverse::meta` и LiveOps, обучение, экраны интерфейса, плагины сторов и рекламы |
+| **Любая мобильная игра** | `nemi::meta` и LiveOps, обучение, экраны интерфейса, плагины сторов и рекламы |
 
 Лодки и пит-стопы пока в [плане](docs/genre-mechanics-roadmap.md). Спортивные правила уже есть в пакете `sports-rules`. Полный список библиотек —
 [`libraries/catalog.json`](libraries/catalog.json) и [жанровые пакеты](docs/mechanics-packages.md).
@@ -138,10 +138,10 @@ MCP-сервер, через которые с проектом работает
 flowchart LR
     A["Идея, арт, музыка"] --> B["Мастер «Сделать игру»<br/>или AI-агент через MCP"]
     B --> C["Проект = данные<br/>game.json · rules.json<br/>уровни · ui · fx · audio"]
-    C --> D["Движок AIVERSE<br/>жанровые модули · библиотеки<br/>рендер · сеть · звук"]
+    C --> D["Движок Nemi<br/>жанровые модули · библиотеки<br/>рендер · сеть · звук"]
     D --> E["Проверка<br/>боты · сценарии · баланс<br/>скриншоты · реплеи"]
     E -- "правки" --> C
-    D --> F["aiversebuild<br/>iOS · Android · Web<br/>Windows · macOS"]
+    D --> F["nemibuild<br/>iOS · Android · Web<br/>Windows · macOS"]
 ```
 
 Объект — это просто описание. Вот рабочий из RTS-шаблона `skirmish`: он добывает золото и дерево,
@@ -169,13 +169,13 @@ flowchart LR
 
 ## 🔁 Переход с Unity
 
-Укажите импортёру проект Unity — получите проект AIVERSE. Ассеты, сцены и параметры переносятся автоматически, остальное попадает в отчёт, по которому агент доделывает перенос через MCP. То же самое — **Проект → Импорт проекта движка** в редакторе и MCP `port_scan` / `port_import` / `port_report` / `port_resolve`.
+Укажите импортёру проект Unity — получите проект Nemi. Ассеты, сцены и параметры переносятся автоматически, остальное попадает в отчёт, по которому агент доделывает перенос через MCP. То же самое — **Проект → Импорт проекта движка** в редакторе и MCP `port_scan` / `port_import` / `port_report` / `port_resolve`.
 
 ```bash
-python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/to/MyGame --mode auto
+python3 tools/importers/port/nemi_port.py /path/to/UnityProject --out /path/to/MyGame --mode auto
 ```
 
-| В Unity | В AIVERSE |
+| В Unity | В Nemi |
 |---|---|
 | Сцена | карта `maps/*.json`: расстановка объектов, камера, режим 2D или 3D |
 | Префаб, вложенные префабы и варианты | тип объекта в `rules.json`; сериализованные поля (`hp`, `speed`, `damage`, `fireRate`, …) становятся блоками данных |
@@ -184,8 +184,8 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 | Модели, текстуры, материалы, звук | копируются как есть; PBR-материалы, glTF/FBX/OBJ грузятся напрямую |
 | Спрайты и Tilemap | спрайты из атласа и тайловые карты |
 | ParticleSystem | `fx/*.json`, поддержаны почти все модули |
-| Inspector, Hierarchy, Scene, Game | те же окна в редакторе AIVERSE |
-| Build Settings, Unity IAP, Unity Ads | `aiversebuild`, плагины сторов и рекламы |
+| Inspector, Hierarchy, Scene, Game | те же окна в редакторе Nemi |
+| Build Settings, Unity IAP, Unity Ads | `nemibuild`, плагины сторов и рекламы |
 | Addressables / Asset Bundles | паки `.rpak`, разбиение сборки и докачка контента |
 
 В отчёте каждый элемент помечен: перенесён точно, приближённо или не перенесён. Повторный импорт сохраняет ваши правки. Нужна сериализация ассетов **Force Text**. Так же импортируются проекты Godot. Подробно — [импорт проекта другого движка](docs/ru/engine-import.md).
@@ -242,7 +242,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 **Инструменты**
 - Редактор с окнами, как в Unity: сцена, инспектор, рельеф, эффекты, свет, UI, тестовая игра и симулятор устройств
-- `aiversemcp` — MCP-сервер для агентов — настройка PHYSIS на карте, проверка и Undo/Redo
+- `nemimcp` — MCP-сервер для агентов — настройка PHYSIS на карте, проверка и Undo/Redo
 - [PULSE](docs/pulse.md) — Поиск медленных кадров по месту, направлению камеры и событиям
 - Мастер «Сделать игру»
 - 354 навыка для агентов и жанровые наборы с чек-листами приёмки
@@ -252,7 +252,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 <td valign="top">
 
 **Выпуск**
-- `aiversebuild`: .app, Xcode, Gradle/APK, web, .exe
+- `nemibuild`: .app, Xcode, Gradle/APK, web, .exe
 - Ресурс-паки `.rpak` (zstd), разбиение и докачка контента
 - Плагины сторов и рекламы
 - UI игры на HTML/CSS (RmlUi), локализация
@@ -270,11 +270,11 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 **1. Собрать движок** (macOS; нужны Xcode, Python 3 и CMake):
 
 ```bash
-./studio_mac.command                    # AIVERSE Studio, редактор (нужны Xcode, CMake, Python 3, Node.js)
-./studio_mac.command ~/.aiverse/packages/templates/mushrooms   # ...для другого проекта
+./studio_mac.command                    # Nemi Studio, редактор (нужны Xcode, CMake, Python 3, Node.js)
+./studio_mac.command ~/.nemi/packages/templates/mushrooms   # ...для другого проекта
 ```
 
-Windows: `studio_windows.cmd [project]` собирает и открывает `AiverseStudio.exe` (нужны Visual Studio 2022,
+Windows: `studio_windows.cmd [project]` собирает и открывает `NemiStudio.exe` (нужны Visual Studio 2022,
 CMake, Python 3, Node.js; работает на WebView2 Runtime и Vulkan).
 
 `studio_mac.command` собирает веб-интерфейс и нативную Studio и открывает её. Только движок:
@@ -284,20 +284,20 @@ CMake, Python 3, Node.js; работает на WebView2 Runtime и Vulkan).
 
 ```bash
 (cd apps/studio-web && npm install && npm run build)
-cmake --preset linux-release -DAIVERSE_BUILD_STUDIO_HTML5=ON
-cmake --build --preset linux-release --target aiverse_studio
-./build/linux-release/apps/studio-native/AiverseStudio
+cmake --preset linux-release -DNEMI_BUILD_STUDIO_HTML5=ON
+cmake --build --preset linux-release --target nemi_studio
+./build/linux-release/apps/studio-native/NemiStudio
 ```
 
-Только движок под Linux: `cmake --preset linux-release -DAIVERSE_BUILD_STUDIO_HTML5=OFF` и `cmake --build --preset linux-release`. В ветке `builds` есть и готовые инструменты. [Готовые сборки движка и инструментов](docs/ru/overview.md#готовые-сборки-движка-ветка-builds-и-aiversemcp-без-компилятора)
+Только движок под Linux: `cmake --preset linux-release -DNEMI_BUILD_STUDIO_HTML5=OFF` и `cmake --build --preset linux-release`. В ветке `builds` есть и готовые инструменты. [Готовые сборки движка и инструментов](docs/ru/overview.md#готовые-сборки-движка-ветка-builds-и-nemimcp-без-компилятора)
 
 **2. Сделать игру.** В хабе нажмите **«Сделать игру»** или создайте проект из шаблона. Игру можно
 сразу запустить с ботами в окне Game.
 
-**3. Подключить AI-агента.** Панель **Agent** в Studio запускает Claude Code прямо на открытом проекте (каждая правка — шаг отмены). Чтобы подключить свой клиент, зарегистрируйте `aiversemcp`. Для Claude Code:
+**3. Подключить AI-агента.** Панель **Agent** в Studio запускает Claude Code прямо на открытом проекте (каждая правка — шаг отмены). Чтобы подключить свой клиент, зарегистрируйте `nemimcp`. Для Claude Code:
 
 ```bash
-claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
+claude mcp add nemi -- /path/to/nemimcp --engine /path/to/Nemi
 ```
 
 После этого агенту можно сказать, например: *«Сделай стратегию в духе Northgard на зимней карте,
@@ -306,7 +306,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 **4. Выпустить:**
 
 ```bash
-./build/mac/aiversebuild --project "Моя игра.aiverse" --target all   # macOS, iOS, Android, web, Windows
+./build/mac/nemibuild --project "Моя игра.nemi" --target all   # macOS, iOS, Android, web, Windows
 ```
 
 ---
@@ -316,7 +316,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 Движок активно развивается. Что проверено:
 
 - ✅ **Linux**: клиент, редактор, тесты, матчи ботов; одинаковые контрольные суммы на x64 и ARM64; клиент на Vulkan (Mesa lavapipe)
-- ✅ **macOS / Metal**: сборка, тесты, игра; `aiversebuild` → .app и проект iOS со сборкой для симулятора
+- ✅ **macOS / Metal**: сборка, тесты, игра; `nemibuild` → .app и проект iOS со сборкой для симулятора
 - ✅ **Web**: матч запускается в headless Chromium (WebGL2)
 - ✅ **Windows**: .exe кросс-сборкой MinGW, запуск под Wine
 - 🛠 Готовые шаблоны для жанров кроме RTS и FPS — в работе
@@ -341,7 +341,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [FPS](docs/fps.md) · [Большие миры](docs/large-worlds.md) · [Один мир на нескольких серверах](docs/distributed-world.md) | FPS-модуль |
 | [Герои с видом сверху](docs/direct-control.md) · [Вождение](docs/driving.md) · [Городской трафик](docs/traffic.md) | городские игры: машины, светофоры, пешеходы, службы, жители с работой |
 | [AGENTS.md](AGENTS.md) | правила для агентов, которые меняют сам движок |
-| [Using AIVERSE](docs/agents/using-aiverse.md) | движок из другого проекта: первые шаги, правила, поиск по задаче |
+| [Using Nemi](docs/agents/using-nemi.md) | движок из другого проекта: первые шаги, правила, поиск по задаче |
 | [Переход с Unity](docs/ru/engine-import.md) | импорт сцен, префабов и ассетов, перенос логики агентом |
 
 ## 📄 Лицензия
@@ -356,4 +356,4 @@ OFL, CC0, CC-BY). Оригинальные ресурсы коммерчески
 
 **Сначала Terra:** [нативные деревья, густая трава и навыки создания мира](docs/terrain/vegetation-authoring.md); собственная генерация — только для возможностей, отсутствующих в TerraWeave.
 
-Работа с камерами LENS: [настройка и MCP](skills/visuals/aiverse-lens/SKILL.md), [нативная интеграция и захват](skills/visuals/aiverse-lens-native/SKILL.md).
+Работа с камерами LENS: [настройка и MCP](skills/visuals/nemi-lens/SKILL.md), [нативная интеграция и захват](skills/visuals/nemi-lens-native/SKILL.md).

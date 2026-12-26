@@ -2,7 +2,7 @@
 #include "engine/net/replica/EcsFields.h"
 #include "engine/net/replica/EcsReplica.h"
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 
 // GPU-TWIN: exempt — network object lifecycle and reliable message routing.
 // The caller owns the World and its entities. Retiring a network binding
@@ -224,4 +224,4 @@ public:
         }
     }
 };
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

@@ -6,15 +6,15 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveMetalScreenCommon.h"
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
-#define AIVERSE_MSL_LUMAWEAVE_DENOISE ""
-#define AIVERSE_MSL_LUMAWEAVE_DENOISE_PBR ""
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#define NEMI_MSL_LUMAWEAVE_DENOISE ""
+#define NEMI_MSL_LUMAWEAVE_DENOISE_PBR ""
 #else
-#define AIVERSE_MSL_LUMAWEAVE_DENOISE \
+#define NEMI_MSL_LUMAWEAVE_DENOISE \
     "\n" \
     "#include <metal_stdlib>\n" \
     "using namespace metal;\n" \
-    AIVERSE_MSL_LUMAWEAVE_SCREEN_COMMON \
+    NEMI_MSL_LUMAWEAVE_SCREEN_COMMON \
     "\n" \
     "struct LumaDenoiseParams {\n" \
     "    LumaScreenParams current;\n" \
@@ -127,8 +127,8 @@
 
 // Identical spatial/temporal algorithm but historical surface normals are
 // read from the current explicit PBR receiver instead of geometric depth.
-#define AIVERSE_MSL_LUMAWEAVE_DENOISE_PBR \
+#define NEMI_MSL_LUMAWEAVE_DENOISE_PBR \
     "\n" \
     "#define LUMAWEAVE_PBR_NORMALS 1\n" \
-    AIVERSE_MSL_LUMAWEAVE_DENOISE
+    NEMI_MSL_LUMAWEAVE_DENOISE
 #endif

@@ -12,12 +12,12 @@
 #include <iostream>
 #include <stdexcept>
 #include <thread>
-using namespace aiverse;
+using namespace nemi;
 namespace {
 void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
 Json action(const char* name){Json r=Json::object();r.set("action",Json::string(name));return r;}
 }
-int aiverseMain(int,char**) { @autoreleasepool {
+int nemiMain(int,char**) { @autoreleasepool {
     try {
         [NSApplication sharedApplication];
         NSWindow* window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,192,192)
@@ -26,7 +26,7 @@ int aiverseMain(int,char**) { @autoreleasepool {
         window.contentView.wantsLayer=YES;window.contentView.layer=layer;
         [window orderFront:nil];
         studio::StudioScene scene(gfx::createMetalDevice((__bridge void*)layer));
-        if(const char* assets=std::getenv("AIVERSE_SPECTRA_ENGINE_ASSETS"))
+        if(const char* assets=std::getenv("NEMI_SPECTRA_ENGINE_ASSETS"))
             scene.setSpectraEngineAssetRoot(assets);
         // The normal map view and VFX authoring view now own INDEPENDENT
         // Metal render targets and gfx Devices. Both stay visible and are
@@ -193,7 +193,7 @@ int aiverseMain(int,char**) { @autoreleasepool {
         bool capturedVolume=false,validVolume=false;
         scene.captureNextFrame([&](int w,int h,std::vector<uint8_t> pixels){
             validVolume=w==192&&h==192&&pixels.size()==size_t(w*h*4);
-            if(validVolume)if(const char* path=std::getenv("AIVERSE_SPECTRA_VOLUME_CAPTURE")){
+            if(validVolume)if(const char* path=std::getenv("NEMI_SPECTRA_VOLUME_CAPTURE")){
                 std::ofstream image(path,std::ios::binary);
                 image<<"P6\n"<<w<<" "<<h<<"\n255\n";
                 for(size_t i=0;i<pixels.size();i+=4)image.write(reinterpret_cast<const char*>(pixels.data()+i),3);
@@ -202,7 +202,7 @@ int aiverseMain(int,char**) { @autoreleasepool {
         });
         for(int i=0;i<10&&!capturedVolume;++i){frame();std::this_thread::sleep_for(std::chrono::milliseconds(5));}
         require(capturedVolume&&validVolume,"depth-aware volumetric Studio GPU frame capture failed");
-        if(const char* graphPath=std::getenv("AIVERSE_SPECTRA_FIRE_GRAPH_PATH")){
+        if(const char* graphPath=std::getenv("NEMI_SPECTRA_FIRE_GRAPH_PATH")){
             std::ifstream input(graphPath,std::ios::binary);
             require(bool(input),"fire and smoke graph file missing");
             std::ostringstream text;text<<input.rdbuf();
@@ -219,8 +219,8 @@ int aiverseMain(int,char**) { @autoreleasepool {
             layer.drawableSize=CGSizeMake(512,512);
             const auto fireFrame=[&]{scene.frame(512,512,map,false,"","",empty,0);};
             scene.spectraPreviewCommand(action("play"),"");
-            const int fireTicks=std::getenv("AIVERSE_SPECTRA_FIRE_TICKS")?
-                std::clamp(std::atoi(std::getenv("AIVERSE_SPECTRA_FIRE_TICKS")),1,360):240;
+            const int fireTicks=std::getenv("NEMI_SPECTRA_FIRE_TICKS")?
+                std::clamp(std::atoi(std::getenv("NEMI_SPECTRA_FIRE_TICKS")),1,360):240;
             for(int i=0;i<fireTicks;++i)fireFrame();
             const auto fireStatus=scene.spectraPreviewCommand(action("status"),"");
             if(!fireStatus.getBool("volumeRendered"))
@@ -245,7 +245,7 @@ int aiverseMain(int,char**) { @autoreleasepool {
                     }
                     visibleFire=warm>1000;visibleSmoke=dark>5000;
                 }
-                if(validFire)if(const char* path=std::getenv("AIVERSE_SPECTRA_FIRE_CAPTURE")){
+                if(validFire)if(const char* path=std::getenv("NEMI_SPECTRA_FIRE_CAPTURE")){
                     std::ofstream image(path,std::ios::binary);
                     image<<"P6\n"<<w<<" "<<h<<"\n255\n";
                     for(size_t i=0;i<pixels.size();i+=4)image.write(reinterpret_cast<const char*>(pixels.data()+i),3);
@@ -255,8 +255,8 @@ int aiverseMain(int,char**) { @autoreleasepool {
             for(int i=0;i<10&&!capturedFire;++i){fireFrame();std::this_thread::sleep_for(std::chrono::milliseconds(5));}
             require(capturedFire&&validFire&&visibleFire&&visibleSmoke,
                     "fire and smoke GPU frame lacked flame or dark plume");
-            if(const char* cinematicPath=std::getenv("AIVERSE_SPECTRA_CINEMATIC_CAPTURE")){
-                if(const char* cinematicBackground=std::getenv("AIVERSE_SPECTRA_CINEMATIC_BG")){
+            if(const char* cinematicPath=std::getenv("NEMI_SPECTRA_CINEMATIC_CAPTURE")){
+                if(const char* cinematicBackground=std::getenv("NEMI_SPECTRA_CINEMATIC_BG")){
                     Json stage=action("stage");stage.set("background",Json::string(cinematicBackground));
                     stage.set("grid",Json::fromBool(false));stage.set("axes",Json::fromBool(false));
                     scene.spectraPreviewCommand(stage,"");

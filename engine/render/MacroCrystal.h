@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 constexpr unsigned crystalMaxPieces=19; // central hexagon + 6 x (stem + 2 branches)
 struct CrystalVariation {float armLength=.87f,branchLength=.30f;};
 inline CrystalVariation crystalVariation(float a,float b) noexcept {
@@ -87,4 +87,4 @@ inline bool intersectCrystalShape(uint8_t layout,float3 q,float3 d,float minRay,
     if(!found)return false;
     out=best;return true;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

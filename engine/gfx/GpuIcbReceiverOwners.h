@@ -7,7 +7,7 @@
 #include <cstring>
 #include <cmath>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 constexpr uint32_t maxCompactIcbReceiverOwners=32;
 constexpr size_t gpuIcbModelInstanceBytes=36u*sizeof(float);
 constexpr size_t gpuIcbReceiverOwnerOffset=34u*sizeof(float);
@@ -28,4 +28,4 @@ inline uint32_t compactIcbReceiverOwnerMask(const void* data,size_t bytes,uint32
     }
     return mask;
 }
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

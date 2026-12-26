@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 class BatchWorld final {
 public:
@@ -101,4 +101,4 @@ private:
     std::vector<std::string> errors_;
 };
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct Mesh {
     gfx::BufferHandle vb, ib;
@@ -56,4 +56,4 @@ private:
 
 struct ColorVertex { float3 pos; uint32_t rgba; };
 
-} // namespace aiverse::render
+} // namespace nemi::render

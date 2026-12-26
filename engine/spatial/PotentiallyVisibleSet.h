@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Precomputed potentially visible sets (SPATIUM stage 44) for static
 // cell/portal graphs: the offline counterpart of PortalGraph's runtime walk.
@@ -314,4 +314,4 @@ private:
     };
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -2,7 +2,7 @@
 #include "ConvexHull3.h"
 #include <cmath>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Approximate convex decomposition (V-HACD-like, SPATIUM stage 45).
 //  1. Solid voxelization (voxelizeSolid): the mesh is snapped to a lattice of
@@ -170,4 +170,4 @@ inline std::vector<ConvexPart> decomposeVoxels(const VoxelGrid& g,const ConvexDe
     return out;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

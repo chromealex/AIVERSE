@@ -15,7 +15,7 @@
 #include "engine/sim/Simulation.h"
 #include "engine/world/nereid/NereidWater.h"
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 template <class S>
 struct BasicLiquaZone {
@@ -176,4 +176,4 @@ inline void installZones(Simulation& sim) {
                   [](Simulation& s) { stepZones(s.world()); });
 }
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

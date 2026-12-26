@@ -1,7 +1,7 @@
 #include "ProjectHistoryPersistence.h"
 #include "ProjectDocumentJournal.h"
 #include <map>
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs=std::filesystem;
 constexpr std::size_t MaxCheckpoint=128u*1024u*1024u;

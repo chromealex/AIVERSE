@@ -19,8 +19,8 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 constexpr int kWidth = 800, kHeight = 600;
@@ -253,7 +253,7 @@ struct Fixture {
                 return;
             }
             std::string prefix="strata-depth";
-            if (const char* p=std::getenv("AIVERSE_STRATA_DEPTH_CAPTURE_PREFIX")) prefix=p;
+            if (const char* p=std::getenv("NEMI_STRATA_DEPTH_CAPTURE_PREFIX")) prefix=p;
             std::ofstream ppm(prefix+"-view"+std::to_string(view)+"-"+modeName(mode)+".ppm",
                               std::ios::binary);
             ppm<<"P6\n"<<w<<" "<<h<<"\n255\n";
@@ -277,7 +277,7 @@ struct Fixture {
                     return;
                 }
                 std::string prefix="strata-depth";
-                if (const char* p=std::getenv("AIVERSE_STRATA_DEPTH_CAPTURE_PREFIX")) prefix=p;
+                if (const char* p=std::getenv("NEMI_STRATA_DEPTH_CAPTURE_PREFIX")) prefix=p;
                 std::ofstream raw(prefix+"-view"+std::to_string(view)+"-"+modeName(mode)+
                                   "-shadow.f32",std::ios::binary);
                 raw.write(reinterpret_cast<const char*>(bytes.data()),
@@ -440,9 +440,9 @@ struct Fixture {
 };
 }
 
-int aiverseMain(int,char**) {
+int nemiMain(int,char**) {
     // Existing CPU MDI admission switch only: GPU-authored draws remain OFF.
-    if (setenv("AIVERSE_METAL_CPU_MDI","1",1) != 0) return 2;
+    if (setenv("NEMI_METAL_CPU_MDI","1",1) != 0) return 2;
     Fixture fixture;
     platform::AppConfig cfg;
     cfg.title="Strata real Metal Renderer3D sun-shadow depth and multiview A/B";

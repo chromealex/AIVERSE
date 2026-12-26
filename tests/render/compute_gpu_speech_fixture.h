@@ -5,9 +5,9 @@
 // VOCE speech renderer (engine/audio/speech, renderSample) vs its GPU twin (GpuSpeechRender.h): whole Russian and
 // English lines for every voice preset, rendered in two dispatches (the second starts mid-frame). Tolerance
 // (presentation audio): max abs error <= 2e-3 and PSNR >= 70 dB per line.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 inline void runSpeech(gfx::Device& d) {
-    namespace sp = aiverse::audio::speech;
+    namespace sp = nemi::audio::speech;
     if (!sp::GpuSpeechRender::supported(d)) { std::cout << "COMPUTE GPU speech SKIP\n"; return; }
     sp::GpuSpeechRender gpu;
     require(gpu.initialize(d), "compile speech kernel", d);
@@ -47,4 +47,4 @@ inline void runSpeech(gfx::Device& d) {
     }
     std::cout << "COMPUTE GPU speech PASS (max error " << worst << ", min PSNR " << worstPsnr << " dB)\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

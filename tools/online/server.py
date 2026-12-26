@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference online backend for AIVERSE games: accounts, cloud saves, leaderboards and matchmaking.
+"""Reference online backend for Nemi games: accounts, cloud saves, leaderboards and matchmaking.
 
 One HTTP/JSON endpoint over SQLite, like the protected-build key server (tools/protected_build/key_server.py):
 use it for local work and small projects, and as the protocol reference for a production backend
@@ -7,11 +7,11 @@ use it for local work and small projects, and as the protocol reference for a pr
 
   - leaderboards, profiles, chat and the rest of the meta game: the C++ meta service through the meta
     reference host (tools/meta/server.py, `Host.dispatch`); one session token works for /v1 and /rpc;
-  - match tickets: `aiverse_battle ticket` (engine/net/MatchTicket.h, XChaCha20-Poly1305 sealed for the
+  - match tickets: `nemi_battle ticket` (engine/net/MatchTicket.h, XChaCha20-Poly1305 sealed for the
     battle servers' key);
   - hosted battles: the battle servers' signed control port (engine/net/server/BattleControl.h:
-    allocate / reports), so matches run on `aiverse_server --battle-port ... --control-port ...`;
-  - party voice: `aiverse_voicerelay ticket` (engine/voice/VoiceRelayServer.h issueVoiceTicket), tickets for the
+    allocate / reports), so matches run on `nemi_server --battle-port ... --control-port ...`;
+  - party voice: `nemi_voicerelay ticket` (engine/voice/VoiceRelayServer.h issueVoiceTicket), tickets for the
     party's room on the standalone voice relay.
 
 What it adds: accounts (guest by device secret, name + password with scrypt, guest -> name linking),
@@ -23,9 +23,9 @@ the whole party (seated on one team, one build for all), a voice room per party.
     python3 tools/online/server.py --db online.sqlite init --config online.json
     python3 tools/online/server.py --db online.sqlite authority battle-eu1        # trusted credential
     python3 tools/online/server.py --db online.sqlite serve --config online.json \
-        [--meta-binary aiverse_meta_service --meta-config service.json] \
-        [--battle-tool aiverse_battle --server-key-file server.key --control-key-file control.key] \
-        [--voice-tool aiverse_voicerelay --voice-key-file relay.key]
+        [--meta-binary nemi_meta_service --meta-config service.json] \
+        [--battle-tool nemi_battle --server-key-file server.key --control-key-file control.key] \
+        [--voice-tool nemi_voicerelay --voice-key-file relay.key]
 
 It binds 127.0.0.1. Internet deployment needs TLS in front (reverse proxy), rate limits per address,
 backups and monitoring; see docs/online-backend.md. Request bodies, tokens and tickets are never logged.
@@ -63,7 +63,7 @@ MAX_BODY = 4 << 20
 
 def load_meta_module():
     """tools/meta/server.py by path (this file is also called server.py)."""
-    spec = importlib.util.spec_from_file_location('aiverse_meta_server', ROOT / 'tools/meta/server.py')
+    spec = importlib.util.spec_from_file_location('nemi_meta_server', ROOT / 'tools/meta/server.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -347,7 +347,7 @@ def parse_config(data):
         'queues': {},
         'publicRooms': False,
         'partySize': 0,       # 0: parties off
-        'voiceRelays': [],    # "host:port" of aiverse_voicerelay instances (party voice)
+        'voiceRelays': [],    # "host:port" of nemi_voicerelay instances (party voice)
         'voiceMinutes': 240,
     }
     parties = data.get('parties')
@@ -366,7 +366,7 @@ def parse_config(data):
             raise ConfigError('voice: {"relays": ["host:port"], "ticketMinutes": 240}')
         relays = voice.get('relays') or []
         if not isinstance(relays, list) or not relays or not all(isinstance(r, str) and ':' in r for r in relays):
-            raise ConfigError('voice.relays: one or more "host:port" of aiverse_voicerelay')
+            raise ConfigError('voice.relays: one or more "host:port" of nemi_voicerelay')
         cfg['voiceRelays'] = list(relays)
         cfg['voiceMinutes'] = int(voice.get('ticketMinutes', 240))
         if not 1 <= cfg['voiceMinutes'] <= 24 * 60:
@@ -478,7 +478,7 @@ def elo_teams(ratings, teams, winner, k=32.0):
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Battle servers: signed control lines (engine/net/server/BattleControl.h) and tickets (aiverse_battle ticket)
+# Battle servers: signed control lines (engine/net/server/BattleControl.h) and tickets (nemi_battle ticket)
 
 
 def control_call(key, address, request, timeout=5.0, correlate=False):
@@ -873,7 +873,7 @@ class Online:
         if account in self.profiles or account.startswith('server:'):
             return
         status, reply = self.meta.dispatch(account, False, {'service': 'profile', 'action': 'create',
-                                                            'operation': 'aiverse-online-profile', 'arguments': {}})
+                                                            'operation': 'nemi-online-profile', 'arguments': {}})
         if status != 200 or reply.get('code', 2) not in (0, 1, 7):   # Ok, Duplicate, Conflict (created through /rpc)
             raise ApiError(502, 'meta', reply.get('detail', 'meta service unavailable'))
         self.profiles.add(account)
@@ -1187,7 +1187,7 @@ class Online:
         return self.party_state(account)
 
     def party_voice(self, _, token):
-        """A voice ticket for the party's room on the voice relay (aiverse_voicerelay ticket: a match ticket sealed for
+        """A voice ticket for the party's room on the voice relay (nemi_voicerelay ticket: a match ticket sealed for
         the relay's key with voiceCompatHash(), so a battle server never accepts it and vice versa)."""
         self.need_parties()
         account = self.player(token)
@@ -1197,14 +1197,14 @@ class Online:
         if not self.cfg['voiceRelays']:
             raise ApiError(403, 'disabled', 'voice is off on this server (online.json "voice")')
         if not (self.voice_tool and self.voice_key_file):
-            raise ApiError(503, 'unavailable', 'voice tickets need serve --voice-tool aiverse_voicerelay --voice-key-file K')
+            raise ApiError(503, 'unavailable', 'voice tickets need serve --voice-tool nemi_voicerelay --voice-key-file K')
         room = self.db.execute('SELECT voice_room FROM parties WHERE id=?', (pid,)).fetchone()[0]
         relay = self.cfg['voiceRelays'][room % len(self.cfg['voiceRelays'])]   # every member lands on the same relay
         out = subprocess.run([self.voice_tool, 'ticket', '--key-file', self.voice_key_file, '--room', str(room),
                               '--player', account, '--team', '1', '--address', relay,
                               '--ttl-min', str(self.cfg['voiceMinutes'])], capture_output=True, text=True, timeout=10)
         if out.returncode != 0 or not out.stdout.strip():
-            raise ApiError(503, 'unavailable', 'aiverse_voicerelay ticket failed')
+            raise ApiError(503, 'unavailable', 'nemi_voicerelay ticket failed')
         return 200, {'party': pid, 'room': str(room), 'relay': relay, 'ticket': out.stdout.strip(),
                      'expiresInSec': self.cfg['voiceMinutes'] * 60}
 
@@ -1786,14 +1786,14 @@ class Online:
         tickets = {}
         if server:
             if not (self.battle_tool and self.server_key_file):
-                raise ApiError(503, 'unavailable', 'tickets need serve --battle-tool aiverse_battle --server-key-file K')
+                raise ApiError(503, 'unavailable', 'tickets need serve --battle-tool nemi_battle --server-key-file K')
             def issue(p):
                 out = subprocess.run([self.battle_tool, 'ticket', '--key-file', self.server_key_file, '--match', match_id,
                                       '--player', p['account'], '--slot', str(p['slot']), '--compat', compat,
                                       '--ttl', str(queue['ticketSeconds']), '--server', server],
                                      capture_output=True, text=True, timeout=10)
                 if out.returncode != 0 or not out.stdout.strip():
-                    raise ApiError(503, 'unavailable', 'aiverse_battle ticket failed')
+                    raise ApiError(503, 'unavailable', 'nemi_battle ticket failed')
                 return p['account'], out.stdout.strip()
 
             # During fast failover only, overlap independent signing subprocesses.
@@ -1980,7 +1980,7 @@ def route(online, method, path, body, token):
 
 def handler(online, public_origin=None):
     class Handler(BaseHTTPRequestHandler):
-        server_version = 'aiverse-online/1'
+        server_version = 'nemi-online/1'
 
         def send(self, status, body):
             data = json.dumps(body, ensure_ascii=False).encode()
@@ -2073,7 +2073,7 @@ def read_key(path):
     text = Path(path).read_text().strip()
     key = bytes.fromhex(text)
     if len(key) != 32:
-        raise ValueError('%s: expected 64 hex digits (aiverse_battle keygen)' % path)
+        raise ValueError('%s: expected 64 hex digits (nemi_battle keygen)' % path)
     return key
 
 
@@ -2092,20 +2092,20 @@ def main():
     serve.add_argument('--config', type=Path, required=True)
     serve.add_argument('--port', type=int, default=8780)
     serve.add_argument('--public-origin', help='exact browser origin behind a TLS proxy, e.g. https://game.example')
-    serve.add_argument('--meta-binary', type=Path, help='aiverse_meta_service (leaderboards and /rpc)')
+    serve.add_argument('--meta-binary', type=Path, help='nemi_meta_service (leaderboards and /rpc)')
     serve.add_argument('--meta-config', type=Path, help='meta service definition (service.json / service.generated.json)')
-    serve.add_argument('--worker-binary', type=Path, help='local aiverse_server for managed queues')
+    serve.add_argument('--worker-binary', type=Path, help='local nemi_server for managed queues')
     serve.add_argument('--worker-count', type=int, default=2)
     serve.add_argument('--worker-port', type=int, default=28000, help='first UDP port, paired with TCP port +1')
     serve.add_argument('--worker-capacity', type=int, default=4)
     serve.add_argument('--worker-idle', type=int, default=60, help='idle lifetime in seconds')
     serve.add_argument('--fast-recovery', action='store_true',
                        help='short leases for low-latency recovery fleets with synchronized clocks')
-    serve.add_argument('--battle-tool', type=Path, help='aiverse_battle (match tickets)')
-    serve.add_argument('--server-key-file', type=Path, help='key shared with the battle servers (aiverse_battle keygen)')
+    serve.add_argument('--battle-tool', type=Path, help='nemi_battle (match tickets)')
+    serve.add_argument('--server-key-file', type=Path, help='key shared with the battle servers (nemi_battle keygen)')
     serve.add_argument('--control-key-file', type=Path, help='battle servers\' control key')
-    serve.add_argument('--voice-tool', type=Path, help='aiverse_voicerelay (party voice tickets)')
-    serve.add_argument('--voice-key-file', type=Path, help='key shared with the voice relays (aiverse_voicerelay keygen)')
+    serve.add_argument('--voice-tool', type=Path, help='nemi_voicerelay (party voice tickets)')
+    serve.add_argument('--voice-key-file', type=Path, help='key shared with the voice relays (nemi_voicerelay keygen)')
     args = p.parse_args()
     db = database(args.db)
     if args.command == 'init':

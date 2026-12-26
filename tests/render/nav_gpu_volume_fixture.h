@@ -5,13 +5,13 @@
 
 // Volume navigation GPU twins: the 26-neighbour A* (with and without off-mesh links, full and partial) and the
 // quarter-cell line test must equal findVolumePath and volumeLineClear bit for bit.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 inline void runVolume(gfx::Device& d) {
     if (!GpuVolumeNavigation::supported(d)) { std::cout << "NAV GPU volume SKIP\n"; return; }
     GpuVolumeNavigation gv;
     require(gv.initialize(d), "compile volume kernels", d);
-    ::aiverse::test::TwinTally lineTally;
+    ::nemi::test::TwinTally lineTally;
     size_t searches = 0, partial = 0, linkSteps = 0, lines = 0, clear = 0;
     for (uint32_t sc = 0; sc < 4; ++sc) {
         Rng r(8100 + sc);
@@ -98,4 +98,4 @@ inline void runVolume(gfx::Device& d) {
     gv.shutdown(d);
 }
 
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

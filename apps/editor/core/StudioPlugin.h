@@ -2,7 +2,7 @@
 #include <string>
 #include "engine/data/Json.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 class Workspace;
 // Versioned, synchronous UTF-8 JSON boundary. No C++ objects or allocators
 // cross the module boundary. The receiver copies the reply before return.
@@ -39,7 +39,7 @@ bool studioPluginUiOpRegistered(const std::string& name);
 // {safeMode, plugins:[{id, version, title, ready, reason, native, trust, permissions, ops}]} (ops: JS operation names). Trusted plugins run in the
 // page (P2), sandboxed ones in an isolated frame with the permissions accepted at installation (P3).
 // Disabled plugins are left out.
-// AIVERSE_STUDIO_SAFE_MODE=1 turns every plugin off for the session (safeMode true, none ready, no native loading).
+// NEMI_STUDIO_SAFE_MODE=1 turns every plugin off for the session (safeMode true, none ready, no native loading).
 Json studioPluginRuntime();
 // What the Studio page's plugin runtime reports ([{id, version, state, error}]): running, failed, skipped or off.
 // studioPluginRuntime adds it per plugin as "page" in the process that hosts Studio (agent link calls run there).

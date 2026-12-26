@@ -3,7 +3,7 @@
 #include <stdexcept>
 #include "engine/net/SecureUdp.h"
 
-namespace aiverse::place {
+namespace nemi::place {
 
 LinkConfig linkConfig(const std::string& address, const std::optional<net::ClientTicket>& ticket, const std::string& guest, bool insecure) {
     LinkConfig c;

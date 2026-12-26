@@ -8,7 +8,7 @@
 #include <vector>
 #include "../../data/Json.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct GroundCoverKind {
     std::string id;
@@ -134,4 +134,4 @@ inline void groundCoverCell(const GroundCoverConfig& cfg, int kind, float perCel
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

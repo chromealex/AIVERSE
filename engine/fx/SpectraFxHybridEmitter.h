@@ -17,7 +17,7 @@
 #include "SpectraFxGpuLod.h"
 #include "ParticleSystem.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 class SpectraFxHybridEmitter {
 public:
@@ -540,4 +540,4 @@ private:
     uint64_t compactionFrames_=0;
     uint64_t compactionFallbacks_=0;
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

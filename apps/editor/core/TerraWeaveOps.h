@@ -14,7 +14,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace terraweave_ops_detail {
 
 inline int32_t readCm(const Json& p, const char* key, int32_t defaultValue,
@@ -330,4 +330,4 @@ inline void registerTerraWeaveOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

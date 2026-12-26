@@ -1,10 +1,10 @@
-#include "aiverselib/mechanics/project/PhysicsActions.h"
-#include "aiverselib/mechanics/project/ProjectMechanics.h"
+#include "nemilib/mechanics/project/PhysicsActions.h"
+#include "nemilib/mechanics/project/ProjectMechanics.h"
 #include "tests/AlwaysCheck.h"
 #include <iostream>
 
 namespace {
-using namespace aiverse;
+using namespace nemi;
 namespace m = lib::mechanics;
 using namespace m::authoring;
 constexpr std::string_view actions[]{"polaris_engage","polaris_release","resonance_drive",
@@ -18,9 +18,9 @@ struct Installer {
         installPhysicsActions(sim,bindings);
         auto access = *sim.commandAccess();
         sim.setCommandAccess(access.include(physicsActionAccess()));
-        AIVERSE_TEST_CHECK(sim.registerSharedCommandHandler(43000,[](Simulation& current,const Command& cmd) {
-            AIVERSE_TEST_CHECK(cmd.param>=0 && uint64_t(cmd.param)<std::size(actions));
-            AIVERSE_TEST_CHECK(physicsAction(current,actions[cmd.param],cmd));
+        NEMI_TEST_CHECK(sim.registerSharedCommandHandler(43000,[](Simulation& current,const Command& cmd) {
+            NEMI_TEST_CHECK(cmd.param>=0 && uint64_t(cmd.param)<std::size(actions));
+            NEMI_TEST_CHECK(physicsAction(current,actions[cmd.param],cmd));
         }));
     }
 };
@@ -63,7 +63,7 @@ Command command(Simulation& sim, Action action, Entity target={}, int hz=0) {
 }
 void checkAccess(const Simulation& sim) {
     for (const auto& error : sim.accessViolations()) std::cerr << error.system << " " << error.typeName() << "\n";
-    AIVERSE_TEST_CHECK(sim.accessViolations().empty());
+    NEMI_TEST_CHECK(sim.accessViolations().empty());
 }
 void send(Simulation& sim, Action action, Entity target={}, int hz=0) {
     sim.submit(command(sim,action,target,hz));
@@ -73,12 +73,12 @@ void send(Simulation& sim, Action action, Entity target={}, int hz=0) {
 void compare(Simulation& first,int ticks) {
     const auto bytes = first.serialize();
     auto second = start();
-    AIVERSE_TEST_CHECK(!bytes.empty() && second->deserialize(bytes));
-    AIVERSE_TEST_CHECK(second->checksum()==first.checksum());
+    NEMI_TEST_CHECK(!bytes.empty() && second->deserialize(bytes));
+    NEMI_TEST_CHECK(second->checksum()==first.checksum());
     for (int i=0;i<ticks;++i) {
         first.step();
         second->step();
-        AIVERSE_TEST_CHECK(second->checksum()==first.checksum());
+        NEMI_TEST_CHECK(second->checksum()==first.checksum());
     }
     checkAccess(first);
     checkAccess(*second);
@@ -90,42 +90,42 @@ void magnetic() {
     const auto source = ids[0], target = ids[1];
     const auto before = s->checksum();
     for (auto e : {source,ids[2],ids[3]}) {
-        AIVERSE_TEST_CHECK(!physicsAction(*s,actions[Engage],command(*s,Engage,e)));
-        AIVERSE_TEST_CHECK(!physicsAction(*s,actions[Pin],command(*s,Pin,e)));
+        NEMI_TEST_CHECK(!physicsAction(*s,actions[Engage],command(*s,Engage,e)));
+        NEMI_TEST_CHECK(!physicsAction(*s,actions[Pin],command(*s,Pin,e)));
     }
-    AIVERSE_TEST_CHECK(!physicsAction(*s,actions[Drive],command(*s,Drive,{},20001)));
-    AIVERSE_TEST_CHECK(before==s->checksum());
+    NEMI_TEST_CHECK(!physicsAction(*s,actions[Drive],command(*s,Drive,{},20001)));
+    NEMI_TEST_CHECK(before==s->checksum());
     const auto z = [&]{ return w.get<Transform>(target).pos.z; };
     const Real initial = z();
     send(*s,Engage,target);
-    AIVERSE_TEST_CHECK(w.get<MagnetGrip>(source).target==target && z()>initial);
-    AIVERSE_TEST_CHECK(!physicsAction(*s,actions[Pin],command(*s,Pin,target)));
+    NEMI_TEST_CHECK(w.get<MagnetGrip>(source).target==target && z()>initial);
+    NEMI_TEST_CHECK(!physicsAction(*s,actions[Pin],command(*s,Pin,target)));
     compare(*s,22);
-    AIVERSE_TEST_CHECK(w.get<MagnetGrip>(source).held);
+    NEMI_TEST_CHECK(w.get<MagnetGrip>(source).held);
     const auto held = z();
     compare(*s,3);
-    AIVERSE_TEST_CHECK(z()==held);
+    NEMI_TEST_CHECK(z()==held);
     send(*s,Release);
-    AIVERSE_TEST_CHECK(!w.get<MagnetGrip>(source).target.valid());
+    NEMI_TEST_CHECK(!w.get<MagnetGrip>(source).target.valid());
     send(*s,Engage,target);
     send(*s,Drive,{},160);
     compare(*s,5);
-    AIVERSE_TEST_CHECK(w.get<ResonanceDrive>(source).rises==1);
-    AIVERSE_TEST_CHECK(w.get<m::polaris::Magnet>(source).pole==m::polaris::Pole::South);
-    AIVERSE_TEST_CHECK(!w.get<MagnetGrip>(source).held && z()<held);
+    NEMI_TEST_CHECK(w.get<ResonanceDrive>(source).rises==1);
+    NEMI_TEST_CHECK(w.get<m::polaris::Magnet>(source).pole==m::polaris::Pole::South);
+    NEMI_TEST_CHECK(!w.get<MagnetGrip>(source).held && z()<held);
     send(*s,Release);
     const auto released = z();
     compare(*s,6);
-    AIVERSE_TEST_CHECK(z()==released && w.get<ResonanceDrive>(source).rises==1);
+    NEMI_TEST_CHECK(z()==released && w.get<ResonanceDrive>(source).rises==1);
     send(*s,Stop);
     compare(*s,50);
-    AIVERSE_TEST_CHECK(w.get<ResonanceDrive>(source).level==0_fx);
+    NEMI_TEST_CHECK(w.get<ResonanceDrive>(source).level==0_fx);
     send(*s,Drive,{},100);
     compare(*s,5);
-    AIVERSE_TEST_CHECK(w.get<ResonanceDrive>(source).rises==1);
+    NEMI_TEST_CHECK(w.get<ResonanceDrive>(source).rises==1);
     send(*s,Drive,{},160);
     compare(*s,4);
-    AIVERSE_TEST_CHECK(w.get<ResonanceDrive>(source).rises==2);
+    NEMI_TEST_CHECK(w.get<ResonanceDrive>(source).rises==2);
 }
 void shadow() {
     auto s = start();
@@ -134,8 +134,8 @@ void shadow() {
     const auto source = ids[0], target = ids[1];
     const auto position = w.get<Transform>(target).pos;
     send(*s,Pin,target);
-    AIVERSE_TEST_CHECK(w.get<ShadowHold>(source).target==target);
-    AIVERSE_TEST_CHECK(!physicsAction(*s,actions[Engage],command(*s,Engage,target)));
+    NEMI_TEST_CHECK(w.get<ShadowHold>(source).target==target);
+    NEMI_TEST_CHECK(!physicsAction(*s,actions[Engage],command(*s,Engage,target)));
     Command walk;
     walk.player = 1;
     walk.type = game::kCmdMove;
@@ -144,14 +144,14 @@ void shadow() {
     s->submit(walk);
     s->step();
     compare(*s,8);
-    AIVERSE_TEST_CHECK(w.get<Transform>(target).pos==position);
+    NEMI_TEST_CHECK(w.get<Transform>(target).pos==position);
     send(*s,Unpin);
     compare(*s,2);
-    AIVERSE_TEST_CHECK(w.get<Transform>(target).pos.x>position.x);
+    NEMI_TEST_CHECK(w.get<Transform>(target).pos.x>position.x);
     send(*s,Pin,target);
     w.get<m::umbra::Projection>(source).source.x = 100_fx;
     s->step();
-    AIVERSE_TEST_CHECK(!w.get<ShadowHold>(source).target.valid());
+    NEMI_TEST_CHECK(!w.get<ShadowHold>(source).target.valid());
     checkAccess(*s);
 }
 void ownership() {
@@ -163,9 +163,9 @@ void ownership() {
     const auto before = w.get<Transform>(target).pos;
     game::hostOf(*s).setUnitOwner(*s,target,2);
     s->step();
-    AIVERSE_TEST_CHECK(!w.get<MagnetGrip>(source).target.valid());
-    AIVERSE_TEST_CHECK(w.get<Transform>(target).pos==before);
-    AIVERSE_TEST_CHECK(!physicsAction(*s,actions[Engage],command(*s,Engage,target)));
+    NEMI_TEST_CHECK(!w.get<MagnetGrip>(source).target.valid());
+    NEMI_TEST_CHECK(w.get<Transform>(target).pos==before);
+    NEMI_TEST_CHECK(!physicsAction(*s,actions[Engage],command(*s,Engage,target)));
     checkAccess(*s);
 }
 void deletion() {
@@ -176,10 +176,10 @@ void deletion() {
     send(*s,Engage,target);
     w.destroy(target);
     const auto other = w.create();
-    AIVERSE_TEST_CHECK(other.index==target.index && other!=target);
+    NEMI_TEST_CHECK(other.index==target.index && other!=target);
     s->step();
-    AIVERSE_TEST_CHECK(!w.get<MagnetGrip>(source).target.valid());
-    AIVERSE_TEST_CHECK(!physicsAction(*s,actions[Pin],command(*s,Pin,target)));
+    NEMI_TEST_CHECK(!w.get<MagnetGrip>(source).target.valid());
+    NEMI_TEST_CHECK(!physicsAction(*s,actions[Pin],command(*s,Pin,target)));
     checkAccess(*s);
 }
 }

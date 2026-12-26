@@ -5,7 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <cstddef>
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr uint32_t kRippleCullWidth=64,kRippleCullRows=64,kRippleCullMaxDraws=4096;
 struct alignas(16) NereidRippleCullRow {
     std::array<float,4> bounds{}; // minX,minZ,maxX,maxZ, camera origin relative

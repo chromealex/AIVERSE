@@ -8,7 +8,7 @@
 #include <memory>
 #include <stdexcept>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct FieldCommandCheckpoint {
     std::uint64_t lastSequence = 0;
@@ -85,4 +85,4 @@ inline std::shared_ptr<FieldCommandHost> installFieldCommandHost(Simulation& sim
     return host;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

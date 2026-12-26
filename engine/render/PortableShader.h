@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace portable_detail {
 inline bool word(char c) { return std::isalnum(static_cast<unsigned char>(c))||c=='_'; }
@@ -143,7 +143,7 @@ inline Stage parse(std::string_view source) {
     }
     return out;
 }
-inline constexpr const char* kPrelude=AIVERSE_MSL_SOURCE(R"(
+inline constexpr const char* kPrelude=NEMI_MSL_SOURCE(R"(
 struct NsTex2{texture2d<float> t;sampler s;};
 struct NsTexArray{texture2d_array<float> t;sampler s;};
 struct NsTex3{texture3d<float> t;sampler s;};
@@ -211,7 +211,7 @@ inline std::string portableGlsl(std::string s) {
     return s;
 }
 inline std::string portableMsl(const std::string& vertex,const std::string& fragment,bool intoTexture=false) {
-#if AIVERSE_MSL_SOURCE_KEPT
+#if NEMI_MSL_SOURCE_KEPT
     using namespace portable_detail;
     const Stage v=parse(vertex),f=parse(fragment);
     std::string out=std::string("#include <metal_stdlib>\nusing namespace metal;\n")+kPrelude;
@@ -248,4 +248,4 @@ inline std::string portableMsl(const std::string& vertex,const std::string& frag
 #endif
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

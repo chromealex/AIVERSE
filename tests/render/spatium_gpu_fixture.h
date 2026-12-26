@@ -27,40 +27,40 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 inline void require(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
 inline int run(gfx::Device& d) {
     try {
-        if (const char* only = std::getenv("AIVERSE_SPATIUM_GPU_ONLY"); !only || std::string(only) == "resonance") {
+        if (const char* only = std::getenv("NEMI_SPATIUM_GPU_ONLY"); !only || std::string(only) == "resonance") {
             lib::mechanics::resonance::test::run<Fixed>(d);
             lib::mechanics::resonance::test::run<FloatReal>(d);
             if (only) return 0;
         }
-        // AIVERSE_SPATIUM_GPU_ONLY=45, 47, 48 or 49 runs only that stage's fixtures (local iteration).
-        if(const char* only=std::getenv("AIVERSE_SPATIUM_GPU_ONLY");only&&std::string(only)=="45"){
+        // NEMI_SPATIUM_GPU_ONLY=45, 47, 48 or 49 runs only that stage's fixtures (local iteration).
+        if(const char* only=std::getenv("NEMI_SPATIUM_GPU_ONLY");only&&std::string(only)=="45"){
             test45::runStage45(d);
             return 0;
         }
-        if(const char* only=std::getenv("AIVERSE_SPATIUM_GPU_ONLY");only&&std::string(only)=="47"){
+        if(const char* only=std::getenv("NEMI_SPATIUM_GPU_ONLY");only&&std::string(only)=="47"){
             test47::runStage47(d);
             return 0;
         }
-        if (const char* only = std::getenv("AIVERSE_SPATIUM_GPU_ONLY"); !only || std::string(only) == "umbra") {
+        if (const char* only = std::getenv("NEMI_SPATIUM_GPU_ONLY"); !only || std::string(only) == "umbra") {
             lib::mechanics::umbra::test::run<Fixed>(d);
             lib::mechanics::umbra::test::run<FloatReal>(d);
             if (only) return 0;
         }
-        if(const char* only=std::getenv("AIVERSE_SPATIUM_GPU_ONLY");only&&std::string(only)=="48"){
+        if(const char* only=std::getenv("NEMI_SPATIUM_GPU_ONLY");only&&std::string(only)=="48"){
             test48::runStage48(d);
             return 0;
         }
-        if(const char* only=std::getenv("AIVERSE_SPATIUM_GPU_ONLY");only&&std::string(only)=="49"){
+        if(const char* only=std::getenv("NEMI_SPATIUM_GPU_ONLY");only&&std::string(only)=="49"){
             test49::runStage49(d);
             return 0;
         }
-        if (const char* only = std::getenv("AIVERSE_SPATIUM_GPU_ONLY"); !only || std::string(only) == "polaris") {
+        if (const char* only = std::getenv("NEMI_SPATIUM_GPU_ONLY"); !only || std::string(only) == "polaris") {
             lib::mechanics::polaris::test::run<Fixed>(d);
             lib::mechanics::polaris::test::run<FloatReal>(d);
             if (only) return 0;
@@ -156,4 +156,4 @@ inline int run(gfx::Device& d) {
         return 1;
     }
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

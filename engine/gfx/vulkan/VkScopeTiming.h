@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 struct ScopeTimingRecord {uint64_t tag=0;bool ended=false;};
 class ScopeTimingFrame {
 public:
@@ -35,4 +35,4 @@ inline double scopeMilliseconds(uint64_t begin,uint64_t end,uint32_t bits,double
     const double ms=double((end-begin)&mask)*periodNs*1e-6;
     return std::isfinite(ms)&&ms>0?ms:0;
 }
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

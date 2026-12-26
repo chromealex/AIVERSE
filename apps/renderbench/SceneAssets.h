@@ -18,7 +18,7 @@
 #include <filesystem>
 #include <stdexcept>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 using namespace render;
 struct SceneAsset {
     std::unique_ptr<Model> model;
@@ -224,7 +224,7 @@ struct SceneAssets {
             // "bake": false — drawn only (e.g. a dark card closing a gap in the asset); not a light-cache input.
             if(bakeShadows&&!a.animated&&entry.getBool("bake",true)){
                 std::vector<bool> casts;for(const auto& m:a.model->materials)casts.push_back(m.castShadow);   // drawn as authored
-                if(streamedEntry(config,entry.getStr("id")))dropEmissiveCasters(*a.model);   // AIVERSE_STREAMING=off: same casters
+                if(streamedEntry(config,entry.getStr("id")))dropEmissiveCasters(*a.model);   // NEMI_STREAMING=off: same casters
                 if(a.instances.empty())appendShadowGeometry(shadowGeometry,*a.model,a.transform);
                 else for(const auto& i:a.instances)appendShadowGeometry(shadowGeometry,*a.model,i.world);
                 for(size_t m=0;m<casts.size();++m)a.model->materials[m].castShadow=casts[m];

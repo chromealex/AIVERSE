@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::prisma {
+namespace nemi::render::prisma {
 inline const char* kMacroReceiverHelpers=R"(
 PF_FN bool macroReceiverDepthAgrees(float a,float b) {
     if(!(a>=0.0&&a<1.0&&b>=0.0&&b<1.0))return false;
@@ -32,7 +32,7 @@ PF_FN vec4 macroReceiverPointUnproject(vec2 uv,float depth,float zeroToOne,vec4 
     vec4 q=a*clip.x+b*clip.y+c*clip.z+d;
     if(!(q.w>0.000001&&q.w<=3.402823466e38&&abs(q.x)<=3.402823466e38&&
          abs(q.y)<=3.402823466e38&&abs(q.z)<=3.402823466e38))return vec4(0.0,0.0,0.0,-1.0);
-    #if defined(__METAL_VERSION__) && defined(AIVERSE_PAIRED_RAY_FRAGMENT)
+    #if defined(__METAL_VERSION__) && defined(NEMI_PAIRED_RAY_FRAGMENT)
     vec3 position=metal::precise::divide(q.xyz,vec3(q.w));
 #else
     vec3 position=q.xyz/q.w;
@@ -286,4 +286,4 @@ inline std::string macroReceiverResolveBody(uint32_t rowCount=macro::maxTemporal
         "                    resolved=mix(current,old,clamp(historyWeight,0.0,graphPointHistory?0.25:0.98));"))return {};
     return body;
 }
-} // namespace aiverse::render::prisma
+} // namespace nemi::render::prisma

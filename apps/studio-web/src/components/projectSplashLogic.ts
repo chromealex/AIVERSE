@@ -21,6 +21,6 @@ export function splashStages(s: Pick<ProjectLoadState, 'phase' | 'done' | 'total
 export function pickSky(seed: string, n: number) {
   if (n <= 0) return -1;
   let h = 2166136261;
-  for (const c of seed || 'aiverse') { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  for (const c of seed || 'nemi') { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
   return (h >>> 0) % n;
 }

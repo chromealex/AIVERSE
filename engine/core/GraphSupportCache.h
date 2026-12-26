@@ -3,7 +3,7 @@
 #pragma once
 #include "Graphs.h"
 #include <iterator>
-namespace aiverse::lib {
+namespace nemi::lib {
 struct SupportGraphActivity {
     size_t rebuiltVertices=0,rebuiltEdges=0,components=0;
 };
@@ -73,4 +73,4 @@ public:
         return supported;
     }
 };
-} // namespace aiverse::lib
+} // namespace nemi::lib

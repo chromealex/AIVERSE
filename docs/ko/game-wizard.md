@@ -1,6 +1,6 @@
 # "게임 만들기" 마법사
 
-창 하나(프로젝트 허브 → **게임 만들기**, 또는 **프로젝트 → 게임 만들기…**) 또는 MCP 호출 한 번(`game_make`)으로 `.aiverse`를 갖춘
+창 하나(프로젝트 허브 → **게임 만들기**, 또는 **프로젝트 → 게임 만들기…**) 또는 MCP 호출 한 번(`game_make`)으로 `.nemi`를 갖춘
 완전한 게임 프로젝트가 만들어집니다. 아이디어에 맞게 고른 템플릿 기반의 게임, 사용자의 아트 / 모델 / 음악 / 효과음, 강제 튜토리얼 맵,
 대전 중의 은근한 힌트, 생성된 레벨, 메타 게임(메뉴, 업그레이드, 상점, 일일 보상, 프로필, 설정, 결과 화면), 원하는 경우 결제와 광고,
 언어, 브랜딩, 그리고 봇을 이용한 검증까지 포함됩니다. 작성되는 것은 모두 일반 게임 데이터이므로 이후 자유롭게 편집할 수 있습니다.
@@ -12,7 +12,7 @@
 
 | 그룹 | 키 |
 |---|---|
-| 콘텐츠 | `artDir`(폴더: png/jpg/tga, glb/gltf/obj/fbx, wav/ogg/mp3/flac, ttf/otf, md/txt), `artUrl`(파일 또는 .zip / .tar.gz, 시스템 curl로 `~/.aiverse/wizard/<시각>`에 다운로드) |
+| 콘텐츠 | `artDir`(폴더: png/jpg/tga, glb/gltf/obj/fbx, wav/ogg/mp3/flac, ttf/otf, md/txt), `artUrl`(파일 또는 .zip / .tar.gz, 시스템 curl로 `~/.nemi/wizard/<시각>`에 다운로드) |
 | 아이디어 | `idea`(아무 언어나 가능, 폴더의 .md/.txt도 읽음), `genre`(템플릿 ID 또는 `auto`), `features`(economy base army garrison lanes waves territory heroes spells survival planets 2d casual portrait scifi modern) |
 | 프로젝트 | `title`, `location`, `studio`(bundle id `com.<studio>.<slug>`), `version`, `orientation`, `languages`, `platforms`, `seed` |
 | 튜토리얼 | `tutorial`(`both` / `hard` / `soft` / `none`), `tutorialForced`, `tutorialSkippable`, `tutorialDim`, `hints` |
@@ -56,9 +56,9 @@ GDD 원문과, 마법사가 만든 부분(튜토리얼 단계, 힌트, 메타 �
 기록합니다.
 
 - 연결: 마법사에는 Agent 창과 같은 "AI 에이전트 연결" 패널이 표시됩니다(`EditorMcpConnect.*`, `core/McpInstall.h`). 한 번의 클릭으로
-  aiversemcp가 클라이언트 설정에 기록되며, 그 하나의 연결을 양쪽에서 사용합니다.
+  nemimcp가 클라이언트 설정에 기록되며, 그 하나의 연결을 양쪽에서 사용합니다.
 - 에디터에서 실행(`core/WizardAgent.*`, CLI를 찾을 수 있도록 사용자의 로그인 셸을 통해): Claude Code
-  `claude -p --output-format stream-json --allowedTools mcp__aiverse`와 Codex CLI `codex exec --full-auto`. 작업은 stdin으로 전달되고
+  `claude -p --output-format stream-json --allowedTools mcp__nemi`와 Codex CLI `codex exec --full-auto`. 작업은 stdin으로 전달되고
   작업 디렉터리는 프로젝트 폴더입니다. CLI는 PATH, 일반적인 설치 위치, 사용자의 셸, 데스크톱 앱 내부(Claude Code는
   `~/Library/Application Support/Claude/claude-code/<version>/…/claude.app`, Codex는 `ChatGPT.app/Contents/Resources/codex-cli`)에서
   찾습니다. 진행 상황은 활동 피드(Agent 창), 상태 표시줄, 마법사 페이지(중지 버튼)에 표시되고, 전체 로그는
@@ -72,7 +72,7 @@ GDD 원문과, 마법사가 만든 부분(튜토리얼 단계, 힌트, 메타 �
   게임의 이름과 텍스트를 전달할 수 있습니다.
 
 에디터 Game 뷰에서의 튜토리얼: 에디터에는 단계 패널을 표시하는 게임 UI가 없으므로 뷰 스크립트가 `wiz_tut_off`를 보내고, 튜토리얼 맵은 일반
-대전으로 플레이됩니다. 패널, 화살표, 명령 필터링은 게임 클라이언트(AiverseGame, 빌드)에서 동작합니다. 에디터가 여는 것은 튜토리얼이 아니라
+대전으로 플레이됩니다. 패널, 화살표, 명령 필터링은 게임 클라이언트(NemiGame, 빌드)에서 동작합니다. 에디터가 여는 것은 튜토리얼이 아니라
 첫 번째 레벨입니다.
 
 ## 검증

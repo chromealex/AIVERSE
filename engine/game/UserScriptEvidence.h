@@ -1,7 +1,7 @@
 #pragma once
 #include "../data/Json.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 // Shared conservative admission for the packager and the simulation.
 // Null and explicitly empty collections are absence. Unknown nonempty or
 // malformed declarations retain the feature instead of silently pruning it.

@@ -13,7 +13,7 @@
 #include <array>
 #include <string>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 struct alignas(16) GpuVideoColorParams {
     std::array<int32_t, 4> dims{};   // width, height, strideY, strideC (bytes)
@@ -191,4 +191,4 @@ public:
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
 };
 
-} // namespace aiverse::video
+} // namespace nemi::video

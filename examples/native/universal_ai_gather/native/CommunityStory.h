@@ -1,12 +1,12 @@
 #pragma once
 #include "Community.h"
-#include <aiverselib/BehaviorStoryOwners.h>
-#include <aiverselib/BehaviorNarrativeDialogue.h>
-#include <aiverselib/BehaviorLlmBridgeEcs.h>
-#include <aiverselib/mechanics/NarrativeScenePersistence.h>
+#include <nemilib/BehaviorStoryOwners.h>
+#include <nemilib/BehaviorNarrativeDialogue.h>
+#include <nemilib/BehaviorLlmBridgeEcs.h>
+#include <nemilib/mechanics/NarrativeScenePersistence.h>
 
 namespace ai_gather_demo {
-namespace m=aiverse::lib::mechanics;
+namespace m=nemi::lib::mechanics;
 // One rule at a time; worst-case scan of the existing 128-event history.
 inline constexpr std::uint32_t communityStoryCredits=16514,communityDialogueCredits=256;
 inline constexpr std::int64_t communityQuest=1,communityScene=1,communityDepositEvent=1;

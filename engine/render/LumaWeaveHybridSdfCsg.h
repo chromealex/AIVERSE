@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfSignedInterval.h"
 #include "LumaWeaveHybridSdfTriangle.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class SdfCsgOp {Union,Intersection,Subtraction};
 inline std::optional<SdfSignedInterval> sdfCsg(SdfCsgOp op,SdfSignedInterval a,SdfSignedInterval b){
  if(!a.valid()||!b.valid())return std::nullopt;

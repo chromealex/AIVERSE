@@ -109,6 +109,6 @@ before, now about 40 ms with 4 to 8 ms in the longest frame.
 
 - `ecs_nereid_spectral_sea_test`: shader rewriter, SIMD bits, manifest, one owner of the water before the eye; the spectrum
   in steps against the whole and the numbers before it, change of wind, planet and clarity.
-- `nereid_sea_renderer` (Vulkan on Linux, Metal on macOS), `nereid_sea_gles` (`AIVERSE_GLES_CAPTURE_GPU_TESTS`): whole
+- `nereid_sea_renderer` (Vulkan on Linux, Metal on macOS), `nereid_sea_gles` (`NEMI_GLES_CAPTURE_GPU_TESTS`): whole
   `Renderer3D` frames in LDR and HDR over a beach, from above and under water, CPU heights against the sheets of the GPU
   (tolerance 0.15 m, measured 0.096 m), the wave mesh still drawn when not asked. `--still` writes a frame, `--bench` times it.

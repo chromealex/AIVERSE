@@ -14,30 +14,30 @@
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 
-using namespace aiverse;
-namespace nw = aiverse::lib::nereid;
-namespace tw = aiverse::terraweave;
-namespace ph = aiverse::physis;
+using namespace nemi;
+namespace nw = nemi::lib::nereid;
+namespace tw = nemi::terraweave;
+namespace ph = nemi::physis;
 
 namespace {
 void checkAccess(const Simulation& sim) {
     for (const auto& v : sim.accessViolations())
         std::fprintf(stderr, "%s unexpected write %s\n", v.system.c_str(), v.typeName().c_str());
-    AIVERSE_TEST_CHECK(sim.accessViolations().empty());
+    NEMI_TEST_CHECK(sim.accessViolations().empty());
     for (size_t i = 0; i < sim.systemCount(); ++i) {
         const auto& declared = sim.systemAccess(i);
         const auto& used = sim.discoveredAccess().at(sim.systemName(i));
-        AIVERSE_TEST_CHECK(sim.systemDeclared(i) && used.declared && used.runs > 0);
+        NEMI_TEST_CHECK(sim.systemDeclared(i) && used.declared && used.runs > 0);
         const auto require = [&](bool ok, AccessId id) {
             if (!ok) std::fprintf(stderr, "%s missing %s\n", declared.name.c_str(), AccessTypeNames::name(id).c_str());
-            AIVERSE_TEST_CHECK(ok);
+            NEMI_TEST_CHECK(ok);
         };
         for (auto id : used.reads) require(declared.mayRead(id), id);
         for (auto id : used.writes) require(declared.mayWrite(id), id);
         for (auto id : used.resourceReads)
             require(declared.mayWriteResource(id) || SystemAccess::contains(declared.resourceReads, id), id);
         for (auto id : used.resourceWrites) require(declared.mayWriteResource(id), id);
-        if (used.structural) AIVERSE_TEST_CHECK(declared.structural);
+        if (used.structural) NEMI_TEST_CHECK(declared.structural);
     }
 }
 
@@ -181,27 +181,27 @@ int main() {
         if (s.systemName(i) == "fracture.support") fractureStage = s.systemAccess(i).stageName == "fracture";
         if (s.systemName(i) == "morph.constraints") morphStage = s.systemAccess(i).stageName == "morph";
     }
-    AIVERSE_TEST_CHECK(fractureStage && morphStage);
-    AIVERSE_TEST_CHECK(n >= 3 && s.systemName(n - 3) == "caverns.navigation.repath");
-    AIVERSE_TEST_CHECK(s.systemName(n - 2) == "caverns.navigation.intent" && s.systemName(n - 1) == "motor");
-    AIVERSE_TEST_CHECK(s.systemAccess(n - 2).mayWrite(accessId<nav::CaveSteeringRequest>()));
-    AIVERSE_TEST_CHECK(!s.systemAccess(n - 2).mayWrite(accessId<Transform>()));
+    NEMI_TEST_CHECK(fractureStage && morphStage);
+    NEMI_TEST_CHECK(n >= 3 && s.systemName(n - 3) == "caverns.navigation.repath");
+    NEMI_TEST_CHECK(s.systemName(n - 2) == "caverns.navigation.intent" && s.systemName(n - 1) == "motor");
+    NEMI_TEST_CHECK(s.systemAccess(n - 2).mayWrite(accessId<nav::CaveSteeringRequest>()));
+    NEMI_TEST_CHECK(!s.systemAccess(n - 2).mayWrite(accessId<Transform>()));
     s.step();
     checkAccess(s);
-    AIVERSE_TEST_CHECK(s.world().resourceConst<ph::FieldCommandCheckpoint>()->lastSequence == 1);
+    NEMI_TEST_CHECK(s.world().resourceConst<ph::FieldCommandCheckpoint>()->lastSequence == 1);
     const auto& observed = s.discoveredAccess();
-    AIVERSE_TEST_CHECK(observed.at("physis.field_commands").structural);
-    AIVERSE_TEST_CHECK(SystemAccess::contains(observed.at("physis.forces").writes, accessId<ph::ForceOutput>()));
-    AIVERSE_TEST_CHECK(SystemAccess::contains(observed.at("sea.indexed").writes, accessId<nw::WaterContactComponent>()));
-    AIVERSE_TEST_CHECK(SystemAccess::contains(observed.at("sea.interaction").writes, accessId<nw::WaterInteractionOutputComponent>()));
-    AIVERSE_TEST_CHECK(SystemAccess::contains(observed.at("land.forest").resourceWrites, accessId<tw::ForestEcologyResource>()));
+    NEMI_TEST_CHECK(observed.at("physis.field_commands").structural);
+    NEMI_TEST_CHECK(SystemAccess::contains(observed.at("physis.forces").writes, accessId<ph::ForceOutput>()));
+    NEMI_TEST_CHECK(SystemAccess::contains(observed.at("sea.indexed").writes, accessId<nw::WaterContactComponent>()));
+    NEMI_TEST_CHECK(SystemAccess::contains(observed.at("sea.interaction").writes, accessId<nw::WaterInteractionOutputComponent>()));
+    NEMI_TEST_CHECK(SystemAccess::contains(observed.at("land.forest").resourceWrites, accessId<tw::ForestEcologyResource>()));
     SimSnapshot snap;
     s.saveState(snap);
     s.step();
     const auto hash = s.checksum();
     s.loadState(snap);
     s.step();
-    AIVERSE_TEST_CHECK(hash == s.checksum());
+    NEMI_TEST_CHECK(hash == s.checksum());
     checkAccess(s);
     Simulation direct(SimConfig{}, std::make_unique<DirectHost>());
     direct.setup(Json::object(), Json::object());
@@ -209,9 +209,9 @@ int main() {
     direct.setAccessDiscovery(true);
     direct.step();
     checkAccess(direct);
-    AIVERSE_TEST_CHECK(SystemAccess::contains(direct.discoveredAccess().at("caverns.navigation.follow").writes,
+    NEMI_TEST_CHECK(SystemAccess::contains(direct.discoveredAccess().at("caverns.navigation.follow").writes,
                                                accessId<Transform>()));
-    AIVERSE_TEST_CHECK(SystemAccess::contains(direct.discoveredAccess().at("land.commit").reads,
+    NEMI_TEST_CHECK(SystemAccess::contains(direct.discoveredAccess().at("land.commit").reads,
                                                accessId<nw::WaterBankSoilComponent>()));
     std::printf("ecs_world_access: %zu + %zu declared systems, discovery and rollback OK\n", n, direct.systemCount());
 }

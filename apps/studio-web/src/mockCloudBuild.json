@@ -230,19 +230,19 @@
     "billedMinutesIfPrivate": 848.4,
     "artifacts": [
       {
-        "name": "aiverse-linux",
+        "name": "nemi-linux",
         "bytes": 19309968,
         "expired": false,
         "id": 16744585823
       },
       {
-        "name": "aiverse-web",
+        "name": "nemi-web",
         "bytes": 8166786,
         "expired": false,
         "id": 16744150876
       },
       {
-        "name": "aiverse-android",
+        "name": "nemi-android",
         "bytes": 31057291,
         "expired": false,
         "id": 16742898943

@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 
 namespace {
 void require(bool ok, const char* message) {

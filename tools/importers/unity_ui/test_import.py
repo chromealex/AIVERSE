@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the Unity UI / localization importer on a generated synthetic project (fixture.py).
 Run: python3 tools/importers/unity_ui/test_import.py
-With AIVERSE_UI_IMPORT_CLIENT=<AiverseGame> (and a display) the converted screen is also rendered by the client."""
+With NEMI_UI_IMPORT_CLIENT=<NemiGame> (and a display) the converted screen is also rendered by the client."""
 import json
 import os
 import re
@@ -197,7 +197,7 @@ class ImportTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             importer.run(self.src, os.path.join(self.src, 'Assets', 'out'))
 
-    @unittest.skipUnless(os.environ.get('AIVERSE_UI_IMPORT_CLIENT'), 'set AIVERSE_UI_IMPORT_CLIENT=<AiverseGame> to render')
+    @unittest.skipUnless(os.environ.get('NEMI_UI_IMPORT_CLIENT'), 'set NEMI_UI_IMPORT_CLIENT=<NemiGame> to render')
     def test_client_renders(self):
         game = os.path.join(self.tmp.name, 'render')
         importer.run(self.src, game, prefabs=['UI/Plain/Popup.prefab'])
@@ -205,11 +205,11 @@ class ImportTests(unittest.TestCase):
             json.dump({'name': 'Fixture', 'module': 'game', 'languages': ['en', 'ru'], 'sourceLanguage': 'en', 'rules': 'rules.json',
                        'maps': []}, f)
         shot = os.path.join(self.tmp.name, 'shot.ppm')
-        env = dict(os.environ, AIVERSE_CONTENT=game, AIVERSE_SCREENSHOT=shot, AIVERSE_EXIT_AFTER_FRAMES='20', AIVERSE_SPLASH='off',
-                   AIVERSE_AUDIO='off', AIVERSE_UI_SAVE_DIR=os.path.join(self.tmp.name, 'save'))
-        env.setdefault('AIVERSE_NO_FOCUS', '1')   # the test window must not take focus (WindowPresence.h)
-        r = subprocess.run([os.environ['AIVERSE_UI_IMPORT_CLIENT'], '--size', '360x640', '--ui-screen', 'shop'], env=env,
-                           capture_output=True, text=True, timeout=160, cwd=os.environ.get('AIVERSE_UI_IMPORT_CWD') or None)
+        env = dict(os.environ, NEMI_CONTENT=game, NEMI_SCREENSHOT=shot, NEMI_EXIT_AFTER_FRAMES='20', NEMI_SPLASH='off',
+                   NEMI_AUDIO='off', NEMI_UI_SAVE_DIR=os.path.join(self.tmp.name, 'save'))
+        env.setdefault('NEMI_NO_FOCUS', '1')   # the test window must not take focus (WindowPresence.h)
+        r = subprocess.run([os.environ['NEMI_UI_IMPORT_CLIENT'], '--size', '360x640', '--ui-screen', 'shop'], env=env,
+                           capture_output=True, text=True, timeout=160, cwd=os.environ.get('NEMI_UI_IMPORT_CWD') or None)
         log = r.stdout + r.stderr
         self.assertTrue(os.path.exists(shot), log)
         self.assertNotRegex(log, r'\[lua\].*error|\[ui error\]')

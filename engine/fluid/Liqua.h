@@ -21,7 +21,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 // Quantisation of kernel-unit positions to the integer points of the neighbour grid.
 inline constexpr int32_t kLiquaGridScale = 4096;          // integer units per kernel radius
@@ -901,4 +901,4 @@ private:
 using LiquaParams = BasicLiquaParams<Real>;
 using LiquaSolver = BasicLiquaSolver<Real>;
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

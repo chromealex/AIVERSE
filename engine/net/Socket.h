@@ -6,7 +6,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::net {
+namespace nemi::net {
 
 #ifdef _WIN32
 using SocketHandle = uintptr_t;
@@ -77,5 +77,5 @@ private:
     SocketHandle s_ = SocketHandle(-1);
 };
 
-} // namespace aiverse::net
+} // namespace nemi::net
 #endif

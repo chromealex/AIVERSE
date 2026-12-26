@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/data/Json.h"
-namespace aiverse::editor::animation {
+namespace nemi::editor::animation {
 Json makeGraph();
 Json rigItemPresets();
 Json makeNode(const std::string& kind,const std::string& id,const std::string& input="bind");

@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct PrismaBloomMip {
     uint32_t width = 0, height = 0;
@@ -143,4 +143,4 @@ private:
     bool graphOwnedTargets_ = false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

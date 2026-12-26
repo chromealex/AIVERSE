@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 Real dist(Vec3 a, Vec3 b) { return Surface::onSphere(a) ? (a - b).length() : (a - b).xz().length(); }
@@ -1485,4 +1485,4 @@ bool ComputerPlayerSystem::waitForArmyProducer(Simulation& sim, GameCore& m, con
     return anyCandidate;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

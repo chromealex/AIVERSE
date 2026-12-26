@@ -1,4 +1,4 @@
-// AIVERSE — game-independent attachment layout document for scenes, prefabs
+// Nemi — game-independent attachment layout document for scenes, prefabs
 // and native editor/model preview assets. CPU-only authoring representation.
 // No gameplay, simulation, graph clocks, GPU handles or Model ownership.
 #pragma once
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 struct AttachmentLayoutItem {
     std::string model;
@@ -169,4 +169,4 @@ public:
     }
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

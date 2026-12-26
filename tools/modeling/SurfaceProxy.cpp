@@ -4,7 +4,7 @@
 #include <array>
 #include <limits>
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 float linear(float v) { return v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f); }
 float srgb(float v) { return v <= .0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.f / 2.4f) - .055f; }
@@ -111,7 +111,7 @@ Build bakeSurfaceProxy(const Model& src, const Json& options) {
     material.metallic=material.roughness=1;material.alpha=AlphaMode::Mask;material.vertexColors=false;
     out.materials.push_back(material);out.nodes.emplace_back();out.nodes[0].mesh=0;
     // RTS LOD maps nodes by name. Baked vertices already include all source transforms.
-    std::string rootName="__aiverse_surface_proxy";while(src.findNode(rootName)>=0)rootName+="_";
+    std::string rootName="__nemi_surface_proxy";while(src.findNode(rootName)>=0)rootName+="_";
     out.nodes[0].name=rootName;out.meshes.emplace_back();
     Json charts = Json::array();
     double originalArea = 0, chosenArea = 0;

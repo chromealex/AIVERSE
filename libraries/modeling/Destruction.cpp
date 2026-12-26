@@ -7,13 +7,13 @@
 // parser before it is returned, so an exported asset always loads.
 //
 // GPU-TWIN: exempt — authoring-time export, once per asset (like Fracture.cpp).
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include "engine/destruction/Asset.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <map>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 struct Box3 {
     float3 lo{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
@@ -126,7 +126,7 @@ Json destructionAsset(const Json &fractured, const std::string &node, const Json
         auto o = Json::object();
         o.set("a", Json::number(a->second));
         o.set("b", Json::number(z->second));
-        o.set("strength", Json::number(scaled(b["area"].toDouble(), strengthPerM2, aiverse::fracture::kMaxBondStrength)));
+        o.set("strength", Json::number(scaled(b["area"].toDouble(), strengthPerM2, nemi::fracture::kMaxBondStrength)));
         bonds.push(o);
     }
     asset.set("bonds", bonds);
@@ -135,4 +135,4 @@ Json destructionAsset(const Json &fractured, const std::string &node, const Json
     require(destruction::parseAsset(asset, check, &why), "exported destruction asset does not load: " + why);
     return asset;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

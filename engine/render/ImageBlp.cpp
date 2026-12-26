@@ -14,7 +14,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 
@@ -417,4 +417,4 @@ bool decodeBlp(const std::string& bytes, Image& out) {
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

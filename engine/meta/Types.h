@@ -3,7 +3,7 @@
 #include <map>
 #include <string>
 
-namespace aiverse::meta {
+namespace nemi::meta {
 using Amount = int64_t;
 using Time = int64_t; // nonnegative UTC seconds, supplied by the authority
 using Bundle = std::map<std::string, Amount>;
@@ -14,4 +14,4 @@ struct Result {
     std::string detail;
     explicit operator bool() const { return code == Code::Ok || code == Code::Duplicate; }
 };
-} // namespace aiverse::meta
+} // namespace nemi::meta

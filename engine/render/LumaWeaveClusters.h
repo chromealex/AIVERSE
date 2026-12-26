@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct LumaClusterConfig {
     float3 origin{};
@@ -263,4 +263,4 @@ inline LumaClusterConfig lumaFitClusterConfig(const LumaWeaveRegistry& sources,
     throw std::invalid_argument("LumaWeave sources span too large a volume for the cluster grid");
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

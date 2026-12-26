@@ -1,4 +1,4 @@
-// VIVID async GPU actor retirement, implemented with AIVERSE's existing
+// VIVID async GPU actor retirement, implemented with Nemi's existing
 // game-independent AsyncResourceRetirementQueue. No second fence algorithm.
 #pragma once
 
@@ -10,7 +10,7 @@
 #include <memory>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 // Device-thread-only owner. The gfx::Device MUST outlive the queue and every
 // actor it retains. Hosts MUST drain() successfully before destroying either.
@@ -62,4 +62,4 @@ private:
     Queue queue_;
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

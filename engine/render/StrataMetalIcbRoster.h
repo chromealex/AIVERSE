@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 inline constexpr uint32_t kMetalIcbMaxRoster=16;
 inline constexpr uint32_t kMetalIcbInvalidItem=UINT32_MAX;
@@ -69,4 +69,4 @@ bool canQueueMetalIcbKey(std::size_t rosterSize,std::size_t queued,
     return true;
 }
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

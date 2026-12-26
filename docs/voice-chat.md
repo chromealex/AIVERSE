@@ -18,7 +18,7 @@ module with different channel rules in data.
 |---|---|---|
 | Audio device, mixer, 3D attenuation, reverb sends | `engine/audio/` (miniaudio) | playback of remote voices as streaming mixer voices; capture device |
 | Reliable + latest-only UDP, secure UDP, WebSocket, loopback, simulated mobile network | `engine/net/Udp.cpp`, `SecureUdp.cpp`, `WebSocket.cpp`, `Loopback.cpp`, `SimNet.*` | voice transport; loss/jitter tests on a virtual clock |
-| Match server and extensions | `engine/net/server/Server.*`, `ServerExtension.h` | the voice relay runs as a server extension inside `aiverse_server` |
+| Match server and extensions | `engine/net/server/Server.*`, `ServerExtension.h` | the voice relay runs as a server extension inside `nemi_server` |
 | Online backend 4.1 (accounts, matchmaking, parties) | `tools/online/server.py`, `engine/net/online/Online.h` | voice room tokens, lobby/party voice, block lists, reports |
 | InputFlow, voice commands | `engine/platform/input/`, `VoiceInput.h` | push-to-talk, mute and channel actions; rebinding |
 | Compute twin catalog | `engine/compute/ComputeTwinCatalog.h` | GPU twin of the noise suppressor, exemptions with reasons |
@@ -35,7 +35,7 @@ mic ─► capture (miniaudio / AudioWorklet) ─► DSP: high-pass ─► AGC �
     ─► mixer stream voice: 2D (team, all, direct) or 3D on the speaker's entity (proximity)
 ```
 
-* **Module.** `engine/voice/`, CMake target `AIVERSE::voice`, opt-in per game (`game.json` `"voice": {...}`). The
+* **Module.** `engine/voice/`, CMake target `NEMI::voice`, opt-in per game (`game.json` `"voice": {...}`). The
   engine does not include `libraries/`. A game without the key links nothing and asks for no microphone permission.
 * **Codec.** libopus 1.5.x vendored in `third_party/opus` (BSD-3, listed in `third_party/notices.json`), built from the
   same sources for native and Emscripten. Mono 48 kHz, 20 ms frames, VOIP application, 16–32 kbit/s, in-band FEC
@@ -54,7 +54,7 @@ mic ─► capture (miniaudio / AudioWorklet) ─► DSP: high-pass ─► AGC �
   clients send at a low rate; server positions are used when the game runs an authoritative server), `direct`
   (whisper) and custom channels declared in data. Server-enforced mute and block lists, per-speaker rate limit and
   payload cap, talk permission per role (spectators, muted players). The relay never decodes audio and never records.
-  A standalone relay (`aiverse_voice`) serves lobbies and parties outside a match.
+  A standalone relay (`nemi_voice`) serves lobbies and parties outside a match.
 * **Playback.** Each remote speaker is a streaming mixer voice. Proximity voices attach to the speaker's Entity and use
   the existing 3D attenuation, occlusion and reverb sends; team and direct voices are 2D. Per-player volume, local
   mute, ducking of game audio while someone talks.
@@ -69,8 +69,8 @@ mic ─► capture (miniaudio / AudioWorklet) ─► DSP: high-pass ─► AGC �
 
 ## Using it (native API)
 
-Targets: `AIVERSE::voice` (codec, DSP, jitter buffer), `AIVERSE::voice_chat` (client session with microphone and the
-engine mixer, Lua table), `aiverse_voice_relay` (routing only; the match server links it), `AIVERSE::voice_relay_server`
+Targets: `NEMI::voice` (codec, DSP, jitter buffer), `NEMI::voice_chat` (client session with microphone and the
+engine mixer, Lua table), `nemi_voice_relay` (routing only; the match server links it), `NEMI::voice_relay_server`
 (standalone relay and its client, native only).
 
 ```cpp
@@ -100,8 +100,8 @@ for (auto& s : chat.speakers()) ui.setSpeaking(s.id, s.speaking);
 
 - **Lobby / room voice** needs nothing extra: with `ServerConfig::voice` the match server puts every human slot and
   spectator of a room into the relay as soon as they join it, before and during the match (`ServerVoice.cpp`).
-- **Party voice, voice between matches, games without the AIVERSE match server**: the standalone relay
-  `aiverse_voicerelay` (`apps/voicerelay`, library `AIVERSE::voice_relay_server`, `engine/voice/VoiceRelayServer.h`).
+- **Party voice, voice between matches, games without the Nemi match server**: the standalone relay
+  `nemi_voicerelay` (`apps/voicerelay`, library `NEMI::voice_relay_server`, `engine/voice/VoiceRelayServer.h`).
   Voice tokens are match tickets (`engine/net/MatchTicket.h`) signed with the relay's key: `matchId` is the voice room
   (party id), `slot` the team inside it, `playerId` the account; `compatHash = voiceCompatHash()` keeps voice tickets and
   battle tickets apart. Clients connect over secure UDP (encrypted, survives NAT rebinding), get a Welcome with their
@@ -109,9 +109,9 @@ for (auto& s : chat.speakers()) ui.setSpeaking(s.id, s.speaking);
   `kick()` / `setServerMuted()` are operator calls, never reachable from clients. Room size is capped (`maxRoomSize`).
 
 ```sh
-aiverse_voicerelay keygen > relay.key                       # share with whoever issues tickets (the game's backend)
-aiverse_voicerelay serve --key-file relay.key --port 27030
-aiverse_voicerelay ticket --key-file relay.key --room 42 --player alice --team 1 --address relay.example.com:27030
+nemi_voicerelay keygen > relay.key                       # share with whoever issues tickets (the game's backend)
+nemi_voicerelay serve --key-file relay.key --port 27030
+nemi_voicerelay ticket --key-file relay.key --room 42 --player alice --team 1 --address relay.example.com:27030
 ```
 
 ```cpp
@@ -144,12 +144,12 @@ sessions starting and stopping.
   `VoiceChat`), never while a text field has focus; on phones the microphone and voices stop in the background. The
   microphone opens once the platform permission is granted. Player settings persist in `userDataDir()/voice.cfg`; until
   then game.json `mode` / `channel` are the defaults. UI Lua gets `voice.*`. Packaging links Opus and adds the microphone
-  permission only for games with voice (`AIVERSE_CLIENT_WITH_VOICE`, set by aiversebuild).
+  permission only for games with voice (`NEMI_CLIENT_WITH_VOICE`, set by nemibuild).
 - **MCP** (`apps/editor/core/VoiceOps.cpp`): `voice_get`, `voice_set` (validated, one History step, `expectedVersion`),
   `voice_simulate` (offline: synthetic talker in noise -> real DSP + Opus -> VoiceRelay with simulated peers -> lossy
   network -> jitter buffers; routing, noise reduction, bitrate, FEC / concealment, optional WAVs). Test: CTest `voice_mcp`.
 - **Studio**: panel **Voice Chat** (Gameplay group, on demand) runs the same ops.
-- **Skill**: `skills/network/aiverse-voice-chat/SKILL.md`.
+- **Skill**: `skills/network/nemi-voice-chat/SKILL.md`.
 - Devlog frame: `tests/voice/voice_capture.py` renders `voice_simulate` output (spectrograms of microphone, sent, heard).
 
 ## GPU twins
@@ -172,8 +172,8 @@ Budget (V5, `testBudget` in `voice_core`, Linux x86_64 Release): own chain HPF+d
 | V3 | Capture and playback in `engine/audio`, 2D/3D speaker voices on entities, ducking, InputFlow actions, settings persistence | headless test with null device + capture file; InputFlow regression for PTT cancel on focus loss |
 | V4 | Web: AudioWorklet capture, permission flow, opus in wasm, WebSocket path; Android/iOS permissions and platform AEC | web smoke in Chromium with fake media stream; Android/iOS via coordinator |
 | V5 | GPU twin `voice.denoise`, compute catalog entry, performance budget (CPU per speaker, allocations in the hot path) | twin parity test on lavapipe; measured budget in the handoff |
-| V6 | Voice tokens (match tickets with `voiceCompatHash`), party/lobby voice, standalone relay `aiverse_voicerelay`, Lua API | CTest `voice_chat`: relay over SimNet secure UDP (rooms, teams, refusals, reconnect, kick), Lua table; online backend issues tickets after it lands |
-| V7 | Native API docs, skill `skills/net/aiverse-voice-chat`, MCP tools, Studio panel (mic meter, loopback, simulated peers), sample, captures, web demo, devlog | `check_feature.py --ready`, MCP audit, real captures |
+| V6 | Voice tokens (match tickets with `voiceCompatHash`), party/lobby voice, standalone relay `nemi_voicerelay`, Lua API | CTest `voice_chat`: relay over SimNet secure UDP (rooms, teams, refusals, reconnect, kick), Lua table; online backend issues tickets after it lands |
+| V7 | Native API docs, skill `skills/net/nemi-voice-chat`, MCP tools, Studio panel (mic meter, loopback, simulated peers), sample, captures, web demo, devlog | `check_feature.py --ready`, MCP audit, real captures |
 
 Landing in `main` happens by the user's decision, as a squash with a devlog entry and the roadmap item flipped to done.
 

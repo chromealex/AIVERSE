@@ -15,12 +15,12 @@ source = r'''
 #include "engine/gfx/ColorSpace.h"
 #include <fstream>
 #include <string>
-using namespace aiverse::render::shaders;
+using namespace nemi::render::shaders;
 int main(){for(int es=0;es<2;++es)for(int shadow=0;shadow<2;++shadow)for(int mask=0;mask<2;++mask)for(int skin=0;skin<4;++skin){
  std::string name="shader_"+std::to_string(es)+std::to_string(shadow)+std::to_string(mask)+std::to_string(skin);
  std::string defs=es?"#version 300 es\nprecision highp float;\nprecision highp int;\n":"#version 330 core\n";
- defs+=aiverse::gfx::colorShaderPrefix(false,false);
- defs+="#define AIVERSE_INST 28\n#define AIVERSE_Q 2\n#define LODFADE 1\n";
+ defs+=nemi::gfx::colorShaderPrefix(false,false);
+ defs+="#define NEMI_INST 28\n#define NEMI_Q 2\n#define LODFADE 1\n";
  if(mask)defs+="#define ALPHAMASK 1\n";
  if(skin)defs+=skin==1?"#define SKINNED 1\n":skin==2?"#define BAKED 1\n":"#define MORPH 1\n";
  std::ofstream(name+".vert")<<defs<<(shadow?kModelShadowVS:kModelVS);

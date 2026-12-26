@@ -6,11 +6,11 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::net {
+namespace nemi::net {
 class TcpSocket;
 }
 
-namespace aiverse::grpc::detail {
+namespace nemi::grpc::detail {
 
 class ByteStream {
   public:
@@ -50,5 +50,5 @@ class ByteStream {
     bool peerClosed_ = false;
 };
 
-} // namespace aiverse::grpc::detail
+} // namespace nemi::grpc::detail
 #endif

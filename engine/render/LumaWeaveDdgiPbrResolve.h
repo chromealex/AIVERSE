@@ -1,13 +1,13 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveDdgiSampleDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Material: linear base color RGB, metallic A.
 // Weight: diffuse energy fraction RGB, valid A.
 // Baseline: existing diffuse indirect contribution, already BRDF weighted.
 // Output: signed HDR delta, confidence. Add once to scene, never as specular.
 inline std::string ddgiPbrResolveSource(bool metal){
- return std::string(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 #define V3 float3

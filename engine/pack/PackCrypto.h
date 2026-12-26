@@ -1,7 +1,7 @@
 // Payload encryption for resource packs (protected builds, docs/protected-build.md).
 //
 // Neutral primitive used by the pack writer (seal) and reader (open): XChaCha20-Poly1305 AEAD
-// (Monocypher underneath, the same library the battle transport uses — shared via aiverse_crypto,
+// (Monocypher underneath, the same library the battle transport uses — shared via nemi_crypto,
 // never a second copy). This is host/packaging code; it never touches the simulation or ECS.
 //
 // A pack carries no key and no salt. The nonce is derived deterministically from the pack's content
@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 using Key = std::array<uint8_t, 32>;
 constexpr size_t kPackMacSize = 16;   // Poly1305 tag appended after the ciphertext
@@ -38,4 +38,4 @@ std::string sealBytes(const Key& key, const std::array<uint8_t, 24>& nonce, cons
 // on a wrong key or altered data returns false and clears `plain`.
 bool openBytes(const Key& key, const std::array<uint8_t, 24>& nonce, const std::string& sealed, std::string& plain);
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

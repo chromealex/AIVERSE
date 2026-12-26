@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-namespace aiverse::vivid {
+namespace nemi::vivid {
 using namespace render;
 namespace {
 constexpr AppearanceField fields[]={

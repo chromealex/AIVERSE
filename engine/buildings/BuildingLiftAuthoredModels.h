@@ -11,7 +11,7 @@
 #include <set>
 #include <string>
 
-namespace aiverse::building {
+namespace nemi::building {
 inline bool loadAuthoredLiftModels(const std::string& glb,const Json& resource,
                                   uint32_t feature,BuildingLiftRenderState::AuthoredModels& out,
                                   std::string* error=nullptr){
@@ -198,4 +198,4 @@ inline bool loadAuthoredLiftModels(const std::string& glb,const Json& resource,
         if(error)error->clear();return true;
     }catch(const std::exception& e){return fail(e.what());}
 }
-} // namespace aiverse::building
+} // namespace nemi::building

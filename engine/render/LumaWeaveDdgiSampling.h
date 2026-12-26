@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveDdgiAtlas.h"
 #include "LumaWeaveDdgiVisibility.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Host shader supplies LOAD_IRR(probe,uv), LOAD_VIS(probe,uv),
 // PROBE_OFFSET(probe), PROBE_ENABLED(probe). Loads must be seam-aware.
 inline std::string ddgiSamplingSource(bool metal){

@@ -7,7 +7,7 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
-using namespace aiverse::render;
+using namespace nemi::render;
 int main(){
     std::vector<PointLight> lights;
     for(int i=0;i<30;++i){PointLight l;l.pos={float(i%5)-2,float((i/5)%3),float(i/15)};l.radius=.7f+float(i%3)*.3f;lights.push_back(l);}
@@ -250,7 +250,7 @@ int main(){
         // AVA2 files (no back-face byte) stay readable.
         auto single=pristine;const auto singleKey=meshOcclusionKey(single,1,64);auto baked=single;bakeMeshOcclusion(baked,1,64);
         auto v3=encodeMeshOcclusion(baked,singleKey);std::string v2="AVA2"+v3.substr(4,v3.size()-4-8-baked.materials.size()-baked.vertices.size());
-        v2+=v3.substr(v3.size()-8-baked.materials.size(),baked.materials.size());aiverse::Hasher h;h.bytes(v2.data(),v2.size());
+        v2+=v3.substr(v3.size()-8-baked.materials.size(),baked.materials.size());nemi::Hasher h;h.bytes(v2.data(),v2.size());
         for(int i=0;i<8;++i)v2.push_back(char(h.value()>>(8*i)));
         decodeMeshOcclusion(single,v2,singleKey);assert(single.vertices[0].color==baked.vertices[0].color&&single.materials[0].vertexOcclusion);
     }

@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace aiverse::net {
+namespace nemi::net {
 
 void Server::Impl::syncVoice() {
     voice.setSettings(cfg.voiceRelay);
@@ -61,4 +61,4 @@ void Server::Impl::onVoiceControl(Client& c, ByteReader& r) {
 
 const voice::VoiceRelay& Server::voiceRelay() const { return impl_->voice; }
 
-} // namespace aiverse::net
+} // namespace nemi::net

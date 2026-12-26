@@ -1,4 +1,4 @@
-# C++ meta library (`aiverse::meta`)
+# C++ meta library (`nemi::meta`)
 
 A library for reusing meta mechanics across games. It works without an RTS match, Lua, GPU, threads, a global profile
 or a network SDK. Link only the objects you need. Implementation: `engine/meta/`; API: `Meta.h`, `Social.h`.
@@ -9,7 +9,7 @@ or a network SDK. Link only the objects you need. Implementation: `engine/meta/`
 |---|---|---|
 | Currencies, items, inventory | `Economy::transact`, `Profile::balances` | arbitrary IDs, cap, integer amounts, compound prices/rewards |
 | Shop, exchange, crafting, gifts | `offers`, `buy` | cost/reward, limit, cooldown, group, priority, metadata |
-| Real-money shop | `product`, `reserveOrder`, `fulfillOrder` | link to a product of the existing `aiverse::store`, verified token |
+| Real-money shop | `product`, `reserveOrder`, `fulfillOrder` | link to a product of the existing `nemi::store`, verified token |
 | Personal offers | `Condition`, `visibleOffers` | all/any/none, min/max of metrics, required/excluded tags |
 | LiveOps | `Schedule` | UTC start/end, period, active part of the period |
 | Quests, achievements, passes, level rewards | `tracks`, `recordEvent`, `claim` | metric, thresholds, rewards, season, premiumTag, conditions |
@@ -36,9 +36,9 @@ automatically created screens.
 python3 tools/meta/scaffold.py --preset mobile --out /path/to/project
 # minimal: a currency and an achievement; mobile: shop, energy, pass; competitive: no energy.
 # The generator does not overwrite existing definitions.
-aiverse_meta_validate economy /path/to/project/meta/economy.json
-aiverse_meta_validate boards /path/to/project/meta/boards.json
-aiverse_meta_validate chats /path/to/project/meta/chats.json
+nemi_meta_validate economy /path/to/project/meta/economy.json
+nemi_meta_validate boards /path/to/project/meta/boards.json
+nemi_meta_validate chats /path/to/project/meta/chats.json
 ```
 
 Change the definitions, do not copy the implementation. Ready starting configs: `examples/meta/meta.json`,
@@ -49,14 +49,14 @@ project.
 
 ## Using it from a project's native C++
 
-The client target `AIVERSE::meta_client` is available **before** `native/CMakeLists.txt` is processed. The old `aiverse::meta` explicitly links every policy and is kept only for compatibility:
+The client target `NEMI::meta_client` is available **before** `native/CMakeLists.txt` is processed. The old `nemi::meta` explicitly links every policy and is kept only for compatibility:
 
 ```cmake
-aiverse_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
-aiverse_native_use_meta(aiverse_native_my_game CLIENT)
+nemi_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
+nemi_native_use_meta(nemi_native_my_game CLIENT)
 ```
 
-The helper links the object target and the final `aiverse_game` (a plain PRIVATE link of an object library does not
+The helper links the object target and the final `nemi_game` (a plain PRIVATE link of an object library does not
 propagate dependencies through `$<TARGET_OBJECTS:...>`). Meta must not receive network responses or the current time
 inside `NativeModule::tick`. Its usual owner is the project's native UI/service host. Pure policies can be used from the
 simulation if all inputs are deterministic and the state is part of hash/save. Pass meta progress that affects a match as
@@ -65,13 +65,13 @@ a verified snapshot in the match setup or through allowed `Command`s; do not cha
 For a standalone native executable/library:
 
 ```cmake
-add_subdirectory("${AIVERSE_ENGINE_ROOT}/engine/meta" meta-library)
-target_link_libraries(my_native_target PRIVATE AIVERSE::meta_client)
+add_subdirectory("${NEMI_ENGINE_ROOT}/engine/meta" meta-library)
+target_link_libraries(my_native_target PRIVATE NEMI::meta_client)
 ```
 
-For a server use `aiverse_add_meta_server(game_meta MODULES economy social)` and
+For a server use `nemi_add_meta_server(game_meta MODULES economy social)` and
 `Service(kits::game_meta(), config, state, commit, draw)`. A ready subprocess host:
-`aiverse_add_meta_service(game_meta_rpc MODULES economy social)`; the HTTP/SQLite adapter
+`nemi_add_meta_service(game_meta_rpc MODULES economy social)`; the HTTP/SQLite adapter
 `tools/meta/server.py` receives it through `--binary`.
 
 A tested external consumer: `examples/meta/` (the full compatibility example); separate minimal
@@ -87,7 +87,7 @@ When the game starts, load the definitions with `platform::readContentFile`, the
 `parseFile` in the validator is meant for the host CLI. The library itself does not read files or choose storage paths.
 
 ```cpp
-using namespace aiverse::meta;
+using namespace nemi::meta;
 Config config = Config::parse(json);
 Profile profile = Profile::load(savedJson, config);
 Economy meta(config, profile, commitProfile);
@@ -102,7 +102,7 @@ auto result = meta.buy("daily_exchange", context, "request-unique-id");
 
 The context/tags are provided by a trusted host. `Condition` rejects missing metrics even for minimum=0. An empty any does
 not restrict the condition, empty all/none are true. The `@meta/` metric prefix is reserved for internal counters.
-Numbers/amounts/time are integers, at most 10^12; take real-money prices from `aiverse::store::products`, do not compute
+Numbers/amounts/time are integers, at most 10^12; take real-money prices from `nemi::store::products`, do not compute
 them from meta currencies. Balances are non-negative; exceeding a cap rejects the **whole** transaction, without silently
 trimming rewards.
 
@@ -130,9 +130,9 @@ the balance, do not run the old and the new granting at the same time.
 ### Real payments
 
 Use the existing `engine/services/Store.h`; do not create a second payment integration. Order: the server calls
-`reserveOrder(offer, context, orderId)` → `aiverse::store::purchase` → the server verifies the receipt, product, player
+`reserveOrder(offer, context, orderId)` → `nemi::store::purchase` → the server verifies the receipt, product, player
 and order (and transaction uniqueness across accounts) → `fulfillOrder(orderId, provider + ":" + transactionId)` →
-durable commit → `aiverse::store::finish`. Pending grants no rewards. Restore goes the same way.
+durable commit → `nemi::store::finish`. Pending grants no rewards. Restore goes the same way.
 
 `reserveOrder` stores the product and a snapshot of the reward, reserves the offer limit and goes through the same
 Commit/CAS. Two concurrent orders with a limit of 1 cannot both finish the reservation in one storage. After a conflict,
@@ -215,10 +215,10 @@ The library does not change existing game rules or the visual layer.
 ### Implementation check (macOS, AppleClang 17)
 
 - 6 CTest checks of the standalone library passed, including building an external native module through the real
-  `aiverse_native_module` and generating/validating all three presets.
+  `nemi_native_module` and generating/validating all three presets.
 - The same 6 checks passed with AddressSanitizer + UndefinedBehaviorSanitizer (the nested native_link check builds a
   separate regular consumer).
-- `aiverse_meta_tests` was also built and run from the project's root CMake.
+- `nemi_meta_tests` was also built and run from the project's root CMake.
 - The combined state with the parallel foundation library and the include/linkage fix in `ScriptIeee.cpp`: 393 shared
   engine tests passed.
 - Bot matches seed=3: skirmish — Blue, 405 game seconds, checksum ae6a5687d79765c2; mushrooms — Red, 92 seconds, checksum

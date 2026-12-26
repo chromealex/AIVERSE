@@ -1,4 +1,4 @@
-# AIVERSE ENGINE startup
+# Nemi ENGINE startup
 
 Drag the time slider to inspect a frame. Replay starts at the diamond. The last part
 shows the idle pulse used while loading continues. This viewer calls the shared C++

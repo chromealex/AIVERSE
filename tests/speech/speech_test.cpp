@@ -1,5 +1,5 @@
 // VOCE speech synthesis (Stage S1): text front end, prosody, control track and the closed-form renderer.
-// Usage: aiverse_speech_tests [--wav <dir>]   (--wav writes listening samples)
+// Usage: nemi_speech_tests [--wav <dir>]   (--wav writes listening samples)
 #include "engine/audio/speech/Speech.h"
 
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::audio::speech;
+using namespace nemi::audio::speech;
 
 static int g_fail = 0, g_pass = 0;
 #define CHECK(c) do { if (c) ++g_pass; else { ++g_fail; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)

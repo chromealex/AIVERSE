@@ -1,5 +1,5 @@
-// aiverse_voxel: headless check and benchmark of the voxel packages on real data.
-//   aiverse_voxel [--content examples/libraries/voxel] [--radius 6] [--edits 2000] [--verify]
+// nemi_voxel: headless check and benchmark of the voxel packages on real data.
+//   nemi_voxel [--content examples/libraries/voxel] [--radius 6] [--edits 2000] [--verify]
 // Generates whole columns around the origin, lights and meshes them, applies random edits with relight and
 // re-mesh, runs fluids, saves regions and NativeState, restores and compares hashes, streams to a mirror.
 // Prints one JSON line with timings (ms) and sizes. --verify exits non-zero when a check fails.
@@ -16,7 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
-using namespace aiverse;using namespace aiverse::lib;using namespace aiverse::lib::systems;
+using namespace nemi;using namespace nemi::lib;using namespace nemi::lib::systems;
 namespace {
 double ms(std::chrono::steady_clock::time_point a){return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-a).count();}
 }
@@ -25,7 +25,7 @@ int main(int argc,char** argv){
     for(int i=1;i<argc;++i){std::string a=argv[i];
         if(a=="--content"&&i+1<argc)content=argv[++i];else if(a=="--radius"&&i+1<argc)radius=std::atoi(argv[++i]);
         else if(a=="--edits"&&i+1<argc)editCount=std::atoi(argv[++i]);else if(a=="--verify")verify=true;
-        else{std::fprintf(stderr,"usage: aiverse_voxel [--content DIR] [--radius N] [--edits N] [--verify]\n");return 2;}}
+        else{std::fprintf(stderr,"usage: nemi_voxel [--content DIR] [--radius N] [--edits N] [--verify]\n");return 2;}}
     try{
         auto r=readBlockRegistry(Json::parseFile(content+"/blocks.json"));
         VoxelGenerator gen(readVoxelGen(Json::parseFile(content+"/worldgen.json"),r));
@@ -65,6 +65,6 @@ int main(int argc,char** argv){
             cols.size(),genMs,lightMs,meshMs,meshMs/static_cast<double>(cols.size()),nonEmpty,quads,vertices*sizeof(VoxelVertex),changed,editMs,dirty,remeshMs,tickUpdates,tickMs,regions.size(),regionBytes,saveMs,
             restoreOk?"true":"false",ps.chunks,ps.bytes,replMs,mirrorOk?"true":"false",path?path->path.size():0,pathMs,static_cast<unsigned long long>(w.hash()));
         if(verify&&(!restoreOk||!mirrorOk||!path||quads==0||changed==0))return 1;
-    }catch(const std::exception& e){std::fprintf(stderr,"aiverse_voxel: %s\n",e.what());return 1;}
+    }catch(const std::exception& e){std::fprintf(stderr,"nemi_voxel: %s\n",e.what());return 1;}
     return 0;
 }

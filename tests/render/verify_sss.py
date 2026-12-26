@@ -2,7 +2,7 @@
 """Check the opt-in SSS HDR fixture captures from Metal and GL.
 
 Usage: verify_sss.py metal-off.ppm metal-on.ppm gl-off.ppm gl-on.ppm
-The runner sets AIVERSE_SSS_TEST=0 / 0.85 and AIVERSE_HDR_CAPTURE.
+The runner sets NEMI_SSS_TEST=0 / 0.85 and NEMI_HDR_CAPTURE.
 """
 import sys
 from pathlib import Path

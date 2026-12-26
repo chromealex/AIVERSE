@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 // Attach to stable bank-cell entities (not to individual blades/trees).
 // A host shoreline rasterizer chooses the cell density and wet-bank mask.
@@ -116,4 +116,4 @@ inline void registerNereidBankErosionPersistence(Simulation& sim) {
         "nereid.bank_surface_cover",1);
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

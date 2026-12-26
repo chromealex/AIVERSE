@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::xml {
+namespace nemi::render::xml {
 
 struct Element {
     std::string name;
@@ -234,4 +234,4 @@ inline std::string toUtf8(const std::string& b) {
 
 inline Element parse(std::string_view s) { return Parser(s).parse(); }
 
-} // namespace aiverse::render::xml
+} // namespace nemi::render::xml

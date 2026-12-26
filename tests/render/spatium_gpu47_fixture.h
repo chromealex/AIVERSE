@@ -7,7 +7,7 @@
 #include "engine/spatial/GpuRTree.h"
 #include "engine/spatial/GpuSweptContacts.h"
 
-namespace aiverse::spatial::test47 {
+namespace nemi::spatial::test47 {
 using test45::Buffers;using test45::Rng;using test45::require;using test45::submit;
 using Box=std::array<std::array<int32_t,4>,2>;
 
@@ -174,4 +174,4 @@ inline void runStage47(gfx::Device& d){
     runHierarchicalGrid(d);
     runSweptContacts(d);
 }
-} // namespace aiverse::spatial::test47
+} // namespace nemi::spatial::test47

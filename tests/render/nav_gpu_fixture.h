@@ -24,7 +24,7 @@
 #include "nav_gpu_sphere_lod_fixture.h"
 #include "nav_gpu_sphere_route_fixture.h"
 
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 inline int run(gfx::Device& d){
     // Every fixture runs even after one fails, so a report lists all differing twins.
     int failed=0;
@@ -53,4 +53,4 @@ inline int run(gfx::Device& d){
     one("runSphereRoutes",runSphereRoutes);
     return failed?1:0;
 }
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

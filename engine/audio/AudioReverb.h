@@ -5,7 +5,7 @@
 #pragma once
 #include <vector>
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 class Reverb {
 public:
@@ -33,4 +33,4 @@ private:
     float feedback_ = 0.84f, damp_ = 0.2f;
 };
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

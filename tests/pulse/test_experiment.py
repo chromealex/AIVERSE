@@ -46,34 +46,34 @@ class Experiment(unittest.TestCase):
     def fake_client(self, command, *, env, cwd, stdin, stdout, stderr, timeout):
         self.assertEqual(command[1:], ["--project", str(self.root.resolve()), "--map", "0",
                                         "--spectate", "--size", "960x540"])
-        self.assertEqual(env["AIVERSE_SEED"], str(self.opts.seed))
-        self.assertEqual(env["AIVERSE_BACKGROUND"], "1")
-        self.assertEqual(env["AIVERSE_NO_FOCUS"], "1")
-        self.assertEqual(env["AIVERSE_ADAPTIVE"], "off")
-        self.assertEqual("AIVERSE_EAGER_LOADING" in env, self.opts.eager_loading)
-        self.assertEqual(env["AIVERSE_PULSE_THRESHOLD_MS"], "0")
+        self.assertEqual(env["NEMI_SEED"], str(self.opts.seed))
+        self.assertEqual(env["NEMI_BACKGROUND"], "1")
+        self.assertEqual(env["NEMI_NO_FOCUS"], "1")
+        self.assertEqual(env["NEMI_ADAPTIVE"], "off")
+        self.assertEqual("NEMI_EAGER_LOADING" in env, self.opts.eager_loading)
+        self.assertEqual(env["NEMI_PULSE_THRESHOLD_MS"], "0")
         detail = self.opts.setting in DETAIL
-        self.assertEqual("AIVERSE_SCREENSHOT" in env, detail)
+        self.assertEqual("NEMI_SCREENSHOT" in env, detail)
         self.assertEqual(timeout, 120)
         self.assertEqual(stdout, subprocess.DEVNULL)
         self.assertEqual(stderr, subprocess.DEVNULL)
         self.assertEqual(stdin, subprocess.DEVNULL)
-        capture = Path(env["AIVERSE_PULSE_CAPTURE"])
+        capture = Path(env["NEMI_PULSE_CAPTURE"])
         self.assertEqual(capture.parent, cwd)
         self.assertFalse(capture.exists())
-        self.assertEqual(env["AIVERSE_EXIT_AFTER_FRAMES"], "71" if detail and self.opts.capture else "72")
+        self.assertEqual(env["NEMI_EXIT_AFTER_FRAMES"], "71" if detail and self.opts.capture else "72")
         level = env[variable(self.opts.setting)]
         if detail:
             pixel = bytes([255 if level == "high" else 0, 0, 0])
-            Path(env["AIVERSE_SCREENSHOT"]).write_bytes(b"P6\n1 1\n255\n" + pixel)
+            Path(env["NEMI_SCREENSHOT"]).write_bytes(b"P6\n1 1\n255\n" + pixel)
         self.order.append(level)
         replay = bool(self.opts.capture)
         if replay:
-            self.assertEqual(env["AIVERSE_PULSE_ROUTE"], str(self.opts.capture.resolve()))
-            self.assertNotIn("AIVERSE_CAM_FLY", env)
+            self.assertEqual(env["NEMI_PULSE_ROUTE"], str(self.opts.capture.resolve()))
+            self.assertNotIn("NEMI_CAM_FLY", env)
         else:
-            self.assertEqual(env["AIVERSE_CAM_FLY"], ROUTE)
-            self.assertNotIn("AIVERSE_PULSE_ROUTE", env)
+            self.assertEqual(env["NEMI_CAM_FLY"], ROUTE)
+            self.assertNotIn("NEMI_PULSE_ROUTE", env)
         current = len(self.order)
         with capture.open("x") as f:
             print(json.dumps({"f": 1, "ms": 500, "startup": True}), file=f)
@@ -126,7 +126,7 @@ class Experiment(unittest.TestCase):
             run(self.opts)
 
     def test_order_warmup_and_readback(self):
-        with mock.patch.dict(os.environ, {"AIVERSE_SEED": "999", "AIVERSE_SHADOWS": "medium", "AIVERSE_SCREENSHOT": "unused"}):
+        with mock.patch.dict(os.environ, {"NEMI_SEED": "999", "NEMI_SHADOWS": "medium", "NEMI_SCREENSHOT": "unused"}):
             result = run(self.opts)
         self.assertEqual(self.order, ["high", "off", "off", "high"])
         self.assertEqual(result["seed"], "1")

@@ -1,5 +1,5 @@
 // Shader of the ground overlays (GameGroundFx): the lit shader of Shaders.h (sun + soft shadows
-// AIVERSE_*_SHADOW + point lights AIVERSE_*_LIGHTS + fog + ACES) for translucent ground decals, with an
+// NEMI_*_SHADOW + point lights NEMI_*_LIGHTS + fog + ACES) for translucent ground decals, with an
 // optional world-space planar/triplanar albedo texture (tex2, resolved by TextureCache: the uv rect is
 // applied after fract() so atlas pages work without wrap) and an animated emissive pulse (glowing
 // territory borders, dig marks).
@@ -11,12 +11,12 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "../../render/Shaders.h"
 
-namespace aiverse::game::shaders {
+namespace nemi::game::shaders {
 
-#define AIVERSE_GROUNDFX_GLSL_U0 "layout(std140) uniform U0 { vec4 u_color; vec4 u_params; vec4 u_params2; vec4 u_rect; };\n"
+#define NEMI_GROUNDFX_GLSL_U0 "layout(std140) uniform U0 { vec4 u_color; vec4 u_params; vec4 u_params2; vec4 u_rect; };\n"
 
 inline const char* kGroundFxVS =
-    AIVERSE_GROUNDFX_GLSL_U0 AIVERSE_GLSL_FRAME
+    NEMI_GROUNDFX_GLSL_U0 NEMI_GLSL_FRAME
     R"(
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec3 a_nrm;
@@ -33,7 +33,7 @@ void main() {
 )";
 
 inline const char* kGroundFxFS =
-    AIVERSE_GROUNDFX_GLSL_U0 AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS
+    NEMI_GROUNDFX_GLSL_U0 NEMI_GLSL_FRAME NEMI_GLSL_SHADOW NEMI_GLSL_LIGHTS
     R"(
 uniform sampler2D tex2;
 in vec3 v_nrm;
@@ -73,8 +73,8 @@ void main() {
 inline const char* kGroundFxMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct GU0 { float4 color; float4 params; float4 params2; float4 rect; };\n"
-    AIVERSE_MSL_FRAME AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS
-    AIVERSE_MSL_SOURCE(R"(
+    NEMI_MSL_FRAME NEMI_MSL_SHADOW NEMI_MSL_LIGHTS
+    NEMI_MSL_SOURCE(R"(
 struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; float4 col [[attribute(2)]]; };
 struct VOut { float4 pos [[position]]; float3 nrm; float3 wpos; float4 col; };
 vertex VOut vs_main(VIn in [[stage_in]], constant GU0& u [[buffer(1)]], constant U1& f [[buffer(2)]]) {
@@ -118,4 +118,4 @@ fragment float4 fs_main(VOut in [[stage_in]], constant GU0& u [[buffer(1)]], con
 }
 )");
 
-} // namespace aiverse::game::shaders
+} // namespace nemi::game::shaders

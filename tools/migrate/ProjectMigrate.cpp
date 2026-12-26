@@ -17,7 +17,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::migrate {
+namespace nemi::migrate {
 
 namespace {
 
@@ -75,7 +75,7 @@ std::vector<fs::path> projectFiles(const fs::path& root, MigrationReport& rep) {
         } else if (fs::is_regular_file(status)) {
             out.push_back(path);
         } else if (fs::is_symlink(status) && (hasExt(path, ".json") || hasExt(path, ".cmake") ||
-                   path.filename() == "CMakeLists.txt" || hasExt(path, ".aiverse") || hasExt(path, ".rtsproj"))) {
+                   path.filename() == "CMakeLists.txt" || hasExt(path, ".nemi") || hasExt(path, ".rtsproj"))) {
             rep.errors.push_back("Use a regular file instead of a link: " + path.lexically_relative(root).generic_string());
         }
     }
@@ -89,7 +89,7 @@ fs::path findProjectFile(const fs::path& dir) {
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(dir, ec)) {
         if (!e.is_regular_file(ec)) continue;
-        if (hasExt(e.path(), ".aiverse")) aiv.push_back(e.path());
+        if (hasExt(e.path(), ".nemi")) aiv.push_back(e.path());
         else if (hasExt(e.path(), ".rtsproj")) legacy.push_back(e.path());
     }
     std::sort(aiv.begin(), aiv.end());
@@ -210,11 +210,11 @@ int replaceIdentifier(std::string& text, const std::string& from, const std::str
 namespace {
 struct LinkName { const char* oldName; const char* current; };
 constexpr LinkName links[] = {
-    {"aiverse_fps", "aiverse_actor"},
-    {"AIVERSE::fps", "AIVERSE::actor"},
-    {"aiverse_fps_bots", "aiverse_combatant_bots"},
-    {"AIVERSE::fps_bots", "AIVERSE::combatant_bots"},
-    {"AIVERSE::lib_battle_royale", "AIVERSE::lib_last_standing"},
+    {"nemi_fps", "nemi_actor"},
+    {"NEMI::fps", "NEMI::actor"},
+    {"nemi_fps_bots", "nemi_combatant_bots"},
+    {"NEMI::fps_bots", "NEMI::combatant_bots"},
+    {"NEMI::lib_battle_royale", "NEMI::lib_last_standing"},
     {"battle-royale", "last-standing"}
 };
 
@@ -257,8 +257,8 @@ void migrateLinks(std::string& text, const std::string& file, MigrationReport& r
             std::transform(command.begin(), command.end(), command.begin(), [](unsigned char c){ return char(std::tolower(c)); });
             continue;
         }
-        if (command != "target_link_libraries" && command != "aiverse_native_module" &&
-            command != "aiverse_native_use_libraries" && command != "link_libraries" &&
+        if (command != "target_link_libraries" && command != "nemi_native_module" &&
+            command != "nemi_native_use_libraries" && command != "link_libraries" &&
             command != "set" && command != "list" && command != "if" && command != "elseif") {
             ++i;
             continue;
@@ -272,7 +272,7 @@ void migrateLinks(std::string& text, const std::string& file, MigrationReport& r
         bool replaced = false;
         for (size_t k = 0; k < std::size(links); ++k) {
             const auto [oldName, current] = links[k];
-            if (std::string_view(oldName) == "battle-royale" && command != "aiverse_native_use_libraries") continue;
+            if (std::string_view(oldName) == "battle-royale" && command != "nemi_native_use_libraries") continue;
             const size_t n = std::char_traits<char>::length(oldName);
             if (text.compare(i, n, oldName) || (i+n < text.size() && !delimiter(text[i+n]))) continue;
             text.replace(i, n, current);
@@ -595,7 +595,7 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
         }
     }
 
-    // Project file last: format and engine version, or a new <name>.aiverse when the project has none.
+    // Project file last: format and engine version, or a new <name>.nemi when the project has none.
     const fs::path pf = findProjectFile(root);
     if (rep.fromFormat < rep.toFormat || pf.empty()) {
         Json doc = Json::object();
@@ -623,7 +623,7 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
             std::string safe;
             for (char c : title) safe += (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' ||
                                           c == '>' || c == '|') ? '_' : c;
-            target = root / (safe + ".aiverse");
+            target = root / (safe + ".nemi");
             doc.set("name", Json::string(title));
             doc.set("manifest", Json::string("game.json"));
         }
@@ -702,4 +702,4 @@ MigrationPlan reviewProject(const fs::path& dir, const std::string& engineVersio
     return plan;
 }
 
-} // namespace aiverse::migrate
+} // namespace nemi::migrate

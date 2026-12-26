@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfClipUpload.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfClipDoubleUpload {
  SdfClipUpload buffers_[2];
  int active_{-1},writing_{-1},reading_{-1},waiting_{-1};

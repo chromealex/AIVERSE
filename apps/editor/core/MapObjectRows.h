@@ -8,7 +8,7 @@
 
 // Authoring-only ECS. Row order is part of the map format. Dense storage order
 // is not, and changes on removal. No local handle is written to JSON or history.
-namespace aiverse::editor {
+namespace nemi::editor {
 
 template<class Body> class MapObjectStorage;
 
@@ -154,4 +154,4 @@ public:
     }
 };
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

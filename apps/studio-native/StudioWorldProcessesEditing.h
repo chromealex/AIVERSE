@@ -1,12 +1,12 @@
-#include "aiverselib/world/EvolveAreaScaleMath.h"
+#include "nemilib/world/EvolveAreaScaleMath.h"
 // Interactive World Processes Scene handles. Geometry and hit testing
 // are read-only; the actual edit is submitted to StudioSession on mouse-up.
 // No runtime ECS mutation or independent editor Undo stack.
 #pragma once
 #include "apps/editor/core/MapDoc.h"
 #include "apps/studio-native/StudioScene.h"
-#include "libraries/include/aiverselib/world/WorldProcessesExtendedLinks.h"
-#include "libraries/include/aiverselib/world/WorldProcessesLinkedAuthoring.h"
+#include "libraries/include/nemilib/world/WorldProcessesExtendedLinks.h"
+#include "libraries/include/nemilib/world/WorldProcessesLinkedAuthoring.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::studio::worldprocess_edit {
+namespace nemi::studio::worldprocess_edit {
 
 struct Handle {
     enum class Mode:std::uint8_t {Reference,Radius,GridWidth,GridHeight,AreaWidth,AreaDepth,AreaWidthNegative,AreaDepthNegative,AreaCenterX,AreaCenterZ,GroupPivotX,GroupPivotZ,GroupCornerXZ};
@@ -476,4 +476,4 @@ inline bool extent(const editor::DocEntity& owner,const Handle& handle,
     }
     return false;
 }
-} // namespace aiverse::studio::worldprocess_edit
+} // namespace nemi::studio::worldprocess_edit

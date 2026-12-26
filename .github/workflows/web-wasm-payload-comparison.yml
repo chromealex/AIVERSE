@@ -38,7 +38,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build
-          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build build/web
           test -s build/web/index.wasm
           git rev-parse HEAD > build/web/revision.txt

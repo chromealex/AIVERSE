@@ -4,14 +4,14 @@
 // independent display scale, not a second terrain height authority.
 // Earthworks are changed solely through TerraWeave's canonical ECS API.
 #pragma once
-#include "aiverselib/world/GranularEcs.h"
+#include "nemilib/world/GranularEcs.h"
 #include "engine/world/TerraWeaveEcsAuthority.h"
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 
 struct GranularTerraTransfer {
     Entity field=kNullEntity;
@@ -111,4 +111,4 @@ inline bool transferGranularAndTerrain(
     return true;
 }
 
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

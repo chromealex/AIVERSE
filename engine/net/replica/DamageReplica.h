@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 
 // GPU-TWIN: exempt — bounded ECS snapshot I/O. Only the authoritative host
 // evaluates support loss and edits deformation controls.
@@ -65,4 +65,4 @@ struct DamageReplica {
         return shape;
     }
 };
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

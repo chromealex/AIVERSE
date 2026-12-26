@@ -14,7 +14,7 @@
 #include <system_error>
 #include <vector>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 struct LinuxGpu {
     std::string address;      // "0000:01:00.0"
@@ -81,4 +81,4 @@ inline GpuOffload applyGpuOffload(gfx::GpuPreference pref) {
     return o;
 }
 
-} // namespace aiverse::platform
+} // namespace nemi::platform

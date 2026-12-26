@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU twins of planet navigation (SphereNavigation.h), bit-identical:
 //  - A*, HPA* and flow fields need no kernel of their own: they are GpuCellSearch's step-table kernels over the
@@ -151,4 +151,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

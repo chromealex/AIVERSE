@@ -1,6 +1,6 @@
 #pragma once
 // TerraWeave Caverns Stage40: headless authoritative SDF projection.
-// AIVERSE's net::Server is a lockstep input relay, NOT a simulation host.
+// Nemi's net::Server is a lockstep input relay, NOT a simulation host.
 // The actual authoritative/replay simulation owner may use this class to
 // read the same immutable cave density without GPU, Box3D, or editor state.
 // The owning ECS world remains the source of truth for authoring commands.
@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveHeadlessWorldSource {
 public:
     bool load(std::shared_ptr<const CaveVolumeSnapshot> source) {
@@ -88,4 +88,4 @@ private:
     uint64_t runtimeEpoch_=0;
     CaveDirtyBounds dirty_{};
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

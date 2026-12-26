@@ -7,7 +7,7 @@
 #include <limits>
 #include <string>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // One controller per primary presentation renderer. No simulation state,
 // no camera re-entry, no additional animation tick. Call after beginScene
 // and before any geometry submission, then finish after post resolve.

@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -69,7 +69,7 @@ void main() {
     else o_color = vec4(c.rgb, a);
 }
 )";
-const char* kFieldMSL = AIVERSE_MSL_SOURCE(R"(
+const char* kFieldMSL = NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 { float4x4 viewProj; float4 p0; float4 p1; float4 c0; float4 c1; float4 c2; float4 c3; float4 stops; float4 p2; };
@@ -339,7 +339,7 @@ void GameFieldView::upload(Tex& t, const FieldSceneLayer& L, const Look& look, c
 void GameFieldView::draw(Renderer3D& r, const std::vector<FieldSceneLayer>& layers, const std::vector<uint8_t>* vision, const MapGrid& grid,
                         const GameView& view, double time, bool lowTier, uint8_t viewer) {
     if (!dev_ || !alpha_.valid() || layers.empty()) return;
-    if (const char* q = std::getenv("AIVERSE_FIELDS")) lowTier = std::string(q) == "low";
+    if (const char* q = std::getenv("NEMI_FIELDS")) lowTier = std::string(q) == "low";
     if (meshDirty_ || meshW_ != grid.w || meshH_ != grid.h) buildMesh(grid, view);
     for (const FieldSceneLayer& L : layers) {
         if (L.field < 0 || size_t(L.field) >= looks_.size() || !L.v) continue;
@@ -400,4 +400,4 @@ void GameFieldView::draw(Renderer3D& r, const std::vector<FieldSceneLayer>& laye
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridLightingResolver.h"
 #include <algorithm>
 #include <vector>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridRadianceProbe {
  float radiance[4]{}; // mean RGB, accumulated weight
  uint32_t identity[4]{}; // revision low/high, last frame, reserved

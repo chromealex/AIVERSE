@@ -2,7 +2,7 @@
 #include "LumaWeaveSdfSampling.h"
 #include <set>
 #include <vector>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfClipmapView { SdfGrid grid; SdfPosition eye; };
 struct SdfClipmapDelta { std::vector<SdfBrickKey> load,unload; };
 class SdfClipmapPlanner {

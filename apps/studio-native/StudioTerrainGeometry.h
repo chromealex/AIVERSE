@@ -1,4 +1,4 @@
-// AIVERSE Studio — CPU terrain preview adapter for the current MapDoc document schema.
+// Nemi Studio — CPU terrain preview adapter for the current MapDoc document schema.
 // No ImGui, GPU APIs, or genre-specific rendering calls. Not a replacement for
 // the engine's full terrain/detail/water/planet renderer.
 #pragma once
@@ -17,7 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct TerrainPreviewStats {
     int step = 0;
     size_t quads = 0;
@@ -270,4 +270,4 @@ inline TerrainPreviewStats buildTerrainPreview(const editor::MapData& d,
     stats.quads=size_t(nx)*nz;stats.triangles=indices.size()/3;
     return stats;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

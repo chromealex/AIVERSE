@@ -99,7 +99,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "tests/web/webgpu_pack_abort.mjs on a skirmish web build with its WGSL pack, headless Chromium, requestAdapter stubbed to resolve null, pack response held by the test server: fails on main (the pack download completes), passes on this branch (the browser aborts it, the page runs on WebGL2). Its --webgpu mode checks that the success path still completes the pack download. Not wired into CI: no CI job builds with AIVERSE_WEBGPU.",
+      "note": "tests/web/webgpu_pack_abort.mjs on a skirmish web build with its WGSL pack, headless Chromium, requestAdapter stubbed to resolve null, pack response held by the test server: fails on main (the pack download completes), passes on this branch (the browser aborts it, the page runs on WebGL2). Its --webgpu mode checks that the success path still completes the pack download. Not wired into CI: no CI job builds with NEMI_WEBGPU.",
       "evidence": [
         "docs/agent-handoffs/webgpu-abort-pack-fetch-initial.md"
       ]

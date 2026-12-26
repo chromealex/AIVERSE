@@ -5,7 +5,7 @@
 #include <cmath>
 #include <optional>
 #include <cstdint>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 using HybridAttributionVec=std::array<double,3>;
 struct HybridAttributionTriangle {
  HybridAttributionVec p[3];

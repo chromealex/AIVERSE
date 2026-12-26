@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU twin of the circles algorithm (CircleNavigation.h), Q47.16 fixed point (GpuFixedPoint.h), bit-identical
 // to buildCircleTables: the tangent visibility graph is built on the GPU, one thread per table slot.
@@ -327,4 +327,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

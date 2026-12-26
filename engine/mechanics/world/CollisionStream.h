@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <atomic>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 // Optional explicit namespace for additive scene collision. Each slot reserves
 // 65,536 possible collider IDs, with slot N based at 0x80000000 + N*65536.

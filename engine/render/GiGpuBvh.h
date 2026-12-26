@@ -18,7 +18,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GiGpuBvhTri {
     float4 a{}, b{}, c{}, albedo{};
@@ -187,7 +187,7 @@ private:
         return max3(xyz(t.a),max3(xyz(t.b),xyz(t.c)));
     }
     static bool box(const GiGpuBvhNode& node,float3 origin,float3 direction,float maxDist) {
-        return aiverse::spatial::rayAabbDirect(
+        return nemi::spatial::rayAabbDirect(
             std::array<float,3>{node.lo.x,node.lo.y,node.lo.z},
             std::array<float,3>{node.hi.x,node.hi.y,node.hi.z},
             std::array<float,3>{origin.x,origin.y,origin.z},
@@ -257,4 +257,4 @@ private:
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -4,7 +4,7 @@
 # glslang's own CMake is not used: it generates build_info.h with Python; the generated header is in generated/.
 set(_g ${CMAKE_CURRENT_SOURCE_DIR})
 set(_mi ${_g}/glslang/MachineIndependent)
-add_library(aiverse_glslang STATIC
+add_library(nemi_glslang STATIC
     ${_g}/glslang/GenericCodeGen/CodeGen.cpp ${_g}/glslang/GenericCodeGen/Link.cpp
     ${_mi}/glslang_tab.cpp ${_mi}/attribute.cpp ${_mi}/Constant.cpp ${_mi}/iomapper.cpp ${_mi}/InfoSink.cpp
     ${_mi}/Initialize.cpp ${_mi}/IntermTraverse.cpp ${_mi}/Intermediate.cpp ${_mi}/ParseContextBase.cpp
@@ -17,23 +17,23 @@ add_library(aiverse_glslang STATIC
     ${_g}/SPIRV/GlslangToSpv.cpp ${_g}/SPIRV/InReadableOrder.cpp ${_g}/SPIRV/Logger.cpp ${_g}/SPIRV/SpvBuilder.cpp
     ${_g}/SPIRV/SpvPostProcess.cpp ${_g}/SPIRV/doc.cpp ${_g}/SPIRV/SpvTools.cpp ${_g}/SPIRV/disassemble.cpp)
 if(WIN32)
-    target_sources(aiverse_glslang PRIVATE ${_g}/glslang/OSDependent/Windows/ossource.cpp)
+    target_sources(nemi_glslang PRIVATE ${_g}/glslang/OSDependent/Windows/ossource.cpp)
 else()
-    target_sources(aiverse_glslang PRIVATE ${_g}/glslang/OSDependent/Unix/ossource.cpp)
+    target_sources(nemi_glslang PRIVATE ${_g}/glslang/OSDependent/Unix/ossource.cpp)
     find_package(Threads REQUIRED)
-    target_link_libraries(aiverse_glslang PRIVATE Threads::Threads)
+    target_link_libraries(nemi_glslang PRIVATE Threads::Threads)
 endif()
-target_include_directories(aiverse_glslang PUBLIC ${_g} ${_g}/generated)
-# With the vendored SPIRV-Tools (AIVERSE_SPIRV_OPT) GlslangToSpv can run the optimizer (SpvOptions).
+target_include_directories(nemi_glslang PUBLIC ${_g} ${_g}/generated)
+# With the vendored SPIRV-Tools (NEMI_SPIRV_OPT) GlslangToSpv can run the optimizer (SpvOptions).
 if(TARGET SPIRV-Tools-opt)
-    target_compile_definitions(aiverse_glslang PUBLIC ENABLE_OPT=1)
-    target_link_libraries(aiverse_glslang PUBLIC SPIRV-Tools-opt)
+    target_compile_definitions(nemi_glslang PUBLIC ENABLE_OPT=1)
+    target_link_libraries(nemi_glslang PUBLIC SPIRV-Tools-opt)
 else()
-    target_compile_definitions(aiverse_glslang PUBLIC ENABLE_OPT=0)
+    target_compile_definitions(nemi_glslang PUBLIC ENABLE_OPT=0)
 endif()
-target_compile_features(aiverse_glslang PUBLIC cxx_std_17)
+target_compile_features(nemi_glslang PUBLIC cxx_std_17)
 if(MSVC)
-    target_compile_options(aiverse_glslang PRIVATE /w)
+    target_compile_options(nemi_glslang PRIVATE /w)
 else()
-    target_compile_options(aiverse_glslang PRIVATE -w)
+    target_compile_options(nemi_glslang PRIVATE -w)
 endif()

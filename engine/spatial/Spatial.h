@@ -17,7 +17,7 @@
 #include <limits>
 #include <utility>
 #include <cstddef>
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 template<std::size_t N,class Id=uint64_t,bool Hashed=false,bool OrderedBuckets=false> class SpatialGrid {
 public:
     using Point=std::array<int64_t,N>;

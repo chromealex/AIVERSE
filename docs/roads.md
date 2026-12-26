@@ -6,13 +6,13 @@ the heights of the spline points, branches that leave chosen lanes of another ro
 
 | Part | Where |
 |---|---|
-| Data, built-in types, shared geometry (Fixed math) | `engine/roads/RoadNet.{h,cpp}`, `engine/roads/RoadTypes.cpp` (target `AIVERSE::roads`, namespace `aiverse::roads`) |
-| Look: meshes, paint decals, props, signals | `engine/roads/RoadView.{h,cpp}`, `engine/roads/RoadKit.{h,cpp}` (target `AIVERSE::roads_view`); every client draws it: the grid-map view and the metre-map client (`apps/actor/client.cpp`, with `setWorldShift` for its moving origin) |
+| Data, built-in types, shared geometry (Fixed math) | `engine/roads/RoadNet.{h,cpp}`, `engine/roads/RoadTypes.cpp` (target `NEMI::roads`, namespace `nemi::roads`) |
+| Look: meshes, paint decals, props, signals | `engine/roads/RoadView.{h,cpp}`, `engine/roads/RoadKit.{h,cpp}` (target `NEMI::roads_view`); every client draws it: the grid-map view and the metre-map client (`apps/actor/client.cpp`, with `setWorldShift` for its moving origin) |
 | Editor window «Дороги» (Мир) | `apps/editor/windows/RoadsWindow.cpp` |
 | Edit helpers + MCP | `apps/editor/core/RoadOps.{h,cpp}` |
 
 Roads are shared by every project, whatever its module: a metre map sets rules `roadTypes.cellMeters` to 1. Code
-includes `engine/roads/*.h` and names `aiverse::roads::*` (the old `modules/rts/RtsRoadNet.h`, `view/RtsRoadView.h`,
+includes `engine/roads/*.h` and names `nemi::roads::*` (the old `modules/rts/RtsRoadNet.h`, `view/RtsRoadView.h`,
 `view/RtsRoadKit.h` forwarders and `game::RtsRoadView` are deleted).
 
 Water (straits, rivers, the sea with embankments, cliffs and beaches) is drawn the same way: `docs/water.md`.
@@ -34,11 +34,11 @@ custom decal-проход. Даже одинаковый материал не �
 меша; MDI требует общего GPU состояния и совместимых геометрических
 буферов и экономически выгодной группы команд.
 
-Группировка road chunks `AIVERSE_RTS_ROAD_CHUNK_MERGE` уменьшает
+Группировка road chunks `NEMI_RTS_ROAD_CHUNK_MERGE` уменьшает
 число геометрических чанков, **не количество различных материалов**.
 Маленькие карты автоматически используют ограниченное по геометрии
 объединение x2, большие сохраняют culling. Для A/B можно использовать
-`AIVERSE_RTS_ROAD_CHUNK_MERGE=off`. Не объединять разные материалы
+`NEMI_RTS_ROAD_CHUNK_MERGE=off`. Не объединять разные материалы
 или трассировки с мокрой дорогой только ради сокращения счётчика:
 это меняет изображение и может увеличить GPU time.
 

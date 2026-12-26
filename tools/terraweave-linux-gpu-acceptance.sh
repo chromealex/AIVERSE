@@ -16,8 +16,8 @@ if [[ -n "$(git status --porcelain)" ]]; then
     exit 2
 fi
 head="$(git rev-parse HEAD)"
-if [[ -n "${AIVERSE_TERRA_LINUX_REQUIRED_SHA:-}" &&
-      "$head" != "$AIVERSE_TERRA_LINUX_REQUIRED_SHA" ]]; then
+if [[ -n "${NEMI_TERRA_LINUX_REQUIRED_SHA:-}" &&
+      "$head" != "$NEMI_TERRA_LINUX_REQUIRED_SHA" ]]; then
     echo "[terra-linux] FAIL: wrong HEAD $head" >&2
     exit 2
 fi
@@ -27,13 +27,13 @@ if ! git merge-base --is-ancestor \
     exit 2
 fi
 
-jobs="${AIVERSE_TERRA_LINUX_JOBS:-4}"
+jobs="${NEMI_TERRA_LINUX_JOBS:-4}"
 case "$jobs" in ''|*[!0-9]*) echo '[terra-linux] invalid build jobs' >&2;exit 2;;esac
 if (( jobs < 1 || jobs > 32 )); then
     echo '[terra-linux] build jobs outside 1..32' >&2
     exit 2
 fi
-build="${AIVERSE_TERRA_LINUX_BUILD_DIR:-build/terraweave-linux-gpu}"
+build="${NEMI_TERRA_LINUX_BUILD_DIR:-build/terraweave-linux-gpu}"
 mkdir -p "$build"
 build="$(cd "$build" && pwd)"
 report="$build/acceptance/${head:0:12}"
@@ -47,18 +47,18 @@ mkdir -p "$report"
 } | tee "$report/provenance.txt"
 
 cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Debug \
-    -DAIVERSE_VULKAN=ON -DAIVERSE_BUILD_TESTS=ON \
-    -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_CLIENT=OFF \
-    -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_HEADLESS=OFF \
-    -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_ENABLE_PHYSICS=OFF \
+    -DNEMI_VULKAN=ON -DNEMI_BUILD_TESTS=ON \
+    -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_CLIENT=OFF \
+    -DNEMI_BUILD_SERVER=OFF -DNEMI_BUILD_HEADLESS=OFF \
+    -DNEMI_BUILD_TOOLS=OFF -DNEMI_ENABLE_PHYSICS=OFF \
     2>&1 | tee "$report/configure.log"
 
-if ! grep -Eq '^AIVERSE_VULKAN:BOOL=ON$' "$build/CMakeCache.txt";then
+if ! grep -Eq '^NEMI_VULKAN:BOOL=ON$' "$build/CMakeCache.txt";then
     echo '[terra-linux] FAIL: Vulkan backend not compiled' >&2
     exit 1
 fi
 cmake --build "$build" --parallel "$jobs" \
-    --target aiverse_terraweave_linux_forest_backends \
+    --target nemi_terraweave_linux_forest_backends \
     2>&1 | tee "$report/build.log"
 
 ctest --test-dir "$build" -N \
@@ -72,7 +72,7 @@ for test in terraweave_vulkan_forest terraweave_gles3_forest; do
     fi
 done
 
-export AIVERSE_TERRA_LINUX_CAPTURE="$report/vulkan"
+export NEMI_TERRA_LINUX_CAPTURE="$report/vulkan"
 ctest --test-dir "$build" --no-tests=error \
     -R '^terraweave_vulkan_forest$' -V --output-on-failure \
     --output-junit "$report/vulkan.xml" \
@@ -87,7 +87,7 @@ command -v xvfb-run >/dev/null || {
     echo '[terra-linux] FAIL: xvfb-run required for EGL/GLES pbuffer' >&2
     exit 2
 }
-export AIVERSE_TERRA_LINUX_CAPTURE="$report/gles3"
+export NEMI_TERRA_LINUX_CAPTURE="$report/gles3"
 xvfb-run -a -s '-screen 0 1024x768x24' \
     ctest --test-dir "$build" --no-tests=error \
     -R '^terraweave_gles3_forest$' -V --output-on-failure \

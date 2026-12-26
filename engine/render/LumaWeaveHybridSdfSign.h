@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSdfTriangle.h"
 #include <vector>
 #include <cstdint>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class SdfSign {Outside,Inside,Surface,Unknown};
 struct SdfSignedDistance {double distance{};SdfSign sign=SdfSign::Unknown;};
 inline SdfSignedDistance classifySdf(SdfVec3 p,double unsignedDistance,

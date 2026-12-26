@@ -8,7 +8,7 @@
 #include <iostream>
 #include <set>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 using namespace script;
 
@@ -365,4 +365,4 @@ const NativeModule& luaTwinBase(const NativeModule& instance) {
     if (instance.lua) return instance.lua->base();
     return instance;
 }
-} // namespace aiverse::game
+} // namespace nemi::game

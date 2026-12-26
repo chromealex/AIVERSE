@@ -5,7 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <algorithm>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class DdgiProbeState:uint32_t { Uninitialized,Active,Inactive };
 struct alignas(16) DdgiProbe {
  float offset[3]{}; float confidence{};

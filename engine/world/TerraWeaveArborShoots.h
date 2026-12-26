@@ -2,7 +2,7 @@
 #pragma once
 #include "TerraWeaveBotanicalAppearance.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 using ArborShootVector=arbor_detail::V3;
 struct ArborShoot {
     uint64_t id;
@@ -305,4 +305,4 @@ inline std::vector<ArborSprigPlacement> buildArborConiferSprigs(const ArborShoot
     }
     return out;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

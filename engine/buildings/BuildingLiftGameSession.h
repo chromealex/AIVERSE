@@ -10,7 +10,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 struct BuildingLiftGameTick {
     BuildingSceneUpdate scene;
@@ -229,4 +229,4 @@ private:
     uint64_t sceneId_=0,lastPublishedTick_=0;
     bool attached_=false;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

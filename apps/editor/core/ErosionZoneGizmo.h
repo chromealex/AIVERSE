@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 template<class Ground,class Edge,class Label>
 void erosionZoneGizmo(const Json& zone,bool picked,Ground ground,Edge edge,Label label) {
     const float k=float(zone["coefficient"].toDouble(1));

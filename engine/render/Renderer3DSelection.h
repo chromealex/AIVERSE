@@ -2,7 +2,7 @@
 #pragma once
 #include "../gfx/Gfx.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class SelectionOutlinePass {
@@ -24,4 +24,4 @@ private:
     bool sceneSelectionOutline_ = false, selectionMaskPass_ = false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

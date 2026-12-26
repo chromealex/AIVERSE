@@ -142,7 +142,7 @@
     "site/i18n/zh-CN.json",
     "site/manifest.json",
     "site/style.css",
-    "skills/workflow/aiverse-editor-extension/SKILL.md",
+    "skills/workflow/nemi-editor-extension/SKILL.md",
     "tests/studio_plugin_manager.py",
     "tests/studio_plugin_site.py",
     "tools/medical-sdk/catalog.json",
@@ -191,7 +191,7 @@
       "status": "pass",
       "note": "Desktop extension workflow covers user installation and restart.",
       "evidence": [
-        "skills/workflow/aiverse-editor-extension/SKILL.md",
+        "skills/workflow/nemi-editor-extension/SKILL.md",
         "docs/evidence/studio-plugin-manager-mac.log.txt"
       ]
     },
@@ -359,7 +359,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-editor-extension"
+      "nemi-editor-extension"
     ],
     "mcp_tools": [
       "studio_plugins_status"

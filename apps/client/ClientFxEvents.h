@@ -5,7 +5,7 @@
 #include <memory>
 #include <unordered_set>
 
-namespace aiverse::client {
+namespace nemi::client {
 struct GpuEventInbox {
     uint8_t viewer=0;
     bool active=false;
@@ -56,4 +56,4 @@ inline void collectGpuFxEvents(Simulation& sim,std::weak_ptr<GpuEventInbox> weak
         }
     });
 }
-} // namespace aiverse::client
+} // namespace nemi::client

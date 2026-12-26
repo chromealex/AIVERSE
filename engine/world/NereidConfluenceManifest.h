@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 struct NereidConfluenceManifest {
     std::vector<NereidConfluenceSource> sources;
 };
@@ -125,4 +125,4 @@ inline NereidConfluenceManifest parseNereidConfluenceManifest(
     }
     return out;
 }
-} // namespace aiverse::world
+} // namespace nemi::world

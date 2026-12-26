@@ -7,7 +7,7 @@
 #include "engine/toolkit/voxel/VoxelWorld.h"
 #include "engine/sim/NativeState.h"
 #include <optional>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 inline constexpr std::int64_t kVoxelWorldRecord=120;
 inline void voxelPackBytes(std::vector<std::int64_t>& out,const std::vector<std::uint8_t>& b){
     out.push_back(static_cast<std::int64_t>(b.size()));

@@ -11,7 +11,7 @@
 static int failures = 0;
 #define CHECK(x) do { if (!(x)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); ++failures; } } while (0)
 
-using namespace aiverse;
+using namespace nemi;
 
 static uint64_t fnv(const std::vector<uint8_t>& v) {
     uint64_t h = 14695981039346656037ull;

@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 namespace volume {class GpuGasGrid;}
 
 enum class ComputePreference : uint8_t {
@@ -536,4 +536,4 @@ private:
     AdaptiveCheckpointCadence checkpointCadence_{};
 };
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

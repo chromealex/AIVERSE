@@ -12,33 +12,33 @@ android {
         targetSdk 35
         versionCode @VERSION_CODE@
         versionName '@VERSION@'
-        ndk { abiFilters @ABI_FILTERS@ }   // aiversebuild: Release arm64-v8a, Debug + x86_64 (packaging.targets.android.abis)
+        ndk { abiFilters @ABI_FILTERS@ }   // nemibuild: Release arm64-v8a, Debug + x86_64 (packaging.targets.android.abis)
         externalNativeBuild {
             cmake {
-                arguments '-DAIVERSE_CONTENT_DIR=' + file('src/main/assets/content').absolutePath,
-                          '-DAIVERSE_BUILD_EDITOR=OFF', '-DAIVERSE_BUILD_TOOLS=OFF', '-DAIVERSE_BUILD_TESTS=OFF', '-DAIVERSE_BUILD_HEADLESS=OFF',
-                          '-DANDROID_STL=c++_static', '-DAIVERSE_BUILD_FPS_CLIENT=OFF'@ENGINE_MODULE_ARGS@@AR_CMAKE_ARGS@
+                arguments '-DNEMI_CONTENT_DIR=' + file('src/main/assets/content').absolutePath,
+                          '-DNEMI_BUILD_EDITOR=OFF', '-DNEMI_BUILD_TOOLS=OFF', '-DNEMI_BUILD_TESTS=OFF', '-DNEMI_BUILD_HEADLESS=OFF',
+                          '-DANDROID_STL=c++_static', '-DNEMI_BUILD_FPS_CLIENT=OFF'@ENGINE_MODULE_ARGS@@AR_CMAKE_ARGS@
             }
         }
     }
-    // Store builds: AIVERSE_KEYSTORE (path to .jks), AIVERSE_KEYSTORE_PASSWORD, AIVERSE_KEY_ALIAS, AIVERSE_KEY_PASSWORD
+    // Store builds: NEMI_KEYSTORE (path to .jks), NEMI_KEYSTORE_PASSWORD, NEMI_KEY_ALIAS, NEMI_KEY_PASSWORD
     // (the release workflow sets them from GitHub secrets). Without them release is signed with the
     // debug key, so the APK still installs out of the box.
     signingConfigs {
         release {
-            def ks = System.getenv('AIVERSE_KEYSTORE')
+            def ks = System.getenv('NEMI_KEYSTORE')
             if (ks) {
                 storeFile file(ks)
-                storePassword System.getenv('AIVERSE_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('AIVERSE_KEY_ALIAS')
-                keyPassword System.getenv('AIVERSE_KEY_PASSWORD')
+                storePassword System.getenv('NEMI_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('NEMI_KEY_ALIAS')
+                keyPassword System.getenv('NEMI_KEY_PASSWORD')
             }
         }
     }
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig System.getenv('AIVERSE_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
+            signingConfig System.getenv('NEMI_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
         }
     }
     externalNativeBuild {
@@ -52,14 +52,14 @@ android {
 }
 
 dependencies {
-    // native plugins (aiversebuild, plugins/*/plugin.json)
+    // native plugins (nemibuild, plugins/*/plugin.json)
 @PLUGIN_DEPENDENCIES@@AR_DEPENDENCIES@}
 @AR_GRADLE@
 // Generate before merging assets, independently of native compilation/ABI ordering.
 // The exported source tree includes the audit manifest and every license source.
-def noticeAssets = layout.buildDirectory.dir('generated/aiverseNotices')
+def noticeAssets = layout.buildDirectory.dir('generated/nemiNotices')
 android.sourceSets.main.assets.srcDir(noticeAssets)
-tasks.register('generateAiverseNotices') {
+tasks.register('generateNemiNotices') {
     def engineRoot = file('src/main/cpp')
     inputs.dir(engineRoot.toPath().resolve('third_party').toFile())
     inputs.file(new File(engineRoot, 'LICENSE'))
@@ -75,13 +75,13 @@ tasks.register('generateAiverseNotices') {
         def candidates = cmakeDir.listFiles()?.findAll { new File(it, 'bin/cmake').isFile() || new File(it, 'bin/cmake.exe').isFile() }?.sort { it.name }
         def cmake = candidates ? new File(candidates.last(), 'bin/' + (System.getProperty('os.name').toLowerCase().contains('windows') ? 'cmake.exe' : 'cmake')).absolutePath : 'cmake'
         exec {
-            commandLine cmake, "-DAIVERSE_NOTICE_ROOT=${engineRoot.absolutePath}",
-                "-DAIVERSE_NOTICE_OUTPUT=${noticeAssets.get().asFile}/THIRD_PARTY_NOTICES.txt",
-                "-DAIVERSE_PROJECT_NOTICES=${engineRoot}/project-notices.txt",
-                "-DAIVERSE_PLUGIN_NOTICES=${engineRoot}/plugin-notices.txt",
-                "-DAIVERSE_TOOLCHAIN_NOTICES=${ndkNotices.collect { it.absolutePath }.join(';')}",
+            commandLine cmake, "-DNEMI_NOTICE_ROOT=${engineRoot.absolutePath}",
+                "-DNEMI_NOTICE_OUTPUT=${noticeAssets.get().asFile}/THIRD_PARTY_NOTICES.txt",
+                "-DNEMI_PROJECT_NOTICES=${engineRoot}/project-notices.txt",
+                "-DNEMI_PLUGIN_NOTICES=${engineRoot}/plugin-notices.txt",
+                "-DNEMI_TOOLCHAIN_NOTICES=${ndkNotices.collect { it.absolutePath }.join(';')}",
                 '-P', new File(engineRoot, 'platform/cmake/GenerateNotices.cmake').absolutePath
         }
     }
 }
-tasks.named('preBuild').configure { dependsOn('generateAiverseNotices') }
+tasks.named('preBuild').configure { dependsOn('generateNemiNotices') }

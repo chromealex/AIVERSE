@@ -14,7 +14,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 class GiTerraWeaveResidentBridge {
 public:
@@ -152,4 +152,4 @@ private:
     size_t listenerErrors_=0;
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GpuProgramBatch final {
     std::vector<gfx::PipelineHandle> pipelines;
@@ -100,4 +100,4 @@ private:
     uint64_t enqueueFailures_=0,orphanBatches_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -6,7 +6,7 @@
 #include <optional>
 #include <set>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 struct StaticBoxDesired {
     std::uint64_t entityKey=0; // full packed generation/index; zero is valid
     StaticBoxAssetRef asset;
@@ -85,4 +85,4 @@ private:
     Backend backend_;
     std::map<std::uint64_t,Entry> entries_;
 };
-} // namespace aiverse::physics
+} // namespace nemi::physics

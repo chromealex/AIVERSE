@@ -6,7 +6,7 @@
 // before converting to float (engine/world relativeTo). UVs are in blocks, so use a texture array with repeat
 // (or fract() in the shader for an atlas). Safe on a worker thread over a copied neighbourhood (VoxelMeshInput).
 #include "engine/toolkit/voxel/VoxelWorld.h"
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 struct VoxelVertex{float x=0,y=0,z=0,u=0,v=0;std::uint16_t texture=0,blockId=0;std::int8_t nx=0,ny=0,nz=0;std::uint8_t ao=3,sky=15,block=0;};
 struct VoxelMeshLayer{std::vector<VoxelVertex> vertices;std::vector<std::uint32_t> indices;std::size_t quads()const{return indices.size()/6;}};
 enum VoxelLayerIndex{kVoxelOpaque=0,kVoxelCutout=1,kVoxelTranslucent=2};

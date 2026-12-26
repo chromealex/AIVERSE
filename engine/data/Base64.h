@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::data {
+namespace nemi::data {
 
 inline std::string base64Encode(const uint8_t* p, size_t n, bool url = false, bool pad = true) {
     const char* abc = url ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -85,4 +85,4 @@ inline std::optional<std::vector<uint8_t>> base64DecodeStrict(std::string_view s
     return out;
 }
 
-} // namespace aiverse::data
+} // namespace nemi::data

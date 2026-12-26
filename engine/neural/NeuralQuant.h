@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 // Real multiplier r > 0 -> (M in [2^30, 2^31), n) with r ~= M / 2^n. n is clamped to [1, 62].
 struct QuantMultiplier { int32_t m = 0; int32_t n = 31; };
@@ -118,4 +118,4 @@ template <class T> void elemQConv(const StepParams& p, const StepMemory<T>& m, u
     m.st(p.slot[7], idx, T(clampQ(y, p.i[19] != 0)));
 }
 
-}  // namespace aiverse::neural
+}  // namespace nemi::neural

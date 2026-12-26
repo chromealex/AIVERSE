@@ -5,7 +5,7 @@ it stands in. When it crosses a border it moves over with all its components. At
 whole world is bit for bit the one that a single server would compute.
 
 Code: `engine/net/shard/WorldShard.h` (a server), `ShardJournal.h` (what it keeps on disk), `ShardTrial.h` (a trial with a crowd). Library:
-`aiverse_world_shard`. Skill: `skills/network/aiverse-distributed-world/SKILL.md`. Demo: `demos/world-servers`.
+`nemi_world_shard`. Skill: `skills/network/nemi-distributed-world/SKILL.md`. Demo: `demos/world-servers`.
 
 ## How it works
 

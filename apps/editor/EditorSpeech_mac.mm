@@ -12,7 +12,7 @@
 #include <atomic>
 #include <mutex>
 
-namespace aiverse::editor::speech {
+namespace nemi::editor::speech {
 
 namespace {
 std::mutex g_m;
@@ -201,4 +201,4 @@ bool takeResult(std::string& out) {
     return true;
 }
 
-} // namespace aiverse::editor::speech
+} // namespace nemi::editor::speech

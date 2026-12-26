@@ -18,7 +18,7 @@ extern "C" {
 
 #include "engine/sim/Replay.h"
 
-namespace aiverse::online {
+namespace nemi::online {
 
 namespace fs = std::filesystem;
 
@@ -600,4 +600,4 @@ void openOnlineLua(lua_State* L, OnlineHost& host, std::shared_ptr<bool> alive) 
     lua_setglobal(L, "online");
 }
 
-} // namespace aiverse::online
+} // namespace nemi::online

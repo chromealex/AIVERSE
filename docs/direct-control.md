@@ -94,7 +94,7 @@ Sample: `templates/topdown_arena` ("Scrapyard Arena").
 
 - The battle server lets only the two hero commands through (`allowedCommands = {kCmdDirectControl, kCmdDirectControlAbility}`).
   `apps/battle/UnitBattle.h` runs a top-down project through the dedicated server, the secure transport and the
-  simulated mobile network (`aiverse_battle load --project templates/topdown_arena`, test
+  simulated mobile network (`nemi_battle load --project templates/topdown_arena`, test
   `hosted_rts_topdown_battle_agrees_on_the_outcome`).
 - **Rollback corrections** of heroes and squad members are blended: the client installs
   `RollbackSession::setRollbackHook`, reads positions before and after the re-simulation and feeds the difference
@@ -246,8 +246,8 @@ abilities repeat). Keys behave the same (down / up; aimed at the cursor while LM
 escape button: the preview ghost shows as a move marker and the camera follows it. Desktop: WASD / arrows move (camera-relative), held LMB aims at the
 cursor, RMB / Space fire, button keys cast (aimed at the cursor while aiming). Gamepad: `DirectControlFrameInput`
 takes pad sticks / fire; the platform layer has no gamepad polling yet. The camera follows the interpolated hero
-with exponential smoothing (aiverselib gameplay camera), a look-ahead along the stick / aim and map bounds; the
-wheel / pinch zoom stays inside min / max. `AIVERSE_TOUCH_CONTROLS=1` draws the touch controls on desktop (screenshots).
+with exponential smoothing (nemilib gameplay camera), a look-ahead along the stick / aim and map bounds; the
+wheel / pinch zoom stays inside min / max. `NEMI_TOUCH_CONTROLS=1` draws the touch controls on desktop (screenshots).
 
 ## Tools
 
@@ -257,7 +257,7 @@ wheel / pinch zoom stays inside min / max. `AIVERSE_TOUCH_CONTROLS=1` draws the 
   "at": [x, z]}`. Lua `game.command(p, {type = "topdown",
   angle = 16384, magnitude = 1000, aim = true, aim_angle = 0})`.
 - `rules_schema` / `rules_lint` read the loader, so the `directControl` keys are listed and typos reported.
-- Tests: `aiverse_tests topdown_`.
+- Tests: `nemi_tests topdown_`.
 
 ## Not done (Drone Fall gaps)
 

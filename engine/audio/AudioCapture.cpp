@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 struct AudioCapture::Impl {
     ma_context ctx{};
@@ -130,4 +130,4 @@ void AudioCapture::setPaused(bool paused) {
     else if (!paused && !m.running) m.running = ma_device_start(&m.dev) == MA_SUCCESS;
 }
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

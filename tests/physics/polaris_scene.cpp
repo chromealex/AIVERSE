@@ -3,9 +3,9 @@
 #include <cmath>
 #include <iostream>
 
-using namespace aiverse;
-using namespace aiverse::physics;
-using namespace aiverse::lib::mechanics::polaris;
+using namespace nemi;
+using namespace nemi::physics;
+using namespace nemi::lib::mechanics::polaris;
 
 static void check(bool result, const char* message) {
     if (!result) throw std::runtime_error(message);

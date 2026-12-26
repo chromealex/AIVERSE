@@ -130,7 +130,7 @@
     "docs/features/timebranch.json",
     "docs/features/volume.json",
     "docs/features/xray.json",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "tools/mcp/audit_registry.py",
     "tools/medical-sdk/package.py"
   ],
@@ -171,7 +171,7 @@
       "status": "pass",
       "note": "Modeling workflow covers plugin discovery, restart and absent package.",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md",
+        "skills/visuals/nemi-modeling/SKILL.md",
         "docs/evidence/medical-plugin-mac.log.txt"
       ]
     },
@@ -334,7 +334,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [
       "medical_viewer_preview",

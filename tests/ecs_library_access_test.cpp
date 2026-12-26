@@ -1,23 +1,23 @@
 // Exercise real library registrations without a game-specific host.
 #include "tests/AlwaysCheck.h"
 #include "tests/ecs_library_access_check.h"
-#include <aiverselib/BehaviorLlmHostPump.h>
-#include <aiverselib/BehaviorLlmSpoolTransport.h>
-#include <aiverselib/animation/EcsRootMotionSystems.h>
-#include <aiverselib/world/AetherPhysisBridge.h>
-#include <aiverselib/world/CircuitDevices.h>
-#include <aiverselib/world/CrowdRoutes.h>
-#include <aiverselib/world/EvolvePhysisBridge.h>
-#include <aiverselib/world/FracturePhysisBridge.h>
-#include <aiverselib/world/ImprintCrowdBridge.h>
-#include <aiverselib/world/SocietyNpcTriggers.h>
-#include <aiverselib/world/WorldProcessGravity.h>
+#include <nemilib/BehaviorLlmHostPump.h>
+#include <nemilib/BehaviorLlmSpoolTransport.h>
+#include <nemilib/animation/EcsRootMotionSystems.h>
+#include <nemilib/world/AetherPhysisBridge.h>
+#include <nemilib/world/CircuitDevices.h>
+#include <nemilib/world/CrowdRoutes.h>
+#include <nemilib/world/EvolvePhysisBridge.h>
+#include <nemilib/world/FracturePhysisBridge.h>
+#include <nemilib/world/ImprintCrowdBridge.h>
+#include <nemilib/world/SocietyNpcTriggers.h>
+#include <nemilib/world/WorldProcessGravity.h>
 #include <iostream>
 #include <type_traits>
 
-using namespace aiverse;
-using namespace aiverse::lib;
-namespace motion = aiverse::lib::animation;
+using namespace nemi;
+using namespace nemi::lib;
+namespace motion = nemi::lib::animation;
 
 namespace {
 struct LocalTransport {
@@ -114,7 +114,7 @@ void exercise(bool gravity) {
     sim.world().enableCowSnapshots(gravity);
     auto& bridge = sim.world().get<AiLlmBridgeComponent>(host->actor).bridge;
     const AiLlmRequest request{1, 1, 1, 1, sim.tick(), sim.tick() + 10, AiLlmPurpose::Goal, {}, {7}};
-    AIVERSE_TEST_CHECK(beginAiLlmRequest(bridge, request, sim.tick(), 1));
+    NEMI_TEST_CHECK(beginAiLlmRequest(bridge, request, sim.tick(), 1));
     LocalTransport transport;
     AiLlmHostPump pump(transport);
     const std::array actors{host->actor};
@@ -128,29 +128,29 @@ void exercise(bool gravity) {
                 return cmd.units == std::vector<Entity>{host->actor} && cmd.args.back() == 7;
             });
     };
-    AIVERSE_TEST_CHECK(pump.reset(1) && exchange().queued == 1 && transport.queued);
+    NEMI_TEST_CHECK(pump.reset(1) && exchange().queued == 1 && transport.queued);
     auto reply = Json::object();
     reply.set("schema", ai_data::number(1));
     reply.set("request", Json::string("1"));
     reply.set("fingerprint", Json::string(std::to_string(aiLlmFingerprint(request))));
     reply.set("choice", ai_data::number(7));
     transport.completed = AiLlmHostCompletion{*transport.queued, reply.dump(-1)};
-    AIVERSE_TEST_CHECK(pump.reset(2));
+    NEMI_TEST_CHECK(pump.reset(2));
     const auto stale = exchange();
-    AIVERSE_TEST_CHECK(stale.dropped == 1 && stale.queued == 1 && !submitted);
+    NEMI_TEST_CHECK(stale.dropped == 1 && stale.queued == 1 && !submitted);
     transport.completed = AiLlmHostCompletion{*transport.queued, reply.dump(-1)};
-    AIVERSE_TEST_CHECK(exchange().submitted == 1 && submitted == 1);
-    AIVERSE_TEST_CHECK(bridge.phase == AiLlmPhase::Waiting); // only a future command was delivered
-    AIVERSE_TEST_CHECK(sim.systemCount() == 18 && sim.declaredSystemCount() == sim.systemCount());
+    NEMI_TEST_CHECK(exchange().submitted == 1 && submitted == 1);
+    NEMI_TEST_CHECK(bridge.phase == AiLlmPhase::Waiting); // only a future command was delivered
+    NEMI_TEST_CHECK(sim.systemCount() == 18 && sim.declaredSystemCount() == sim.systemCount());
     auto run = [&] {
         test::auditedLibraryStep(sim);
         const auto& read = sim.world();
-        AIVERSE_TEST_CHECK(read.resourceConst<MotorCalls>()->count == 1);
-        AIVERSE_TEST_CHECK(read.tryGetConst<motion::RootMotionResultComponent>(host->actor)->valid);
-        AIVERSE_TEST_CHECK(read.tryGetConst<granular::Field>(host->actor)->mass[0] == 5);
-        AIVERSE_TEST_CHECK(read.tryGetConst<circuit::Node>(host->actor)->drive);
+        NEMI_TEST_CHECK(read.resourceConst<MotorCalls>()->count == 1);
+        NEMI_TEST_CHECK(read.tryGetConst<motion::RootMotionResultComponent>(host->actor)->valid);
+        NEMI_TEST_CHECK(read.tryGetConst<granular::Field>(host->actor)->mass[0] == 5);
+        NEMI_TEST_CHECK(read.tryGetConst<circuit::Node>(host->actor)->drive);
         for (size_t i = 0; i < sim.systemCount(); ++i)
-            AIVERSE_TEST_CHECK(sim.discoveredAccess().at(sim.systemName(i)).runs > 0);
+            NEMI_TEST_CHECK(sim.discoveredAccess().at(sim.systemName(i)).runs > 0);
     };
     SimSnapshot snap;
     sim.saveState(snap);
@@ -164,9 +164,9 @@ int main() {
     LocalTransport host;
     {
         AiLlmHostPump pump(host);
-        AIVERSE_TEST_CHECK(pump.reset(1) && !pump.reset(1) && pump.reset(2));
+        NEMI_TEST_CHECK(pump.reset(1) && !pump.reset(1) && pump.reset(2));
     }
-    AIVERSE_TEST_CHECK((host.cancelled == std::vector<uint64_t>{1, 2}));
+    NEMI_TEST_CHECK((host.cancelled == std::vector<uint64_t>{1, 2}));
     exercise(false);
     exercise(true);
     std::cout << "PASS library access, callback dependencies, transport lifetime and rollback\n";

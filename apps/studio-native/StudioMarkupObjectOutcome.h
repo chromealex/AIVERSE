@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioMarkupStateStamp {
     std::uint64_t checksum{},executedCommands{};
     friend bool operator==(const StudioMarkupStateStamp&,const StudioMarkupStateStamp&)=default;
@@ -29,4 +29,4 @@ struct StudioMarkupObjectOutcome {
             final.executedCommands==before.executedCommands+1;
     }
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

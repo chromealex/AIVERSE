@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace tw = aiverse::terraweave;
+namespace tw = nemi::terraweave;
 
 static void require(bool value,const char* reason) {
     if(!value)throw std::runtime_error(reason);
@@ -18,7 +18,7 @@ static void require(bool value,const char* reason) {
 static std::string snapshot(const tw::ForestDeadwoodResource& ledger) {
     auto copy=ledger;
     std::string bytes;
-    aiverse::Archive writer(&bytes);
+    nemi::Archive writer(&bytes);
     tw::io(writer,copy);
     require(writer.ok(),"Stage70 stress archive write failed");
     return bytes;
@@ -26,7 +26,7 @@ static std::string snapshot(const tw::ForestDeadwoodResource& ledger) {
 
 static tw::ForestDeadwoodResource restore(const std::string& bytes) {
     tw::ForestDeadwoodResource ledger;
-    aiverse::Archive reader(bytes);
+    nemi::Archive reader(bytes);
     tw::io(reader,ledger);
     require(reader.ok() && reader.remaining()==0,
             "Stage70 stress v3 archive read failed");

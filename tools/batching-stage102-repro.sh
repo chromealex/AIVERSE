@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-BIN="${AIVERSE_BATCH_BENCH_BIN:-build/batching-stage98/aiverse_material_batches}"
+BIN="${NEMI_BATCH_BENCH_BIN:-build/batching-stage98/nemi_material_batches}"
 MAX_RUNS="${1:-8}"
 if ! [[ "$MAX_RUNS" =~ ^[0-9]+$ ]] || (( MAX_RUNS < 1 || MAX_RUNS > 20 )); then
   echo "Run count must be 1..20" >&2
@@ -14,7 +14,7 @@ if [[ ! -x "$BIN" ]]; then
   echo "Benchmark executable missing: $BIN" >&2
   exit 2
 fi
-BASE="${AIVERSE_BATCH_CAPTURE_ROOT:-build/batching-stage98/stage102}"
+BASE="${NEMI_BATCH_CAPTURE_ROOT:-build/batching-stage98/stage102}"
 mkdir -p "$BASE"
 # Refuse to reuse old run directories; this avoids confusing fresh and old CSVs.
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -37,15 +37,15 @@ for (( run=1; run<=MAX_RUNS; run++ )); do
   name="$OUT/mdi-$run"
   echo "===== Stage 102 run $run/$MAX_RUNS, output=$OUT ====="
   # CPU-only path, no logging in a measured frame, and fixed MDI decisions.
-  env -u AIVERSE_BATCH_AUTO -u AIVERSE_BATCH_AUTO_COST_TRACE \
-      -u AIVERSE_BATCH_AUTO_TRACE -u AIVERSE_ICB_PROFILE \
-      -u AIVERSE_ICB_SLOW_TRACE -u AIVERSE_EXPERIMENTAL_METAL_ICB \
-      -u AIVERSE_GPU_ENCODED_ICB -u AIVERSE_GPU_AUTHORED_DRAWS \
-      AIVERSE_PALETTE_TEST_CASE=auto_stress \
-      AIVERSE_BATCH_STRESS_ITEMS=1024 AIVERSE_BATCH_STRESS_POLICY=mdi \
-      AIVERSE_METAL_CPU_MDI=1 AIVERSE_BATCH_CPU_TIMING=1 \
-      AIVERSE_BATCH_THREAD_CPU_TIMING=1 AIVERSE_BATCH_FRAME_TIMELINE=1 \
-      AIVERSE_CAPTURE_SUCCESSFUL_MDI=1 \
+  env -u NEMI_BATCH_AUTO -u NEMI_BATCH_AUTO_COST_TRACE \
+      -u NEMI_BATCH_AUTO_TRACE -u NEMI_ICB_PROFILE \
+      -u NEMI_ICB_SLOW_TRACE -u NEMI_EXPERIMENTAL_METAL_ICB \
+      -u NEMI_GPU_ENCODED_ICB -u NEMI_GPU_AUTHORED_DRAWS \
+      NEMI_PALETTE_TEST_CASE=auto_stress \
+      NEMI_BATCH_STRESS_ITEMS=1024 NEMI_BATCH_STRESS_POLICY=mdi \
+      NEMI_METAL_CPU_MDI=1 NEMI_BATCH_CPU_TIMING=1 \
+      NEMI_BATCH_THREAD_CPU_TIMING=1 NEMI_BATCH_FRAME_TIMELINE=1 \
+      NEMI_CAPTURE_SUCCESSFUL_MDI=1 \
       "$BIN" unused.obj "$name" > "$name.log" 2>&1
   grep -Eq 'material palette CPU checks=[0-9]+ result=passed' "$name.log"
   grep -Eq 'actual MDI pixel parity frame=[0-9]+ changed_channels=0' "$name.log"

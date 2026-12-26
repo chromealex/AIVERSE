@@ -5,7 +5,7 @@
 #include <array>
 #include <cstddef>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr uint32_t maxSurfaceRayTriangleLargeFaces=16;
 inline constexpr size_t maxSurfaceRayTriangleLargeMappingRows=8;
 inline constexpr uint32_t maxSurfaceRayTriangleCompetitorTests=18u*2u*maxSurfaceRayPlanarAdaptiveSites;
@@ -38,4 +38,4 @@ inline bool compactSurfaceRayTriangleMappings(const std::array<Row,N>& rows,
     }
     out=staged;return true;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

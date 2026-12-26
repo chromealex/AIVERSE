@@ -30,13 +30,13 @@ Example:
 
 ## Files
 
-- `libraries/include/aiverselib/water/NereidWaterSurfaceMesh.h`
+- `libraries/include/nemilib/water/NereidWaterSurfaceMesh.h`
 - `engine/render/NereidWaterRenderer.h`
 - `engine/render/NereidSurfaceResident.h`
 - `engine/world/NereidWaterScene.h`
 - `engine/world/NereidWaterManifest.h`
 - `engine/render/Shaders.h`
-- `docs/nereid/ARCHITECTURE.md`, `docs/nereid/HANDOFF.md`, `skills/gameplay/aiverse-nereid-water/SKILL.md` and this handoff.
+- `docs/nereid/ARCHITECTURE.md`, `docs/nereid/HANDOFF.md`, `skills/gameplay/nemi-nereid-water/SKILL.md` and this handoff.
 
 ## Verification and limitations
 

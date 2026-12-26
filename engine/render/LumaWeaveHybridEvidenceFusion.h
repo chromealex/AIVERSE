@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridNativeEvidence.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridTraceEvidence {
  float interval[4]; // certified nearest distance bounds, unused
  uint32_t flags[4]; // known, occluded, nearest certified, conflict
@@ -39,7 +39,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridEvidenceFusionBody+"}";
 }
 inline std::string hybridEvidenceFusionMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define uvec4 uint4

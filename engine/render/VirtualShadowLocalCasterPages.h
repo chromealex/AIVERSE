@@ -6,7 +6,7 @@
 #include "VirtualShadowLocalRaster.h"
 #include <map>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr int kLocalVsmReferencePhysicalPages=256;
 inline size_t virtualShadowDirectionalQuota(size_t total,bool directional,bool local,uint64_t fence){
     if(!directional)return 0;
@@ -242,4 +242,4 @@ private:
     LocalVsmCasterPageStats stats_{};
     bool attempted_=false,ready_=false;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

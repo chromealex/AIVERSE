@@ -12,9 +12,9 @@
 #include "engine/gfx/Gfx.h"
 #include "engine/splash/SplashData.h"
 
-namespace aiverse::atlas { class ImageSource; }
+namespace nemi::atlas { class ImageSource; }
 
-namespace aiverse::splash {
+namespace nemi::splash {
 
 class SplashScreen {
 public:
@@ -71,4 +71,4 @@ private:
     std::unique_ptr<atlas::ImageSource> images_;
 };
 
-} // namespace aiverse::splash
+} // namespace nemi::splash

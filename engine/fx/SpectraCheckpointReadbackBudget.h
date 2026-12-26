@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 struct CheckpointReadbackLimits {
     size_t maxBytesPerFrame = 512u * 1024u;
@@ -83,4 +83,4 @@ private:
     CheckpointReadbackStats stats_{};
 };
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

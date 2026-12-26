@@ -21,8 +21,8 @@ or corneal refraction claim.
 
 ## Validation
 
-BUILD_VOLUME native build: aiverse_studio, aiverse_vivid_creator,
-aiverse_studio_human_appearance_session_tests PASS (`build.log`).
+BUILD_VOLUME native build: nemi_studio, nemi_vivid_creator,
+nemi_studio_human_appearance_session_tests PASS (`build.log`).
 Node test_bake_materials.cjs PASS (`test-baker.log`), including translucent ocular
 fallback regression. Scoped run-tests.sh --no-build --filter
 '^studio_human_appearance_session$' PASS1/1; report native/test-reports/

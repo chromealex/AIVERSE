@@ -9,7 +9,7 @@
 // boxes) for the owner to update collision, navmesh and visibility. Fixed math; ids ascending; record kind 202.
 #include "engine/mechanics/PolicyCommon.h"
 #include "engine/mechanics/world/SpatialWorld.h"
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct StructurePiece {int64_t id=0;world::Bounds box{};int64_t health=100,armor=0;bool anchored=false;
     int32_t fractureX=1,fractureY=1,fractureZ=1;int64_t fractureThreshold=0;};   // fracture grid used once when one hit >= threshold (0 = never)
 struct StructureConfig {Real gravity=Real::fromRatio(98,10),groundY{},contactTolerance=Real::fromRatio(1,20),debrisRestSpeed=Real::fromRatio(1,2),

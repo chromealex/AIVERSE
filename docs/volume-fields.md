@@ -1,8 +1,8 @@
 # VOLUME · scalar fields in RPAK
 
-The runtime reads a regular resource pack through `aiverse::volume::Reader`.
+The runtime reads a regular resource pack through `nemi::volume::Reader`.
 The host creates it with `volume::buildPack(field)` from VolumeWriter.h.
-Link aiverse_pack for reads and aiverse_pack_writer for authoring. The data
+Link nemi_pack for reads and nemi_pack_writer for authoring. The data
 is a presentation asset. A scene entity can reference the pack through its
 asset identifier without serializing streaming state into the simulation.
 

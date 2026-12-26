@@ -8,7 +8,7 @@
 #include "engine/render/TerrainControlMacroRelief.h"
 #include "engine/render/MacroReliefShaders.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 
 inline std::string terrainMacroHeightGlsl() {
     std::string g=macro::kHeightReliefGlsl;
@@ -76,7 +76,7 @@ bool terrainMacroReliefEligible(TerrainControlDecoded c,ivec2 cell,vec2 p,vec2 d
         all(greaterThan(f,vec2(margin)))&&all(lessThan(f,vec2(1.0-margin)));
 }
 )GLSL";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kTerrainMacroReliefGuardMSL="";
 #else
 inline constexpr const char* kTerrainMacroReliefGuardMSL=R"MSL(
@@ -263,4 +263,4 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroReliefShaderSource(
 #endif
     return s;
 }
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

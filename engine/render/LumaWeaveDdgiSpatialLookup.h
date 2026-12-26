@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveDdgiSpatialIndex.h"
 #include "LumaWeaveHybridRadianceQuery.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) DdgiSpatialLookupUniforms {
  uint32_t counts[4]{}; // queries, cells, indices, surfaces
  uint32_t identity[4]{}; // grid slot, geometry revision low/high, candidate cap
@@ -10,7 +10,7 @@ struct alignas(16) DdgiSpatialLookupUniforms {
 };
 static_assert(sizeof(DdgiSpatialLookupUniforms)==48);
 inline std::string ddgiSpatialLookupSource(bool metal){
- return std::string(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 #define V3 float3

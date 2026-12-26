@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 [[noreturn]] void fail(int index, const std::string& msg) { throw std::runtime_error("map route " + std::to_string(index) + ": " + msg); }
@@ -291,4 +291,4 @@ bool screenGroupsMatch(const std::vector<int>& a, const std::vector<int>& b) {
     return false;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -12,7 +12,7 @@
 #include <deque>
 #include <limits>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 class HorizonFrameTimingBridge {
 public:
@@ -134,4 +134,4 @@ private:
     std::deque<Frame> frames_;
     uint64_t deliveredGpuFrames_=0,deliveredCpuOnlyFrames_=0;
 };
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

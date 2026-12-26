@@ -1,7 +1,7 @@
 #include "ProjectileData.h"
 #include <stdexcept>
 #include <initializer_list>
-namespace aiverse::projectile {
+namespace nemi::projectile {
 namespace {
 [[noreturn]] void bad(const std::string& w, const std::string& s) { throw std::runtime_error(w + ": " + s); }
 void keys(const Json& j, const std::string& w, std::initializer_list<const char*> allowed) {

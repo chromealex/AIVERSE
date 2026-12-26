@@ -6,7 +6,7 @@
 #include <optional>
 #include <string_view>
 
-namespace aiverse::units {
+namespace nemi::units {
 
 enum class Dimension { Length, Mass, Time, Angle, Pressure, Temperature, Force,
                        Speed, Acceleration, Frequency, Area, Volume, Voltage, Ratio };
@@ -84,7 +84,7 @@ constexpr std::optional<Quantity> convert(Quantity input, Unit target) {
     const auto& from = detail::kDefinitions[static_cast<unsigned>(input.unit)];
     const auto& to = detail::kDefinitions[static_cast<unsigned>(target)];
     if (from.dimension != to.dimension) return std::nullopt;
-#if AIVERSE_NUMERIC_FLOAT
+#if NEMI_NUMERIC_FLOAT
     double v = input.value.toDouble();
     if (from.scale == to.scale) v += static_cast<double>(from.offsetHundredths - to.offsetHundredths) / 100.0;
     else if (from.scale > to.scale) v *= static_cast<double>(from.scale / to.scale);
@@ -115,4 +115,4 @@ constexpr std::optional<Quantity> convert(Quantity input, Unit target) {
 #endif
 }
 
-} // namespace aiverse::units
+} // namespace nemi::units

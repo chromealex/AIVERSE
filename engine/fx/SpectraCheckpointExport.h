@@ -12,7 +12,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 // Native build ABI, little-endian on current supported Metal platforms.
 // V2 adds payload CRC32. This is diagnostic-only, not portable savegame IO.
@@ -124,4 +124,4 @@ inline bool decodeGpuCheckpointRng(const std::vector<uint8_t>& data,GpuCheckpoin
     out=next;return true;
 }
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

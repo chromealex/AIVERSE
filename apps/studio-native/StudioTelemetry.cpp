@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 namespace {
 std::string env(const char* name) {
     const char* v = std::getenv(name);
@@ -43,7 +43,7 @@ StudioTelemetry::StudioTelemetry(Fetch fetch) : fetch_(fetch ? std::move(fetch) 
 
 std::string StudioTelemetry::serverFor(const std::string& gameJsonText) const {
     std::string s = server_;
-    if (s.empty()) s = env("AIVERSE_TELEMETRY_SERVER");
+    if (s.empty()) s = env("NEMI_TELEMETRY_SERVER");
     if (s.empty() && !gameJsonText.empty()) {
         try {
             const Json game = Json::parse(gameJsonText);
@@ -67,7 +67,7 @@ Json StudioTelemetry::status(const std::string& server) const {
     std::lock_guard<std::mutex> lock(state_->m);
     out.set("configured", Json::fromBool(!server.empty()));
     out.set("server", Json::string(server));
-    out.set("token", Json::fromBool(!token_.empty() || !env("AIVERSE_TELEMETRY_READ_TOKEN").empty()));
+    out.set("token", Json::fromBool(!token_.empty() || !env("NEMI_TELEMETRY_READ_TOKEN").empty()));
     out.set("fetching", Json::fromBool(state_->fetching));
     out.set("error", Json::string(state_->error));
     out.set("fetchedAt", Json::number(state_->fetchedAt));
@@ -88,7 +88,7 @@ void StudioTelemetry::start(const std::string& url, bool crash) {
     call.timeoutMs = 10000;
     call.forbidRedirects = true;
     call.maxReplyBytes = 4u << 20;
-    const std::string token = !token_.empty() ? token_ : env("AIVERSE_TELEMETRY_READ_TOKEN");
+    const std::string token = !token_.empty() ? token_ : env("NEMI_TELEMETRY_READ_TOKEN");
     if (!token.empty()) call.headers.emplace_back("Authorization", "Bearer " + token);
     uint64_t gen;
     {
@@ -107,7 +107,7 @@ void StudioTelemetry::start(const std::string& url, bool crash) {
         if (r.status == 200) {
             (crash ? s->crash : s->summary) = r.body;
             s->fetchedAt = unixNow();
-        } else if (r.status == 401) s->error = "The server wants a read token (connect with a token or set AIVERSE_TELEMETRY_READ_TOKEN)";
+        } else if (r.status == 401) s->error = "The server wants a read token (connect with a token or set NEMI_TELEMETRY_READ_TOKEN)";
         else if (r.status == 404 && crash) s->error = "No such crash group on the server";
         else if (r.status) s->error = "Server answered HTTP " + std::to_string(r.status);
         else s->error = r.timeout ? "Server did not answer in time" : "Server unreachable";
@@ -162,4 +162,4 @@ Json StudioTelemetry::handle(const Json& params, const std::string& gameJsonText
     return status(serverFor(gameJsonText));
 }
 
-}  // namespace aiverse::studio
+}  // namespace nemi::studio

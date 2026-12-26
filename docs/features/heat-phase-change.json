@@ -33,7 +33,7 @@
     "engine/world/heat/HeatField.cpp",
     "engine/world/heat/HeatField.h",
     "engine/world/heat/HeatKernels.inl",
-    "skills/world/aiverse-heat/SKILL.md",
+    "skills/world/nemi-heat/SKILL.md",
     "tests/bake/bake_gpu_fixture.h",
     "tests/heat/heat_field.cpp",
     "tests/heat/heat_map.cpp",
@@ -85,7 +85,7 @@
       "status": "pass",
       "note": "Routing, steps and traps.",
       "evidence": [
-        "skills/world/aiverse-heat/SKILL.md"
+        "skills/world/nemi-heat/SKILL.md"
       ]
     },
     "mcp": {
@@ -196,7 +196,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-heat"
+      "nemi-heat"
     ],
     "mcp_tools": [
       "heat_materials",

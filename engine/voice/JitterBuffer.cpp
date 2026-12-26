@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 JitterBuffer::JitterBuffer(JitterSettings s) : settings_(s) {
     for (auto& sl : slots_) sl.payload.reserve(kVoiceMaxPayload);
@@ -165,4 +165,4 @@ FrameKind JitterBuffer::pull(std::span<float> out) {
     return kind;
 }
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

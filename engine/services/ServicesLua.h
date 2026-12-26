@@ -19,6 +19,6 @@
 
 typedef struct lua_State lua_State;
 
-namespace aiverse::services {
+namespace nemi::services {
 void openServicesLua(lua_State* L, std::shared_ptr<bool> alive);
-} // namespace aiverse::services
+} // namespace nemi::services

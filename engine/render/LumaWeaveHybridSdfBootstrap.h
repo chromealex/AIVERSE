@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfSnapshotCoordinator.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfBootstrap {
  SdfGpuArena* arena_{};
  uint64_t generationFence_{};

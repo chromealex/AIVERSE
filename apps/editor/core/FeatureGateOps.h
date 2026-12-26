@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <algorithm>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline Json featureReadinessSnapshot(const Workspace& ws) {
     namespace fs = std::filesystem;
     if (ws.engineDir.empty()) throw std::runtime_error("Engine root is unavailable");
@@ -76,4 +76,4 @@ inline Json featureReadinessQuery(const Workspace& ws, const Json& params) {
     out.set("items", std::move(rows));
     return out;
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

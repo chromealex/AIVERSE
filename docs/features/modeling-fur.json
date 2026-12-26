@@ -95,8 +95,8 @@
     "examples/modeling/fur-bear-pc.json",
     "examples/modeling/fur-bear.json",
     "examples/modeling/fur.json",
-    "libraries/include/aiverselib/modeling/Fur.h",
-    "libraries/include/aiverselib/modeling/GpuFur.h",
+    "libraries/include/nemilib/modeling/Fur.h",
+    "libraries/include/nemilib/modeling/GpuFur.h",
     "libraries/modeling/Document.cpp",
     "libraries/modeling/Export.cpp",
     "libraries/modeling/FurBuild.h",
@@ -104,7 +104,7 @@
     "libraries/modeling/MeshOps.cpp",
     "libraries/modeling/TextureBake.cpp",
     "skills/catalog.json",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "tests/libraries/nav_sparse_anyangle.cpp",
     "tests/modeling/fur.inc",
     "tests/modeling/fur_frame.cpp",
@@ -142,8 +142,8 @@
       "status": "pass",
       "note": "Document FUR build and catalog accept lockWidth in metres from zero to hair length.",
       "evidence": [
-        "libraries/include/aiverselib/modeling/Fur.h",
-        "libraries/include/aiverselib/modeling/GpuFur.h",
+        "libraries/include/nemilib/modeling/Fur.h",
+        "libraries/include/nemilib/modeling/GpuFur.h",
         "libraries/modeling/Document.cpp"
       ]
     },
@@ -151,7 +151,7 @@
       "status": "pass",
       "note": "Modeling skill describes lockWidth and inspection with side light.",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md",
+        "skills/visuals/nemi-modeling/SKILL.md",
         "skills/catalog.json"
       ]
     },
@@ -286,7 +286,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [
       "modeling_catalog",

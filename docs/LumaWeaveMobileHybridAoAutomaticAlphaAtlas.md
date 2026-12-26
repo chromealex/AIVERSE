@@ -51,7 +51,7 @@ The fixture exercises 512 deterministic publication attempts with growing pages,
 Registered independent CTest target:
 
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_lumaweave_hybrid_ao_alpha_registry_test aiverse_lumaweave_hybrid_ao_gpu_layout_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_lumaweave_hybrid_ao_alpha_registry_test nemi_lumaweave_hybrid_ao_gpu_layout_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^lumaweave_hybrid_ao_(alpha_registry|gpu_layout)$'
 ```
 

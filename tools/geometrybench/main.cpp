@@ -2,7 +2,7 @@
 #include "tools/modeling/SurfaceProxy.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/GeometryScene.h"
-#ifdef AIVERSE_BENCH_AUTOLOD
+#ifdef NEMI_BENCH_AUTOLOD
 #include "AutoLod.h"
 #endif
 #include "engine/platform/Platform.h"
@@ -13,8 +13,8 @@
 #include <map>
 #include <sstream>
 #include <set>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace fs=std::filesystem;
 using Clock=std::chrono::steady_clock;
 static double ms(Clock::time_point a,Clock::time_point b){return std::chrono::duration<double,std::milli>(b-a).count();}
@@ -36,8 +36,8 @@ static std::unique_ptr<Model> extract(const Model& source,int ni,bool pixels=tru
     }
     m->finalize();m->bindWorld[0]=source.bindWorld[size_t(ni)];return m;
 }
-int aiverseMain(int argc,char** argv){try{
-    if(argc<6){std::cerr<<"usage: aiverse_geometry_bench source.fbx cache-dir report.json off|on camera[0..2] [maxPixels=96]\n";return 2;}
+int nemiMain(int argc,char** argv){try{
+    if(argc<6){std::cerr<<"usage: nemi_geometry_bench source.fbx cache-dir report.json off|on camera[0..2] [maxPixels=96]\n";return 2;}
     const std::string sourcePath=argv[1],output=argv[3];const fs::path cache=argv[2];const bool batch=std::string(argv[4])=="batch";bool enabled=std::string(argv[4])=="on";int camera=std::stoi(argv[5]);const float threshold=argc>6?std::stof(argv[6]):96;
     if(camera<0||camera>2||!std::isfinite(threshold)||threshold<1||threshold>512)throw std::runtime_error("invalid camera/threshold");
     const bool keepMasked=argc>7&&std::string(argv[7])=="keep-masked";
@@ -51,8 +51,8 @@ int aiverseMain(int argc,char** argv){try{
     const bool useShadows=profile=="shadows"||profile=="all";
     const bool useSurfaces=profile=="surface"||useStatic;
     if(profile!="surface"&&profile!="cache"&&profile!="instances"&&profile!="bindings"&&!useLod&&!useHlod&&!useClusters&&!useOcc&&!useShadows)throw std::runtime_error("unknown profile");
-#ifndef AIVERSE_BENCH_AUTOLOD
-    if(useLod)throw std::runtime_error("configure AIVERSE_BUILD_AUTOLOD for LOD profile");
+#ifndef NEMI_BENCH_AUTOLOD
+    if(useLod)throw std::runtime_error("configure NEMI_BUILD_AUTOLOD for LOD profile");
 #endif
     fs::create_directories(cache);std::vector<std::string> warnings;
     auto start=Clock::now();auto source=loadModel(sourcePath,readBytes,&warnings);std::cerr<<"Loaded "<<source->indices.size()/3<<" triangles; "<<source->nodes.size()<<" nodes, "<<warnings.size()<<" warnings\n";
@@ -86,7 +86,7 @@ int aiverseMain(int argc,char** argv){try{
             }catch(const std::exception& e){auto row=Json::object();row.set("node",Json::string(node.name));row.set("reason",Json::string(e.what()));skip.push(row);}
         }
         if(stack){part.compact=extract(*source,ni,false);
-#ifdef AIVERSE_BENCH_AUTOLOD
+#ifdef NEMI_BENCH_AUTOLOD
             if(useLod)prepareBenchmarkLods(*part.compact);
 #endif
             part.compact->bindWorld[0]=source->bindWorld[size_t(ni)];part.compact->boundsMin=part.lo;part.compact->boundsMax=part.hi;
@@ -104,7 +104,7 @@ int aiverseMain(int argc,char** argv){try{
     const int warmup=argc>9?std::stoi(argv[9]):60,samples=argc>10?std::stoi(argv[10]):120;
     if(warmup<30||warmup>10000||samples<120||samples>10000)throw std::runtime_error("invalid sampling budget");int frame=0,phase=0;std::string reportPath=output;Json rows=Json::array();std::map<uint64_t,double> gpu;auto previous=Clock::now();bool captured=false;
     gfx::GpuTimingRouter::Subscriber timingSubscriber=0;
-    platform::AppConfig cfg;cfg.title="AIVERSE Bistro geometry benchmark";cfg.width=1280;cfg.height=720;platform::AppCallbacks cb;
+    platform::AppConfig cfg;cfg.title="Nemi Bistro geometry benchmark";cfg.width=1280;cfg.height=720;platform::AppCallbacks cb;
     cb.init=[&](gfx::Device& dev){device=&dev;renderer.init(dev);renderer.setProfiling(true);renderer.setShadowQuality(ShadowQuality::Medium);renderer.lighting.fogDensity=0;uploadModel(dev,*source);
         for(auto& p:parts){p.view.vb=source->vb;p.view.ib=source->ib;for(auto& im:source->images){Image shared;shared.tex=im.tex;p.view.images.push_back(std::move(shared));}if(p.proxy)uploadModel(dev,*p.proxy);}
         if(stack){
@@ -122,7 +122,7 @@ int aiverseMain(int argc,char** argv){try{
             report.set("sourceVertexBudget",number(8000000));
             report.set("preparedHlodProxies",number(scene.stats().proxies));
         }
-        report.set("profile",Json::string(profile));report.set("uncapped",Json::fromBool(std::getenv("AIVERSE_BENCH_UNCAPPED")&&std::string(std::getenv("AIVERSE_BENCH_UNCAPPED"))=="1"));
+        report.set("profile",Json::string(profile));report.set("uncapped",Json::fromBool(std::getenv("NEMI_BENCH_UNCAPPED")&&std::string(std::getenv("NEMI_BENCH_UNCAPPED"))=="1"));
 #if defined(__aarch64__) || defined(__arm64__)
         report.set("architecture",Json::string("arm64"));
 #else

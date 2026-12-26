@@ -119,7 +119,7 @@ export default function CollabPanel({ snapshot }: { snapshot: StudioSnapshot | n
           <p className="collab-hint">Everyone edits this map at the same time. Edits merge; each person undoes only their own.</p>
           <StudioCheckbox label="Over the internet, through my relay" checked={overInternet} onChange={e => setOverInternet(e.currentTarget.checked)}/>
           {overInternet ? <StudioField label="Relay address" htmlFor="collab-relay" error={relay.trim() ? relayError(relay) || undefined : undefined}
-            hint="Run aiverse_collab_relay on a machine everyone can reach (your server or a forwarded port). It only forwards encrypted frames.">
+            hint="Run nemi_collab_relay on a machine everyone can reach (your server or a forwarded port). It only forwards encrypted frames.">
             <StudioInput id="collab-relay" spellCheck={false} value={relay} placeholder="relay.example.org:47391" onChange={e => setRelay(e.currentTarget.value)}/>
           </StudioField> :
           <StudioCheckbox label="Only this computer (test with a second Studio)" checked={localOnly} onChange={e => setLocalOnly(e.currentTarget.checked)}/>}

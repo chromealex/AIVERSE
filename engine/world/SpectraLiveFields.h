@@ -5,7 +5,7 @@
 #include "engine/world/SpectraWaterSnapshot.h"
 #include <memory>
 
-namespace aiverse::world {
+namespace nemi::world {
 class SpectraLiveFields {
 public:
     using Registry=std::shared_ptr<const spectra::DataInterfaceRegistry>;

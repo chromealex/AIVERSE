@@ -13,9 +13,9 @@
 #include <thread>
 #include <utility>
 
-using namespace aiverse;
-namespace sc=aiverse::scene;
-namespace wd=aiverse::world;
+using namespace nemi;
+namespace sc=nemi::scene;
+namespace wd=nemi::world;
 
 static Json manifest(const std::string& key,const std::string& bytes,
                      int32_t cellX=0) {
@@ -63,32 +63,32 @@ static void verifyNamespaces() {
     // Two reservation builders differing only in authoring order must have
     // IDENTICAL slot layout and fingerprints before async stream creation.
     sc::SceneCollisionNamespaces catalog;
-    AIVERSE_TEST_CHECK(catalog.define("instances/b",1));
-    AIVERSE_TEST_CHECK(catalog.define("instances/a",1));
-    AIVERSE_TEST_CHECK(!catalog.define("instances/a",1));
-    AIVERSE_TEST_CHECK(!catalog.define("../bad",1));
-    AIVERSE_TEST_CHECK(catalog.seal());
-    AIVERSE_TEST_CHECK(!catalog.seal());
-    AIVERSE_TEST_CHECK(!catalog.define("instances/late",1));
+    NEMI_TEST_CHECK(catalog.define("instances/b",1));
+    NEMI_TEST_CHECK(catalog.define("instances/a",1));
+    NEMI_TEST_CHECK(!catalog.define("instances/a",1));
+    NEMI_TEST_CHECK(!catalog.define("../bad",1));
+    NEMI_TEST_CHECK(catalog.seal());
+    NEMI_TEST_CHECK(!catalog.seal());
+    NEMI_TEST_CHECK(!catalog.define("instances/late",1));
     const auto aRange=catalog.find("instances/a");
     const auto bRange=catalog.find("instances/b");
-    AIVERSE_TEST_CHECK(aRange && bRange);
-    AIVERSE_TEST_CHECK(aRange->valid() && bRange->valid());
-    AIVERSE_TEST_CHECK(aRange->firstSlot==0 && bRange->firstSlot==1);
-    AIVERSE_TEST_CHECK(catalog.reservedChunks()==2);
+    NEMI_TEST_CHECK(aRange && bRange);
+    NEMI_TEST_CHECK(aRange->valid() && bRange->valid());
+    NEMI_TEST_CHECK(aRange->firstSlot==0 && bRange->firstSlot==1);
+    NEMI_TEST_CHECK(catalog.reservedChunks()==2);
     // The high 32-bit ID half contains exactly 32768 namespaces slots.
     sc::SceneCollisionNamespaces capacity;
-    AIVERSE_TEST_CHECK(capacity.define("instances/full",32768));
-    AIVERSE_TEST_CHECK(!capacity.define("instances/overflow",1));
-    AIVERSE_TEST_CHECK(capacity.seal());
-    AIVERSE_TEST_CHECK(capacity.find("instances/full")->slotCount==32768);
+    NEMI_TEST_CHECK(capacity.define("instances/full",32768));
+    NEMI_TEST_CHECK(!capacity.define("instances/overflow",1));
+    NEMI_TEST_CHECK(capacity.seal());
+    NEMI_TEST_CHECK(capacity.find("instances/full")->slotCount==32768);
 
     sc::SceneCollisionNamespaces reversed;
-    AIVERSE_TEST_CHECK(reversed.define("instances/a",1));
-    AIVERSE_TEST_CHECK(reversed.define("instances/b",1));
-    AIVERSE_TEST_CHECK(reversed.seal());
-    AIVERSE_TEST_CHECK(reversed.fingerprint()==catalog.fingerprint());
-    AIVERSE_TEST_CHECK(reversed.find("instances/a")->firstSlot==
+    NEMI_TEST_CHECK(reversed.define("instances/a",1));
+    NEMI_TEST_CHECK(reversed.define("instances/b",1));
+    NEMI_TEST_CHECK(reversed.seal());
+    NEMI_TEST_CHECK(reversed.fingerprint()==catalog.fingerprint());
+    NEMI_TEST_CHECK(reversed.find("instances/a")->firstSlot==
                       aRange->firstSlot);
 
     const std::string boxJson=R"({"boxes":[
@@ -103,9 +103,9 @@ static void verifyNamespaces() {
     wd::SpatialWorld space(32);
     auto aLease=catalog.acquire("instances/a");
     auto bLease=catalog.acquire("instances/b");
-    AIVERSE_TEST_CHECK(aLease && bLease);
-    AIVERSE_TEST_CHECK(catalog.activeCount()==2);
-    AIVERSE_TEST_CHECK(!catalog.acquire("instances/a"));
+    NEMI_TEST_CHECK(aLease && bLease);
+    NEMI_TEST_CHECK(catalog.activeCount()==2);
+    NEMI_TEST_CHECK(!catalog.acquire("instances/a"));
     // Streams may be constructed even though no collider has yet been
     // uploaded; the namespace LEASE prevents hidden future aliasing.
     auto a=std::make_unique<wd::CollisionStream>(
@@ -118,21 +118,21 @@ static void verifyNamespaces() {
         wd::CollisionStream invalid(
             dataA,reader,space,wd::CollisionIdRange{32767,2});
     } catch(const JsonError&) { invalidRejected=true; }
-    AIVERSE_TEST_CHECK(invalidRejected);
+    NEMI_TEST_CHECK(invalidRejected);
     invalidRejected=false;
     try {
         wd::CollisionStream invalid(
             dataA,reader,space,wd::CollisionIdRange{1,0});
     } catch(const JsonError&) { invalidRejected=true; }
-    AIVERSE_TEST_CHECK(invalidRejected);
+    NEMI_TEST_CHECK(invalidRejected);
 
     untilReady(*a);
     untilReady(*b);
-    AIVERSE_TEST_CHECK(space.colliders().size()==2);
-    AIVERSE_TEST_CHECK(space.colliders().contains(0x80000001u));
-    AIVERSE_TEST_CHECK(space.colliders().contains(0x80010001u));
-    AIVERSE_TEST_CHECK(space.blocked(region()));
-    AIVERSE_TEST_CHECK(a->covers(region()) && b->covers(region()));
+    NEMI_TEST_CHECK(space.colliders().size()==2);
+    NEMI_TEST_CHECK(space.colliders().contains(0x80000001u));
+    NEMI_TEST_CHECK(space.colliders().contains(0x80010001u));
+    NEMI_TEST_CHECK(space.blocked(region()));
+    NEMI_TEST_CHECK(a->covers(region()) && b->covers(region()));
 
     // An explicit collision stream cannot steal a resident ID range even
     // by bypassing the namespace allocator.
@@ -140,36 +140,36 @@ static void verifyNamespaces() {
     try {
         wd::CollisionStream illegal(dataA,reader,space,*aRange);
     } catch(const JsonError&) { duplicateRejected=true; }
-    AIVERSE_TEST_CHECK(duplicateRejected);
+    NEMI_TEST_CHECK(duplicateRejected);
 
     // Legacy single-world streams keep their existing high-ID guard.
     bool legacyRejected=false;
     try {
         wd::CollisionStream legacy(dataA,reader,space);
     } catch(const JsonError&) { legacyRejected=true; }
-    AIVERSE_TEST_CHECK(legacyRejected);
+    NEMI_TEST_CHECK(legacyRejected);
 
     // Removing one scene drops ONLY its reserved collider IDs; other
     // active scene remains resident. Released slots may be reacquired
     // by the SAME stable scene instance after stream shutdown.
     a.reset();
-    AIVERSE_TEST_CHECK(space.colliders().size()==1);
-    AIVERSE_TEST_CHECK(space.colliders().contains(0x80010001u));
+    NEMI_TEST_CHECK(space.colliders().size()==1);
+    NEMI_TEST_CHECK(space.colliders().contains(0x80010001u));
     aLease.reset();
-    AIVERSE_TEST_CHECK(catalog.activeCount()==1);
+    NEMI_TEST_CHECK(catalog.activeCount()==1);
     auto again=catalog.acquire("instances/a");
-    AIVERSE_TEST_CHECK(again.has_value());
+    NEMI_TEST_CHECK(again.has_value());
     auto reloaded=std::make_unique<wd::CollisionStream>(
         dataA,reader,space,again->range());
     untilReady(*reloaded);
-    AIVERSE_TEST_CHECK(space.colliders().size()==2);
-    AIVERSE_TEST_CHECK(space.colliders().contains(0x80000001u));
+    NEMI_TEST_CHECK(space.colliders().size()==2);
+    NEMI_TEST_CHECK(space.colliders().contains(0x80000001u));
     reloaded.reset();
     again.reset();
     b.reset();
     bLease.reset();
-    AIVERSE_TEST_CHECK(space.colliders().empty());
-    AIVERSE_TEST_CHECK(catalog.activeCount()==0);
+    NEMI_TEST_CHECK(space.colliders().empty());
+    NEMI_TEST_CHECK(catalog.activeCount()==0);
 }
 
 int main() {

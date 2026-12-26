@@ -31,7 +31,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // Render-origin rebasing in the same centimetre coordinate space as scatter.
 // Renderer3D's camera and this origin must be in the same coordinate frame.
@@ -1120,4 +1120,4 @@ private:
     std::map<uint32_t, std::vector<std::vector<render::Material>>> billboardMaterials_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

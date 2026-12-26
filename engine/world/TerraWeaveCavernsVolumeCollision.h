@@ -14,7 +14,7 @@
 #include <map>
 #include <stdexcept>
 #include <tuple>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveVolumeCollisionLimits {
     size_t maxTriangles=65534;
     size_t maxVertices=65535;
@@ -126,4 +126,4 @@ inline CaveAuthoritativeTile prepareCaveAuthoritativeTile(
         spacingCm,snapshot.sourceRevision,userData,limits);
     return result;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

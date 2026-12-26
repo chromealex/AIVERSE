@@ -3,7 +3,7 @@
 #include "engine/mechanics/world/SpatialWorld.h"
 #include <algorithm>
 #include <optional>
-namespace aiverse::lib::bots {
+namespace nemi::lib::bots {
 struct Waypoint {Vec3 point{};bool cover=false;std::vector<size_t> links;};
 using Waypoints=std::vector<Waypoint>;
 inline bool valid(const Waypoints& nodes) {

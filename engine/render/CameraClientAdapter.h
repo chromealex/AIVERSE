@@ -1,4 +1,4 @@
-// AIVERSE LENS: optional offscreen camera integration for native app clients.
+// Nemi LENS: optional offscreen camera integration for native app clients.
 // Does not depend on game-module, platform filesystem or any gameplay scene type.
 // The client controls the gfx frame, scene submission and GPU-idle shutdown.
 #pragma once
@@ -11,7 +11,7 @@
 #include <utility>
 #include <type_traits>
 
-namespace aiverse::render {
+namespace nemi::render {
 class CameraClientAdapter {
     CameraRuntimeHost host_;
     CameraSunVsmFeedbackPool sunVsmFeedback_;
@@ -201,4 +201,4 @@ public:
         loaded_=false;frame_=0;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

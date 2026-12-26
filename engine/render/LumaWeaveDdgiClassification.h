@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveDdgiVolume.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct DdgiProbeEvidence {
  uint32_t hits{},clear{},unknown{};
 };

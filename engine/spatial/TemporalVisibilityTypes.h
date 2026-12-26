@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // A cache is scoped to one world, view and pass. Epochs change on topology,
 // origin, predicate policy or per-object version rollover. A camera cut may
@@ -116,4 +116,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -7,7 +7,7 @@
 #include <limits>
 #include <map>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 struct GpuAllocationBudgetStats {
     size_t limit=0,active=0,retiring=0,peak=0;
     uint64_t denied=0;
@@ -72,4 +72,4 @@ private:
     GpuAllocationBudget& budget_;
     size_t bytes_=0;
 };
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

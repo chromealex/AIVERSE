@@ -4,7 +4,7 @@
 #include <cassert>
 #include <cstdio>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 
 static Image rgba(const char* name, int w, int h, uint8_t value) {
     Image img; img.name = name; img.width = w; img.height = h;

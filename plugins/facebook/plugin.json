@@ -5,7 +5,7 @@
   "defaults": { "autoLogAppEvents": true, "advertiserIdCollection": true, "displayName": "${appId}" },
   "android": {
     "java": "android/java",
-    "classes": { "facebook": "com.aiverse.plugins.FacebookPlugin" },
+    "classes": { "facebook": "software.nemi.plugins.FacebookPlugin" },
     "dependencies": ["com.facebook.android:facebook-core:18.3.0", "com.facebook.android:facebook-applinks:18.3.0"],
     "manifest": {
       "application": [
@@ -18,7 +18,7 @@
   },
   "ios": {
     "sources": ["ios/*.mm"],
-    "classes": { "facebook": "AiverseFacebookPlugin" },
+    "classes": { "facebook": "NemiFacebookPlugin" },
     "pods": ["pod 'FBSDKCoreKit', '~> 18.0'"],
     "frameworks": ["AdSupport", "AppTrackingTransparency", "SafariServices", "AuthenticationServices"],
     "plist": [

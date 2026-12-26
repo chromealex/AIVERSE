@@ -1,4 +1,4 @@
-# AIVERSE — additive scene collision namespaces
+# Nemi — additive scene collision namespaces
 
 Branch: `feature/ecs-static-prefab-scene-integration`
 Status: **optional source implementation; native build and CTest pending**.
@@ -175,9 +175,9 @@ future optimization.
   final cleanup of all ID leases and collider objects.
 
 CMake targets:
-`aiverse_ecs_scene_collision_namespaces_test` and
-`aiverse_ecs_scene_collision_bridge_test`, linked against the
-existing `aiverse_world` target.
+`nemi_ecs_scene_collision_namespaces_test` and
+`nemi_ecs_scene_collision_bridge_test`, linked against the
+existing `nemi_world` target.
 
 Both are included in the `smoke/extended` suite and in the complete
 default CTest `all` gate. The user requested **one final full
@@ -185,7 +185,7 @@ native test pass**, so don't run isolated tests prematurely.
 Final command in the existing Mac Studio worktree:
 
 ```sh
-cd ~/Projects/AIVERSE-static-scene
+cd ~/Projects/Nemi-static-scene
 git fetch origin feature/ecs-static-prefab-scene-integration
 git pull --ff-only origin feature/ecs-static-prefab-scene-integration
 bash tools/ecs-static-scene-validate.sh build/static-scene all 8 1000000

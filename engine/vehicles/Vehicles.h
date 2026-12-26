@@ -25,9 +25,9 @@
 #include <string>
 #include <vector>
 
-namespace aiverse { class Hasher; class Archive; }
+namespace nemi { class Hasher; class Archive; }
 
-namespace aiverse::vehicles {
+namespace nemi::vehicles {
 namespace lm = lib::mechanics;
 class VehicleRace;
 
@@ -147,4 +147,4 @@ void io(Archive& a, VehicleDrive& d);
 void io(Archive& a, VehicleOccupant& o);
 bool valid(const VehicleDrive& d);
 
-} // namespace aiverse::vehicles
+} // namespace nemi::vehicles

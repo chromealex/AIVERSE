@@ -6,7 +6,7 @@
 #include <cstring>
 #include "GameTerrainSurface.h"
 
-namespace aiverse::game::terrain {
+namespace nemi::game::terrain {
 
 namespace {
 uint32_t hash3(int x, int y, uint32_t s) {
@@ -214,4 +214,4 @@ std::vector<int16_t> detailToInt16(const DetailSurface& d) {
     return v;
 }
 
-} // namespace aiverse::game::terrain
+} // namespace nemi::game::terrain

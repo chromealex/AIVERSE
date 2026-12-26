@@ -29,7 +29,7 @@
 #include <thread>
 #include <vector>
 
-namespace aiverse::gfx::detail {
+namespace nemi::gfx::detail {
 
 struct ProgramBuildJob {
     enum State : int { Queued, Running, Done, Claimed };
@@ -177,4 +177,4 @@ private:
     int live_ = 0;
 };
 
-} // namespace aiverse::gfx::detail
+} // namespace nemi::gfx::detail

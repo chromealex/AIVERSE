@@ -5,7 +5,7 @@
 #include "MarkupAlphaStats.h"
 #include <memory>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 
 // The RHI completion callback runs on the graphics owner thread. No GPU
 // handle or borrowed scene/UI pointer is retained by this shared snapshot.
@@ -103,4 +103,4 @@ inline std::optional<std::string> uiCoverageReport(const Annotation& a,const UiC
     return out.str();
 }
 
-} // namespace aiverse::markup
+} // namespace nemi::markup

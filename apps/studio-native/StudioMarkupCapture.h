@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Metal chooses whether a drawable can be copied when it is acquired.
 // Cover acquisition through submission, including a refused redraw or early
 // return. The backend retains in-flight copies independently of the UI policy.
@@ -94,4 +94,4 @@ private:
     bool done_=false,consumed_=false;
     std::optional<StudioMarkupFrame> frame_;
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

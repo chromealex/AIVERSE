@@ -1,4 +1,4 @@
-// AIVERSE Studio: strict safe subset of the shared materials.json authoring API.
+// Nemi Studio: strict safe subset of the shared materials.json authoring API.
 // No filesystem paths, arbitrary JSON, shader source or dangerous material keys.
 #pragma once
 #include "engine/render/MaterialBlend.h"
@@ -8,7 +8,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
-namespace aiverse::studio {
+namespace nemi::studio {
 inline std::optional<std::array<double,3>> parseStudioSssColor(std::string_view text) {
     std::istringstream input{std::string(text)};
     std::array<double,3> color{};
@@ -90,4 +90,4 @@ inline bool validStudioMaterialText(std::string_view key,std::string_view value)
     if(key=="description")return value.size()<=256;
     return false;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

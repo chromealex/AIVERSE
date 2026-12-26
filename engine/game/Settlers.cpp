@@ -4,7 +4,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -465,4 +465,4 @@ void GameCore::hashSettlers(Simulation& sim, Hasher& h) {
     for (auto f : gs.grid.flags) h.u32(f);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

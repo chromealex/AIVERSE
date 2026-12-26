@@ -29,7 +29,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline uint32_t stochasticTileHash(int32_t x,int32_t y,uint32_t seed) {
     uint32_t v=uint32_t(x)*0x9e3779b9u^uint32_t(y)*0x85ebca6bu^seed*0xc2b2ae35u;
@@ -89,11 +89,11 @@ inline StochasticTileChart stochasticTileChart(std::array<int32_t,2> originSite,
     return c;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render
 
 // Shader text (string literals, so they concatenate with other literal
 // shader blocks). Same arithmetic as the C++ reference above.
-#define AIVERSE_STOCHASTIC_TILE_GLSL R"GLSL(
+#define NEMI_STOCHASTIC_TILE_GLSL R"GLSL(
 struct AvStochasticChart { vec2 uv[3]; uvec3 turn; vec3 weight; float gain; };
 uint avStochasticHash(ivec2 site,uint seed) {
     uint v=uint(site.x)*0x9e3779b9u^uint(site.y)*0x85ebca6bu^seed*0xc2b2ae35u;
@@ -133,7 +133,7 @@ AvStochasticChart avStochasticChart(ivec2 originSite,vec2 uv,float footprint,uin
 vec4 avStochasticResolve(AvStochasticChart c,vec4 blended,vec4 mean) {return mean+(blended-mean)*c.gain;}
 )GLSL"
 
-#define AIVERSE_STOCHASTIC_TILE_MSL R"MSL(
+#define NEMI_STOCHASTIC_TILE_MSL R"MSL(
 struct AvStochasticChart { float2 uv[3]; uint3 turn; float3 weight; float gain; };
 static uint avStochasticHash(int2 site,uint seed) {
     uint v=uint(site.x)*0x9e3779b9u^uint(site.y)*0x85ebca6bu^seed*0xc2b2ae35u;

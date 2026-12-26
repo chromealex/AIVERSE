@@ -4,7 +4,7 @@
 #include "MacroTemporalStamp.h"
 #include "Math3D.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 constexpr uint32_t maxRigidTemporalMembers=32;
 struct RigidTemporalFrame {
     TemporalStamp identity{}; // actual route/material/geometry, without world pose
@@ -52,4 +52,4 @@ inline bool rigidMacroPreviousProjection(const RigidTemporalFrame& previous,
     if(!finiteTemporalMatrix(mapped))return false;
     out=mapped;return true;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

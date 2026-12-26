@@ -4,14 +4,14 @@
 
 #include "SchismPhysicsWorld.h"
 #include "VividEnemyPose.h"
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 enum class RagdollShapeKind : uint8_t {
     Capsule = 0,
@@ -342,4 +342,4 @@ private:
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

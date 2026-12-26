@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfCertificateCache.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Digest implements update(const uint8_t*,size_t) and finish() returning
 // array<uint8_t,32>. Use a trusted SHA-256 implementation in the cook owner.
 template<class Digest> void sdfDigestU64(Digest& d,uint64_t v){

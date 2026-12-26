@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE XR · drawing in-world UI panels (roadmap xr-ar, stage X6b).
+// Nemi XR · drawing in-world UI panels (roadmap xr-ar, stage X6b).
 //
 // XrWorldUi.h turns controller rays and fingertips into platform::Event for a panel. This header shows the panel:
 //   * pure geometry: panelWorldMatrix() (unit quad -> panel rectangle), xrLaser() (laser segment + cursor from the
@@ -25,7 +25,7 @@
 #include <optional>
 #include <span>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 // ---- Pure geometry --------------------------------------------------------------------------------------
 // Maps the unit quad (x, y in [-0.5, 0.5], z = 0, facing +Z) onto the panel rectangle.
@@ -317,4 +317,4 @@ private:
     std::unique_ptr<render::Model> quad_, beam_, beamPressed_, cursor_, cursorPressed_;
 };
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

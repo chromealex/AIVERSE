@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 // Native window the swapchain presents to. Kind::None: offscreen device (tests, tools): the screen is
 // only the back buffer, readable with captureNextFrame.
@@ -29,4 +29,4 @@ std::unique_ptr<Device> createVulkanDevice(const VulkanWindow& window, std::stri
 // frames render offscreen); a window attaches a new surface. False when the surface can't be created.
 bool vulkanSetWindow(Device& device, const VulkanWindow* window);
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

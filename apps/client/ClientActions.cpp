@@ -10,7 +10,7 @@
 #include "engine/game/CampaignFight.h"
 #include "engine/view/game/ScriptHud.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 using i18n::Args;
 using platform::Event;
@@ -364,4 +364,4 @@ void GameClient::buildHowto(UiState& s) {
     }
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

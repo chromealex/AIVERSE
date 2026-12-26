@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 
@@ -64,4 +64,4 @@ Json applyMapRules(const Json& rules, const Json& map) {
     return out;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

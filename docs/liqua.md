@@ -70,7 +70,7 @@ Map 4 is a lake: the water is the NEREID surface, and only around the camera it 
 
 `liqua_presets`, `liqua_list`, `liqua_get`, `liqua_set`, `liqua_delete` edit the open map's section (undoable);
 `liqua_preview` runs a volume headless for up to 10 seconds and reports particles, emitted, drained, frozen,
-height, extent, speed, mean temperature and a state hash. Skill: `skills/world/aiverse-liqua/SKILL.md`.
+height, extent, speed, mean temperature and a state hash. Skill: `skills/world/nemi-liqua/SKILL.md`.
 
 ## C++
 
@@ -79,21 +79,21 @@ height, extent, speed, mean temperature and a state hash. Skill: `skills/world/a
 #include "engine/fluid/LiquaInstall.h"
 #include "engine/fluid/LiquaNereid.h"
 
-void setup(aiverse::Simulation& sim, const aiverse::Json& map) {
-    aiverse::fluid::install(sim);
-    aiverse::fluid::installNereidHandover(sim);       // optional, needs NEREID water persistence
-    std::vector<aiverse::fluid::LiquaVolumeDesc> volumes;
+void setup(nemi::Simulation& sim, const nemi::Json& map) {
+    nemi::fluid::install(sim);
+    nemi::fluid::installNereidHandover(sim);       // optional, needs NEREID water persistence
+    std::vector<nemi::fluid::LiquaVolumeDesc> volumes;
     std::string error;
-    if (!aiverse::fluid::liquaParseSection(map["liqua"], volumes, error)) throw std::runtime_error(error);
-    for (const auto& v : volumes) aiverse::fluid::liquaSpawn(sim.world(), v, true);
+    if (!nemi::fluid::liquaParseSection(map["liqua"], volumes, error)) throw std::runtime_error(error);
+    for (const auto& v : volumes) nemi::fluid::liquaSpawn(sim.world(), v, true);
 }
 ```
 
 Rendering each frame (presentation only):
 
 ```cpp
-std::vector<aiverse::fluid::LiquaRenderParticle> particles;
-aiverse::fluid::liquaRenderParticles(volume.solver, particles);
+std::vector<nemi::fluid::LiquaRenderParticle> particles;
+nemi::fluid::liquaRenderParticles(volume.solver, particles);
 liquid.upload(particles);                 // after beginFrame
 liquid.prepare(camera);                   // outside render passes
 // inside the scene pass (its depth buffer hides liquid behind geometry):
@@ -119,7 +119,7 @@ Bodies: add `LiquaBodyLink` (sphere or box) to an entity with a `WorldTransform`
   (h = 0.35 m: about 87 km), the limit is checked against that. The terrain distance field over a large limit is
   coarsened to about one million samples.
 - The surface renderer needs a GPU with float render targets (RGBA16F); spray and foam are not drawn yet.
-- In a game with a compute device (the standard client; `AIVERSE_COMPUTE=auto|cpu|gpu`) the solver steps run on
+- In a game with a compute device (the standard client; `NEMI_COMPUTE=auto|cpu|gpu`) the solver steps run on
   the GPU twin when the compute policy finds it faster, with identical results in the deterministic mode; otherwise
   on the CPU. A tick's substeps run as one batch in one GPU frame (state uploaded once, emitted particles
   appended in command order, state read back once); volumes with floating bodies step one substep per frame.
@@ -139,9 +139,9 @@ A failed init or seed leaves the prior state unchanged.
 ```cpp
 #include "engine/fluid/LiquaLatticeEcs.h"
 
-void installPulse(aiverse::Simulation& sim) {
-    using namespace aiverse;
-    using namespace aiverse::fluid;
+void installPulse(nemi::Simulation& sim) {
+    using namespace nemi;
+    using namespace nemi::fluid;
     installLattice(sim);  // once in setup, including before restoring a save
     LiquaLattice box;
     if (!latticeInit(box, {9, 5, 3})) return;
@@ -223,8 +223,8 @@ counts must fit 4194304. Unsupported FLIP and APIC previews return an error.
 #include "engine/fluid/LiquaFlip.h"
 #include "engine/fluid/LiquaInstall.h"
 
-void installWater(aiverse::Simulation& sim, aiverse::fluid::FlipWork<aiverse::Real>& scratch) {
-    using namespace aiverse::fluid;
+void installWater(nemi::Simulation& sim, nemi::fluid::FlipWork<nemi::Real>& scratch) {
+    using namespace nemi::fluid;
     install(sim, [&scratch] { return flipSubstep(scratch); });
 }
 ```
@@ -275,18 +275,18 @@ During setup register the water, flood and LIQUA owners once, then add
 the bridge between the particle step and the existing routing step.
 
 ```cpp
-namespace nw = aiverse::lib::nereid;
+namespace nw = nemi::lib::nereid;
 nw::registerNereidWaterPersistence(sim);
 nw::registerNereidFloodPersistence(sim);
-aiverse::fluid::install(sim);
-aiverse::fluid::installLiquaFlood(sim);
+nemi::fluid::install(sim);
+nemi::fluid::installLiquaFlood(sim);
 nw::addNereidFloodRoutingSystem(sim, "nereid.route", 50);
-aiverse::fluid::LiquaFloodLink inlet;
+nemi::fluid::LiquaFloodLink inlet;
 inlet.volume = particles;
 inlet.x = 0;
 inlet.z = 0;
 inlet.lipCm = 50;
-sim.world().add<aiverse::fluid::LiquaFloodLink>(sim.world().create(), inlet);
+sim.world().add<nemi::fluid::LiquaFloodLink>(sim.world().create(), inlet);
 ```
 
 See [the two-cell setup](../tests/fluid/liqua_nereid_test.cpp) for the matching
@@ -374,11 +374,11 @@ Use `engine/fluid/LiquaMesh.h` with the existing particle solver and
 builder each frame and let the view own the uploaded mesh.
 
 ```cpp
-using namespace aiverse::fluid;
+using namespace nemi::fluid;
 LiquaMeshGrid g{25,25,25,{-0.1f,-0.1f,-0.1f},0.05f,0.3f};
 const auto points = liquaMeshParticles(solver,0.12f,0.45f,0);
 LiquaMesh surface;
-aiverse::render::MeshBuilder builder;
+nemi::render::MeshBuilder builder;
 if (buildLiquaMesh(g,points,surface) && surface.append(builder,0xffeeeeffu) &&
     !builder.empty()) {
     // builder.upload(device) produces the standard render::Mesh.
@@ -420,12 +420,12 @@ samples per axis, 65536 particles and 2²⁵ sample-particle pairs. A view
 must handle refusal, for example by retaining the current splat renderer.
 ## Resident mesh in the game view (F23 and F29)
 
-Run the client with `AIVERSE_LIQUA_MESH=1` on map 0 of `demos/liqua-pools`.
+Run the client with `NEMI_LIQUA_MESH=1` on map 0 of `demos/liqua-pools`.
 The first eligible closed water volume supplies indexed surface depth. The
 other volumes keep their existing materials. With the variable unset
 the map selects the tank. Set `render.surface` to `"mesh"` on one closed
 single-water volume via the Liquids panel or `liqua_set`. Missing or
-`"splats"` uses the default. Explicit `AIVERSE_LIQUA_MESH=0` forces
+`"splats"` uses the default. Explicit `NEMI_LIQUA_MESH=0` forces
 splats, and `1` forces the first eligible tank. Native callers can pass an
 explicit final boolean to `game::liquidsFromWorld`. This presentation
 override does not change the simulation. The authored choice is saved
@@ -470,7 +470,7 @@ fixtures. Running without arguments keeps the full suite. On Linux, configure
 a test-enabled build with Vulkan, EGL and GLES 3.1 or later. Then run
 
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_compute_gpu_vulkan aiverse_compute_gpu_gles
+cmake --build "$BUILD_DIR" --target nemi_compute_gpu_vulkan nemi_compute_gpu_gles
 python3 tools/compute/check_liqua_gpu.py "$BUILD_DIR"
 ```
 
@@ -481,8 +481,8 @@ or a threshold violation fails the check. This explicit command leaves the
 regular CTest exclusions unchanged. Mesa results describe the tested driver.
 Device results require execution on the target hardware.
 
-For macOS, configure with `AIVERSE_SPATIUM_METAL_GPU_TESTS=ON`, build
-`aiverse_compute_gpu_metal` and pass the binary directory and `--metal`
+For macOS, configure with `NEMI_SPATIUM_METAL_GPU_TESTS=ON`, build
+`nemi_compute_gpu_metal` and pass the binary directory and `--metal`
 to the same checker. For a native ARM64 Android harness, invoke the Vulkan
 and GLES runners with `--liqua-5` on the device. Both use offscreen contexts.
 The test requires no game, APK, screen capture or input.

@@ -8,7 +8,7 @@
 #include <limits>
 #include <set>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GpuOwnedMemoryStats {
     uint64_t textureKnownBytes = 0;
     uint64_t bufferKnownBytes = 0;
@@ -74,4 +74,4 @@ private:
     GpuOwnedMemoryStats stats_{};
     std::set<uint32_t> seenTextures_,seenBuffers_;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

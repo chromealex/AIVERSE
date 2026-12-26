@@ -4,7 +4,7 @@
 #pragma once
 #include "engine/render/TerrainControlDisplacement.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 struct TerrainMacroImportSource {
     // Bind decoded source pixels to the exact original immutable asset
     // generation, not merely a layer number that may survive hot reload.
@@ -236,4 +236,4 @@ inline bool terrainMacroImportMatchesResources(const TerrainMacroImportPlan& p,
     }
     return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

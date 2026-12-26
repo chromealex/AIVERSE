@@ -12,10 +12,10 @@
 #include <unordered_map>
 
 #if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
-#define AIVERSE_NEURAL_SPEECH_THREAD 1
+#define NEMI_NEURAL_SPEECH_THREAD 1
 #endif
 
-namespace aiverse::audio {
+namespace nemi::audio {
 namespace {
 
 class NeuralSpeechBackend final : public SpeechNeuralBackend {
@@ -25,12 +25,12 @@ public:
         size_t lanes = o.lanes;
         if (lanes == 0) lanes = std::max<size_t>(1, (WorkerPool::recommendedWorkers() + 1) / 2);
         pool_ = std::make_unique<WorkerPool>(lanes > 0 ? lanes - 1 : 0);
-#if defined(AIVERSE_NEURAL_SPEECH_THREAD)
+#if defined(NEMI_NEURAL_SPEECH_THREAD)
         thread_ = std::thread([this] { loop(); });
 #endif
     }
     ~NeuralSpeechBackend() override {
-#if defined(AIVERSE_NEURAL_SPEECH_THREAD)
+#if defined(NEMI_NEURAL_SPEECH_THREAD)
         {
             std::lock_guard<std::mutex> lock(mu_);
             stop_ = true;
@@ -44,7 +44,7 @@ public:
         std::unique_lock<std::mutex> lock(mu_);
         const uint64_t ticket = ++tickets_;
         queue_.push_back({ticket, std::move(r)});
-#if defined(AIVERSE_NEURAL_SPEECH_THREAD)
+#if defined(NEMI_NEURAL_SPEECH_THREAD)
         lock.unlock();
         cv_.notify_one();
 #else
@@ -89,7 +89,7 @@ private:
     std::map<std::string, Model> models_;   // guarded by renderMu_
     std::map<std::string, std::vector<float>> styles_;   // Kokoro style packs, guarded by renderMu_
     uint64_t tickets_ = 0;
-#if defined(AIVERSE_NEURAL_SPEECH_THREAD)
+#if defined(NEMI_NEURAL_SPEECH_THREAD)
     bool stop_ = false;
     std::thread thread_;
 #endif
@@ -142,7 +142,7 @@ private:
         return v->speak(r.text, r.voice, o, r.speaker, out, error, style);
     }
 
-#if defined(AIVERSE_NEURAL_SPEECH_THREAD)
+#if defined(NEMI_NEURAL_SPEECH_THREAD)
     void loop() {
         for (;;) {
             Job j;
@@ -169,4 +169,4 @@ std::shared_ptr<SpeechNeuralBackend> makeNeuralSpeechBackend(std::function<bool(
     return std::make_shared<NeuralSpeechBackend>(std::move(reader), options);
 }
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

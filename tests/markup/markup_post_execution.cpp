@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
-using namespace aiverse::markup;
+using namespace nemi::markup;
 static unsigned count=0;
 static void check(bool result) {
     if(!result){std::cerr<<"MARKUP post execution check "<<count+1<<" failed\n";std::abort();}

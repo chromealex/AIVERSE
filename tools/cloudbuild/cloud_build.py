@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Cloud build of an AIVERSE game on GitHub Actions in the game's own repository (docs/cloud-build.md).
+"""Cloud build of a Nemi game on GitHub Actions in the game's own repository (docs/cloud-build.md).
 
 The build runs on the repository owner's Actions minutes (free on public repositories) or on their own
-runners; AIVERSE runs no servers. This tool talks to GitHub only through the GitHub CLI (`gh`), which keeps
+runners; Nemi runs no servers. This tool talks to GitHub only through the GitHub CLI (`gh`), which keeps
 the sign-in and encrypts secrets, and to the project's Git checkout through `git`.
 
   cloud_build.py check     --project P               what is ready: gh, sign-in, repository, workflow, secrets
   cloud_build.py setup     --project P [--engine-ref R] [--runners JSON] [--force]
-                                                     write .github/workflows/aiverse-build.yml (no commit)
+                                                     write .github/workflows/nemi-build.yml (no commit)
   cloud_build.py push      --project P [--message M] commit the workflow file only and push the branch
   cloud_build.py start     --project P --platforms a,b [--config Release] [--ref BRANCH] [--engine-ref R]
                            [--protect] [--testflight]   start a build; returns the run id
@@ -20,12 +20,12 @@ the sign-in and encrypts secrets, and to the project's Git checkout through `git
   cloud_build.py secret-set --project P --name N (--value-file F | --file F)
                                                      F with --value-file is read and deleted; --file is base64-encoded
   cloud_build.py android-keystore --project P --alias A --password-file F [--dname D]
-                                                     new release keystore (kept in ~/.aiverse/keystores) + 4 secrets
+                                                     new release keystore (kept in ~/.nemi/keystores) + 4 secrets
   cloud_build.py login     [--token-file F]          gh sign-in (browser flow when no token file)
-  cloud_build.py install-gh                          download the GitHub CLI into ~/.aiverse/toolchains/gh
+  cloud_build.py install-gh                          download the GitHub CLI into ~/.nemi/toolchains/gh
 
 Every command accepts --json: one JSON object {"ok": true, "result": ...} or {"ok": false, "error": ...}.
-`gh` comes from $AIVERSE_GH, ~/.aiverse/toolchains/gh, or PATH.
+`gh` comes from $NEMI_GH, ~/.nemi/toolchains/gh, or PATH.
 """
 from __future__ import annotations
 
@@ -48,15 +48,15 @@ import uuid
 import zipfile
 from pathlib import Path
 
-WORKFLOW_FILE = os.environ.get('AIVERSE_CLOUD_WORKFLOW') or 'aiverse-build.yml'   # override: follow another caller (engine self-test)
+WORKFLOW_FILE = os.environ.get('NEMI_CLOUD_WORKFLOW') or 'nemi-build.yml'   # override: follow another caller (engine self-test)
 WORKFLOW_PATH = '.github/workflows/' + WORKFLOW_FILE
 ENGINE_REPOSITORY = 'chromealex/AIVERSE'
 REUSABLE = '.github/workflows/game-build.yml'
 PLATFORMS = ['windows', 'linux', 'android', 'macos', 'ios', 'web']
 # job name suffix (game-build.yml "build <x>") -> platforms it produces
 JOB_PLATFORMS = {'windows': ['windows'], 'linux': ['linux'], 'android': ['android'], 'apple': ['macos', 'ios'], 'web': ['web']}
-ARTIFACT_OF = {'windows': 'aiverse-windows', 'linux': 'aiverse-linux', 'android': 'aiverse-android',
-               'macos': 'aiverse-apple', 'ios': 'aiverse-apple', 'web': 'aiverse-web'}
+ARTIFACT_OF = {'windows': 'nemi-windows', 'linux': 'nemi-linux', 'android': 'nemi-android',
+               'macos': 'nemi-apple', 'ios': 'nemi-apple', 'web': 'nemi-web'}
 # Signing secrets per platform (game-build.yml header). Values are never read back: GitHub returns names only.
 SIGNING = {
     'android': {'required': ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD'],
@@ -234,7 +234,7 @@ def _job_state(job) -> str:
 
 
 def requested_from_title(title: str) -> list[str] | None:
-    m = re.match(r'AIVERSE build (\S+)', title or '')
+    m = re.match(r'Nemi build (\S+)', title or '')
     if not m:
         return None
     try:
@@ -246,11 +246,11 @@ def requested_from_title(title: str) -> list[str] | None:
 # ---------------------------------------------------------------- processes
 
 def gh_path() -> str | None:
-    env = os.environ.get('AIVERSE_GH')
+    env = os.environ.get('NEMI_GH')
     if env:
         return env
     exe = 'gh.exe' if os.name == 'nt' else 'gh'
-    local = Path.home() / '.aiverse' / 'toolchains' / 'gh' / 'bin' / exe
+    local = Path.home() / '.nemi' / 'toolchains' / 'gh' / 'bin' / exe
     if local.is_file():
         return str(local)
     found = shutil.which('gh')
@@ -267,7 +267,7 @@ def gh(args, *, input=None, check=True, parse=True):
     if not exe:
         raise CloudError('GitHub CLI (gh) not found: install it (cloud_build.py install-gh, brew install gh or winget install GitHub.cli)')
     env = dict(os.environ, GH_PROMPT_DISABLED='1', GH_NO_UPDATE_NOTIFIER='1', NO_COLOR='1')
-    cmd = [sys.executable, exe, *args] if exe.lower().endswith('.py') else [exe, *args]   # AIVERSE_GH=<script>.py (tests)
+    cmd = [sys.executable, exe, *args] if exe.lower().endswith('.py') else [exe, *args]   # NEMI_GH=<script>.py (tests)
     r = subprocess.run(cmd, input=input, stdin=None if input is not None else subprocess.DEVNULL,
                        capture_output=True, text=True, env=env)
     if check and r.returncode != 0:
@@ -299,7 +299,7 @@ def engine_dir() -> Path:
 
 def engine_version() -> str:
     text = (engine_dir() / 'CMakeLists.txt').read_text(encoding='utf-8', errors='replace')
-    m = re.search(r'project\(AIVERSE\s+VERSION\s+([0-9.]+)', text)
+    m = re.search(r'project\(NEMI\s+VERSION\s+([0-9.]+)', text)
     return m.group(1) if m else ''
 
 
@@ -429,7 +429,7 @@ def cmd_push(a) -> dict:
     if extra:
         raise CloudError('other files are staged (' + ', '.join(extra[:5]) + '): commit them yourself first')
     if staged:
-        git(root, 'commit', '-m', a.message or 'Add AIVERSE cloud build workflow', '--', WORKFLOW_PATH, '.gitignore')
+        git(root, 'commit', '-m', a.message or 'Add Nemi cloud build workflow', '--', WORKFLOW_PATH, '.gitignore')
     args = ['push'] + ([] if info.get('upstream') else ['-u', 'origin', info['branch']])
     r = subprocess.run(['git', '-C', root, *args], capture_output=True, text=True)
     if r.returncode != 0:
@@ -536,7 +536,7 @@ def cmd_download(a) -> dict:
     for x in wanted:
         print(f"downloading {x['name']} ({x.get('size_in_bytes', 0) / 1048576:.1f} MB)", file=sys.stderr, flush=True)
         name = x['name']
-        folder = 'protected-keys' if name.startswith('aiverse-protected-keys') else name.removeprefix('aiverse-')
+        folder = 'protected-keys' if name.startswith('aiverse-protected-keys') else name.removeprefix('nemi-')
         dest = out / folder
         if dest.exists():
             shutil.rmtree(dest)
@@ -588,7 +588,7 @@ def find_keytool() -> str | None:
     cands = []
     if os.environ.get('JAVA_HOME'):
         cands.append(Path(os.environ['JAVA_HOME']) / 'bin' / exe)
-    tc = Path.home() / '.aiverse' / 'toolchains'
+    tc = Path.home() / '.nemi' / 'toolchains'
     if tc.is_dir():
         for d in sorted(tc.glob('jdk*')) + sorted(tc.glob('*/jdk*')):
             cands += [d / 'bin' / exe, d / 'Contents' / 'Home' / 'bin' / exe]
@@ -608,15 +608,15 @@ def cmd_android_keystore(a) -> dict:
     keytool = find_keytool()
     if not keytool:
         raise CloudError('keytool not found: install JDK 17 (toolchain_install jdk)')
-    store = Path.home() / '.aiverse' / 'keystores'
+    store = Path.home() / '.nemi' / 'keystores'
     store.mkdir(parents=True, exist_ok=True)
     path = store / (repo.replace('/', '-') + '-' + a.alias + '.jks')
     if path.exists():
-        raise CloudError(f'{path.name} already exists in ~/.aiverse/keystores: use it (secret-set --file) or pick another alias')
-    env = dict(os.environ, AIVERSE_KS_PASS=password)
+        raise CloudError(f'{path.name} already exists in ~/.nemi/keystores: use it (secret-set --file) or pick another alias')
+    env = dict(os.environ, NEMI_KS_PASS=password)
     r = subprocess.run([keytool, '-genkeypair', '-keystore', str(path), '-alias', a.alias, '-keyalg', 'RSA', '-keysize', '2048',
-                        '-validity', '10000', '-storetype', 'JKS', '-storepass:env', 'AIVERSE_KS_PASS', '-keypass:env', 'AIVERSE_KS_PASS',
-                        '-dname', a.dname or 'CN=AIVERSE game'], capture_output=True, text=True, env=env)
+                        '-validity', '10000', '-storetype', 'JKS', '-storepass:env', 'NEMI_KS_PASS', '-keypass:env', 'NEMI_KS_PASS',
+                        '-dname', a.dname or 'CN=Nemi game'], capture_output=True, text=True, env=env)
     if r.returncode != 0:
         raise CloudError('keytool: ' + (r.stderr.strip().splitlines() or ['failed'])[-1])
     try:
@@ -627,7 +627,7 @@ def cmd_android_keystore(a) -> dict:
     set_secret(repo, 'ANDROID_KEYSTORE_PASSWORD', password)
     set_secret(repo, 'ANDROID_KEY_ALIAS', a.alias)
     set_secret(repo, 'ANDROID_KEY_PASSWORD', password)
-    return {'keystore': '~/.aiverse/keystores/' + path.name, 'alias': a.alias, 'secrets': SIGNING['android']['required'],
+    return {'keystore': '~/.nemi/keystores/' + path.name, 'alias': a.alias, 'secrets': SIGNING['android']['required'],
             'warning': 'back up this keystore and its password: Google Play accepts updates only signed with the same key'}
 
 
@@ -666,7 +666,7 @@ def cmd_install_gh(a) -> dict:
     print(f"downloading {asset['name']}", file=sys.stderr, flush=True)
     with urllib.request.urlopen(asset['browser_download_url'], timeout=300) as r:
         data = r.read()
-    dest = Path.home() / '.aiverse' / 'toolchains' / 'gh'
+    dest = Path.home() / '.nemi' / 'toolchains' / 'gh'
     if dest.exists():
         shutil.rmtree(dest)
     (dest / 'bin').mkdir(parents=True)
@@ -680,7 +680,7 @@ def cmd_install_gh(a) -> dict:
             member = next(m for m in t.getmembers() if m.name.endswith('/bin/gh'))
             (dest / 'bin' / exe).write_bytes(t.extractfile(member).read())
     os.chmod(dest / 'bin' / exe, 0o755)
-    return {'installed': release.get('tag_name'), 'path': '~/.aiverse/toolchains/gh/bin/' + exe}
+    return {'installed': release.get('tag_name'), 'path': '~/.nemi/toolchains/gh/bin/' + exe}
 
 
 COMMANDS = {

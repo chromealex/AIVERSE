@@ -8,7 +8,7 @@
 // Block names resolve through the registry. Errors: JsonError("voxelGen.biomes[1].surface: unknown block 'x'").
 #include "engine/toolkit/voxelgen/VoxelGen.h"
 #include "engine/data/Json.h"
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 inline VoxelGenConfig readVoxelGen(const Json& root,const BlockRegistry& r){
     const auto& j=root.has("voxelGen")?root["voxelGen"]:root;if(!j.isObject())throw JsonError("voxelGen: expected an object");
     VoxelGenConfig c;

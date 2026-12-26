@@ -51,7 +51,7 @@ RGB8 между соседними кадрами. При замороженны
 плавности живого окна или производительности: readback/запись файлов влияют на ритм.
 
 ```sh
-aiverse_renderbench_gl --scene /path/to/Sponza/scene-autolod.json --profile full \
+nemi_renderbench_gl --scene /path/to/Sponza/scene-autolod.json --profile full \
   --camera 0 --warmup 60 --samples 30 --freeze-time 2 \
   --sequence /tmp/taa-series --output /tmp/taa-check.json
 python3 tools/renderbench/temporal_noise.py /tmp/taa-series
@@ -64,7 +64,7 @@ python3 tools/renderbench/temporal_noise.py /tmp/taa-series
 после окончания пролёта. Preview не выдаёт статистику производительности.
 
 ```sh
-aiverse_renderbench --scene /path/to/Sponza/scene-autolod.json --profile full \
+nemi_renderbench --scene /path/to/Sponza/scene-autolod.json --profile full \
   --camera 0 --warmup 60 --preview-seconds 20 --motion-speed 0.018 \
   --output /tmp/preview.json --capture /tmp/preview.ppm
 ```
@@ -114,7 +114,7 @@ https://research.nvidia.com/labs/rtr/publication/yang2020survey/.
 со стенами и ракурсы. Параметры дорожки сохраняются в отчёте.
 
 ```sh
-aiverse_renderbench --scene /path/to/Sponza/scene-autolod.json --profile full \
+nemi_renderbench --scene /path/to/Sponza/scene-autolod.json --profile full \
   --tour tools/renderbench/sponza-tour-draft.json --warmup 60 \
   --output /tmp/sponza-tour.json --capture /tmp/sponza-tour.ppm
 ```

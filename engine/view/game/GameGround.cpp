@@ -1,7 +1,7 @@
 #include "engine/view/game/GameGround.h"
 #include "engine/world/ground/GroundEcs.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 void groundFromWorld(const World& world, GroundSceneFrame& out) {
     const auto corner = [](const ground::GroundVolume& v) { return render::float3{float(v.origin.x.toDouble()), float(v.origin.y.toDouble()), float(v.origin.z.toDouble())}; };
@@ -58,4 +58,4 @@ void GameGroundView::shutdown() {
     lands_.clear(); skins_.clear();
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::spectra::gpu_material {
+namespace nemi::spectra::gpu_material {
 
 struct Material {
     render::graph::Program compiled;
@@ -188,7 +188,7 @@ void main(){
     if(sourceTint)s.glslFragment+="o_color*=v_liveTint;\n";
     s.glslFragment+="}\n";
 
-    s.msl=AIVERSE_MSL_SOURCE(R"MSL(
+    s.msl=NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 {float4x4 viewProj; float4 fog; float4 camPos; float4 params;
@@ -240,4 +240,4 @@ fragment half4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],
     }
     return s;
 }
-} // namespace aiverse::spectra::gpu_material
+} // namespace nemi::spectra::gpu_material

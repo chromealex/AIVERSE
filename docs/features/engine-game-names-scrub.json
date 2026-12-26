@@ -86,10 +86,10 @@
     "engine/view/game/GameTileView.cpp",
     "engine/view/game/GameView.h",
     "engine/view/game/TopDownControls.h",
-    "libraries/include/aiverselib/mechanics/CityPolicy.h",
-    "libraries/include/aiverselib/mechanics/ColonistRelations.h",
-    "libraries/include/aiverselib/mechanics/ItemAffixes.h",
-    "libraries/include/aiverselib/mechanics/TacticsLevels.h",
+    "libraries/include/nemilib/mechanics/CityPolicy.h",
+    "libraries/include/nemilib/mechanics/ColonistRelations.h",
+    "libraries/include/nemilib/mechanics/ItemAffixes.h",
+    "libraries/include/nemilib/mechanics/TacticsLevels.h",
     "tools/genre/check_engine_genre_free.py",
     "tools/genre/engine_genre_debt.json"
   ],
@@ -158,7 +158,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux build of aiverse_game and aiverse_game_view only; Mac quick gate not run.",
+      "note": "Linux build of nemi_game and nemi_game_view only; Mac quick gate not run.",
       "evidence": [
         "docs/agent-handoffs/engine-game-names-scrub-initial.md"
       ]

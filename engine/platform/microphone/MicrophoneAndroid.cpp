@@ -1,16 +1,16 @@
-// Android: RECORD_AUDIO is a runtime ("dangerous") permission. AiverseActivity.microphonePermission() reports the
+// Android: RECORD_AUDIO is a runtime ("dangerous") permission. NemiActivity.microphonePermission() reports the
 // state (0 unknown, 1 asking, 2 granted, 3 denied) and requestMicrophone() shows the system dialog; the manifest
-// entry comes from aiversebuild when game.json has "voice". JNI on the game thread; exceptions are cleared.
+// entry comes from nemibuild when game.json has "voice". JNI on the game thread; exceptions are cleared.
 #include "engine/platform/Microphone.h"
 
 #include <jni.h>
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 JNIEnv* androidGameThreadEnv();   // PlatformAndroid.cpp
 jobject androidActivity();
-} // namespace aiverse::platform::detail
+} // namespace nemi::platform::detail
 
-namespace aiverse::platform::microphone {
+namespace nemi::platform::microphone {
 namespace {
 template <class F> bool call(const char* name, const char* sig, F&& invoke) {
     JNIEnv* env = platform::detail::androidGameThreadEnv();
@@ -40,4 +40,4 @@ Permission permission() {
 void request() {
     call("requestMicrophone", "()V", [](JNIEnv* env, jobject act, jmethodID m) { env->CallVoidMethod(act, m); });
 }
-} // namespace aiverse::platform::microphone
+} // namespace nemi::platform::microphone

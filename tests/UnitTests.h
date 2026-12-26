@@ -1,10 +1,10 @@
-// Harness of the aiverse_tests units (tests/tests.cpp + tests/tests_*.cpp).
+// Harness of the nemi_tests units (tests/tests.cpp + tests/tests_*.cpp).
 //
-// TEST(name) registers a case in the list of its part; each unit defines AIVERSE_TEST_PART (its
+// TEST(name) registers a case in the list of its part; each unit defines NEMI_TEST_PART (its
 // index) before including this header. Inside a unit, cases register in source order (static
 // initialisation of one unit is ordered); main() in tests/tests.cpp runs part 0, 1, ... in turn, so
 // the run order is the source order of the former single tests.cpp whatever the link order.
-// A new part gets the next index: add it to kTestParts and to aiverse_tests in CMakeLists.txt.
+// A new part gets the next index: add it to kTestParts and to nemi_tests in CMakeLists.txt.
 // Shared helpers used by several parts live here (static inline: one copy per unit, no state).
 #pragma once
 #include <algorithm>
@@ -32,11 +32,11 @@
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
 
-#ifndef AIVERSE_TEST_PART
-#error "define AIVERSE_TEST_PART (the unit's index in the aiverse_tests run order) before including UnitTests.h"
+#ifndef NEMI_TEST_PART
+#error "define NEMI_TEST_PART (the unit's index in the nemi_tests run order) before including UnitTests.h"
 #endif
 
-using namespace aiverse;
+using namespace nemi;
 
 extern int g_failed, g_checks;   // tests/tests.cpp
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_failed; std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
@@ -45,14 +45,14 @@ constexpr int kTestParts = 8;
 using TestList = std::vector<std::pair<const char*, std::function<void()>>>;
 TestList& testRegistry(int part);   // tests/tests.cpp
 struct Reg { Reg(int part, const char* n, std::function<void()> f) { testRegistry(part).push_back({n, std::move(f)}); } };
-#define TEST(name) static void name(); static Reg reg_##name(AIVERSE_TEST_PART, #name, name); static void name()
+#define TEST(name) static void name(); static Reg reg_##name(NEMI_TEST_PART, #name, name); static void name()
 
-#ifndef AIVERSE_SOURCE_DIR
-#define AIVERSE_SOURCE_DIR "."
+#ifndef NEMI_SOURCE_DIR
+#define NEMI_SOURCE_DIR "."
 #endif
 
-static const std::string kSkirmish = std::string(AIVERSE_TEMPLATES_DIR) + "/skirmish";
-static const std::string kMushrooms = std::string(AIVERSE_TEMPLATES_DIR) + "/mushrooms";
+static const std::string kSkirmish = std::string(NEMI_TEMPLATES_DIR) + "/skirmish";
+static const std::string kMushrooms = std::string(NEMI_TEMPLATES_DIR) + "/mushrooms";
 
 static inline std::unique_ptr<Simulation> makeSim(const std::string& game, const std::string& map, uint64_t seed) {
     SimConfig cfg; cfg.seed = seed;
@@ -366,7 +366,7 @@ static inline void send(Simulation& sim, uint8_t player, Entity from, Entity to,
 #define GEN_GOLD_METAL 0x5e11afce218433b2ull
 #define GEN_GOLD_PLANET_WORLD 0x5a4bc2a514b61323ull
 #define GEN_GOLD_PLANET 0x88818babb637e26full
-static const std::string kPlanets = std::string(AIVERSE_TEMPLATES_DIR) + "/planets";
+static const std::string kPlanets = std::string(NEMI_TEMPLATES_DIR) + "/planets";
 static inline Entity spawnAt(Simulation& sim, const std::string& type, uint8_t owner, double x, double z) {
     return mod(sim).spawn(sim, uint16_t(mod(sim).rules().findType(type)), owner, Vec3{Real::fromRatio(int64_t(x * 100), 100), Real{}, Real::fromRatio(int64_t(z * 100), 100)});
 }

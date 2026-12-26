@@ -9,7 +9,7 @@
 #include <string>
 #include <system_error>
 
-namespace aiverse::platform::enhanced_config {
+namespace nemi::platform::enhanced_config {
 namespace detail {
 inline bool inputFileError(std::string* error,const std::string& description) {
     if(error)*error=description;
@@ -78,4 +78,4 @@ inline bool saveAssetFile(const std::filesystem::path& file,const Asset& asset,s
         return detail::inputFileError(error,e.what());
     }
 }
-} // namespace aiverse::platform::enhanced_config
+} // namespace nemi::platform::enhanced_config

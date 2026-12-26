@@ -8,9 +8,9 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "WebShaderSource.h"
 
-namespace aiverse::render::planar_mirror_shader {
+namespace nemi::render::planar_mirror_shader {
 
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kVertex,
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kVertex,
     R"(
 layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_tint; vec4 u_screen; vec4 u_cam; vec4 u_normal; };
 layout(location = 0) in vec3 a_pos;
@@ -24,7 +24,7 @@ void main() {
 }
 )");
 
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kFragment,
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kFragment,
     R"(
 layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_tint; vec4 u_screen; vec4 u_cam; vec4 u_normal; };
 uniform mediump sampler2D tex0;
@@ -44,7 +44,7 @@ void main() {
 }
 )");
 
-inline constexpr const char* kMetal = AIVERSE_MSL_SOURCE(R"(
+inline constexpr const char* kMetal = NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; };
@@ -74,4 +74,4 @@ fragment float4 fs_main(VOut in [[stage_in]],
 }
 )");
 
-} // namespace aiverse::render::planar_mirror_shader
+} // namespace nemi::render::planar_mirror_shader

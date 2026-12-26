@@ -3,17 +3,17 @@
 #include "CollectiveRoute.h"
 #include "RouteAnalysis.h"
 #include "engine/game/GameCore.h"
-#include <aiverselib/BehaviorAuthoredEcs.h>
-#include <aiverselib/BehaviorGameOrders.h>
-#include <aiverselib/BehaviorModelBinding.h>
-#include <aiverselib/BehaviorLivingWorldEcs.h>
+#include <nemilib/BehaviorAuthoredEcs.h>
+#include <nemilib/BehaviorGameOrders.h>
+#include <nemilib/BehaviorModelBinding.h>
+#include <nemilib/BehaviorLivingWorldEcs.h>
 #include <array>
 #include <set>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::lib;
-namespace g=aiverse::game;
+using namespace nemi;
+using namespace nemi::lib;
+namespace g=nemi::game;
 using ai_waypoint_demo::RouteProgress;
 
 using ai_waypoint_demo::Binding;
@@ -386,6 +386,6 @@ struct Waypoints {
     }
 };
 }
-std::unique_ptr<aiverse::game::NativeModule> createAiWaypoints() {
+std::unique_ptr<nemi::game::NativeModule> createAiWaypoints() {
     return g::NativeSystem::installer<Waypoints>();
 }

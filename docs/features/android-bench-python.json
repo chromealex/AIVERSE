@@ -16,7 +16,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "tools/perf/android-bench.sh resolves the interpreter once, only when AIVERSE_TEMPLATES_DIR is unset, and uses it for fetch_templates.py.",
+      "note": "tools/perf/android-bench.sh resolves the interpreter once, only when NEMI_TEMPLATES_DIR is unset, and uses it for fetch_templates.py.",
       "evidence": [
         "docs/agent-handoffs/android-bench-python-initial.md"
       ]

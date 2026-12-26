@@ -9,7 +9,7 @@ extern "C" {
 #include "imgui.h"
 #include "engine/view/game/ScriptHud.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 void GameClient::updateGamepad(float dt) {
     padPanX_ = padPanY_ = 0;
@@ -118,4 +118,4 @@ void GameClient::drawGamepadCursor() {
     }
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

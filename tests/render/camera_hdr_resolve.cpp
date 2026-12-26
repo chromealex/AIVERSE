@@ -1,9 +1,9 @@
-// AIVERSE LENS HDR tonemap CPU reference and configuration contract.
+// Nemi LENS HDR tonemap CPU reference and configuration contract.
 #include "engine/render/CameraHdrResolve.h"
 #include <cmath>
 #include <limits>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 static void check(bool x){if(!x)throw std::runtime_error("camera hdr resolve");}
 static bool near(float a,float b,float epsilon=.0001f){return std::fabs(a-b)<epsilon;}
 int main(){

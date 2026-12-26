@@ -121,7 +121,7 @@ def main(zip_path, out):
                           'движка tools/vivid-dna-import/build_head_library.py; карточки волос, атлас прядей и '
                           'карты кожи сгенерированы сборщиком VIVID. Без сканов и без экспорта MetaHuman. Конструктор '
                           'персонажей показывает людей в «Пресетах»; облик копируется в проект при правке.',
-        'license': 'CC0-1.0', 'minEngine': '4.1.0', 'official': True, 'authors': ['AIVERSE'],
+        'license': 'CC0-1.0', 'minEngine': '4.1.0', 'official': True, 'authors': ['Nemi'],
         'homepage': 'https://github.com/chromealex/AIVERSE/blob/main/docs/vivid-creator.md',
         'tags': ['vivid', 'characters', 'humans', 'makehuman', 'cc0'] + (['actors', 'rig'] if actor else ['heads']),
         'provides': {'looks': looks, 'models': models},

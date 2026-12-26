@@ -32,7 +32,7 @@ try {
     ]};
     let cover = window.initial;
     let originalJson = 'native-token-0';
-    window.__aiverseLinux = {postMessage({id,method,params}) {
+    window.__nemiLinux = {postMessage({id,method,params}) {
       const write = Object.hasOwn(params.params,'cover');
       if (write) window.writes.push({method,params});
       const fail = write && window.writes.length === 1;
@@ -42,7 +42,7 @@ try {
       }
       const result = fail ? {error:'Stale project'} : {ok:true, source:'rules.json',cover,originalJson,
         warnings:cover?.custom ? ['Unknown key'] : []};
-      window.__aiverseReceive({id,result:{changed:write&&!fail,result}});
+      window.__nemiReceive({id,result:{changed:write&&!fail,result}});
     }};
   });
   for (const file of outputFiles) {
@@ -110,7 +110,7 @@ try {
   assert.equal(await page.evaluate(()=>window.changed),3);
   // A kind of terrain_picture_stones keeps its own fields and gets none of the random ones.
   await page.evaluate(()=>window.language('en'));
-  await page.evaluate(()=>window.__aiverseLinux.postMessage({id:0,method:'studio.op',params:{params:{cover:{kinds:[
+  await page.evaluate(()=>window.__nemiLinux.postMessage({id:0,method:'studio.op',params:{params:{cover:{kinds:[
     {id:'gravel-stones',stones:'textures/gravel.stones.json',layer:'gravel',radius:5}]}}}}));
   await page.setViewportSize({width:240,height:900});
   await button('Reload').click();

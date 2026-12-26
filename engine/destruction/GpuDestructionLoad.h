@@ -22,7 +22,7 @@
 #include <initializer_list>
 #include <string>
 
-namespace aiverse::destruction {
+namespace nemi::destruction {
 
 struct alignas(16) GpuDestructionParams {
     std::array<std::uint32_t, 4> info{};  // count (chunks), requests, level, adjacency base (n + 1)
@@ -210,7 +210,7 @@ inline std::string source(Pass pass, bool metal) {
     for (int u = 0; u < 16; ++u)
         dirs += std::to_string(kBendDirs[u][0]) + "," + std::to_string(kBendDirs[u][1]) + (u < 15 ? "," : "");
     if (metal) {
-        s = AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+        s = NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define ivec4 int4
 #define FIND_MSB(v) (31-int(clz(v)))
@@ -401,4 +401,4 @@ public:
     }
 };
 
-}  // namespace aiverse::destruction
+}  // namespace nemi::destruction

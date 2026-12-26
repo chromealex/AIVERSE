@@ -10,8 +10,8 @@
     "examples/native/universal_ai/game.json",
     "examples/native/universal_ai/README.md",
     "tests/ecs_ai_waypoints_gamecore_test.cpp",
-    "libraries/include/aiverselib/BehaviorMemoryEcs.h",
-    "skills/ai/aiverse-behavior/SKILL.md",
+    "libraries/include/nemilib/BehaviorMemoryEcs.h",
+    "skills/ai/nemi-behavior/SKILL.md",
     "libraries/catalog.json",
     "docs/genre-mechanics-roadmap.md",
     "docs/features/ai-living-world-integration.json",
@@ -32,10 +32,10 @@
     "examples/native/universal_ai_gather/native/CommunityEvolution.h",
     "docs/agent-handoffs/ai-living-world-integration-stage6d1-20261205.md",
     "examples/native/universal_ai_gather/native/CommunityCreativity.h",
-    "libraries/include/aiverselib/BehaviorGameInteractions.h",
+    "libraries/include/nemilib/BehaviorGameInteractions.h",
     "docs/agent-handoffs/ai-living-world-integration-stage6d2-20261205.md",
-    "libraries/include/aiverselib/BehaviorLlmSpoolTransport.h",
-    "libraries/include/aiverselib/BehaviorLlmHostPump.h",
+    "libraries/include/nemilib/BehaviorLlmSpoolTransport.h",
+    "libraries/include/nemilib/BehaviorLlmHostPump.h",
     "tools/ai-llm-ollama-worker.py",
     "docs/ai-llm-host-provider.md",
     "docs/agent-handoffs/ai-living-world-integration-stage6e1-20261205.md",
@@ -195,8 +195,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-behavior",
-      "aiverse-society"
+      "nemi-behavior",
+      "nemi-society"
     ],
     "mcp_tools": [
       "ai_graph_validate",

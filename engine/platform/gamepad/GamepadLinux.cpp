@@ -12,7 +12,7 @@
 #include <chrono>
 #include <cstdio>
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 namespace {
 int g_fd[kMaxGamepads] = {-1, -1, -1, -1};
 std::chrono::steady_clock::time_point g_lastScan{};
@@ -75,4 +75,4 @@ void pollGamepadBackend(GamepadState (&pads)[kMaxGamepads]) {
     }
 }
 
-} // namespace aiverse::platform::detail
+} // namespace nemi::platform::detail

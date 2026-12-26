@@ -43,7 +43,7 @@ def _compound_boxes(compound):
 
 
 def assemble(doc, orthogonal, oriented):
-    if doc.get('schema') != 1 or doc.get('format') != 'aiverse-stair-assembly-fixture' or doc.get('synthetic') is not True:
+    if doc.get('schema') != 1 or doc.get('format') != 'nemi-stair-assembly-fixture' or doc.get('synthetic') is not True:
         raise ValueError('expected explicitly synthetic assembly fixture')
     flight = doc['flight']; flight_id = next(iter(_index([flight],1)))
     parts, slabs = _index(doc['parts'],256), _index(doc['slabs'],16)

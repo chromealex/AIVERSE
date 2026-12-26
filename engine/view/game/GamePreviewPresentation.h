@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::game::view_adapter {
+namespace nemi::game::view_adapter {
 
 struct GhostPresentation {
     uint16_t type=0;
@@ -42,4 +42,4 @@ inline float previewFrameDt(double now,double previous) {
     return previous<0 ? 0.f : float(std::clamp(now-previous,0.0,0.1));
 }
 
-} // namespace aiverse::game::view_adapter
+} // namespace nemi::game::view_adapter

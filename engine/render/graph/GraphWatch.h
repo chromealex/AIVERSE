@@ -4,7 +4,7 @@
 #include <charconv>
 #include <optional>
 
-namespace aiverse::graph_telemetry {
+namespace nemi::graph_telemetry {
 class Watch {
     History history_;
     Identity identity_;
@@ -59,4 +59,4 @@ public:
         r.set("scope",Json::string("native-owner-published-samples"));return r;
     }
 };
-} // namespace aiverse::graph_telemetry
+} // namespace nemi::graph_telemetry

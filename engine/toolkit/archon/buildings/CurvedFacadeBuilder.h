@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::lib::systems::buildingDiagrid {
+namespace nemi::lib::systems::buildingDiagrid {
 
 using buildingStyleDetail::Mesher;
 using buildingStyleDetail::P3;
@@ -120,4 +120,4 @@ struct CurvedFacadeBuilder {
     }
 };
 
-} // namespace aiverse::lib::systems::buildingDiagrid
+} // namespace nemi::lib::systems::buildingDiagrid

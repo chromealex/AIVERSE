@@ -1,6 +1,6 @@
 #pragma once
 #include "AnimationGraph.h"
-namespace aiverse::render {
+namespace nemi::render {
 class MotionDatabase {
 public:
     struct Frame {int clip=0;float time=0;std::vector<float> features;};

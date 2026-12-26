@@ -24,7 +24,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct GrassRgb {
     uint8_t r=0,g=0,b=0;
@@ -460,4 +460,4 @@ inline std::optional<GrassBladeSite> placeMeadowBlade(const GrassMeadow& m,const
     return site;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

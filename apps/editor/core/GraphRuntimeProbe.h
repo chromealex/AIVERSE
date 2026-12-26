@@ -7,7 +7,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::editor::graph_probe {
+namespace nemi::editor::graph_probe {
 inline double ms(std::chrono::steady_clock::time_point start){
     return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
 }
@@ -81,7 +81,7 @@ inline Json fx(const Json& g,const Json& p,int n){
         for(const auto& error:errors)list.push(Json::string(error));r.set("errors",list);return r;
     }
     // Native headless backend, isolated from project assets, scene and gameplay.
-    spectra::Runtime runtime;runtime.setQuality(aiverse::fx::FxQuality::Low);
+    spectra::Runtime runtime;runtime.setQuality(nemi::fx::FxQuality::Low);
     if(!runtime.init(nullptr))throw std::runtime_error("headless FX initialization failed");
     const int id=runtime.define("__graph_probe",effect);
     if(id<0)throw std::runtime_error("headless FX definition rejected");
@@ -102,4 +102,4 @@ inline Json fx(const Json& g,const Json& p,int n){
     r.set("note",Json::string("Actual isolated native particle updates; no GPU render, external effect/file loaders, world collisions, or per-node timing. Low quality native budgets apply."));
     return r;
 }
-} // namespace aiverse::editor::graph_probe
+} // namespace nemi::editor::graph_probe

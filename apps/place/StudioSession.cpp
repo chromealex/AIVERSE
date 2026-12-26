@@ -29,11 +29,11 @@ extern char** environ;
 #endif
 #endif
 
-#ifdef AIVERSE_PLACE_CLIENT
-int runPlaceClient(aiverse::place::LinkConfig, const std::string&, bool, const char*);
+#ifdef NEMI_PLACE_CLIENT
+int runPlaceClient(nemi::place::LinkConfig, const std::string&, bool, const char*);
 #endif
 
-namespace aiverse::place {
+namespace nemi::place {
 namespace fs = std::filesystem;
 namespace {
 using namespace std::chrono_literals;
@@ -375,7 +375,7 @@ int runStudioPeer(const char* binary,const std::string& control,const std::strin
         }
         return 0;
     }
-#ifdef AIVERSE_PLACE_CLIENT
+#ifdef NEMI_PLACE_CLIENT
     std::jthread watch([&](std::stop_token stop) {
         while (!stop.stop_requested()) {
             if (!parent.alive()) std::_Exit(0);
@@ -388,4 +388,4 @@ int runStudioPeer(const char* binary,const std::string& control,const std::strin
     return 2;
 #endif
 }
-} // namespace aiverse::place
+} // namespace nemi::place

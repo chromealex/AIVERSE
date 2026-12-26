@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 static void check(bool value, const char* why) { if (!value) throw std::runtime_error(why); }
 static bool near(float a, float b, float e = 1e-3f) { return std::fabs(a - b) <= e; }
 static bool near(render::float3 a, render::float3 b, float e = 1e-3f) { return near(a.x, b.x, e) && near(a.y, b.y, e) && near(a.z, b.z, e); }

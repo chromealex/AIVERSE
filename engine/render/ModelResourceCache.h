@@ -27,7 +27,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class ModelAssetProvider;
 
@@ -761,4 +761,4 @@ private:
         std::make_shared<render::ModelTextureCache>();
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

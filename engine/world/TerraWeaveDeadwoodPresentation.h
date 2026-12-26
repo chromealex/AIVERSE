@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 enum class DeadwoodVisualTier : uint8_t {
     Fresh=0, Weathered=1, Rotten=2, Crumbling=3, Gone=4
@@ -51,4 +51,4 @@ inline DeadwoodVisualState deadwoodVisualState(
     return out;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

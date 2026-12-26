@@ -17,7 +17,7 @@
 #include "engine/view/game/GameTerrainSurface.h"
 #include "engine/world/TerrainBrush.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 Json str(const std::string& s) { return Json::string(s); }
@@ -435,4 +435,4 @@ DetailDeviation detailDeviation(const MapData& d, const game::Rules& rules, floa
     return out;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

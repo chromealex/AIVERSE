@@ -1,8 +1,8 @@
 // Host tool (not shipped): final engine GLSL (Vulkan GLSL 4.50 as VkShaderCompiler produces it) ->
 // SPIR-V prepared for Tint's WGSL writer. WebGPU web backend, stage W0 (docs/webgpu.md).
 //
-//   aiverse_glsl_webgpu_spv <vert|frag|comp> in.glsl out.spv
-//   aiverse_glsl_webgpu_spv pair in.vert.glsl in.frag.glsl out.vert.spv out.frag.spv
+//   nemi_glsl_webgpu_spv <vert|frag|comp> in.glsl out.spv
+//   nemi_glsl_webgpu_spv pair in.vert.glsl in.frag.glsl out.vert.spv out.frag.spv
 //
 // `pair` links a graphics program's two stages like VkShaderCompiler::compileProgram, so auto-mapped
 // varying locations match between the vertex and fragment WGSL (a stage alone may number them differently).
@@ -16,7 +16,7 @@
 //   * `writeonly` on storage buffer blocks dropped (WGSL storage buffers are read or read_write).
 //   * `layout(push_constant) uniform` -> std430 read-only storage buffer at set 3, binding 0;
 //   * uintBitsToFloat(0x7f800000u) (+Inf) -> 3.402823466e38, -Inf likewise (WGSL constants must be finite);
-//     a NaN bit pattern -> uintBitsToFloat(aiverse_nan_bits), a private variable Tint does not fold.
+//     a NaN bit pattern -> uintBitsToFloat(nemi_nan_bits), a private variable Tint does not fold.
 //   * vertex stage: gl_Position.y negated after the clip-z remap. WebGPU clip y points up while its
 //     framebuffer rows run top-down; the flip makes texel row 0 the bottom of clip space, the memory layout
 //     of GL and of the unflipped Vulkan backend, so render-target sampling and gl_FragCoord.y match theirs.
@@ -37,39 +37,39 @@
 
 namespace {
 const char* kPrelude = R"GLSL(
-#define AIVERSE_WEBGPU 1
-uint aiverse_nan_bits = 0x7fc00000u;
-bool aiverse_isnan(float x){uint u=floatBitsToUint(x);return (u&0x7f800000u)==0x7f800000u&&(u&0x007fffffu)!=0u;}
-bvec2 aiverse_isnan(vec2 v){return bvec2(aiverse_isnan(v.x),aiverse_isnan(v.y));}
-bvec3 aiverse_isnan(vec3 v){return bvec3(aiverse_isnan(v.x),aiverse_isnan(v.y),aiverse_isnan(v.z));}
-bvec4 aiverse_isnan(vec4 v){return bvec4(aiverse_isnan(v.x),aiverse_isnan(v.y),aiverse_isnan(v.z),aiverse_isnan(v.w));}
-bool aiverse_isinf(float x){return (floatBitsToUint(x)&0x7fffffffu)==0x7f800000u;}
-bvec2 aiverse_isinf(vec2 v){return bvec2(aiverse_isinf(v.x),aiverse_isinf(v.y));}
-bvec3 aiverse_isinf(vec3 v){return bvec3(aiverse_isinf(v.x),aiverse_isinf(v.y),aiverse_isinf(v.z));}
-bvec4 aiverse_isinf(vec4 v){return bvec4(aiverse_isinf(v.x),aiverse_isinf(v.y),aiverse_isinf(v.z),aiverse_isinf(v.w));}
-void aiverse_umulExtended(uint a,uint b,out uint hi,out uint lo){
+#define NEMI_WEBGPU 1
+uint nemi_nan_bits = 0x7fc00000u;
+bool nemi_isnan(float x){uint u=floatBitsToUint(x);return (u&0x7f800000u)==0x7f800000u&&(u&0x007fffffu)!=0u;}
+bvec2 nemi_isnan(vec2 v){return bvec2(nemi_isnan(v.x),nemi_isnan(v.y));}
+bvec3 nemi_isnan(vec3 v){return bvec3(nemi_isnan(v.x),nemi_isnan(v.y),nemi_isnan(v.z));}
+bvec4 nemi_isnan(vec4 v){return bvec4(nemi_isnan(v.x),nemi_isnan(v.y),nemi_isnan(v.z),nemi_isnan(v.w));}
+bool nemi_isinf(float x){return (floatBitsToUint(x)&0x7fffffffu)==0x7f800000u;}
+bvec2 nemi_isinf(vec2 v){return bvec2(nemi_isinf(v.x),nemi_isinf(v.y));}
+bvec3 nemi_isinf(vec3 v){return bvec3(nemi_isinf(v.x),nemi_isinf(v.y),nemi_isinf(v.z));}
+bvec4 nemi_isinf(vec4 v){return bvec4(nemi_isinf(v.x),nemi_isinf(v.y),nemi_isinf(v.z),nemi_isinf(v.w));}
+void nemi_umulExtended(uint a,uint b,out uint hi,out uint lo){
  uint a0=a&0xffffu,a1=a>>16,b0=b&0xffffu,b1=b>>16;
  uint p00=a0*b0,p01=a0*b1,p10=a1*b0,p11=a1*b1;
  uint mid=(p00>>16)+(p01&0xffffu)+(p10&0xffffu);
  lo=(p00&0xffffu)|(mid<<16);
  hi=p11+(p01>>16)+(p10>>16)+(mid>>16);
 }
-void aiverse_imulExtended(int a,int b,out int hi,out int lo){
- uint uh,ul;aiverse_umulExtended(uint(a),uint(b),uh,ul);
+void nemi_imulExtended(int a,int b,out int hi,out int lo){
+ uint uh,ul;nemi_umulExtended(uint(a),uint(b),uh,ul);
  if(a<0)uh-=uint(b);
  if(b<0)uh-=uint(a);
  hi=int(uh);lo=int(ul);
 }
-uint aiverse_uaddCarry(uint a,uint b,out uint carry){uint s=a+b;carry=s<a?1u:0u;return s;}
-uvec2 aiverse_uaddCarry(uvec2 a,uvec2 b,out uvec2 carry){uvec2 s=a+b;carry=uvec2(lessThan(s,a));return s;}
-uint aiverse_usubBorrow(uint a,uint b,out uint borrow){borrow=a<b?1u:0u;return a-b;}
-uvec2 aiverse_usubBorrow(uvec2 a,uvec2 b,out uvec2 borrow){borrow=uvec2(lessThan(a,b));return a-b;}
-#define uaddCarry aiverse_uaddCarry
-#define usubBorrow aiverse_usubBorrow
-#define isnan aiverse_isnan
-#define isinf aiverse_isinf
-#define umulExtended aiverse_umulExtended
-#define imulExtended aiverse_imulExtended
+uint nemi_uaddCarry(uint a,uint b,out uint carry){uint s=a+b;carry=s<a?1u:0u;return s;}
+uvec2 nemi_uaddCarry(uvec2 a,uvec2 b,out uvec2 carry){uvec2 s=a+b;carry=uvec2(lessThan(s,a));return s;}
+uint nemi_usubBorrow(uint a,uint b,out uint borrow){borrow=a<b?1u:0u;return a-b;}
+uvec2 nemi_usubBorrow(uvec2 a,uvec2 b,out uvec2 borrow){borrow=uvec2(lessThan(a,b));return a-b;}
+#define uaddCarry nemi_uaddCarry
+#define usubBorrow nemi_usubBorrow
+#define isnan nemi_isnan
+#define isinf nemi_isinf
+#define umulExtended nemi_umulExtended
+#define imulExtended nemi_imulExtended
 #define memoryBarrier()
 #define memoryBarrierBuffer()
 #define memoryBarrierShared()
@@ -105,7 +105,7 @@ std::string prepare(std::string src, bool vertex) {
     src = std::regex_replace(src, std::regex(R"(uintBitsToFloat\s*\(\s*0x[fF][fF]800000u?\s*\))"), "(-3.402823466e38)");
     // A NaN constant cannot be folded into WGSL either: read its bits from a private variable instead.
     src = std::regex_replace(src, std::regex(R"(uintBitsToFloat\s*\(\s*0x[7fF][fF][89a-fA-F][0-9a-fA-F]{5}u?\s*\))"),
-                             "uintBitsToFloat(aiverse_nan_bits)");
+                             "uintBitsToFloat(nemi_nan_bits)");
     if (vertex) {
         const std::string remap = "gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;";
         const size_t at = src.rfind(remap);
@@ -136,7 +136,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: %s <vert|frag|comp> in.glsl out.spv\n       %s pair in.vert.glsl in.frag.glsl out.vert.spv out.frag.spv\n", argv[0], argv[0]);
         return 2;
     }
-    const bool raw = std::getenv("AIVERSE_WEBGPU_RAW") != nullptr;
+    const bool raw = std::getenv("NEMI_WEBGPU_RAW") != nullptr;
     std::vector<EShLanguage> stages;
     std::vector<std::string> sources;
     std::vector<const char*> outputs;

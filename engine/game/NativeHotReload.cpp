@@ -11,16 +11,16 @@
 #endif
 #if defined(_WIN32)
 #include <windows.h>
-#elif !defined(__EMSCRIPTEN__) || defined(AIVERSE_NATIVE_HOT_WEB)
+#elif !defined(__EMSCRIPTEN__) || defined(NEMI_NATIVE_HOT_WEB)
 #include <dlfcn.h>
 #endif
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Platform gate only; hosts use it in Debug builds (GameClient: !NDEBUG), tests in any configuration.
-// Web: only the opt-in dynamic flavour (AIVERSE_NATIVE_HOT_RELOAD on Emscripten defines AIVERSE_NATIVE_HOT_WEB: every
+// Web: only the opt-in dynamic flavour (NEMI_NATIVE_HOT_RELOAD on Emscripten defines NEMI_NATIVE_HOT_WEB: every
 // object -fPIC, the client linked with -sMAIN_MODULE=1) loads WebAssembly side modules through dlopen.
-#if (defined(__EMSCRIPTEN__) && !defined(AIVERSE_NATIVE_HOT_WEB)) || defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+#if (defined(__EMSCRIPTEN__) && !defined(NEMI_NATIVE_HOT_WEB)) || defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
 bool nativeHotReloadAvailable() noexcept { return false; }
 std::optional<LoadedNativeCode> loadNativeCode(const std::string&, const std::string&, std::string* why) {
     if (why) *why = "native hot reload is available only on desktop platforms";
@@ -58,7 +58,7 @@ std::optional<LoadedNativeCode> loadNativeCode(const std::string& path, const st
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path copy = fs::temp_directory_path(ec) /
-                          ("aiverse-live-" + expectedId + "-" + hash.substr(0, 16) + fs::path(path).extension().string());
+                          ("nemi-live-" + expectedId + "-" + hash.substr(0, 16) + fs::path(path).extension().string());
     if (ec) return fail("no temporary folder");
     if (!fs::exists(copy, ec)) {
         std::ofstream out(copy, std::ios::binary);
@@ -72,10 +72,10 @@ std::optional<LoadedNativeCode> loadNativeCode(const std::string& path, const st
     lib->h = dlopen(copy.string().c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif
     if (!lib->h) return fail("the library does not load (missing engine symbols? build the host with exports)");
-    using Entry = const AiverseNativeModuleAbi* (*)();
+    using Entry = const NemiNativeModuleAbi* (*)();
     const auto entry = reinterpret_cast<Entry>(lib->symbol(kNativeModuleAbiSymbol));
     if (!entry) return fail("no aiverse_native_module_abi_v1 export");
-    const AiverseNativeModuleAbi* abi = entry();
+    const NemiNativeModuleAbi* abi = entry();
     if (!abi) return fail("missing native module ABI table");
     if (abi->abi != kNativeModuleAbi)
         return fail("native module ABI " + std::to_string(abi->abi) + " is incompatible, rebuild with the AIVERSE 5.0 SDK (ABI " +
@@ -98,7 +98,7 @@ std::optional<LoadedNativeCode> loadNativeCode(const std::string& path, const st
 #endif
 
 std::string nativeCodeFolder() {
-    const char* dir = std::getenv("AIVERSE_LIVEPATCH_MODULES");
+    const char* dir = std::getenv("NEMI_LIVEPATCH_MODULES");
     return dir && *dir ? std::string(dir) : std::string("livepatch-modules");
 }
 
@@ -151,4 +151,4 @@ std::vector<std::string> offerNativeCodeFolder(NativeModules& modules, const std
     return offered;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

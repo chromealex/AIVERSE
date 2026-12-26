@@ -22,7 +22,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 
 // Logical project-relative content paths only (as the client's content reader
 // uses them). Absolute paths, drive letters, parent segments and URLs refused.
@@ -212,4 +212,4 @@ inline bool reproReaches(Simulation& fresh,const Replay& r) {
     return fresh.tick()==r.endTick&&fresh.checksum()==r.finalChecksum;
 }
 
-} // namespace aiverse::markup
+} // namespace nemi::markup

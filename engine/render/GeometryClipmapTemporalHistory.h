@@ -4,7 +4,7 @@
 #include "engine/render/StaticSurfaceHistory.h"
 #include <bit>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline std::optional<StaticSurfaceHistoryKey> makeGeometryClipmapTemporalKey(
         const std::shared_ptr<GeometryClipmapGpuRenderer>& owner,
         const GeometryClipmapGpuLease& view,const TerrainControlPbrLease& material,
@@ -61,4 +61,4 @@ inline std::optional<StaticSurfaceHistoryKey> makeGeometryClipmapTemporalKey(
     if(out.size()!=words||!key.valid())return {};
     return key;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

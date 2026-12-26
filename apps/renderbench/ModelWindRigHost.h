@@ -8,7 +8,7 @@
 #include <set>
 #include <stdexcept>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct ModelWindRigHost {
     render::wind::SceneWind settings;
     size_t nodes=0,materials=0;

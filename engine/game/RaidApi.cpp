@@ -5,7 +5,7 @@
 #include "ScriptInternal.h"
 #include "Internal.h"
 
-namespace aiverse::game::script {
+namespace nemi::game::script {
 
 namespace {
 
@@ -218,4 +218,4 @@ void openRaidApi(Vm& vm) {
     lua_setglobal(L, "raid");
 }
 
-} // namespace aiverse::game::script
+} // namespace nemi::game::script

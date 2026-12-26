@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 template<class T>
 inline T reliefViewAngleFade(T cosine) noexcept {
     const T t=std::clamp((cosine-T(.2))/(T(.6)-T(.2)),T(0),T(1));
@@ -32,4 +32,4 @@ inline T boundedReliefHeightFade(T footprintFade,T dirX,T dirY,T dirZ,
     }
     return fade*scale;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

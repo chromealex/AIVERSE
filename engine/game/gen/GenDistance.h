@@ -7,7 +7,7 @@
 #include <queue>
 #include <vector>
 
-namespace aiverse::gen {
+namespace nemi::gen {
 
 inline std::vector<int32_t> distanceToSources(int w, int h, const std::vector<uint8_t>& src, int cap) {
     std::vector<int32_t> d(size_t(w * h), cap);
@@ -28,4 +28,4 @@ inline std::vector<int32_t> distanceToSources(int w, int h, const std::vector<ui
     return d;
 }
 
-} // namespace aiverse::gen
+} // namespace nemi::gen

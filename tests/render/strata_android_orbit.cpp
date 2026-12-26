@@ -11,12 +11,12 @@
 #include <filesystem>
 #include <cstdio>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string& out){out.clear();return false;}
 }
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::render::strata;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::render::strata;
 
 // Compare physical vertex and rebased index data with each decoded root.
 static void checkRootBuffers(gfx::Device& dev,const ModelAsset& asset,const std::filesystem::path& path) {

@@ -4,7 +4,7 @@
 // "fluid" / "touching" name fluid blocks (their fluid groups are used). Errors: JsonError("voxelTicks.reactions[0]...").
 #include "engine/toolkit/voxelticks/VoxelTicks.h"
 #include "engine/data/Json.h"
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 inline VoxelTickRules readVoxelTicks(const Json& root,const BlockRegistry& r){
     const auto& j=root.has("voxelTicks")?root["voxelTicks"]:root;VoxelTickRules out;if(j.isNull())return out;
     if(!j.isObject())throw JsonError("voxelTicks: expected an object");

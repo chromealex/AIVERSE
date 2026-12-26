@@ -5,7 +5,7 @@
 #include "engine/core/Fixed.h"
 #include <cmath>
 
-namespace aiverse::test {
+namespace nemi::test {
 
 // a == b in the deterministic mode; |a - b| <= tol (absolute, plus relative to |b|) in the float mode.
 inline bool realNear(Real a, Real b, double tol = 1e-9) {
@@ -33,4 +33,4 @@ struct TwinTally {
     bool ok(double fraction = 0.01) const { return compared > 0 && double(differ) <= fraction * double(compared); }
 };
 
-} // namespace aiverse::test
+} // namespace nemi::test

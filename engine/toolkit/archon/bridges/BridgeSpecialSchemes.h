@@ -6,7 +6,7 @@
 #include "BridgeFixedSchemes.h"
 #include <memory>
 
-namespace aiverse::lib::systems::bridgeDetail {
+namespace nemi::lib::systems::bridgeDetail {
 
 class PontoonBridgeScheme final : public IBridgeScheme {
 public:
@@ -339,4 +339,4 @@ public:
     }
 };
 
-} // namespace aiverse::lib::systems::bridgeDetail
+} // namespace nemi::lib::systems::bridgeDetail

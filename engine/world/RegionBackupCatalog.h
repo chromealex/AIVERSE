@@ -2,7 +2,7 @@
 #include "RegionCheckpointBackup.h"
 #include <charconv>
 #include <string_view>
-namespace aiverse::world {
+namespace nemi::world {
 struct RegionBackupEntry {
     uint64_t generation=0;
     bool active=false, validated=false, metadataValid=false;

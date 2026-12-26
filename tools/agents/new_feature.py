@@ -17,7 +17,7 @@ def scaffold(root, feature, owner, paths, traits, skill_draft=False):
         f"docs/features/{feature}.json": json.dumps(manifest, indent=2) + "\n",
         f"docs/agent-handoffs/{feature}-initial.md": f"# {feature} — initial handoff\n\nOwner: {owner}\nBranch/SHA: pending\nArchitecture/API: pending\nChanged paths: pending\nTests: NOT RUN\nRisks: pending\nNext: confirm owner, update roadmap and implement.\n"}
     if skill_draft:
-        files[f"docs/features/{feature}-skill-draft.md"] = f"---\nname: aiverse-{feature}\ndescription: TODO\n---\n# {feature}\n\nTODO: responsibility, API, target, dependencies, example and validation. Search existing skills before registering.\n"
+        files[f"docs/features/{feature}-skill-draft.md"] = f"---\nname: nemi-{feature}\ndescription: TODO\n---\n# {feature}\n\nTODO: responsibility, API, target, dependencies, example and validation. Search existing skills before registering.\n"
     for path in files:
         target = root / path
         if target.exists() or not target.resolve().is_relative_to(root.resolve()):

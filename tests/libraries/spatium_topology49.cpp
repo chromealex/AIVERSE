@@ -8,9 +8,9 @@
 #include <cstdlib>
 #include <random>
 
-using namespace aiverse::spatial;
-using aiverse::Real;
-using aiverse::Vec3;
+using namespace nemi::spatial;
+using nemi::Real;
+using nemi::Vec3;
 
 static int failures=0;
 #define CHECK(cond) do{if(!(cond)){++failures;std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#cond);if(failures>20)std::exit(1);}}while(0)
@@ -19,11 +19,11 @@ static Vec3 randomVec(std::mt19937& r,int q,const SphereCellTopology& t){
     std::normal_distribution<double> nd;
     if(q%3==0){
         const auto c=t.cellCentre(int(r()%uint32_t(t.cellCount())));
-        auto j=[&](int32_t v){return aiverse::fromQ16(int64_t(v)+int64_t(r()%200)-100);};
+        auto j=[&](int32_t v){return nemi::fromQ16(int64_t(v)+int64_t(r()%200)-100);};
         return {j(c[0]),j(c[1]),j(c[2])};
     }
     const double s=q%3==1?1e6:3e12;   // also directions far above 2^24 (exercise the exact reduction)
-    return {aiverse::fromQ16(std::llround(nd(r)*s)),aiverse::fromQ16(std::llround(nd(r)*s)),aiverse::fromQ16(std::llround(nd(r)*s))};
+    return {nemi::fromQ16(std::llround(nd(r)*s)),nemi::fromQ16(std::llround(nd(r)*s)),nemi::fromQ16(std::llround(nd(r)*s))};
 }
 
 // The baked table (centres cached once) equals the topology's own neighbours and stepChord for every step.
@@ -69,7 +69,7 @@ static void testGeodesic(int n,int queries){
             CHECK(g.stepChord(c,nb[i])>0);
         }
         CHECK(g.cellArea(c)>0);
-        CHECK(g.cellFromDir({aiverse::fromQ16(g.cellCentre(c)[0]),aiverse::fromQ16(g.cellCentre(c)[1]),aiverse::fromQ16(g.cellCentre(c)[2])})==c);
+        CHECK(g.cellFromDir({nemi::fromQ16(g.cellCentre(c)[0]),nemi::fromQ16(g.cellCentre(c)[1]),nemi::fromQ16(g.cellCentre(c)[2])})==c);
     }
     CHECK(five==12);
     long double area=0;for(int c=0;c<g.cellCount();++c)area+=g.cellArea(c);

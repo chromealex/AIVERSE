@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 struct SplatPreviewView {
     int width = 480, height = 320;
@@ -71,4 +71,4 @@ inline SplatPreviewResult renderSplatPreviewCpu(const SplatCloud& cloud, const S
     return out;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

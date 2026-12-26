@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::view {
+namespace nemi::view {
 template<class Queue>
 void collectEvents(Simulation& sim, std::string name, std::weak_ptr<Queue> weak,
                    size_t stopAt = SIZE_MAX) {
@@ -18,4 +18,4 @@ void collectEvents(Simulation& sim, std::string name, std::weak_ptr<Queue> weak,
             sink->events.insert(sink->events.end(), events.begin(), events.end());
         });
 }
-} // namespace aiverse::view
+} // namespace nemi::view

@@ -26,7 +26,7 @@
 #include <tuple>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 inline bool validStudioFacialRigName(std::string_view name) {
     if(name.empty() || name.size()>64)return false;
@@ -272,4 +272,4 @@ inline Json saveStudioFacialRig(const std::string& root,
     return result;
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

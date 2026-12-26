@@ -8,7 +8,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 constexpr std::size_t kGpuLimitBytes = 512ull * 1024ull * 1024ull;
 
@@ -184,4 +184,4 @@ void GpuMorphDeformer::release() noexcept {
     uniforms_ = {};
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

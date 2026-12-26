@@ -1,4 +1,4 @@
-// AIVERSE disk-backed physical virtual texture streaming facade.
+// Nemi disk-backed physical virtual texture streaming facade.
 // A single worker reads page files; only pump() on the graphics-device
 // thread touches gfx::Device or publishes a virtual page-table mapping.
 // Presentation state only; never authoritative gameplay/ECS state.
@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 struct VirtualTextureFileStats {
     VirtualDiskPageStats disk;
@@ -304,4 +304,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

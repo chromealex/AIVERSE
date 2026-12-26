@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 struct ProjectileFlightComponent {
     ProjectileConfig config{};
@@ -113,4 +113,4 @@ void addProjectileFlightSystem(Simulation& sim,std::string systemName,
         });
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

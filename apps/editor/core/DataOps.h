@@ -2,6 +2,6 @@
 #pragma once
 #include "Workspace.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 void registerDataOps(Workspace& ws);
 }

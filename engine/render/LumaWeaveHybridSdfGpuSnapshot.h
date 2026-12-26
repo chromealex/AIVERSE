@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfClipmap.h"
 #include "../gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfGpuSnapshots {
  struct Slot {gfx::BufferHandle pages{},samples{};uint64_t fence{},bytes{};bool pending{},used{};};
  Slot slots_[2]{};

@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Motion BVH (SPATIUM stage 44): each entry moves linearly from bounds b0 at
 // t=0 to bounds b1 at t=1 (min and max corners interpolate independently, so
@@ -232,4 +232,4 @@ private:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

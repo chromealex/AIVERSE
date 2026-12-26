@@ -45,7 +45,7 @@
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
     "engine/view/AppearanceAuthoringService.h",
-    "skills/visuals/aiverse-look/SKILL.md",
+    "skills/visuals/nemi-look/SKILL.md",
     "tests/render/additive_blend_frame.cpp",
     "tests/tests.cpp",
     "tools/modeling/Export.cpp",
@@ -96,7 +96,7 @@
       "status": "pass",
       "note": "Existing owner recipe documents exact authoring route, shared semantics, example and verified backend limits.",
       "evidence": [
-        "skills/visuals/aiverse-look/SKILL.md"
+        "skills/visuals/nemi-look/SKILL.md"
       ]
     },
     "mcp": {
@@ -219,7 +219,7 @@
       "note": "Reference and existing owner skill describe field names, alpha/depth/color-space semantics, real example and verification limits.",
       "evidence": [
         "docs/models.md",
-        "skills/visuals/aiverse-look/SKILL.md"
+        "skills/visuals/nemi-look/SKILL.md"
       ]
     },
     "publishing": {
@@ -235,7 +235,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-look"
+      "nemi-look"
     ],
     "mcp_tools": [
       "material_set",

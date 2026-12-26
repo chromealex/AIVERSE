@@ -2,7 +2,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
-namespace aiverse::render {
+namespace nemi::render {
 struct PrismaLensWaterState {
     float wetness=0,age=0;
     bool submerged=false;

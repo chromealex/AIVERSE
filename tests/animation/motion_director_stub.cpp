@@ -2,16 +2,16 @@
 // procedural humanoid (engine/render/ProceduralHumanoid.h).
 #include "engine/animation/director/StubMotionProvider.h"
 #include "engine/render/ProceduralHumanoid.h"
-#include <aiverselib/animation/HumanoidProfile.h>
+#include <nemilib/animation/HumanoidProfile.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
 // Host tests do not link the platform runtime, matching animation_generic_retarget.
-namespace aiverse::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
+namespace nemi::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
 
-using namespace aiverse;
-using namespace aiverse::animation::director;
+using namespace nemi;
+using namespace nemi::animation::director;
 using render::float3;
 using render::quat;
 
@@ -45,7 +45,7 @@ static MotionResult run(const Rig& rig, const MotionSequence& s, MotionProgress*
     MotionRequest req; req.sequence = &s; req.skeleton = &rig.model;
     req.suggestRoles = [](const render::Model& m) {   // host-provided, as the editor ops do
         std::map<std::string, std::string> out;
-        for (const auto& [role, path] : aiverse::lib::animation::suggestHumanoidRoles(m)) out[aiverse::lib::animation::roleName(role)] = path;
+        for (const auto& [role, path] : nemi::lib::animation::suggestHumanoidRoles(m)) out[nemi::lib::animation::roleName(role)] = path;
         return out;
     };
     return generateMotion(req, progress);

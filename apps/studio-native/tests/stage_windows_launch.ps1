@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'windows_project_launch_test.ps1')
 $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'Studio distribution')
-foreach ($file in 'AiverseStudio.exe','AiverseGame.exe','content','aiversemcp.exe','aiversebuild.exe','WebView2Loader.dll','studio-web','engine','tools') {
+foreach ($file in 'NemiStudio.exe','NemiGame.exe','content','nemimcp.exe','nemibuild.exe','WebView2Loader.dll','studio-web','engine','tools') {
     Copy-Item (Join-Path $OutputDirectory $file) $stage.FullName -Recurse
 }
 python -B tests/studio_plugins/bundle_tools.py --resources $stage.FullName
@@ -33,16 +33,16 @@ if ($SoftwareGL) {
 # The main job stages software GL and installs the catalog templates.
 # Each case creates its own profile, plugin fixtures and writable project copy.
 if ($SoftwareGL) {
-    if (!$env:AIVERSE_TEMPLATES_DIR) { throw 'Missing template directory for Studio acceptance.' }
-    $studio = Join-Path $launch 'AiverseStudio.exe'
-    $mcp = Join-Path $launch 'aiversemcp.exe'
+    if (!$env:NEMI_TEMPLATES_DIR) { throw 'Missing template directory for Studio acceptance.' }
+    $studio = Join-Path $launch 'NemiStudio.exe'
+    $mcp = Join-Path $launch 'nemimcp.exe'
     $env:PYTHONUTF8 = '1'
     if (!$SoftwareVulkan) { throw 'Software Vulkan files are required for Play and FX.' }
     $vk = Join-Path $env:RUNNER_TEMP 'Studio isolated Vulkan'
     python -B tools/studio/validate_staged_vulkan.py $stage.FullName $SoftwareVulkan $vk
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    $vkStudio = Join-Path $vk 'AiverseStudio.exe'
-    $vkMcp = Join-Path $vk 'aiversemcp.exe'
+    $vkStudio = Join-Path $vk 'NemiStudio.exe'
+    $vkMcp = Join-Path $vk 'nemimcp.exe'
     foreach ($case in @(
         @{ Template = 'road_race'; Scenario = '--window-inventory' }
         @{ Template = 'road_race'; Scenario = '--hierarchy' }
@@ -50,7 +50,7 @@ if ($SoftwareGL) {
         @{ Template = 'road_race'; Scenario = '--lua-inspector' }
         @{ Template = 'topdown_arena'; Scenario = '--play' }
     )) {
-        $template = Join-Path $env:AIVERSE_TEMPLATES_DIR $case.Template
+        $template = Join-Path $env:NEMI_TEMPLATES_DIR $case.Template
         $scenario = $case.Scenario
         $physical = @()
         if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $scenario -in '--window-inventory','--hierarchy','--lua-inspector','--play') {
@@ -65,7 +65,7 @@ if ($SoftwareGL) {
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
 
-    $road = Join-Path $env:AIVERSE_TEMPLATES_DIR 'road_race'
+    $road = Join-Path $env:NEMI_TEMPLATES_DIR 'road_race'
     foreach ($batch in 'one','two','three') {
         Write-Output "WebView2 panel actions $batch"
         python -B -u tests/studio_plugins/project_compatibility.py --packaged --studio $studio --mcp $mcp --template $road --panel-batch $batch
@@ -78,7 +78,7 @@ if ($SoftwareGL) {
     }
 
     # Store only synthetic GPU viewport pixels in runner temp. No desktop or project-path capture.
-    $arena = Join-Path $env:AIVERSE_TEMPLATES_DIR 'topdown_arena'
+    $arena = Join-Path $env:NEMI_TEMPLATES_DIR 'topdown_arena'
     $frames = Join-Path $env:RUNNER_TEMP 'Studio FX frames'
     $fxDesktop = @()
     if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { $fxDesktop = @('--windows-physical') }

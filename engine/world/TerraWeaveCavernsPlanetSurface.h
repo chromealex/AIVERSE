@@ -8,7 +8,7 @@
 #include <span>
 #include <tuple>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetSurfaceCell {
     int face=0,x=0,z=0;
 };
@@ -97,4 +97,4 @@ inline Entrance makeCavePlanetEntrance(const CavePlanetFrame& frame,
         throw std::invalid_argument("Caverns planetary shaft influence outside chart");
     return {id,xCm,zCm,y,y-depthCm,radiusCm};
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

@@ -2,7 +2,7 @@
 #include "motion_director_gpu_fixture.h"
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string& out){out.clear();return false;}
 }
 int main() {
@@ -11,8 +11,8 @@ int main() {
         layer.device=MTLCreateSystemDefaultDevice();
         if(!layer.device)return 77;
         layer.drawableSize=CGSizeMake(8,8);
-        auto d=aiverse::gfx::createMetalDevice((__bridge void*)layer);
+        auto d=nemi::gfx::createMetalDevice((__bridge void*)layer);
         if(!d)return 1;
-        return aiverse::computegpu::test::runMotionDirectorGpu(*d);
+        return nemi::computegpu::test::runMotionDirectorGpu(*d);
     }
 }

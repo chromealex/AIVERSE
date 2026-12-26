@@ -40,7 +40,7 @@ Check $true
 $ui.Project = Control 'Project' $true
 Check $false
 
-# The packaged player has no demo native modules. Studio refuses such a launch before AiverseGame starts.
+# The packaged player has no demo native modules. Studio refuses such a launch before NemiGame starts.
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 if (((Get-RequiredNativeModules (Join-Path $repo 'demos/order-upgrade')) -join ',') -ne 'courtyard') { throw 'Native module detection missed courtyard.' }
 $stageScript = Get-Content (Join-Path $PSScriptRoot 'stage_windows_launch.ps1') -Raw

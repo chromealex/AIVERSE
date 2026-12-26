@@ -21,15 +21,15 @@ matching files and refuses modified assets. It does not delete existing user con
 
 ```sh
 python3 tools/renderbench/fetch_sponza.py build/bench-assets/sponza
-cmake -S . -B build/.temp/hdr-mac -DAIVERSE_BUILD_RENDERBENCH=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build build/.temp/hdr-mac --target aiverse_renderbench aiverse_renderbench_gl
-python3 tools/renderbench/run.py build/.temp/hdr-mac/aiverse_renderbench \
+cmake -S . -B build/.temp/hdr-mac -DNEMI_BUILD_RENDERBENCH=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build/.temp/hdr-mac --target nemi_renderbench nemi_renderbench_gl
+python3 tools/renderbench/run.py build/.temp/hdr-mac/nemi_renderbench \
   --scene build/bench-assets/sponza/scene.json --out build/bench-results/metal-baseline \
   --profile baseline --capture
 ```
 
-`aiverse_renderbench` uses the native platform backend. The macOS-only
-`aiverse_renderbench_gl` runs the production desktop GL backend offscreen. Other
+`nemi_renderbench` uses the native platform backend. The macOS-only
+`nemi_renderbench_gl` runs the production desktop GL backend offscreen. Other
 platform builds use their existing platform runner. The native app presents normally;
 CPU frame wall time can include drawable/refresh pacing. Never compare its reciprocal
 as uncapped renderer FPS. GPU timeline durations are collected asynchronously. They are not GPU busy-time:
@@ -37,12 +37,12 @@ GL_TIME_ELAPSED can include GPU idle gaps while the CPU submits commands; Metal
 command-buffer timestamps start after submission. Inspect CPU encode time alongside
 GPU time, and do not call their ratio a shader-speed ratio.
 
-This branch builds on the HDR branch, before the main working tree's AIVERSE rename:
-existing `aiverse_runtime`/`rtsMain` internal symbols are retained until integration. New tool
-names use AIVERSE. The base's unrelated `<cmath>`/`extern C` build issue and workaround
+This branch builds on the HDR branch, before the main working tree's Nemi rename:
+existing `nemi_runtime`/`rtsMain` internal symbols are retained until integration. New tool
+names use Nemi. The base's unrelated `<cmath>`/`extern C` build issue and workaround
 are documented in [hdr.md](hdr.md).
 
-Walk mode on the web (URL parameters, recipe keys, fixed-view stills): [renderbench-walk-web.md](renderbench-walk-web.md). All `scene.json` keys: [renderbench-scene-reference.md](renderbench-scene-reference.md), checked offline by `aiverse_scene_check`.
+Walk mode on the web (URL parameters, recipe keys, fixed-view stills): [renderbench-walk-web.md](renderbench-walk-web.md). All `scene.json` keys: [renderbench-scene-reference.md](renderbench-scene-reference.md), checked offline by `nemi_scene_check`.
 
 ## Workloads
 
@@ -105,9 +105,9 @@ models/machines. CPU wall time is deliberately not used for cross-backend rankin
    at least three independent runs. Do not benchmark two engines concurrently.
 5. Inspect corresponding screenshots first. Missing geometry, materials or features
    disqualifies a speed win. Export raw samples using this JSON schema with the actual
-   engine/version/device; do not relabel AIVERSE numbers as another engine's results.
+   engine/version/device; do not relabel Nemi numbers as another engine's results.
 
-Only AIVERSE measurements have been produced by this task. Unreal/Unity adapters and
+Only Nemi measurements have been produced by this task. Unreal/Unity adapters and
 measurements require their actual installed engines; no comparison ranking is implied.
 
 Полная сцена с тканями, растительностью, свечами, анимированным рыцарем и профилем

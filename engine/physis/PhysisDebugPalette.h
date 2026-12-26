@@ -5,7 +5,7 @@
 #include "PhysisDiagnostics.h"
 #include <cstdint>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct DebugColor {
     std::uint8_t r = 0, g = 0, b = 0, a = 0;
@@ -59,4 +59,4 @@ inline DebugColor diagnosticColor(const DiagnosticRaster& raster, std::size_t in
     return debugColor(diagnosticNormalized(raster, index), palette);
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

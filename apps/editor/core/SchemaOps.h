@@ -2,7 +2,7 @@
 #pragma once
 #include "Workspace.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 void registerSchemaOps(Workspace& ws);   // after the core ops: wraps rules_set / rules_merge / map_validate
 void registerPruneOps(Workspace& ws);    // rules_prune (PruneOps.cpp)
 // Keys of rules.json / the map that the game loader never reads (typos, misplaced blocks).

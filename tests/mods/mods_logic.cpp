@@ -13,10 +13,10 @@
 #include <memory>
 #include <sstream>
 
-std::unique_ptr<aiverse::game::NativeModule> createPulseModule();
-std::unique_ptr<aiverse::game::NativeModule> createPulseModuleV2();
+std::unique_ptr<nemi::game::NativeModule> createPulseModule();
+std::unique_ptr<nemi::game::NativeModule> createPulseModuleV2();
 
-using namespace aiverse;
+using namespace nemi;
 namespace fs = std::filesystem;
 
 namespace {
@@ -42,7 +42,7 @@ const game::NativeModules& native(Simulation& sim) { return sim.module().as<game
 }
 
 int main() {
-    const std::string base = std::string(AIVERSE_TEMPLATES_DIR) + "/mushrooms/";
+    const std::string base = std::string(NEMI_TEMPLATES_DIR) + "/mushrooms/";
     Json rules, map;
     try {
         rules = readComposedJson(base + "rules.json", fileReader());
@@ -55,10 +55,10 @@ int main() {
     modules.push(Json::parse(R"({"id":"pulse","config":{"period":7,"amount":1.5,"unit":"mushroom"}})"));
     rules.set("nativeModules", std::move(modules));
     const std::string rulesText = rules.dump(-1);
-    const std::string twinV2 = readFile(fs::path(AIVERSE_LUA_TWIN_DIR) / "pulse_v2.twin.lua");
+    const std::string twinV2 = readFile(fs::path(NEMI_LUA_TWIN_DIR) / "pulse_v2.twin.lua");
     check(!twinV2.empty(), "pulse_v2 twin readable");
 
-    const fs::path root = fs::temp_directory_path() / ("aiverse_mods_logic_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path root = fs::temp_directory_path() / ("nemi_mods_logic_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     writeLogicMod(root / "mods/pulse-boost", "pulse-boost", twinV2);
     writeLogicMod(root / "broken/pulse-broken", "pulse-broken", "function tick(s) this is not lua end");
     mods::Policy policy = mods::policyFromGame(Json::parse(R"({"id":"demo","version":"1.0.0","mods":{"enabled":true,"sandbox":["logic"]}})"), "");

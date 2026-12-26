@@ -6,9 +6,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
-#include <aiverselib/mechanics/project/ProjectActions.h>
-#include <aiverselib/mechanics/project/PhysicsActions.h>
-using namespace aiverse;
+#include <nemilib/mechanics/project/ProjectActions.h>
+#include <nemilib/mechanics/project/PhysicsActions.h>
+using namespace nemi;
 namespace {
 void require(bool ok, const char* why) {
     if (!ok)
@@ -40,7 +40,7 @@ Rml::Element* button(const char* text) {
     return nullptr;
 }
 } // namespace
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     require(argc == 4 || argc == 5, "usage: mechanics520_controls_frame PROJECT ENGINE_ASSETS mouse|touch [en|ru]");
     const std::string lang = argc == 5 ? argv[4] : "en";
     require(lang == "en" || lang == "ru", "unknown language");
@@ -121,7 +121,7 @@ int aiverseMain(int argc, char** argv) {
                 platform::setHostedView(nullptr);
                 return;
             }
-            using namespace aiverse::lib::mechanics::authoring;
+            using namespace nemi::lib::mechanics::authoring;
             auto group = [&](bool save) {
                 platform::Event e;
                 e.type = platform::EventType::KeyDown;

@@ -2,7 +2,7 @@
 #include "engine/render/TerrainControlStreamedHeight.h"
 #include "engine/render/graph/TextureGraph.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 // Asset-time bridge for the canonical CPU graph evaluator and its mip builder.
 // Only the scalar height output is accepted; no GPU handle is treated as CPU data.
 inline std::vector<TerrainDisplacementHeightMip> bakeTerrainControlGraphHeight(const texture_graph::Program& program){

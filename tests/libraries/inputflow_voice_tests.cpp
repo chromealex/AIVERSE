@@ -3,8 +3,8 @@
 #include "engine/platform/InputFlow.h"
 #include <cstdlib>
 #include <iostream>
-namespace ei = aiverse::lib::gameplay::inputflow;
-namespace conf = aiverse::platform::inputflow_config;
+namespace ei = nemi::lib::gameplay::inputflow;
+namespace conf = nemi::platform::inputflow_config;
 #define CHECK(x) do { if (!(x)) { std::cerr << "InputFlow voice failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 
 static bool fired(std::span<const ei::ActionEvent> events, const char *action, float *value = nullptr) {
@@ -95,7 +95,7 @@ int main() {
     CHECK(fired(input.update(0.016f), "CallNurse"));
 
     // JSON assets: voice controls take the integer command id and a local user index 0..3.
-    const auto asset = aiverse::Json::parse(R"({"version":1,"actions":[{"name":"CallNurse","type":"bool"}],
+    const auto asset = nemi::Json::parse(R"({"version":1,"actions":[{"name":"CallNurse","type":"bool"}],
       "contexts":[{"name":"Ward","priority":0,"active":true,"mappings":[{"id":1,"action":"CallNurse","control":{"device":"voice","code":8,"deviceIndex":1}}]}]})");
     conf::Asset parsed;
     CHECK(conf::readAsset(asset, parsed, &err));
@@ -103,9 +103,9 @@ int main() {
     CHECK(c.device == ei::Device::Voice && c.code == 8 && c.deviceIndex == 1);
     conf::Asset again;
     CHECK(conf::readAsset(conf::writeAsset(parsed), again, &err) && again.contexts[0].context.mappings[0].control == c);
-    CHECK(!conf::readAsset(aiverse::Json::parse(R"({"version":1,"actions":[{"name":"A","type":"bool"}],
+    CHECK(!conf::readAsset(nemi::Json::parse(R"({"version":1,"actions":[{"name":"A","type":"bool"}],
       "contexts":[{"name":"W","priority":0,"active":true,"mappings":[{"id":1,"action":"A","control":{"device":"voice","code":"call"}}]}]})"), parsed, &err));
-    CHECK(!conf::readAsset(aiverse::Json::parse(R"({"version":1,"actions":[{"name":"A","type":"bool"}],
+    CHECK(!conf::readAsset(nemi::Json::parse(R"({"version":1,"actions":[{"name":"A","type":"bool"}],
       "contexts":[{"name":"W","priority":0,"active":true,"mappings":[{"id":1,"action":"A","control":{"device":"voice","code":8,"deviceIndex":4}}]}]})"), parsed, &err));
     std::cout << "InputFlow voice: grammar, numbers, pulses, contexts, refusals, local users, rebinding, JSON passed\n";
     return 0;

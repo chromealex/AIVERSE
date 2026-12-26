@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 // One render owner for one already attached dual-leaf scene. The host MUST
 // keep the session and gfx::Device alive until shutdown() returns true.
@@ -252,4 +252,4 @@ private:
     BuildingLiftRenderState* lifts_=nullptr;
     Vec3 shellOrigin_{};
 };
-} // namespace aiverse::building
+} // namespace nemi::building

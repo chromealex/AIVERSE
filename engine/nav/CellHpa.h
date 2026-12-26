@@ -17,7 +17,7 @@
 #include "engine/nav/BestFirstSearch.h"
 #include "engine/nav/CellGridSearch.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 struct CellHpaGraph {
     static constexpr int kC = 16;
@@ -234,4 +234,4 @@ bool cellHpaRoute(const CellHpaGraph& G, int w, int h, int sx, int sy, int gx, i
     return true;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

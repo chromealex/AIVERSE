@@ -26,7 +26,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct NatureRuntimeConfig {
     bool fx = true;              // SpectraFX flames / smoke / fire light
@@ -176,4 +176,4 @@ inline bool sameForestWindField(const terraweave::ForestWindField* a,
            a->rows == b->rows && a->samples == b->samples;
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

@@ -55,7 +55,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class RtDebugView : uint8_t { Off = 0, Instance = 1, Distance = 2, Mask = 3, Primitive = 4 };
 const char* rtDebugViewName(RtDebugView view);
@@ -321,4 +321,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

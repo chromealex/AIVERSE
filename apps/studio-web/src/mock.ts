@@ -3,7 +3,7 @@ import { mockBuildPanel, mockCloudBuildOp } from './mockCloudBuild.ts';
 import { webCollabInvoke } from './collab/webCollabMock.ts';
 
 let snapshot: StudioSnapshot = {
-  project: { name: 'AIVERSE Demo', path: 'DEMO / no native project', dirty: false },
+  project: { name: 'Nemi Demo', path: 'DEMO / no native project', dirty: false },
   scene: {
     name: 'Sample scene',
     entities: [
@@ -75,12 +75,12 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
   if (method === 'studio.worldProcessAreaPreview' ||
       method === 'studio.worldProcessGroupPivot' ||
       method === 'studio.worldProcessAreaBatchResize')
-    throw Error('EVOLVE group authoring requires the native AIVERSE host');
+    throw Error('EVOLVE group authoring requires the native Nemi host');
   if (method === 'studio.gameEntities') return {active:false,epoch:'0',tick:0,rows:[],total:0};
   if (method === 'studio.gameSelectEntity' || method === 'studio.gameInspect') throw Error('Runtime inspection requires native gameplay');
   if (method === 'studio.gameDevices') return [];
   if (method === 'studio.uiAutomation') { // browser demo: keep the last report for page scripts and tests
-    (window as unknown as {__aiverseUiAutomation?:unknown}).__aiverseUiAutomation = params;
+    (window as unknown as {__nemiUiAutomation?:unknown}).__nemiUiAutomation = params;
     return {ok:true} as StudioResult['studio.uiAutomation'];
   }
   if (method === 'studio.markupHistory') throw Error('MARKUP history requires native Studio');
@@ -91,7 +91,7 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
     if ((params as StudioParams['studio.placeGroup']).action !== 'status') throw new Error('Open desktop Studio to run Place.');
     return {generation:'0',state:'idle',port:0,error:'',scenes:[],scene:'',previousProject:false,lifetime:'0'};
   }
-  if (method === 'studio.networkPlay' || method === 'studio.gameStart' || method === 'studio.gameStop' || method === 'studio.gameControl' || method === 'studio.gameDevice') throw Error('Play requires the native AIVERSE host');
+  if (method === 'studio.networkPlay' || method === 'studio.gameStart' || method === 'studio.gameStop' || method === 'studio.gameControl' || method === 'studio.gameDevice') throw Error('Play requires the native Nemi host');
   if (method === 'studio.cavernsGraphInspect') throw Error('Caverns graph inspection requires native Studio');
   if (method === 'studio.project') return {maps: [], currentMap: '', canCreateMap: false, maxMapSize: 0};
   if (method === 'studio.newMap' || method === 'studio.openMap' || method === 'studio.saveAs')
@@ -102,10 +102,10 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
     throw Error('Entity authoring requires a native project');
   if (method === 'studio.facialRigList')return {rigs: []};
   if (method === 'studio.facialRigGet' || method === 'studio.facialRigSave')
-    throw Error('Facial Rig project files require the native AIVERSE host');
+    throw Error('Facial Rig project files require the native Nemi host');
   if (method === 'studio.facialRigValidate') {
     // Browser demo never claims native compile/model/morph verification.
-    throw Error('Facial Rig native validation requires the AIVERSE host');
+    throw Error('Facial Rig native validation requires the Nemi host');
   }
   if (method === 'studio.materials') {
     return { library: {} };
@@ -117,11 +117,11 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
       method === 'studio.shaderGraphSave')
     throw Error('Shader Graph documents require a native project');
   if (method === 'studio.materialPreview') {
-    throw Error('GPU material preview requires the native AIVERSE host');
+    throw Error('GPU material preview requires the native Nemi host');
   }
   if (method === 'studio.materialPublicationQuarantine' || method === 'studio.materialPublicationRestore' || method === 'studio.materialPublicationRetry' || method === 'studio.materialPublicationRepair' || method === 'studio.materialPublicationFinalize' || method === 'studio.materialPublicationRollbackPreview' || method === 'studio.materialPublicationRollbackEmpty') throw Error('Recovery requires a native project');
   if (method === 'studio.materialsToFiles' || method === 'studio.materialPatch' || method === 'studio.materialCreate') {
-    throw Error('Editing materials requires the native AIVERSE host');
+    throw Error('Editing materials requires the native Nemi host');
   }
   if(method==='studio.wind'){
     const curve=(f:(t:number)=>number)=>Array.from({length:32},(_,i)=>Math.round(f(i/31)*1000)/1000);
@@ -140,14 +140,14 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
   }
   if (method === 'studio.lightingSet' || method === 'studio.lightAdd' ||
       method === 'studio.lightUpdate' || method === 'studio.lightDelete') {
-    throw Error('Editing map lights requires the native AIVERSE host');
+    throw Error('Editing map lights requires the native Nemi host');
   }
   if (method === 'studio.assetByGuid' || method === 'studio.assetMetaPatch' ||
       method === 'studio.assetFolderCreate' || method === 'studio.assetDelete' ||
       method === 'studio.assetHistoryResetReview' || method === 'studio.assetHistoryResetApply' || method === 'studio.assetRecoveryQuota' || method === 'studio.assetTrashBatchReview' || method === 'studio.assetTrashBatchApply' || method === 'studio.assetTrashList' || method === 'studio.assetTrashReview' || method === 'studio.assetTrashApply' ||
       method === 'studio.assetMovePreview' || method === 'studio.assetImportPreview' ||
       method === 'studio.assetTransferCommit' || method === 'studio.spectraPackageChoose') {
-    throw Error('Project asset operations require the native AIVERSE host');
+    throw Error('Project asset operations require the native Nemi host');
   }
   if (method === 'studio.assetDependencyPage') throw new Error('Dependency pages require a native project');
   if (method === 'studio.assetReferences') {
@@ -159,18 +159,18 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
   if (method === 'studio.buildingRecipes')
     return {recipes: []} as StudioResult['studio.buildingRecipes'];
   if (method === 'studio.buildingReadRecipe')
-    throw new Error('Opening project building recipes requires native AIVERSE Studio');
+    throw new Error('Opening project building recipes requires native Nemi Studio');
   if (method === 'studio.buildingStaleMaterials')
     return {stale: []} as StudioResult['studio.buildingStaleMaterials'];
   if (method === 'studio.buildingPreview' || method === 'studio.bridgePreview' ||
       method === 'studio.buildingPreviewStop' || method === 'studio.buildingPreviewView')
-    throw new Error('Interactive building 3D preview requires native AIVERSE Studio');
+    throw new Error('Interactive building 3D preview requires native Nemi Studio');
   if (method === 'studio.buildingRegenerate')
-    throw new Error('Regenerating building assets requires native AIVERSE Studio');
+    throw new Error('Regenerating building assets requires native Nemi Studio');
   if (method === 'studio.buildingGraphOverlay') throw Error('Native graph overlay unavailable in mock');
   if (method === 'studio.buildingTextureProvenance') throw Error('Native texture provenance unavailable in mock');
   if (method === 'studio.buildingInspect' || method === 'studio.buildingGenerate' || method === 'studio.bridgeGenerate')
-    throw new Error('Generated building meshes require native AIVERSE Studio');
+    throw new Error('Generated building meshes require native Nemi Studio');
   if (method === 'studio.assets') {
     // Empty DEMO catalog: never imply that mock file names exist in the user project.
     return { files: [], folders: [], root: 'content' };
@@ -207,7 +207,7 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
   if (method === 'studio.wizardDictation') return { supported: false, phase: 'idle' };
   if (method.startsWith('studio.wizard')) throw new Error('Open the desktop Studio to use the installed game templates');
   if (method === 'studio.hubForget') return {};
-  if (method === 'studio.hub') return { recent: [], templates: [{ id: 'empty', name: 'Empty', description: '', genre: '', maps: 1 }], defaultLocation: '~/AiverseProjects' } as StudioResult['studio.hub'];
+  if (method === 'studio.hub') return { recent: [], templates: [{ id: 'empty', name: 'Empty', description: '', genre: '', maps: 1 }], defaultLocation: '~/NemiProjects' } as StudioResult['studio.hub'];
   if (method === 'studio.hubTemplates') return { templates: [
     { id: 'pkg:skirmish', name: 'Iron and Gold', description: 'Classic base building in the style of Warcraft and Red Alert: base, army, towers.', genre: 'game', maps: 4, source: 'catalog', official: true, version: '1.0.0', size: 1400000 },
     { id: 'pkg:community-arena', name: 'Community Arena', description: 'A template from the catalog community.', genre: 'game', maps: 1, source: 'catalog', official: false, version: '0.2.0', size: 2600000 },
@@ -245,9 +245,9 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
     snapshot.selectedIds = id === null ? [] : select.ids?.length ? [...select.ids] : [id];
     snapshot.selectedId = id;
   } else if (method === 'studio.openProject') {
-    throw Error('Opening projects requires the native AIVERSE host');
+    throw Error('Opening projects requires the native Nemi host');
   } else if (method === 'studio.save') {
-    throw Error('Saving a project requires the native AIVERSE host');
+    throw Error('Saving a project requires the native Nemi host');
   } else if (method === 'studio.undo') {
     if (!undoStack.length) throw Error('Nothing to undo');
     redoStack.push(checkpoint());
@@ -296,11 +296,11 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
 }
 
 // The published VIVID actors pack (AIVERSE-PACKAGES characters/vivid-actors), installed in the demo project.
-const VIVID_ACTORS = {"id": "vivid-actors", "kind": "content", "category": "characters", "title": "VIVID actors", "title-ru": "Актёры VIVID", "latest": "1.0.0", "size": 170408498, "cached": false, "summary": "14 people (7 women, 7 men) as animated full-body actors (MakeHuman CC0 skeleton, expressions, teeth, casual suit and shoes), six hairstyles each, with a ready look per person.", "summary-ru": "14 человек (7 женщин, 7 мужчин): анимируемые актёры в полный рост (скелет, выражения, зубы, костюм и обувь MakeHuman CC0), по шесть причёсок, у каждого готовый облик.", "license": "CC0-1.0", "minEngine": "4.1.0", "install": {"mount": "content/packs/vivid-actors"}, "versions": {"1.0.0": {"size": 170408498}}, "previews": ["https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/characters/vivid-actors/preview.jpg", "https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/characters/vivid-actors/preview-2.jpg"], "counts": {"looks": 14, "models": 86}, "author": {"github": "chromealex", "name": "AIVERSE", "verified": true}, "provides": {"looks": [{"id": "ama", "title": "Ama", "title-ru": "Ама"}, {"id": "zuri", "title": "Zuri", "title-ru": "Зури"}, {"id": "iris", "title": "Iris", "title-ru": "Ирис"}, {"id": "leila", "title": "Leila", "title-ru": "Лейла"}, {"id": "mira", "title": "Mira", "title-ru": "Мира"}, {"id": "yuna", "title": "Yuna", "title-ru": "Юна"}, {"id": "sol", "title": "Sol", "title-ru": "Соль"}, {"id": "kofi", "title": "Kofi", "title-ru": "Кофи"}, {"id": "dawit", "title": "Dawit", "title-ru": "Давит"}, {"id": "luca", "title": "Luca", "title-ru": "Лука"}, {"id": "omar", "title": "Omar", "title-ru": "Омар"}, {"id": "arjun", "title": "Arjun", "title-ru": "Арджун"}, {"id": "ren", "title": "Ren", "title-ru": "Рэн"}, {"id": "mateo", "title": "Mateo", "title-ru": "Матео"}]}};
+const VIVID_ACTORS = {"id": "vivid-actors", "kind": "content", "category": "characters", "title": "VIVID actors", "title-ru": "Актёры VIVID", "latest": "1.0.0", "size": 170408498, "cached": false, "summary": "14 people (7 women, 7 men) as animated full-body actors (MakeHuman CC0 skeleton, expressions, teeth, casual suit and shoes), six hairstyles each, with a ready look per person.", "summary-ru": "14 человек (7 женщин, 7 мужчин): анимируемые актёры в полный рост (скелет, выражения, зубы, костюм и обувь MakeHuman CC0), по шесть причёсок, у каждого готовый облик.", "license": "CC0-1.0", "minEngine": "4.1.0", "install": {"mount": "content/packs/vivid-actors"}, "versions": {"1.0.0": {"size": 170408498}}, "previews": ["https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/characters/vivid-actors/preview.jpg", "https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/characters/vivid-actors/preview-2.jpg"], "counts": {"looks": 14, "models": 86}, "author": {"github": "chromealex", "name": "Nemi", "verified": true}, "provides": {"looks": [{"id": "ama", "title": "Ama", "title-ru": "Ама"}, {"id": "zuri", "title": "Zuri", "title-ru": "Зури"}, {"id": "iris", "title": "Iris", "title-ru": "Ирис"}, {"id": "leila", "title": "Leila", "title-ru": "Лейла"}, {"id": "mira", "title": "Mira", "title-ru": "Мира"}, {"id": "yuna", "title": "Yuna", "title-ru": "Юна"}, {"id": "sol", "title": "Sol", "title-ru": "Соль"}, {"id": "kofi", "title": "Kofi", "title-ru": "Кофи"}, {"id": "dawit", "title": "Dawit", "title-ru": "Давит"}, {"id": "luca", "title": "Luca", "title-ru": "Лука"}, {"id": "omar", "title": "Omar", "title-ru": "Омар"}, {"id": "arjun", "title": "Arjun", "title-ru": "Арджун"}, {"id": "ren", "title": "Ren", "title-ru": "Рэн"}, {"id": "mateo", "title": "Mateo", "title-ru": "Матео"}]}};
 const mockPackItems = () => VIVID_ACTORS.provides.looks.map(l => ({ ...l, pack: 'vivid-actors', packVersion: '1.0.0', type: 'looks',
   path: `content/packs/vivid-actors/looks/${l.id}.json`, present: true }));
 
-/** Browser demo of the Catalog panel: two catalog packages, one installed (the native Studio runs aiverse_pkg.py). */
+/** Browser demo of the Catalog panel: two catalog packages, one installed (the native Studio runs nemi_pkg.py). */
 function mockPackageOp({ op, params }: StudioParams['studio.op']): StudioResult['studio.op'] {
   const packs = [
     { id: 'terraweave-trees', kind: 'content', category: 'models', title: 'TerraWeave trees', latest: '1.0.0', size: 8504568, cached: false,

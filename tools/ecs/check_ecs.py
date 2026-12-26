@@ -48,7 +48,7 @@ SYSTEM_CALL = re.compile(r"\b(?:addSystem|insertSystem)\s*\(")
 # insertSystem takes the insertion position before the declaration. An index variable
 # is as valid as a literal. Never consider the index itself an access declaration.
 INSERT_POSITION = re.compile(r"\s*\*?\s*(?:\d+|[A-Za-z_]\w*)\s*,")
-DECLARED_ARG = re.compile(r"\s*(?:std::move\s*\(\s*)?(?:aiverse::)?(?:SystemAccess\b|\w*[Aa]ccess\w*\s*[,)(]|"
+DECLARED_ARG = re.compile(r"\s*(?:std::move\s*\(\s*)?(?:nemi::)?(?:SystemAccess\b|\w*[Aa]ccess\w*\s*[,)(]|"
                           r"\w*[Dd]ecl\w*\s*[,)])")
 COMPONENT = re.compile(r"\bstruct\s+(\w+Component\w*)\s*(?:final\s*)?\{")
 CLASS_DEF = re.compile(r"^\s*class\s+(\w+)\s*(?:final\s*)?(?::[^{;]*)?\{", re.M)
@@ -58,7 +58,7 @@ STORE_COMMENT = re.compile(r"(sorted by (?:entity|entityPacked)|ascending entity
 STORE_PHRASES = ("sorted by entity", "ascending entity", "by entity index", "per entity index", "keyed by entity",
                  "indexed by entity")   # every alternative of STORE_COMMENT, in lower case
 MEMBER_CONTAINER = re.compile(r"std::(?:vector|map|unordered_map|set|unordered_set|deque)\s*<.*>\s*\w+\s*(?:=[^;]*|\{[^}]*\})?;")
-# Any namespace qualification (aiverse::, ecs::, ::), std::pmr containers and multimaps count as well.
+# Any namespace qualification (nemi::, ecs::, ::), std::pmr containers and multimaps count as well.
 ENTITY_MAP = re.compile(r"std::(?:pmr::)?(?:unordered_)?(?:multi)?map\s*<\s*(?:::)?(?:\w+::)*Entity\b")
 U64_MAP = re.compile(r"std::(?:pmr::)?(?:unordered_)?(?:multi)?map\s*<\s*(?:::)?(?:std::)?uint64_t\s*,")
 VIRTUAL = re.compile(r"\bvirtual\b")
@@ -67,7 +67,7 @@ HOST_CAPTURE = re.compile(r"(?:^|,)\s*(?:\*?\s*this|[=&])\s*(?:,|$)")
 GAME_STATE = re.compile(r"\bstruct\s+GameState\s*(?:final\s*)?\{")
 RECORD_LIST = re.compile(r"^\s*(?:std::)?(?:vector|deque|list|map|unordered_map|set|unordered_set)\s*<\s*(.+?)\s*>\s+\w+\s*(?:=[^;]*|\{[^}]*\})?$", re.S)
 SCALAR = re.compile(r"^(?:const\s+)?(?:std::)?(?:u?int(?:8|16|32|64)_t|int|unsigned|size_t|bool|char|float|double|"
-                    r"(?:aiverse::)?(?:Real|Fixed|Entity)|string)$")
+                    r"(?:nemi::)?(?:Real|Fixed|Entity)|string)$")
 
 
 def strip(text):

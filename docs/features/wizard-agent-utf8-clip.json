@@ -92,7 +92,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Both compilers passed aiverse_tests. This is coverage of the shared UTF-8 helper. The private clip function was not exercised through a live agent.",
+      "note": "Both compilers passed nemi_tests. This is coverage of the shared UTF-8 helper. The private clip function was not exercised through a live agent.",
       "evidence": [
         "docs/evidence/linux-web-regressions-619.json"
       ]

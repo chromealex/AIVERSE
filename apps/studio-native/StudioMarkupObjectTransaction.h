@@ -9,7 +9,7 @@
 #include <charconv>
 #include <functional>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioMarkupObjectTransaction {
 public:
     using ReadState=std::function<std::optional<StudioMarkupStateStamp>()>;
@@ -189,4 +189,4 @@ private:
     std::optional<StudioMarkupObjectOutcome> outcome_;
     std::optional<markup::FrameKey> reviewed_;
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

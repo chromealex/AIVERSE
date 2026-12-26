@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Presentation diagnostics for one loaded scene in one view.
 struct FrameStats {
@@ -37,4 +37,4 @@ private:
     unsigned frames_ = 0, intervals_ = 0;
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

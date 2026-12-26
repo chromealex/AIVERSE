@@ -6,7 +6,7 @@
 #include "GiGpuBvhValidator.h"
 #include <span>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GiGpuCasterRefitLevel {uint32_t first=0,count=0;};
 struct GiGpuCasterRefitTopology {
     std::vector<GiGpuBvhNode> nodes;
@@ -84,4 +84,4 @@ inline bool refitGiGpuCasterCpuReference(std::span<const GiGpuBvhTri> triangles,
         out=std::move(next);return true;
     }catch(const std::exception&){return false;}
 }
-} // namespace aiverse::render
+} // namespace nemi::render

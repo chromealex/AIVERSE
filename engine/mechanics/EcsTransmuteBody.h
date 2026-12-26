@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/mechanics/EcsTransmuteLease.h"
 
-namespace aiverse::lib::mechanics::transmute {
+namespace nemi::lib::mechanics::transmute {
 
 // Canonical inputs for the host's contact policy. Do not simultaneously derive
 // these values from a Box3D body or shadow them on the presentation entity.
@@ -61,4 +61,4 @@ inline void advanceBodies(World& world, uint32_t tick) {
     advance<Restitution>(world, tick);
 }
 
-} // namespace aiverse::lib::mechanics::transmute
+} // namespace nemi::lib::mechanics::transmute

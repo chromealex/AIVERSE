@@ -1,6 +1,6 @@
 #pragma once
-#include <aiverselib/modeling/Modeling.h>
-namespace aiverse::proxytest {
+#include <nemilib/modeling/Modeling.h>
+namespace nemi::proxytest {
 inline Json wallDocument(bool hole=false){
     auto doc=Json::parse(R"({"version":1,"materials":[{"id":"wood","color":[0.32,0.13,0.045,1],"roughness":0.75}],"nodes":[]})");
     for(int i=0;i<10;++i){

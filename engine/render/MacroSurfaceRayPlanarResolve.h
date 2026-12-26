@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 static_assert(maxSurfaceRayPlanarSchedulePixels==maxTemporalReceiverPixels);
 inline constexpr size_t maxSurfaceRayPlanarResolvePrograms=4;
 inline constexpr size_t maxSurfaceRayPlanarResolveSourceBytes=512u*1024u;
@@ -185,4 +185,4 @@ inline void appendSurfaceRayPlanarResolveFields(std::vector<std::string>& names,
     for(const auto* suffix:{"CurrentP","CurrentI","PreviousP","PreviousI"})
         for(uint32_t i=0;i<4;++i)names.emplace_back(base+suffix+std::to_string(i));
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

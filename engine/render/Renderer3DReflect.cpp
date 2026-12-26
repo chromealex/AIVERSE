@@ -7,7 +7,7 @@
 #include <chrono>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 struct DrawUniformsR { float model[16]; float color[4]; float params[4]; float waterRipples[64]; float waterWakeShapes[64]; float waterWind[4]; float waterHydraulics[4]; float waterRapidColor[4]; float waterFlowRect[4]; };   // = DrawUniforms (Renderer3D.cpp)
@@ -155,4 +155,4 @@ void Renderer3D::renderSpotShadow() {
     geometryShadowSize_=sunShadow_.shadowSize_;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

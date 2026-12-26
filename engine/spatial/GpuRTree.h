@@ -3,7 +3,7 @@
 #include "RTree.h"
 #include <unordered_map>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of RTree::query (SPATIUM stage 47). packGpuRTree flattens the tree
 // in preorder into the box-tree packet of GpuLooseOctree.h: a node's box is the
@@ -60,4 +60,4 @@ public:
     void shutdown(gfx::Device& d){kernel_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

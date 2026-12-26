@@ -1,8 +1,8 @@
-# AIVerse InputFlow — action-based input for all game genres
+# Nemi InputFlow — action-based input for all game genres
 
-**AIVerse InputFlow** (short: **InputFlow**) is AIVERSE's genre-independent, action-based **presentation input** system. It uses a device → mapping context → action → trigger pipeline, inspired by Unreal Engine's Enhanced Input without copying its C++ API or binary asset format.
+**Nemi InputFlow** (short: **InputFlow**) is Nemi's genre-independent, action-based **presentation input** system. It uses a device → mapping context → action → trigger pipeline, inspired by Unreal Engine's Enhanced Input without copying its C++ API or binary asset format.
 
-The canonical native C++ header is `#include "engine/platform/input/InputFlowCore.h"`. Use `aiverse::lib::gameplay::inputflow::InputFlow` to create the runtime and `inputflow::InputAction`, `inputflow::InputContext` and `inputflow::InputValue` to describe input. The old `"engine/platform/input/EnhancedInputCore.h"` and `aiverse::lib::gameplay::enhanced::InputSystem` remain source-compatible aliases. Existing `input/actions.json` paths, profile file names and command layouts remain unchanged. New native consumers should link `AIVERSE::InputFlow` (or `AIVERSE::lib_inputflow`); `AIVERSE::lib_input` is preserved as an alias to the same header-only library.
+The canonical native C++ header is `#include "engine/platform/input/InputFlowCore.h"`. Use `nemi::lib::gameplay::inputflow::InputFlow` to create the runtime and `inputflow::InputAction`, `inputflow::InputContext` and `inputflow::InputValue` to describe input. The old `"engine/platform/input/EnhancedInputCore.h"` and `nemi::lib::gameplay::enhanced::InputSystem` remain source-compatible aliases. Existing `input/actions.json` paths, profile file names and command layouts remain unchanged. New native consumers should link `NEMI::InputFlow` (or `NEMI::lib_inputflow`); `NEMI::lib_input` is preserved as an alias to the same header-only library.
 
 ## Runtime pipeline
 
@@ -23,7 +23,7 @@ Input processing is **not** ECS authoritative simulation. Never feed float devic
 
 Files:
 - \`engine/gameplay/Input.h\`: legacy \`InputPhase\`, \`Binding\`, \`resolveInput\`, \`deadzone\` and selection helpers (unchanged).
-- \`engine/platform/input/EnhancedInputCore.h\`: header-only pure C++20 core, target \`AIVERSE::lib_input\` / native \`aiverse_native_use_libraries(target input)\`.
+- \`engine/platform/input/EnhancedInputCore.h\`: header-only pure C++20 core, target \`NEMI::lib_input\` / native \`nemi_native_use_libraries(target input)\`.
 - \`engine/platform/EnhancedInputAdapter.h\`: OS event and gamepad conversion; requires platform hosting.
 - \`engine/platform/EnhancedInputConfig.h\`: strict JSON action assets and per-user rebinding profiles; requires the engine \`Json\` type, so native modules link engine interfaces if they need it.
 - \`apps/actor/client.cpp\`: FPS reference use; maps action state to the unchanged \`fps::Input\` command.
@@ -243,19 +243,19 @@ evidence of a passing test.
 
 \`\`\`cpp
 #include "engine/platform/input/InputFlowCore.h"
-namespace ei = aiverse::lib::gameplay::inputflow;
+namespace ei = nemi::lib::gameplay::inputflow;
 ei::InputFlow input;
 input.defineAction({"Move",ei::ValueType::Axis2D,{ei::Modifier::normalize()}});
 input.defineAction({"Fire",ei::ValueType::Boolean});
 ei::MappingContext game{"Gameplay"};
-game.bind("Move",{ei::Device::Keyboard,int(aiverse::platform::Key::W)},
+game.bind("Move",{ei::Device::Keyboard,int(nemi::platform::Key::W)},
           {ei::Modifier::swapXY()});
-game.bind("Move",{ei::Device::Keyboard,int(aiverse::platform::Key::S)},
+game.bind("Move",{ei::Device::Keyboard,int(nemi::platform::Key::S)},
           {ei::Modifier::swapXY(),ei::Modifier::negate()});
 game.bind("Fire",{ei::Device::MouseButton,0},{},{ei::Trigger::pressed()});
 input.registerContext(std::move(game));
 input.activateContext("Gameplay",0);
-aiverse::platform::InputFlowAdapter adapter(input);
+nemi::platform::InputFlowAdapter adapter(input);
 // In the platform event callback:
 adapter.onEvent(platformEvent);
 // Once per presentation frame (if the app owns gamepad polling):
@@ -333,7 +333,7 @@ Use \`platform::enhanced_config::readProfile\`, \`applyProfile\`, \`writeProfile
 Run:
 \`\`\`bash
 cmake -S tests/libraries -B $BUILD_ROOT/input-tests -DCMAKE_BUILD_TYPE=Debug
-cmake --build $BUILD_ROOT/input-tests --target aiverse_enhanced_input_tests aiverse_enhanced_input_adapter_tests aiverse_enhanced_input_config_tests
+cmake --build $BUILD_ROOT/input-tests --target nemi_enhanced_input_tests nemi_enhanced_input_adapter_tests nemi_enhanced_input_config_tests
 ctest --test-dir $BUILD_ROOT/input-tests --output-on-failure -R 'library_enhanced_input'
 python3 tools/libraries/catalog.py check
 python3 tests/libraries/native_consumer.py
@@ -343,9 +343,9 @@ Plus FPS build and sample matches on all supported platforms, plus engine full t
 
 Remaining before release: complete RTS camera/selection (legacy paths intentionally preserved), high-level pinch/two-finger gesture recognizers, multiplayer split-screen routing, advanced chord/conflict policies, scripted-game rebinding UI, and verified cross-platform CI / manual editor focus/pointer-lock checks. Basic editor action authoring, FPS player rebind, RTS semantic command actions, hosted focus edges and touch delta axes are implemented. These should be tracked in \`docs/enhanced-input-agent-handoff.md\` after each stage.
 
-## Authoring mappings in AIVERSE Editor
+## Authoring mappings in Nemi Editor
 
-Open **Logic → Input Actions** (window ID `input`) for any native project. The dockable editor window reads and writes `<project>/input/actions.json`. It shows editable Actions (Bool/Axis1D/2D/3D, Action modifiers and triggers), Mapping Contexts (enabled/priority), and their bindings (Action, device, code, device index, consume, mapping modifiers/triggers). Keyboard bindings support click-to-capture; Escape cancels without modifying the binding. A conflict warning appears for duplicate physical controls within a context. The window is registered automatically through `AIVERSE_EDITOR_WINDOW`.
+Open **Logic → Input Actions** (window ID `input`) for any native project. The dockable editor window reads and writes `<project>/input/actions.json`. It shows editable Actions (Bool/Axis1D/2D/3D, Action modifiers and triggers), Mapping Contexts (enabled/priority), and their bindings (Action, device, code, device index, consume, mapping modifiers/triggers). Keyboard bindings support click-to-capture; Escape cancels without modifying the binding. A conflict warning appears for duplicate physical controls within a context. The window is registered automatically through `NEMI_EDITOR_WINDOW`.
 
 **Save** validates the entire asset using the strict `readAsset` parser before writing. It writes a temporary JSON file and creates `.bak` before replacing an existing asset; a failed validation leaves the original untouched. The FPS sample regards this as an entire mapping override — creating an incomplete FPS asset can disable unmapped actions. Use **Reload** to abandon unsaved edits. Project-owned mappings and per-user rebinding profiles are intentionally separate. The current window edits authored project assets, **not** a running player's saved profile.
 
@@ -412,7 +412,7 @@ Action-level modifiers run before the final action value determines lifecycle. F
 
 ## Input-specific CI
 
-`.github/workflows/enhanced-input.yml` checks standalone input core, platform adapter, JSON/profile persistence and RTS routing on Linux, macOS and Windows. It is a focused cross-platform gate, **not** a substitute for full `aiverse_editor`, `aiverse_client`, `aiverse_client` (AiverseGame), mobile/web builds or interactive editor validation. Review the workflow run itself before claiming these tests have passed.
+`.github/workflows/enhanced-input.yml` checks standalone input core, platform adapter, JSON/profile persistence and RTS routing on Linux, macOS and Windows. It is a focused cross-platform gate, **not** a substitute for full `nemi_editor`, `nemi_client`, `nemi_client` (NemiGame), mobile/web builds or interactive editor validation. Review the workflow run itself before claiming these tests have passed.
 
 ## Conflict-aware rebinding
 
@@ -498,7 +498,7 @@ Spoken commands are ordinary InputFlow controls. `engine/platform/input/VoiceInp
 service, browser, phone) delivers text; InputFlow never records audio.
 
 ```cpp
-namespace ei = aiverse::lib::gameplay::inputflow;
+namespace ei = nemi::lib::gameplay::inputflow;
 ei::VoiceGrammar grammar;
 grammar.add({7, "stock_use", {"use {qty:number} {item:text}", "списать {qty:number} {item:text}"}});
 grammar.add({8, "call_nurse", {"call nurse", "вызвать медсестру"}});
@@ -538,7 +538,7 @@ from `InputFlowCore.h`) adds `Device::XrButton` and `Device::XrAxis` with canoni
 `XrInput::submit(frame)` before `InputFlow::update()`.
 
 ```cpp
-namespace ei = aiverse::lib::gameplay::inputflow;
+namespace ei = nemi::lib::gameplay::inputflow;
 context.bind("GrabRight", ei::xrButton(ei::XrButton::Grab, ei::XrHand::Right));
 context.bind("Move", ei::xrAxis(ei::XrAxis::ThumbstickY, ei::XrHand::Left), {ei::Modifier::deadZone(0.15f), ei::Modifier::swapXY()});
 ei::XrInput xr(input);              // options: gesture thresholds, handsDriveControllerControls
@@ -595,18 +595,18 @@ New game code uses the branded API; old EnhancedInput* includes remain available
 ```cpp
 #include "engine/platform/InputFlow.h"
 
-namespace flow = aiverse::lib::gameplay::inputflow;
+namespace flow = nemi::lib::gameplay::inputflow;
 
 int main() {
 flow::InputFlow input;
 input.defineAction({"Jump", flow::ValueType::Boolean});
 flow::InputContext gameplay{"Gameplay"};
 gameplay.bind("Jump",
-    {flow::Device::Keyboard, int(aiverse::platform::Key::Space)},
+    {flow::Device::Keyboard, int(nemi::platform::Key::Space)},
     {}, {flow::Trigger::pressed()});
 input.registerContext(gameplay);
 input.activateContext("Gameplay");
-aiverse::platform::InputFlowAdapter adapter{input};
+nemi::platform::InputFlowAdapter adapter{input};
 // Event callback: adapter.onEvent(e); frame: input.update(dt);
 // Route semantic ActionEvent into validated project Commands.
 (void)adapter;
@@ -619,14 +619,14 @@ The public platform facade `engine/platform/InputFlow.h` exports
 `InputFlowAsset`, `InputFlowProfile`, `inputflow_config` and
 `inputflow_presets`. FPS/RTS/editor now use the canonical namespace.
 The FPS UI is **InputFlow Settings (F10)**; the editor window is
-**InputFlow Actions**. The target `AIVERSE::lib_input`, file
+**InputFlow Actions**. The target `NEMI::lib_input`, file
 `input/actions.json`, legacy `enhanced::InputSystem` and existing
 profile filenames are preserved for compatibility.
 
-CI is displayed as **AIVerse InputFlow targeted checks**, but the
+CI is displayed as **Nemi InputFlow targeted checks**, but the
 existing test target names remain unchanged for test-runner compatibility.
 
-**Canonical implementation types:** `aiverse::lib::gameplay::inputflow::InputFlow`, `aiverse::platform::InputFlowAdapter`, and `aiverse::platform::InputFlowUsers` are now the actual C++ class names. The older `enhanced::InputSystem`, `platform::EnhancedInputAdapter` and `platform::EnhancedInputUsers` remain type aliases for source compatibility. Headers and other host integration paths are not renamed to avoid disrupting existing projects.
+**Canonical implementation types:** `nemi::lib::gameplay::inputflow::InputFlow`, `nemi::platform::InputFlowAdapter`, and `nemi::platform::InputFlowUsers` are now the actual C++ class names. The older `enhanced::InputSystem`, `platform::EnhancedInputAdapter` and `platform::EnhancedInputUsers` remain type aliases for source compatibility. Headers and other host integration paths are not renamed to avoid disrupting existing projects.
 
 ## 2D Studio Web panels (`studio.panelInput`)
 
@@ -687,7 +687,7 @@ visibility, coordinates and project before using the same placement method as a 
 `UiLayer` scrolls every `overflow: auto | scroll` box with a finger, as native lists do on iOS and Android. The
 primary touch that lands on the UI is forwarded to a private InputFlow owned by the layer (context
 `UI.TouchScroll`: `UiScrollContact` = Touch code 0, `UiScrollPan` = Touch codes 1/2 as Axis2D, mapping IDs 1-3,
-non-consuming). The gesture (`engine/ui/UiTouchScroll.h`, `aiverse::ui::TouchScroll`) reads only those action
+non-consuming). The gesture (`engine/ui/UiTouchScroll.h`, `nemi::ui::TouchScroll`) reads only those action
 values:
 
 - A finger that moves less than 8 dp is a tap: the press goes to the widget under it as before.
@@ -702,7 +702,7 @@ values:
 
 `UiLayer::touchScrolling()` is true while a box is panned or gliding. Engine menus (`#menu`, `#lobby`, `#modal`)
 have a `max-height` and `overflow-y: auto`, so they scroll on landscape phones instead of running off the screen.
-Tests: `aiverse_ui_viewport_tests` (touch scroll section). There is no rubber-band overscroll yet: the content
+Tests: `nemi_ui_viewport_tests` (touch scroll section). There is no rubber-band overscroll yet: the content
 stops at its edges.
 
 ## RmlUi debugger shortcut

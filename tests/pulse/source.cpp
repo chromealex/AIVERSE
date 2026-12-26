@@ -8,9 +8,9 @@ extern "C" {
 #include "lualib.h"
 }
 
-using namespace aiverse;
-using namespace aiverse::pulse;
-#define CHECK AIVERSE_TEST_CHECK
+using namespace nemi;
+using namespace nemi::pulse;
+#define CHECK NEMI_TEST_CHECK
 
 namespace {
 std::string exportFrame(const Frame& frame) {
@@ -132,7 +132,7 @@ void scripts() {
         CHECK(end != std::string::npos);
         execute(state, "rmlui={contexts={}}; game={}; print=function() end", "=env");
         lua_pushcfunction(state, uiEventCall);
-        lua_setglobal(state, "_aiversePulseEvent");
+        lua_setglobal(state, "_nemiPulseEvent");
         execute(state, meta.substr(0, end), "@engine/ui/lib/meta.lua");
         execute(state, "game.on('update', function(dt) result=dt end)\ngame._tick(11)\nassert(result==11)", "@ui/main.lua");
         CHECK(lua_gettop(state) == 0);

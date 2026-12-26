@@ -453,7 +453,7 @@ TEST(direct_control_action_buttons_show_hide_and_hold) {
 }
 
 TEST(direct_control_arena_template_bots_finish) {
-    auto sim = makeSim(std::string(AIVERSE_TEMPLATES_DIR) + "/topdown_arena", "maps/arena.json", 1);
+    auto sim = makeSim(std::string(NEMI_TEMPLATES_DIR) + "/topdown_arena", "maps/arena.json", 1);
     game::ComputerPlayer a(1, 1), b(2, 1);
     for (int i = 0; i < 20 * 900 && sim->result() == 0; ++i) { a.update(*sim); b.update(*sim); sim->step(); }
     CHECK(sim->result() != 0);

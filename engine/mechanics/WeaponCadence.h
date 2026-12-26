@@ -3,7 +3,7 @@
 #include "engine/core/Fixed.h"
 #include <cstdint>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr uint32_t kMaxCadenceShotsPerTick = 32;
 
 // A ready weapon has no accumulated credit. Only crossing zero from an
@@ -20,4 +20,4 @@ inline Real acceptCadenceShot(Real remaining, Real period, bool precise) {
 }
 // Discard unused credit at the tick boundary (blocked, idle or budget exhausted).
 inline Real finishWeaponCadence(Real remaining) { return fxMax(Real{}, remaining); }
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

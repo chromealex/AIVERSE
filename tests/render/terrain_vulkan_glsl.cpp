@@ -8,12 +8,12 @@
 #include <cstdio>
 
 int main() {
-    aiverse::gfx::vk::setShaderCacheDir("");  // compile for real, never a cached program
+    nemi::gfx::vk::setShaderCacheDir("");  // compile for real, never a cached program
     int failed = 0, total = 0;
     for (const TerrainGlslBody& b : terrainGlslBodies(TerrainGlslTarget::Vulkan)) {
         ++total;
-        aiverse::gfx::vk::SpirvProgram prog;
-        if (!aiverse::gfx::vk::compileProgram(b.vertex, b.fragment, b.linear, prog) ||
+        nemi::gfx::vk::SpirvProgram prog;
+        if (!nemi::gfx::vk::compileProgram(b.vertex, b.fragment, b.linear, prog) ||
             prog.vertex.empty() || prog.fragment.empty()) {
             ++failed;
             std::printf("FAIL vulkan-%s: %s\n", b.name.c_str(), prog.error.c_str());

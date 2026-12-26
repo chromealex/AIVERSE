@@ -7,7 +7,7 @@
 
 #include <algorithm>
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 namespace {
 GamepadState g_live[kMaxGamepads];
 int32_t g_device[kMaxGamepads] = {-1, -1, -1, -1};
@@ -80,4 +80,4 @@ void pollGamepadBackend(GamepadState (&pads)[kMaxGamepads]) {
     }
 }
 
-} // namespace aiverse::platform::detail
+} // namespace nemi::platform::detail

@@ -2,8 +2,8 @@
 #include <iostream>
 #include <random>
 
-using namespace aiverse::render;
-using namespace aiverse::render::hybrid;
+using namespace nemi::render;
+using namespace nemi::render::hybrid;
 namespace {
 // Independent floating-point sampler for the exact mip payloads.
 double sample(const ModelAlphaMipView& m,double u,double v,bool repeat,bool linear){

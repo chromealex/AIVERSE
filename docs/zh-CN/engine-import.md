@@ -2,22 +2,22 @@
 
 ## CLI 与中间数据
 
-Python 3.8+；不需要任何 Python 包。可执行启动器是 `tools/importers/port/aiverse_port`（或使用下面显式的 Python 形式）：
+Python 3.8+；不需要任何 Python 包。可执行启动器是 `tools/importers/port/nemi_port`（或使用下面显式的 Python 形式）：
 
 ```sh
-python3 tools/importers/port/aiverse_port.py scan /path/to/UnityProject
-python3 tools/importers/port/aiverse_port.py extract /path/to/UnityProject --out /tmp/port.json
-python3 tools/importers/port/aiverse_port.py emit /tmp/port.json --out /path/to/Imported
-python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
-python3 tools/importers/port/aiverse_port.py report /path/to/Imported
-python3 tools/importers/port/aiverse_port.py item /path/to/Imported --id ITEM_ID
-python3 tools/importers/port/aiverse_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
+python3 tools/importers/port/nemi_port.py scan /path/to/UnityProject
+python3 tools/importers/port/nemi_port.py extract /path/to/UnityProject --out /tmp/port.json
+python3 tools/importers/port/nemi_port.py emit /tmp/port.json --out /path/to/Imported
+python3 tools/importers/port/nemi_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
+python3 tools/importers/port/nemi_port.py report /path/to/Imported
+python3 tools/importers/port/nemi_port.py item /path/to/Imported --id ITEM_ID
+python3 tools/importers/port/nemi_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
 ```
 
 每个命令都输出 JSON；失败时以状态码 2 退出。`scan` 不写任何文件。输入和输出目录不能重叠。不要同时向同一目标运行多个导入。
-`extract` 记录源路径、完整的序列化组件、字段、脚本源码及其使用情况。`emit` 写出游戏清单、规则、地图、`.aiverse`、复制的资源、
+`extract` 记录源路径、完整的序列化组件、字段、脚本源码及其使用情况。`emit` 写出游戏清单、规则、地图、`.nemi`、复制的资源、
 可选的精灵/瓦片/音频/特效、`port.json` 以及 JSON/Markdown 报告。写出复制的资源时 `sourceRoot` 必须仍然存在。生成的
-`.rpakignore` 会把脚本中间索引和报告排除在运行时资源包之外。清单将导入的内容标记为 `external: true`，aiversebuild 会把它传递到
+`.rpakignore` 会把脚本中间索引和报告排除在运行时资源包之外。清单将导入的内容标记为 `external: true`，nemibuild 会把它传递到
 资源包中。
 
 `--scale` 表示每米多少格；`--mode auto|2d|3d` 选择场景平面和相机。Unity 3D 翻转 Z；Unity 2D 把 XY 投影到地面。Godot 的
@@ -48,7 +48,7 @@ Vector2 映射到 XZ。原点会平移，使地图坐标保持为正。不会凭
 - `port_item {path?,id}`：源条目、组件、关联脚本和生成的类型。
 - `port_resolve {path?,id,how,reason}`：标注已验证的工作（`rules`、`lua`、`native`、`dropped`）。
 
-通过 MCP 的导入是同步的，与现有的 VFX 导入器一样；大项目可能需要一些时间。`AIVERSE_PYTHON` 选择解释器。命令参数中的 Windows shell
+通过 MCP 的导入是同步的，与现有的 VFX 导入器一样；大项目可能需要一些时间。`NEMI_PYTHON` 选择解释器。命令参数中的 Windows shell
 元字符 `%`、`!`、引号和换行会被拒绝，而不是被展开。
 
 智能体的工作流程：查看缺失的条目，查阅 `rules_schema`，先用数据实现合适的机制，再用 Lua，必要时再用原生模块。用 `scenario_run` 和
@@ -85,12 +85,12 @@ Unreal 辅助脚本是 `tools/importers/unreal_export/export.py`；请在启用 
 
 - 移动公共代码后，现有的 34 个 VFX 导入器测试全部通过。
 - 15 个项目导入器测试覆盖：拒绝不合适的序列化、预制体覆盖、单位、受保护的编辑、幂等性（包括重新写出 `port.json`）、源变化导致失效、
-  路径安全、精灵/瓦片以及通过 CLI 解决。设置 `AIVERSE_PORT_HEADLESS` 后，五个项目都能在真实引擎中加载，Unity 战斗项目以玩家 1 获胜结束。
+  路径安全、精灵/瓦片以及通过 CLI 解决。设置 `NEMI_PORT_HEADLESS` 后，五个项目都能在真实引擎中加载，Unity 战斗项目以玩家 1 获胜结束。
 - C++ 测试套件：5857 项检查，一个仅在沙箱中出现的 localhost 监听失败；该测试在网络沙箱外单独运行时通过（27 项检查）。额外的 MCP 桥接测试
   通过（5 项检查）。
 - 与本次改动无关的既有编译警告：`engine/fx/FxEffect.cpp:1058` 中未使用的 `fb`。
 
-两个公开的 RTS 仓库只下载到 `/tmp` 并完成导入；**每一张生成的地图都用 `aiverse_headless --max-seconds 0` 单独加载过**，而不只是第一张/默认地图：
+两个公开的 RTS 仓库只下载到 `/tmp` 并完成导入；**每一张生成的地图都用 `nemi_headless --max-seconds 0` 单独加载过**，而不只是第一张/默认地图：
 
 | 来源 | 修订版本 | 结果 | 报告 |
 |---|---|---|---|
@@ -108,10 +108,10 @@ Web 上的运行仍未验证。
 
 合并 master 并完成兼容性修复后的最终验证：
 
-- macOS 编辑器（Metal）、aiversemcp、aiverse_headless 和 aiverse_tests 均重新构建成功。
+- macOS 编辑器（Metal）、nemimcp、nemi_headless 和 nemi_tests 均重新构建成功。
 - 在不限制套接字的沙箱外运行完整 C++ 测试套件：**5930 项检查，0 失败**。
 - CTest：现有的 VFX 和项目导入器目标通过（34 + 15 个 Python 测试）。
 - 定向 MCP 桥接：5 项检查；原生编辑器构建辅助：42 项检查，全部通过。
-- 通过 `aiversemcp --no-editor` 的端到端导入接受嵌套的 `options`，应用 scale=2，并能处理包含空格和撇号的输出路径。
+- 通过 `nemimcp --no-editor` 的端到端导入接受嵌套的 `options`，应用 scale=2，并能处理包含空格和撇号的输出路径。
 - `skirmish --seed 3`：蓝方在 470 游戏秒时获胜；`mushrooms --seed 3`：红方在 92 秒时获胜。
 <!-- internal:end -->

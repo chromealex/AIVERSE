@@ -1,4 +1,4 @@
-# AIVERSE — immutable prefab configurations in real SceneRuntime
+# Nemi — immutable prefab configurations in real SceneRuntime
 
 **Integration status:** isolated branch
 `feature/ecs-static-prefab-scene-integration`; code and tests committed,
@@ -77,8 +77,8 @@ Example native game setup:
 
 ```cpp
 #include "engine/scene/PrefabStaticSceneBinding.h"
-namespace sc=aiverse::scene;
-namespace st=aiverse::storage;
+namespace sc=nemi::scene;
+namespace st=nemi::storage;
 
 // catalog built/sealed from content before GameModule setup.
 // Each instance contains only a StaticRef<UnitConfig>, not another
@@ -168,27 +168,27 @@ this merge does not bypass the collider ID guard.
 Use an isolated worktree, not the user's main checkout:
 
 ```sh
-cd ~/Projects/AIVERSE
+cd ~/Projects/Nemi
 git fetch origin main feature/ecs-static-prefab-scene-integration
 
 git worktree add -b verify-static-scene \
-  ../AIVERSE-static-scene \
+  ../Nemi-static-scene \
   origin/feature/ecs-static-prefab-scene-integration
-cd ../AIVERSE-static-scene
+cd ../Nemi-static-scene
 git pull --ff-only origin feature/ecs-static-prefab-scene-integration
 
 cmake -S . -B build/static-scene \
-  -DAIVERSE_BUILD_TESTS=ON \
+  -DNEMI_BUILD_TESTS=ON \
   -DCMAKE_BUILD_TYPE=Release
 
 cmake --build build/static-scene --parallel 8 --target \
-  aiverse_ecs_static_scene_integration_test \
-  aiverse_ecs_prefab_static_catalog_test \
-  aiverse_ecs_shared_static_components_test \
-  aiverse_ecs_scene_runtime_test \
-  aiverse_ecs_scene_load_coordinator_test \
-  aiverse_ecs_multiworld_test \
-  aiverse_ecs_scene_resource_pipeline_test
+  nemi_ecs_static_scene_integration_test \
+  nemi_ecs_prefab_static_catalog_test \
+  nemi_ecs_shared_static_components_test \
+  nemi_ecs_scene_runtime_test \
+  nemi_ecs_scene_load_coordinator_test \
+  nemi_ecs_multiworld_test \
+  nemi_ecs_scene_resource_pipeline_test
 
 ctest --test-dir build/static-scene --output-on-failure \
   -R '^(ecs_static_scene_integration_test|ecs_prefab_static_catalog_test|ecs_shared_static_components_test|ecs_scene_runtime_test|ecs_scene_load_coordinator_test|ecs_multiworld_test|ecs_scene_resource_pipeline_test)$'
@@ -240,7 +240,7 @@ production ECS Sparse Set or `Simulation::step()`.
 
 ```cpp
 #include "engine/scene/PrefabStaticDomainRegistry.h"
-namespace sc = aiverse::scene;
+namespace sc = nemi::scene;
 
 auto definitions = std::make_shared<sc::PrefabStaticDomainRegistry>();
 definitions->addDomain<WeaponConfig>(
@@ -264,7 +264,7 @@ if(!definitions->bindWorld(sim.world()))
 sc::SceneLoadCoordinator coordinator(
     sim.world(), readScene, sceneResources,
     definitions->callback(
-        [](aiverse::World& world, aiverse::Entity entity,
+        [](nemi::World& world, nemi::Entity entity,
            const sc::SceneObjectAsset& instance, std::string& error) {
             // Only ordinary per-instance ECS state is mutable.
             world.add<MutableHealth>(entity, ...);
@@ -305,7 +305,7 @@ global+field scenes, persistent objects, replacement and failed
 replacement, rollback, native serialization, and rejection of changed
 prefab-to-config aliases without a changed underlying unique-value
 table. CTest target:
-`aiverse_ecs_static_scene_multidomain_test`.
+`nemi_ecs_static_scene_multidomain_test`.
 
 **Native status: new Stage 5 CTest has not yet been compiled or run.**
 The preceding Stage 4 target selection was verified 7/7 on Mac Studio,
@@ -318,7 +318,7 @@ worktree. It does not fetch/change Git refs, and logs build and CTest
 output under `build/static-scene/verification/`.
 
 ```sh
-cd ~/Projects/AIVERSE-static-scene
+cd ~/Projects/Nemi-static-scene
 git fetch origin feature/ecs-static-prefab-scene-integration
 git pull --ff-only origin feature/ecs-static-prefab-scene-integration
 bash tools/ecs-static-scene-validate.sh build/static-scene smoke 8
@@ -329,7 +329,7 @@ bash tools/ecs-static-scene-validate.sh build/static-scene extended 8
 `extended` includes 9 additional regressions, notably real RTS/FPS
 GameModule replay, native persistence, COW rollback session, guarded
 parallelism and ECS wave replay (21 tests total). The tool configures
-CMake with `AIVERSE_BUILD_TESTS=ON` and
+CMake with `NEMI_BUILD_TESTS=ON` and
 `CMAKE_BUILD_TYPE=Release` automatically. Every test must pass before
 considering a production main merge. Platform-specific graphics/Metal,
 scene-editor and collision namespaces remain separate verification
@@ -423,7 +423,7 @@ Test source:
 `tests/ecs_static_scene_editor_contract_test.cpp` checks deterministic
 authoring order, duplicate/path/numeric validation, immutability
 and read-only native Inspector JSON schema. CMake target is
-`aiverse_ecs_static_scene_editor_contract_test`. Native execution
+`nemi_ecs_static_scene_editor_contract_test`. Native execution
 remains pending until the single requested final verification run.
 
 ### Memory benchmark: actual resident bytes per isolated process
@@ -462,7 +462,7 @@ After finishing all feature changes, use the existing isolated worktree
 and run **one** final command:
 
 ```sh
-cd ~/Projects/AIVERSE-static-scene
+cd ~/Projects/Nemi-static-scene
 git fetch origin feature/ecs-static-prefab-scene-integration
 git pull --ff-only origin feature/ecs-static-prefab-scene-integration
 bash tools/ecs-static-scene-validate.sh build/static-scene all 8 1000000
@@ -505,7 +505,7 @@ Host `GameModule::readyToStep` must gate gameplay on
 New CTests:
 `ecs_scene_collision_namespaces_test` and
 `ecs_scene_collision_bridge_test`, linked to the existing
-`aiverse_world` library. Their source is committed, but native
+`nemi_world` library. Their source is committed, but native
 build/CTest remain unverified until the user's final single run.
 See `docs/scene-collision-namespaces.md` and Stage 7 handoff.
 

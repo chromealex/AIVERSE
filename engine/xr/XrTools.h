@@ -1,4 +1,4 @@
-// AIVERSE XR · tool helpers for MCP ops and Studio (roadmap xr-ar, stage X10b): summaries and hit tests of recorded
+// Nemi XR · tool helpers for MCP ops and Studio (roadmap xr-ar, stage X10b): summaries and hit tests of recorded
 // AR sessions, and the reference XR bindings as JSON. Pure functions over text and data, no device, no files: the
 // editor op layer (apps/editor/core/XrOps.cpp) resolves paths inside the game folder and calls these.
 //
@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 inline const char* arPlaneKindName(ArPlaneKind k) {
     switch (k) {
@@ -28,10 +28,10 @@ inline const char* arPlaneKindName(ArPlaneKind k) {
 }
 
 // Summary of a recording: frame count, length, tracking over time, planes seen (largest extent per id), light.
-// Throws std::runtime_error for text that is not an AIVERSE AR recording.
+// Throws std::runtime_error for text that is not a Nemi AR recording.
 inline Json arRecordingInfo(const std::string& text) {
     ArRecording playback(text);
-    if (playback.frameCount() == 0) throw std::runtime_error("not an AIVERSE AR recording (format aiverse-ar-recording v1) or no frames");
+    if (playback.frameCount() == 0) throw std::runtime_error("not a Nemi AR recording (format aiverse-ar-recording v1) or no frames");
     std::map<std::uint64_t, std::pair<ArPlaneKind, float>> planes;
     double trackedSeconds = 0, prevT = 0;
     bool prevTracked = false, light = false;
@@ -71,7 +71,7 @@ inline Json arRecordingInfo(const std::string& text) {
 // Hit test a ray against the planes the recording has at `time` (as a game placing an object would).
 inline Json arRecordingHit(const std::string& text, double time, XrVec3 origin, XrVec3 direction) {
     ArSession session(recordedAr(text));
-    if (!session.start()) throw std::runtime_error("not an AIVERSE AR recording (format aiverse-ar-recording v1) or no frames");
+    if (!session.start()) throw std::runtime_error("not a Nemi AR recording (format aiverse-ar-recording v1) or no frames");
     session.update(time);
     const float n = std::sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
     if (!(n > 1e-6f)) throw std::runtime_error("direction must be a non-zero vector");
@@ -201,4 +201,4 @@ inline Json xrInspect(const XrWorldPanel& p) {
     return j;
 }
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

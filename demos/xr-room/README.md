@@ -9,9 +9,9 @@ controllers (pick up a cube, lift it, press the panel button with the left laser
 Build an Emscripten client with WebXR on, then link the demo:
 
 ```
-emcmake cmake -S . -B $BUILD_ROOT/web-xr -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_WEB_XR=ON \
-  -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF
-ninja -C $BUILD_ROOT/web-xr aiverse_client
+emcmake cmake -S . -B $BUILD_ROOT/web-xr -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEMI_WEB_XR=ON \
+  -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF
+ninja -C $BUILD_ROOT/web-xr nemi_client
 bash demos/xr-room/build.sh $BUILD_ROOT/web-xr <output>
 ```
 

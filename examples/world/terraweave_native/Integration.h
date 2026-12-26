@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::examples::terraweave_native {
+namespace nemi::examples::terraweave_native {
 
 // Invoke once from GameModule::setup, before the Simulation registry seals.
 // Native water owns ALL WaterContact/current/bank flow calculations.
@@ -328,4 +328,4 @@ inline terraweave::NativeTerrainPublishResult publishFrame(
         navError,2u,afterRollback);
 }
 
-} // namespace aiverse::examples::terraweave_native
+} // namespace nemi::examples::terraweave_native

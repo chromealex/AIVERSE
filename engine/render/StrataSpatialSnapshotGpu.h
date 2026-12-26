@@ -2,7 +2,7 @@
 #include "StrataSpatialSnapshot.h"
 #include <functional>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Explicit experimental opt-in. The CPU envelope is not yet a native
 // shader parity proof. The caller must independently certify the exact
@@ -184,4 +184,4 @@ private:
     GpuClusterCulling selector_;
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

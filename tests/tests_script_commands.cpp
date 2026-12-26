@@ -1,6 +1,6 @@
-// aiverse_tests part 5: script commands, map clicks and the tests that followed them up to
+// nemi_tests part 5: script commands, map clicks and the tests that followed them up to
 // linear UI blending (registered after part 4, see tests/UnitTests.h).
-#define AIVERSE_TEST_PART 5
+#define NEMI_TEST_PART 5
 #include "UnitTests.h"
 #include "engine/view/VisibilityField.h"
 #include "engine/render/NativeMeshBatch.h"
@@ -23,13 +23,13 @@
 #include "engine/game/ScriptInternal.h"
 #include "engine/view/game/GameViewScript.h"
 #include "engine/view/game/GameTerrainDetail.h"
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include "engine/view/game/GameWater.h"
 #include "engine/view/game/GameGroundFx.h"
 #include "engine/view/game/GameOverlays.h"
 #include "engine/view/game/GameTerrainRender.h"
 #include "engine/view/game/GameTerrainSamplerBudget.h"
-using namespace aiverse::render;   // as from this point of the former single tests.cpp
+using namespace nemi::render;   // as from this point of the former single tests.cpp
 #include "UnitTestsFiles.h"
 #include "UnitTestsAudio.h"
 #include "UnitTestsRender.h"
@@ -167,7 +167,7 @@ TEST(script_g1_view_send) {   // view.send encodes by name; the simulation runs 
 // Native extensions share the same snapshot/save/replay path as Lua and RTS state.
 namespace {
 struct NativeProbe {
-    static aiverse::SystemAccess tickAccess() { return game::nativeOpsAccess(game::NativeOps::None); }   // tick: own state and rng
+    static nemi::SystemAccess tickAccess() { return game::nativeOpsAccess(game::NativeOps::None); }   // tick: own state and rng
     static void setup(game::GameCore&, Simulation&, game::NativeState& s, const Json& cfg) {
         s.values["value"] = cfg.getInt("initial", 2);
         s.arrays["history"] = {7, 9};
@@ -1040,11 +1040,11 @@ view.on_frame(function() last = view.entity_fx(a) end)
 }
 
 #include "engine/platform/Platform.h"
-// aiverse_tests builds the 3D renderer without a platform layer (CMakeLists: view.entity_fx draw tests): no touch, no content files
-namespace aiverse::platform {
+// nemi_tests builds the 3D renderer without a platform layer (CMakeLists: view.entity_fx draw tests): no touch, no content files
+namespace nemi::platform {
 bool isTouchDevice() { return false; }
 bool readContentFile(const std::string&, std::string&) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 #include "UnitTestsRender.h"
 
 #include "UnitTestsRender.h"
@@ -3734,7 +3734,7 @@ TEST(lens_stage47b3c_trace_height_failure_does_not_publish_or_retire) {
     render::Camera camera;
     camera.target={2,0,2};camera.distance=25;camera.pitch=1.0f;
     renderer.beginScene(camera,640,480);
-    // The AIVERSE_TRACE=off override is supported; the test exercises
+    // The NEMI_TRACE=off override is supported; the test exercises
     // traced RHI when the selected backend/environment enables it.
     if(renderer.traceActive()) {
         const auto before=terrain.heightField().tex;
@@ -4467,7 +4467,7 @@ TEST(view_entity_fx_renders_scaled_translucent) {
         dev.draws.clear();
         r3d.beginScene(cam, 640, 480);
         view.draw(r3d, scene, t, nullptr, mod(sim).state(sim).grid);
-        r3d.render(aiverse::gfx::PassDesc{});
+        r3d.render(nemi::gfx::PassDesc{});
         std::vector<RecordingDevice::Draw> out = dev.draws;
         return out;
     };
@@ -4542,7 +4542,7 @@ TEST(view_transparent_model_option) {
         render::Camera cam; cam.target = unit.pos; cam.distance = 12; cam.pitch = 1.0f; cam.ortho = true;
         r3d.beginScene(cam, 640, 480);
         view.draw(r3d, scene, 0, nullptr, mod(sim).state(sim).grid);
-        r3d.render(aiverse::gfx::PassDesc{});
+        r3d.render(nemi::gfx::PassDesc{});
         std::vector<RecordingDevice::Draw> out = dev.draws;
         view.shutdown(dev); r3d.shutdown();
         return out;
@@ -4590,7 +4590,7 @@ TEST(view_entity_fx_ground_shadow) {
     auto quad = [&](double t) {
         r3d.beginScene(cam, 640, 480);
         view.draw(r3d, scene, t, nullptr, mod(sim).state(sim).grid);
-        r3d.render(aiverse::gfx::PassDesc{});
+        r3d.render(nemi::gfx::PassDesc{});
         const auto& b = view.groundShadows();
         return b.empty() || b[0].verts.size() != 6 ? std::vector<game::ViewGroundVertex>{} : b[0].verts;
     };
@@ -4664,7 +4664,7 @@ assert(not pcall(view.paint_layer, {bounds = {0, 0, 4, 2}, cells = {width = 4, h
 
 TEST(view_script_log_callback) {
     // ViewScripts::onLog sees every new log line (game.log and errors) as it is written: hosts print view logs
-    // with it (client: AIVERSE_SCRIPT_LOG), the stored log() is unchanged
+    // with it (client: NEMI_SCRIPT_LOG), the stored log() is unchanged
     Json rules = Json::parseFile(kSkirmish + "/rules.json");
     rules.set("viewScripts", Json::parse(R"(["scripts/view/logger.lua"])"));
     Json sources = Json::object(); sources.set("scripts/view/logger.lua", Json::string(R"LUA(
@@ -4683,37 +4683,37 @@ view.on_frame(function() game.log('frame line'); error('boom') end)
     }
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 TEST(project_import_mcp_bridge) {
-    // the bridge runs tools/importers/port/aiverse_port.py: needs Python (not in Wine on CI)
+    // the bridge runs tools/importers/port/nemi_port.py: needs Python (not in Wine on CI)
 #if defined(_WIN32)
     const bool python = std::system("python --version >NUL 2>&1") == 0;   // PortOps.cpp runs "python" on Windows
 #else
     const bool python = havePython();
 #endif
     if (!python) { std::printf("  (python not found: project import bridge skipped)\n"); return; }
-    aiverse::editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    nemi::editor::Workspace ws;
+    ws.engineDir = NEMI_SOURCE_DIR;
     Json p = Json::object();
-    p.set("path", Json::string(std::string(AIVERSE_SOURCE_DIR) + "/tests/data/port/unity"));
+    p.set("path", Json::string(std::string(NEMI_SOURCE_DIR) + "/tests/data/port/unity"));
     Json scan = ws.call("port_scan", p);
     CHECK(scan.getBool("ok"));
     CHECK(scan.getStr("engine") == "unity");
     CHECK(scan["scenes"].size() == 1);
-    p.set("path", Json::string(std::string(AIVERSE_SOURCE_DIR) + "/tests/data/port/missing"));
+    p.set("path", Json::string(std::string(NEMI_SOURCE_DIR) + "/tests/data/port/missing"));
     Json missing = ws.call("port_scan", p);
     CHECK(!missing.getBool("ok", true));
     CHECK(missing.has("error"));
 }
 #endif
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/NativeBuild.h"
 // Per-project editor build with the project's C++ modules (NativeBuild.h): missing modules, the cmake
 // line / build dir, the build dir never in the engine repo, up-to-date check, the switch decision.
 TEST(native_editor_build_helpers) {
     namespace fs = std::filesystem;
-    using namespace aiverse::editor;
+    using namespace nemi::editor;
     // missing modules against what the binary has
     Json rules = Json::parse(R"({"nativeModules": [{"id": "income", "config": {}}, {"id": "openwar"}, {"id": "income"}]})");
     CHECK((requiredNativeModules(rules) == std::vector<std::string>{"income", "openwar"}));
@@ -4729,33 +4729,33 @@ TEST(native_editor_build_helpers) {
     CHECK(fs::path(p.buildDir) == fs::path("/games/My Game/Builds/.temp/editor-linux"));
     CHECK(fs::path(nativeBuildDir("/games/x", "macos")) == fs::path("/games/x/Builds/.temp/editor-macos"));
     auto has = [](const std::vector<std::string>& v, const std::string& a) { return std::find(v.begin(), v.end(), a) != v.end(); };
-    CHECK(has(p.configureArgs, "-DAIVERSE_CONTENT_DIR=/games/My Game") && has(p.configureArgs, "-DCMAKE_BUILD_TYPE=Release"));
-    CHECK(has(p.configureArgs, "-G") && has(p.configureArgs, "-DCMAKE_MAKE_PROGRAM=/usr/bin/ninja") && has(p.configureArgs, "-DAIVERSE_NATIVE_DIR="));
-    CHECK(has(p.configureArgs, "-DAIVERSE_BUILD_EDITOR=OFF") && has(p.configureArgs, "-DAIVERSE_BUILD_STUDIO_HTML5=ON") && has(p.buildArgs, "aiverse_studio") && has(p.buildArgs, "aiverse_headless") && has(p.buildArgs, "3"));
+    CHECK(has(p.configureArgs, "-DNEMI_CONTENT_DIR=/games/My Game") && has(p.configureArgs, "-DCMAKE_BUILD_TYPE=Release"));
+    CHECK(has(p.configureArgs, "-G") && has(p.configureArgs, "-DCMAKE_MAKE_PROGRAM=/usr/bin/ninja") && has(p.configureArgs, "-DNEMI_NATIVE_DIR="));
+    CHECK(has(p.configureArgs, "-DNEMI_BUILD_EDITOR=OFF") && has(p.configureArgs, "-DNEMI_BUILD_STUDIO_HTML5=ON") && has(p.buildArgs, "nemi_studio") && has(p.buildArgs, "nemi_headless") && has(p.buildArgs, "3"));
     // the client too (the project's modules reach "launch client"), without a content copy inside the project
-    CHECK(has(p.buildArgs, "aiverse_client") && has(p.configureArgs, "-DAIVERSE_CLIENT_BUNDLE_CONTENT=OFF") && has(p.configureArgs, "-DAIVERSE_BUILD_CLIENT=ON"));
-    CHECK(fs::path(p.clientBinary) == fs::path("/games/My Game/Builds/.temp/editor-linux/AiverseGame"));
-    CHECK(fs::path(p.editorBinary) == fs::path("/games/My Game/Builds/.temp/editor-linux/apps/studio-native/AiverseStudio") && p.launchTarget == p.editorBinary);
+    CHECK(has(p.buildArgs, "nemi_client") && has(p.configureArgs, "-DNEMI_CLIENT_BUNDLE_CONTENT=OFF") && has(p.configureArgs, "-DNEMI_BUILD_CLIENT=ON"));
+    CHECK(fs::path(p.clientBinary) == fs::path("/games/My Game/Builds/.temp/editor-linux/NemiGame"));
+    CHECK(fs::path(p.editorBinary) == fs::path("/games/My Game/Builds/.temp/editor-linux/apps/studio-native/NemiStudio") && p.launchTarget == p.editorBinary);
     const std::string cmd = nativeBuildCommand(p);
     CHECK(cmd.rfind("'/usr/bin/cmake' '-S' '/eng' '-B' '" + p.buildDir + "'", 0) == 0);
     CHECK(cmd.find(" 2>&1 && '/usr/bin/cmake' '--build' ") != std::string::npos);
     CHECK(!has(planNativeBuild("/eng", "/g", "linux", "cmake", "/usr/bin/ninja", true, 0).configureArgs, "-G"));   // keeps the cached generator
     NativeBuildPlan mac = planNativeBuild("/eng", "/g", "macos", "/opt/homebrew/bin/cmake", "", false, 0);
-    CHECK(fs::path(mac.launchTarget) == fs::path("/g/Builds/.temp/editor-macos/apps/studio-native/AiverseStudioHTML5.app") &&
-          fs::path(mac.editorBinary) == fs::path("/g/Builds/.temp/editor-macos/apps/studio-native/AiverseStudioHTML5.app/Contents/MacOS/AiverseStudioHTML5"));
-    CHECK(fs::path(mac.clientBinary) == fs::path("/g/Builds/.temp/editor-macos/AiverseGame.app/Contents/MacOS/AiverseGame"));
+    CHECK(fs::path(mac.launchTarget) == fs::path("/g/Builds/.temp/editor-macos/apps/studio-native/NemiStudioHTML5.app") &&
+          fs::path(mac.editorBinary) == fs::path("/g/Builds/.temp/editor-macos/apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5"));
+    CHECK(fs::path(mac.clientBinary) == fs::path("/g/Builds/.temp/editor-macos/NemiGame.app/Contents/MacOS/NemiGame"));
     CHECK(!has(mac.buildArgs, "--parallel") && !has(mac.configureArgs, "-G"));
-    CHECK(has(mac.buildArgs, "aiverse_studio") && has(mac.configureArgs, "-DAIVERSE_BUILD_EDITOR=OFF"));
-    CHECK(fs::path(planNativeBuild("/eng", "/g", "windows", "cmake", "", false, 0).editorBinary) == fs::path("/g/Builds/.temp/editor-windows/apps/studio-native/Release/AiverseStudio.exe"));
-    CHECK(nativeRestartCommand("macos", "/g/B/AiverseStudioHTML5.app", "/g/My Game") ==
-          "open -n '/g/B/AiverseStudioHTML5.app' --args --project '/g/My Game'");
-    CHECK(nativeRestartCommand("linux", "/g/AiverseStudio", "/g/My Game") ==
-          "( '/g/AiverseStudio' --project '/g/My Game' >/dev/null 2>&1 & )");
-    CHECK(isProjectBuildExe("/g/Builds/.temp/editor-linux/aiverse_editor") && isProjectBuildExe("/g/Builds/editor-linux/aiverse_editor") && isProjectBuildExe("/g/Builds/.temp/editor-macos/AiverseEditor.app/Contents/MacOS/AiverseEditor"));
-    CHECK(!isProjectBuildExe("/eng/build/lin/aiverse_editor") && !isProjectBuildExe("/Applications/AiverseEditor.app/Contents/MacOS/AiverseEditor"));
+    CHECK(has(mac.buildArgs, "nemi_studio") && has(mac.configureArgs, "-DNEMI_BUILD_EDITOR=OFF"));
+    CHECK(fs::path(planNativeBuild("/eng", "/g", "windows", "cmake", "", false, 0).editorBinary) == fs::path("/g/Builds/.temp/editor-windows/apps/studio-native/Release/NemiStudio.exe"));
+    CHECK(nativeRestartCommand("macos", "/g/B/NemiStudioHTML5.app", "/g/My Game") ==
+          "open -n '/g/B/NemiStudioHTML5.app' --args --project '/g/My Game'");
+    CHECK(nativeRestartCommand("linux", "/g/NemiStudio", "/g/My Game") ==
+          "( '/g/NemiStudio' --project '/g/My Game' >/dev/null 2>&1 & )");
+    CHECK(isProjectBuildExe("/g/Builds/.temp/editor-linux/nemi_editor") && isProjectBuildExe("/g/Builds/editor-linux/nemi_editor") && isProjectBuildExe("/g/Builds/.temp/editor-macos/NemiEditor.app/Contents/MacOS/NemiEditor"));
+    CHECK(!isProjectBuildExe("/eng/build/lin/nemi_editor") && !isProjectBuildExe("/Applications/NemiEditor.app/Contents/MacOS/NemiEditor"));
 
     // the build dir never lands in the engine repository
-    const std::string eng = AIVERSE_SOURCE_DIR;
+    const std::string eng = NEMI_SOURCE_DIR;
     CHECK(nativeBuildDirProblem(eng, "/somewhere/else/Builds/editor-linux").empty());
     CHECK(nativeBuildDirProblem(eng, nativeBuildDir(eng + "/templates/skirmish", "linux")).empty());
     CHECK(nativeBuildDirProblem(eng, nativeBuildDir(eng + "/games/sub/proj", "linux")).empty());
@@ -4775,7 +4775,7 @@ TEST(native_editor_build_helpers) {
     }
 
     // up to date: newer than native/ sources and the engine binary; registry lists the modules
-    const fs::path root = fs::temp_directory_path() / "aiverse_native_editor_test";
+    const fs::path root = fs::temp_directory_path() / "nemi_native_editor_test";
     fs::remove_all(root);
     fs::create_directories(root / "proj" / "native");
     fs::create_directories(root / "proj" / "Builds" / ".temp" / "editor-linux" / "gen");
@@ -4793,7 +4793,7 @@ TEST(native_editor_build_helpers) {
         std::ofstream(f) << "x";
         fs::last_write_time(f, fs::file_time_type::clock::now() - std::chrono::seconds(ageSec));
     };
-    const fs::path bin = root / "proj" / "Builds" / ".temp" / "editor-linux" / "aiverse_editor", engine = root / "engine_exe";
+    const fs::path bin = root / "proj" / "Builds" / ".temp" / "editor-linux" / "nemi_editor", engine = root / "engine_exe";
     const std::string proj = (root / "proj").string(), bd = nativeBuildDir(proj, "linux");
     std::string why;
     CHECK(!nativeBuildUpToDate(bin.string(), proj, engine.string(), &why) && !why.empty());   // no build
@@ -4826,7 +4826,7 @@ TEST(native_editor_build_helpers) {
 // ---- linear UI blending (ui-linear): sRGB curves, linear premultiplication of images, game.json key
 #include "engine/ui/UiColor.h"
 TEST(ui_linear_blend_colour_space) {
-    using namespace aiverse::ui;
+    using namespace nemi::ui;
     CHECK(srgbToLinear(0.0f) == 0.0f && std::fabs(srgbToLinear(1.0f) - 1.0f) < 1e-6f);
     CHECK(std::fabs(srgbToLinear(0.5f) - 0.214041f) < 1e-5f);
     bool roundTrip = true;   // every 8-bit code survives decode + encode (the composite relies on it)
@@ -4849,8 +4849,8 @@ TEST(ui_linear_blend_colour_space) {
         }
     CHECK(exact);
     std::string err;
-    CHECK(parseUiBlend(aiverse::Json::parse("{}"), &err) == UiBlend::Srgb && err.empty());
-    CHECK(parseUiBlend(aiverse::Json::parse(R"({"ui": {"blend": "linear"}})"), &err) == UiBlend::Linear && err.empty());
-    CHECK(parseUiBlend(aiverse::Json::parse(R"({"ui": {"blend": "srgb"}})"), &err) == UiBlend::Srgb && err.empty());
-    CHECK(parseUiBlend(aiverse::Json::parse(R"({"ui": {"blend": "gamma2"}})"), &err) == UiBlend::Srgb && err.find("gamma2") != std::string::npos);
+    CHECK(parseUiBlend(nemi::Json::parse("{}"), &err) == UiBlend::Srgb && err.empty());
+    CHECK(parseUiBlend(nemi::Json::parse(R"({"ui": {"blend": "linear"}})"), &err) == UiBlend::Linear && err.empty());
+    CHECK(parseUiBlend(nemi::Json::parse(R"({"ui": {"blend": "srgb"}})"), &err) == UiBlend::Srgb && err.empty());
+    CHECK(parseUiBlend(nemi::Json::parse(R"({"ui": {"blend": "gamma2"}})"), &err) == UiBlend::Srgb && err.find("gamma2") != std::string::npos);
 }

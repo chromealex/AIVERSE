@@ -3,8 +3,8 @@
 #include "engine/platform/Platform.h"
 #include <cmath>
 #include <stdexcept>
-namespace aiverse::studio {
-namespace edit_input=aiverse::lib::gameplay::inputflow;
+namespace nemi::studio {
+namespace edit_input=nemi::lib::gameplay::inputflow;
 
 // Persistent primary-pointer InputFlow context. Geometry and authored-tool
 // priority stay in StudioHost, not in OS/DOM adapters or the gameplay world.

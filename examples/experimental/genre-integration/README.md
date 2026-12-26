@@ -10,9 +10,9 @@ syntax checks used `40c434d0` plus the recovered board/motion prototypes.
 
 - `modules/genres/{Board,Motion}Module.*` and `tests/genres`: isolated deterministic
   prototypes, command rejection, snapshots and binary restoration.
-- `libraries/include/aiverselib/app/Genre.h`: sixteen live recipes, using current
+- `libraries/include/nemilib/app/Genre.h`: sixteen live recipes, using current
   catalog package IDs; the application CLI explicitly reports recipe-only coverage.
-- `examples/genres/rts`, `tools/genres/create_samples.py`, `tests/genres/aiverse_samples.py`:
+- `examples/genres/rts`, `tools/genres/create_samples.py`, `tests/genres/nemi_samples.py`:
   nine actual RTS fixtures; all finish and pass three restore modes on the recovery base.
 
 ## Preserved here
@@ -39,8 +39,8 @@ catalog snapshots and unrelated historical files were intentionally excluded.
 1. Current `editor::Project` has `isFps()`, but no `isGenre()` or `isStandalone()`.
    The window, project tests and archived editor hooks require those methods and raw
    board/motion map round trips. Copying the window alone cannot compile or validate maps.
-2. The archived root wiring adds `AIVERSE_GAME_MODULE` and renames the RTS entry point
-   with a source-level `aiverseMain=aiverseRtsMain` definition before injecting another
+2. The archived root wiring adds `NEMI_GAME_MODULE` and renames the RTS entry point
+   with a source-level `nemiMain=nemiRtsMain` definition before injecting another
    client. Current root CMake has no such selector. This needs an intentional host/module
    selection design and native-plugin/editor/export tests, not a file overwrite.
 3. The archived module CMake builds both static runtime libraries by default and links
@@ -52,7 +52,7 @@ catalog snapshots and unrelated historical files were intentionally excluded.
    algorithm ownership and state/save formats instead of creating a second implementation.
 5. Packager hooks propagate a module value through CMake/Gradle and source exports.
    Desktop, mobile and Web packaging have not been validated with this host scheme.
-   Project-file migration to `.aiverse` must remain owned by current ProjectFile code.
+   Project-file migration to `.nemi` must remain owned by current ProjectFile code.
 
 ## Verification and scope
 

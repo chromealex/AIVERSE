@@ -1,7 +1,7 @@
 // Headless runner: bot-vs-bot matches, replay recording and verification for any game project.
-//   aiverse_headless --project templates/skirmish [--map maps/valley.json] --seed 7 --record m.rpl
-//   aiverse_headless --replay m.rpl
-//   aiverse_headless --project templates/skirmish --seed 3 --playtest out/   (agent playtest run; --playtest-report out/)
+//   nemi_headless --project templates/skirmish [--map maps/valley.json] --seed 7 --record m.rpl
+//   nemi_headless --replay m.rpl
+//   nemi_headless --project templates/skirmish --seed 3 --playtest out/   (agent playtest run; --playtest-report out/)
 #include "engine/net/lockstep/Desync.h"
 #include "engine/platform/TemplatesDir.h"
 #include <algorithm>
@@ -31,9 +31,9 @@
 #include "engine/game/gen/MapGen.h"
 #include "engine/game/PlaytestHost.h"
 #include "engine/game/SoftlockMap.h"
-#include "aiverselib/mechanics/PuzzleVerdict.h"
+#include "nemilib/mechanics/PuzzleVerdict.h"
 
-using namespace aiverse;
+using namespace nemi;
 namespace fs = std::filesystem;
 
 static std::unique_ptr<game::GameCore> makeModule(const std::string& name) {
@@ -80,7 +80,7 @@ static void attachScriptLog(Simulation& sim, bool quiet) {
 }
 
 struct Args {
-    std::string project = aiverse::platform::templatesDir(".") + "/skirmish", map, replay, record;
+    std::string project = nemi::platform::templatesDir(".") + "/skirmish", map, replay, record;
     std::string desyncReport, desyncDiffA, desyncDiffB; uint32_t desyncAt = UINT32_MAX; int desyncDetail = 2; bool desyncState = false;   // lockstep-module L2
     std::string generate, symmetry = "auto", genOut, genParams;   // --generate PRESET: a generated map (template = the map)
     int players = 0;
@@ -414,7 +414,7 @@ static int benchGroup(Simulation& sim, const Args& a) {
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     int near = 0;
     for (Entity e : c.units) if (sim.world().alive(e) && (sim.world().get<Transform>(e).pos - goalPos).length() < arriveR) ++near;
-    if (std::getenv("AIVERSE_BENCH_HIST")) {   // where the stragglers are: distance histogram, moving / stopped
+    if (std::getenv("NEMI_BENCH_HIST")) {   // where the stragglers are: distance histogram, moving / stopped
         int hist[12][2] = {};
         for (Entity e : c.units) {
             if (!sim.world().alive(e)) continue;
@@ -524,10 +524,10 @@ static int runPlaytest(Simulation& sim, const Args& a, const SimConfig& cfg, con
     res.run.set("id", Json::string(id));
     res.run.set("map", Json::string(fs::relative(mapPath, a.project, ec).generic_string()));
     res.run.set("maxSeconds", Json::number(int64_t(a.maxSeconds)));
-    std::string repro = "aiverse_headless --project " + a.project + (a.map.empty() ? "" : " --map " + a.map) + " --seed " + std::to_string(a.seed) +
+    std::string repro = "nemi_headless --project " + a.project + (a.map.empty() ? "" : " --map " + a.map) + " --seed " + std::to_string(a.seed) +
                         " --max-seconds " + std::to_string(a.maxSeconds) + " --playtest " + a.playtest;
     res.run.set("repro", Json::string(repro));
-    res.run.set("replayCommand", Json::string("aiverse_headless --replay " + (dir / "replays" / (id + ".rpl")).generic_string()));
+    res.run.set("replayCommand", Json::string("nemi_headless --replay " + (dir / "replays" / (id + ".rpl")).generic_string()));
     std::ofstream(dir / "runs" / (id + ".json")) << res.run.dump();
     // the runner's usual lines (tools/bots/sweep.py parses them)
     std::printf("Result: winner=%s  %.0f game-s  commands=%lld\n", res.run.getStr("winner").c_str(), res.run["seconds"].toDouble(), (long long)res.run.getInt("commands"));
@@ -604,7 +604,7 @@ static int play(const Args& a) {
         if (!a.genParams.empty()) g.set("params", Json::parse(a.genParams));
         g.set("template", Json::string(fs::relative(mapPath, a.project).generic_string()));
         m.set("generate", g);
-        mapPath = (a.record.empty() ? (fs::temp_directory_path() / ("aiverse_gen_" + a.generate + "_" + std::to_string(a.seed) + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json")).string() : a.record + ".map.json");
+        mapPath = (a.record.empty() ? (fs::temp_directory_path() / ("nemi_gen_" + a.generate + "_" + std::to_string(a.seed) + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json")).string() : a.record + ".map.json");
         std::ofstream(mapPath) << m.dump();
     }
     Json mapJson = loadMap(mapPath, a.project);
@@ -935,9 +935,9 @@ int main(int argc, char** argv) {
         else if (k == "--bench-flow") a.benchFlow = next() == "on" ? 1 : 0;
         else if (k == "--planet-hpa") {
 #if defined(_WIN32)
-            _putenv_s("AIVERSE_PLANET_HPA", next() == "off" ? "0" : "1");
+            _putenv_s("NEMI_PLANET_HPA", next() == "off" ? "0" : "1");
 #else
-            setenv("AIVERSE_PLANET_HPA", next() == "off" ? "0" : "1", 1);
+            setenv("NEMI_PLANET_HPA", next() == "off" ? "0" : "1", 1);
 #endif
         }   // force planet HPA* on / off
         else if (k == "--generate") a.generate = next();
@@ -955,7 +955,7 @@ int main(int argc, char** argv) {
         else if (k == "--frozen-seconds") a.frozenSeconds = std::stod(next());
         else if (k == "--no-frames") a.playtestFrames = false;
         else if (k == "--no-twin") a.playtestTwin = false;
-        else { std::printf("usage: aiverse_headless --project DIR [--map FILE] [--seed N] [--record F] [--save F --save-at S] [--load F] [--tick-times F] [--workers N] [--checksum-log F] [--verify-restore-at S --verify-restore-ticks N] [--generate PRESET [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]] [--lua-twin-parity [--twin-ticks N] [--require-twins]] [--playtest DIR [--difficulty 0|1|2] [--stuck-seconds S] [--dead-end-seconds S] [--idle-seconds S] [--frozen-seconds S] [--no-frames] [--no-twin]] [--softlock DIR [--no-frames]] | --playtest-report DIR | --replay F [--desync-report OUT [--at TICK] [--detail 1|2] [--with-state]] | --desync-diff A B\n"); return 2; }
+        else { std::printf("usage: nemi_headless --project DIR [--map FILE] [--seed N] [--record F] [--save F --save-at S] [--load F] [--tick-times F] [--workers N] [--checksum-log F] [--verify-restore-at S --verify-restore-ticks N] [--generate PRESET [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]] [--lua-twin-parity [--twin-ticks N] [--require-twins]] [--playtest DIR [--difficulty 0|1|2] [--stuck-seconds S] [--dead-end-seconds S] [--idle-seconds S] [--frozen-seconds S] [--no-frames] [--no-twin]] [--softlock DIR [--no-frames]] | --playtest-report DIR | --replay F [--desync-report OUT [--at TICK] [--detail 1|2] [--with-state]] | --desync-diff A B\n"); return 2; }
     }
     if (a.verifyRestore && (!a.replay.empty() || a.benchPaths>0 || a.benchNav>0 || a.benchGroup>0 || a.maxSeconds==0)) { std::fprintf(stderr,"restore verification requires a normal match\n");return 2; }
     if (!a.desyncDiffA.empty()) return desyncDiff(a);

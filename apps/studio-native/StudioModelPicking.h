@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 using StudioModelSurfaceHit=render::ModelSurfaceHit;
 using render::pickModelSurface;
@@ -69,4 +69,4 @@ inline std::string studioPickSceneSurfaces(
     const auto proxyHit=studioPickVisibleProxy(visibleProxies,origin,direction);
     return modelHit.surface.distance<proxyHit.distance ? modelHit.id : proxyHit.id;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

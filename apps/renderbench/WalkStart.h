@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 // "x,y,z[,yawDegrees[,pitchDegrees]]" (--start, web ?start=): 3 to 5 finite numbers.
 inline std::vector<double> parseWalkStart(const std::string& text) {
     std::vector<double> v;size_t at=0;
@@ -46,4 +46,4 @@ inline std::vector<double> resolveWalkStart(const std::string& text, const WalkP
     }
     throw std::runtime_error("--start: no pose '"+text+"' in walk.poses"+(names.empty()?std::string(" (the recipe has none)"):" (have: "+names+")"));
 }
-}  // namespace aiverse::bench
+}  // namespace nemi::bench

@@ -19,8 +19,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 int g_errors = 0, g_checks = 0;
@@ -62,7 +62,7 @@ std::unique_ptr<Model> quad(float3 a, float3 b, float3 n, float ha, float hb, co
 float srgb(uint8_t v) { return rtSrgbDecode(float(v) / 255.0f); }
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     std::string err;
     auto dev = gfx::createVulkanDevice(gfx::VulkanWindow{}, &err);
     if (!dev) { std::printf("rt_hit_lighting_vulkan: SKIPPED (no Vulkan: %s)\n", err.c_str()); return 77; }

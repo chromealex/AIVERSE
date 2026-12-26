@@ -1,8 +1,8 @@
 #include "engine/render/PrismaCompositor.h"
 #include "engine/render/PrismaData.h"
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 int main() {
     const Json game = Json::parse(R"({"hdr":"off","compositor":{

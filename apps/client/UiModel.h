@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::client {
+namespace nemi::client {
 // Values bound to the "game" data model (see engine/assets/ui/*.rml). Compared every frame so only
 // changed variables are marked dirty.
 struct UiItem {          // resource bar entry
@@ -28,7 +28,7 @@ struct UiAction {        // command card button; `id` indexes GameClient::action
     bool positioned = false;
     bool operator==(const UiAction&) const = default;
 };
-inline void applyCardSlot(UiAction& action, const aiverse::Json& slot) {
+inline void applyCardSlot(UiAction& action, const nemi::Json& slot) {
     if (!slot.isObject()) return;
     action.positioned = true;
     action.page = slot.getStr("page");
@@ -163,23 +163,23 @@ inline void bindUiState(Rml::DataModelConstructor& c, UiState& b) {
 }
 
 inline void syncUiState(Rml::DataModelHandle model_, UiState& bound_, UiState s) {
-#define AIVERSE_SYNC(name)                                       \
+#define NEMI_SYNC(name)                                       \
     if (!(s.name == bound_.name)) {                          \
         bound_.name = std::move(s.name);                     \
         model_.DirtyVariable(#name);                         \
     }
-        AIVERSE_SYNC(screen) AIVERSE_SYNC(gameName) AIVERSE_SYNC(error) AIVERSE_SYNC(platformInfo) AIVERSE_SYNC(maps) AIVERSE_SYNC(saveSlots) AIVERSE_SYNC(replaySlots) AIVERSE_SYNC(lanSupported) AIVERSE_SYNC(lanHosts)
-        AIVERSE_SYNC(canSaveMatch) AIVERSE_SYNC(watchingReplay) AIVERSE_SYNC(replayPaused) AIVERSE_SYNC(replaySpeed)
-        AIVERSE_SYNC(worldCounters) AIVERSE_SYNC(entityActions) AIVERSE_SYNC(top) AIVERSE_SYNC(topActions) AIVERSE_SYNC(clock) AIVERSE_SYNC(notices) AIVERSE_SYNC(hasSelection) AIVERSE_SYNC(ownSelection) AIVERSE_SYNC(hasPortrait) AIVERSE_SYNC(showPortrait)
-        AIVERSE_SYNC(selectedUnits) AIVERSE_SYNC(selectedStatuses) AIVERSE_SYNC(selectionShortcuts) AIVERSE_SYNC(noticeRows) AIVERSE_SYNC(messageHistory) AIVERSE_SYNC(messageLogOpen) AIVERSE_SYNC(hasMessageLog) AIVERSE_SYNC(canChat)
-        AIVERSE_SYNC(scriptTop) AIVERSE_SYNC(scriptCards) AIVERSE_SYNC(scriptStatus) AIVERSE_SYNC(scriptSupport) AIVERSE_SYNC(scriptTitle)
-        AIVERSE_SYNC(selTitle) AIVERSE_SYNC(emptyHint) AIVERSE_SYNC(selInfo) AIVERSE_SYNC(card) AIVERSE_SYNC(cardGridStyle) AIVERSE_SYNC(cardPage) AIVERSE_SYNC(overTitle) AIVERSE_SYNC(overTime)
-        AIVERSE_SYNC(dispatchCount) AIVERSE_SYNC(dispatchCaption) AIVERSE_SYNC(dispatchRatio) AIVERSE_SYNC(dispatchStyle)
-        AIVERSE_SYNC(modeHint) AIVERSE_SYNC(hintStyle) AIVERSE_SYNC(boxStyle) AIVERSE_SYNC(minimapStyle) AIVERSE_SYNC(lines) AIVERSE_SYNC(touch) AIVERSE_SYNC(showCard)
-        AIVERSE_SYNC(languages) AIVERSE_SYNC(lang) AIVERSE_SYNC(tools) AIVERSE_SYNC(hasHowto) AIVERSE_SYNC(howtoOpen)
-        AIVERSE_SYNC(howtoLike) AIVERSE_SYNC(howtoGoal) AIVERSE_SYNC(howtoTip) AIVERSE_SYNC(howtoSteps) AIVERSE_SYNC(lobby) AIVERSE_SYNC(netStatus) AIVERSE_SYNC(netError) AIVERSE_SYNC(roomTitle) AIVERSE_SYNC(roomInfo)
-        AIVERSE_SYNC(spectators) AIVERSE_SYNC(waitHint) AIVERSE_SYNC(queues) AIVERSE_SYNC(rooms) AIVERSE_SYNC(createMaps) AIVERSE_SYNC(slots) AIVERSE_SYNC(chat)
-        AIVERSE_SYNC(isHost) AIVERSE_SYNC(myReady) AIVERSE_SYNC(canStart) AIVERSE_SYNC(netMatch) AIVERSE_SYNC(searching)
-#undef AIVERSE_SYNC
+        NEMI_SYNC(screen) NEMI_SYNC(gameName) NEMI_SYNC(error) NEMI_SYNC(platformInfo) NEMI_SYNC(maps) NEMI_SYNC(saveSlots) NEMI_SYNC(replaySlots) NEMI_SYNC(lanSupported) NEMI_SYNC(lanHosts)
+        NEMI_SYNC(canSaveMatch) NEMI_SYNC(watchingReplay) NEMI_SYNC(replayPaused) NEMI_SYNC(replaySpeed)
+        NEMI_SYNC(worldCounters) NEMI_SYNC(entityActions) NEMI_SYNC(top) NEMI_SYNC(topActions) NEMI_SYNC(clock) NEMI_SYNC(notices) NEMI_SYNC(hasSelection) NEMI_SYNC(ownSelection) NEMI_SYNC(hasPortrait) NEMI_SYNC(showPortrait)
+        NEMI_SYNC(selectedUnits) NEMI_SYNC(selectedStatuses) NEMI_SYNC(selectionShortcuts) NEMI_SYNC(noticeRows) NEMI_SYNC(messageHistory) NEMI_SYNC(messageLogOpen) NEMI_SYNC(hasMessageLog) NEMI_SYNC(canChat)
+        NEMI_SYNC(scriptTop) NEMI_SYNC(scriptCards) NEMI_SYNC(scriptStatus) NEMI_SYNC(scriptSupport) NEMI_SYNC(scriptTitle)
+        NEMI_SYNC(selTitle) NEMI_SYNC(emptyHint) NEMI_SYNC(selInfo) NEMI_SYNC(card) NEMI_SYNC(cardGridStyle) NEMI_SYNC(cardPage) NEMI_SYNC(overTitle) NEMI_SYNC(overTime)
+        NEMI_SYNC(dispatchCount) NEMI_SYNC(dispatchCaption) NEMI_SYNC(dispatchRatio) NEMI_SYNC(dispatchStyle)
+        NEMI_SYNC(modeHint) NEMI_SYNC(hintStyle) NEMI_SYNC(boxStyle) NEMI_SYNC(minimapStyle) NEMI_SYNC(lines) NEMI_SYNC(touch) NEMI_SYNC(showCard)
+        NEMI_SYNC(languages) NEMI_SYNC(lang) NEMI_SYNC(tools) NEMI_SYNC(hasHowto) NEMI_SYNC(howtoOpen)
+        NEMI_SYNC(howtoLike) NEMI_SYNC(howtoGoal) NEMI_SYNC(howtoTip) NEMI_SYNC(howtoSteps) NEMI_SYNC(lobby) NEMI_SYNC(netStatus) NEMI_SYNC(netError) NEMI_SYNC(roomTitle) NEMI_SYNC(roomInfo)
+        NEMI_SYNC(spectators) NEMI_SYNC(waitHint) NEMI_SYNC(queues) NEMI_SYNC(rooms) NEMI_SYNC(createMaps) NEMI_SYNC(slots) NEMI_SYNC(chat)
+        NEMI_SYNC(isHost) NEMI_SYNC(myReady) NEMI_SYNC(canStart) NEMI_SYNC(netMatch) NEMI_SYNC(searching)
+#undef NEMI_SYNC
 }
-} // namespace aiverse::client
+} // namespace nemi::client

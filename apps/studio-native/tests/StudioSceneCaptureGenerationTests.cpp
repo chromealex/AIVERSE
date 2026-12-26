@@ -1,6 +1,6 @@
 #include "apps/studio-native/StudioSceneCaptureGeneration.h"
 
-using aiverse::studio::StudioSceneCaptureGeneration;
+using nemi::studio::StudioSceneCaptureGeneration;
 constexpr bool regression(){
     StudioSceneCaptureGeneration gate;
     const auto a=gate.acquire(1,0);

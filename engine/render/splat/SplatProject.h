@@ -18,7 +18,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 inline constexpr uint32_t kSplatKeyBits = 16;
 inline constexpr uint32_t kSplatCulledKey = 0xffffu;
@@ -275,4 +275,4 @@ inline void projectAndSortSplatsCpu(std::span<const SplatGpuRecord> records, std
     std::stable_sort(out.order.begin(), out.order.end(), [](const SplatSortKey& x, const SplatSortKey& y) { return x.key < y.key; });
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

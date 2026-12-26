@@ -1,5 +1,5 @@
 // Spine portraits as presentation components (ECS-only E7): SpinePlayback data stepped by free functions.
-// GPU-free; links aiverse_spine only. The case itself is tests/render/spine_playback.inc.
+// GPU-free; links nemi_spine only. The case itself is tests/render/spine_playback.inc.
 #include "engine/core/ECS.h"
 #include "engine/spine/SpineSkeleton.h"
 #include <cmath>
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 int g_failed = 0, g_checks = 0;
@@ -23,7 +23,7 @@ struct Reg { Reg(const char* n, void (*f)()) { cases().push_back({n, f}); } };
 
 namespace ckit {
 static std::string readText(const std::string& rel) {
-    std::ifstream f(std::string(AIVERSE_SOURCE_DIR) + "/" + rel, std::ios::binary);
+    std::ifstream f(std::string(NEMI_SOURCE_DIR) + "/" + rel, std::ios::binary);
     std::stringstream ss;
     ss << f.rdbuf();
     return ss.str();

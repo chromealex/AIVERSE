@@ -5,7 +5,7 @@
 #include <thread>
 #include <chrono>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 static void continuity(const Json& rules,const Json& map,net::authority::Snapshot s){
     auto primary=net::makeLoopbackPair(),other=net::makeLoopbackPair();
     net::authority::Client client(rules,map,std::move(primary.second));

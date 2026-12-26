@@ -19,14 +19,14 @@ class ChecksumRunner(unittest.TestCase):
             template = root / 'catalog/sample'
             template.mkdir(parents=True)
             (template / 'game.json').write_text('{"module":"game"}')
-            child = root / 'aiverse_headless'
+            child = root / 'nemi_headless'
             child.write_text('#!/bin/sh\nprintf "%s" "$MATCH_OUTPUT"\nexit "$MATCH_EXIT"\n')
             child.chmod(0o755)
             checksum = '0123456789abcdef'
             good = 'Checksum: ' + checksum + '\r\n'
 
             def run(output, record=False, code=0):
-                env = dict(os.environ, AIVERSE_TEMPLATES_DIR=str(template.parent),
+                env = dict(os.environ, NEMI_TEMPLATES_DIR=str(template.parent),
                            MATCH_OUTPUT=output, MATCH_EXIT=str(code))
                 return subprocess.run(['sh', 'check.sh', '.', *(['--record'] if record else [])],
                                       cwd=root, env=env, capture_output=True)

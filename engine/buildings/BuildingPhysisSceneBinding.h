@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 class BuildingPhysisSceneBinding {
 public:
     // The project reserves this category for generated building bodies
@@ -176,4 +176,4 @@ private:
     uint64_t category_;
     std::map<uint32_t,Entry> bodies_;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

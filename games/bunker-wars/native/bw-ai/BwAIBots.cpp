@@ -2,7 +2,7 @@
 // unit estimates they share (GetNeedCount, CalculateNeedCount, GetTargetCount).
 #include "BwAIInternal.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 constexpr Real kOne = Real::fromInt(1);
@@ -714,4 +714,4 @@ void BwImpl::bishop(Ctx& c) {
     runTasks(c);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

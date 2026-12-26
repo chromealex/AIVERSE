@@ -1,7 +1,7 @@
 #include "Town.h"
 #include <cmath>
 
-namespace aiverse::town {
+namespace nemi::town {
 namespace {
 CrowdOptions crowd() { CrowdOptions o{kPeople, kReach, kRegion, 11}; o.balanceEvery = 10; return o; }
 } // namespace
@@ -75,4 +75,4 @@ void Town::stop(int server) {
     rest_[size_t(server)] = kRest;
 }
 void Town::call(float x, float z) { const float edge = kReach * kRegion - 1.f; called_ = {{std::clamp(x, -edge, edge), std::clamp(z, -edge, edge)}}; }
-} // namespace aiverse::town
+} // namespace nemi::town

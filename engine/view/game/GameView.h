@@ -17,7 +17,7 @@
 #include "engine/render/PaintLayer.h"
 #include "engine/core/Indirect.h"
 // LEGACY compatibility adapter for historical unit/editor scene presentation.
-// Generic game-agnostic View is now <engine/view/View.h> / aiverse::View.
+// Generic game-agnostic View is now <engine/view/View.h> / nemi::View.
 // Keep game-specific authoring/overlays here temporarily; do NOT add new
 // common rendering, animation, culling or batching systems to this class.
 // Objects are drawn from their type's "view" block in rules.json, e.g.
@@ -64,28 +64,28 @@
 #include "engine/view/SceneHistory.h"
 #include "EntityFx.h"
 
-namespace aiverse::terraweave { struct PlanetSnowSurfaceSnapshot; }
-namespace aiverse::render { class CameraModelSnapshot; }
+namespace nemi::terraweave { struct PlanetSnowSurfaceSnapshot; }
+namespace nemi::render { class CameraModelSnapshot; }
 // Held through Indirect<T> (engine/core/Indirect.h), defined in GameViewParts.h: a unit that only
 // talks to GameView does not compile the terrain / planet / overlay / fog renderers (build memory).
-namespace aiverse::render { class GeometryScene; class SunVsmEnvelopeBuilder; }
-namespace aiverse::game::terrain { struct DetailSurface; }
-namespace aiverse::world { class NereidWaterScene; class NereidSeaScene; }
-namespace aiverse::view { struct VisibilityLook; class VisibilityField; }
-namespace aiverse::game {
+namespace nemi::render { class GeometryScene; class SunVsmEnvelopeBuilder; }
+namespace nemi::game::terrain { struct DetailSurface; }
+namespace nemi::world { class NereidWaterScene; class NereidSeaScene; }
+namespace nemi::view { struct VisibilityLook; class VisibilityField; }
+namespace nemi::game {
 class TerrainRenderer; class GameLights; class GamePaintLayers; class GameGroundCanvas; class GameGroundFx;
 class GameOverlays; struct OverlayContext; class GameFieldView; class PlanetRenderer; class GamePlanetGroundFx;
 class Rts2DView;
-using FogLook=::aiverse::view::VisibilityLook;
-using FogOfWar=::aiverse::view::VisibilityField;
+using FogLook=::nemi::view::VisibilityLook;
+using FogOfWar=::nemi::view::VisibilityField;
 }
-namespace aiverse::render::texture_graph { class TextureGraphGpuOwner; }
-namespace aiverse::view {
+namespace nemi::render::texture_graph { class TextureGraphGpuOwner; }
+namespace nemi::view {
 class View;
 struct ModelPoseRetarget;
 struct CompiledModelPoseRetarget;
 }
-namespace aiverse::game {
+namespace nemi::game {
 
 struct Lane;
 
@@ -287,9 +287,9 @@ struct ViewEffect {
     size_t slot = 0;
 };
 
-}  // namespace aiverse::game
-namespace aiverse::roads { class RoadView; }
-namespace aiverse::game {
+}  // namespace nemi::game
+namespace nemi::roads { class RoadView; }
+namespace nemi::game {
 class GameShoreView;
 class GameGroundCover;
 
@@ -741,7 +741,7 @@ public:
     // owns publication; this adapter only resolves an already resident choice.
     using GraphMaterialTargetInfo=GameViewGraphMaterialTargetInfo;   // GameViewTypes.h
     std::optional<GraphMaterialTargetInfo> graphMaterialTarget(size_t type,size_t choice,size_t material) const;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     // Scalar edits of already-resident plain PBR appearance. No image
     // ownership change, no animation reset, exact optimistic publication.
     struct ScalarPbrState {
@@ -1021,7 +1021,7 @@ public:
     // Other host owners still require their own independent certificate.
     bool appendSunVsmStaticViewBounds(render::SunVsmEnvelopeBuilder&,const GameScene&,
         const std::vector<uint8_t>* vision,const render::Renderer3D&)const;
-    // Geometry-only test view (AIVERSE_GEOMETRY_ONLY): draw the static
+    // Geometry-only test view (NEMI_GEOMETRY_ONLY): draw the static
     // geometry scene and nothing of the map surface (terrain, water, roads,
     // ground effects). Used for clean STRATA/LOD geometry benchmarks.
     void setGeometryOnly(bool on) { geometryOnly_ = on; }
@@ -1038,9 +1038,9 @@ public:
         bool deferredLens=false,bool production=false);
     // Corner panel for STRATA benchmarks/screenshots: route (STRATA/LOD),
     // cooked or built, debug view mode, this frame's triangles, draw calls
-    // and frame time. Drawn when AIVERSE_GEOMETRY_ONLY or AIVERSE_STRATA_DEBUG is set.
+    // and frame time. Drawn when NEMI_GEOMETRY_ONLY or NEMI_STRATA_DEBUG is set.
     void drawStrataHud(float viewW, float viewH);
-    // AIVERSE_STRATA_DEBUG default presentation: picture-in-picture. The host
+    // NEMI_STRATA_DEBUG default presentation: picture-in-picture. The host
     // renders drawGeometryInset() into its own target and passes the texture.
     bool strataDebugInset() const { return strataDebugInset_; }
     void drawGeometryInset(render::Renderer3D& r);
@@ -1076,7 +1076,7 @@ public:
     void setAnimationEnvironment(std::function<void(Entity,render::AnimationEnvironment&)> query) { animationEnvironmentQuery_=std::move(query); }
     void setAnimationTraits(render::AnimationTraits traits) { animationTraits_=std::move(traits); }
     void setAnimationLod(bool on) { animLod_ = on; }
-    // Temporary compatibility: the new aiverse::View takes ownership of
+    // Temporary compatibility: the new nemi::View takes ownership of
     // simple Graph poses, while legacy specialized authoring stays in this
     // game adapter. Once all specialized presentation is extracted, this
     // wrapper can be renamed/removed without changing the generic View.
@@ -1344,7 +1344,7 @@ private:
         float prevTime[render::Animator::kLayers] = {0, 0, 0};
         float lodAccum = 0;                       // animation LOD: time not yet applied to the pose
         bool poseValid = false;
-        ::aiverse::view::ProjectilePresentation projectilePresentation;
+        ::nemi::view::ProjectilePresentation projectilePresentation;
         bool launched = false;
         bool straightImpact = false; // projectile last.pos is its rendered point, last.target the endpoint
         double lastSeenTime = -1;                 // previews keep their own clock
@@ -1514,7 +1514,7 @@ private:
         LegacyLodFallbackMode::PreserveWorldMatrices;
     LegacyLodFallbackStats legacyLodFallbackStats_;
     size_t genericRetargetScratchBudgetBytes_=512u*1024u;
-    std::unique_ptr<::aiverse::view::View> genericView_;
+    std::unique_ptr<::nemi::view::View> genericView_;
     render::CameraModelSnapshot* cameraPreparedCapture_=nullptr;
     bool genericViewEnabled_=true; // opt-in per-object safety predicate
     render::Mesh projectile_;
@@ -1665,4 +1665,4 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer);
 class GameCore;
 void sceneFromSphere(Simulation& sim, GameCore& m, const Surface& surf, GameScene& out, float alpha, uint8_t viewer);
 
-} // namespace aiverse::game
+} // namespace nemi::game

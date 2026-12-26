@@ -15,7 +15,7 @@
     "engine/nav/SphereNavigation.h",
     "engine/nav/SphereNavigationLod.h",
     "engine/nav/SphereRoute.h",
-    "skills/core/aiverse-nav/SKILL.md",
+    "skills/core/nemi-nav/SKILL.md",
     "tests/libraries/nav_sphere_lod.cpp",
     "tests/libraries/nav_sphere_route.cpp",
     "tests/render/nav_gpu_fixture.h",
@@ -46,16 +46,16 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "aiverse::nav headers; SphereNavigation results unchanged (surfaceStep extracted).",
+      "note": "nemi::nav headers; SphereNavigation results unchanged (surfaceStep extracted).",
       "evidence": [
         "docs/nav.md"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-nav updated.",
+      "note": "nemi-nav updated.",
       "evidence": [
-        "skills/core/aiverse-nav/SKILL.md"
+        "skills/core/nemi-nav/SKILL.md"
       ]
     },
     "mcp": {
@@ -139,7 +139,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-nav"
+      "nemi-nav"
     ],
     "mcp_tools": [],
     "studio_panels": [],

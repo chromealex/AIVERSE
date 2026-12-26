@@ -3,7 +3,7 @@
 #include <charconv>
 #include <stdexcept>
 
-namespace aiverse::meta {
+namespace nemi::meta {
 namespace {
 inline int64_t integer(const Json &j, int64_t low = 0, int64_t high = kMaxAmount) {
     int64_t n = 0;
@@ -63,4 +63,4 @@ ChatConfig ChatConfig::parse(const Json &j) {
         throw std::runtime_error("meta chat: empty kinds");
     return c;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

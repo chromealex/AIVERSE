@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioWebAsset {
     std::filesystem::path file;
     const char* mime;

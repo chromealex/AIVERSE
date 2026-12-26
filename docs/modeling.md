@@ -1,7 +1,7 @@
 # Model and animation authoring
 
-AIVERSE has a modeling library (`AIVERSE::lib_modeling`: sources in `libraries/modeling`, header
-`<aiverselib/modeling/Modeling.h>`, in the libraries layer above the engine), shared Workspace/MCP
+Nemi has a modeling library (`NEMI::lib_modeling`: sources in `libraries/modeling`, header
+`<nemilib/modeling/Modeling.h>`, in the libraries layer above the engine), shared Workspace/MCP
 operations, and **Графика → Моделирование / Создание анимации** windows. Game builds
 consume ordinary GLB models and the existing `view.animationGraph`. Authoring meshes,
 history, caches and background jobs never become simulation state.
@@ -28,8 +28,8 @@ underlying mesh. The PC file does not switch to the mobile mesh at runtime.
 | BrownBearBase.glb | 36,030 | 0 |
 
 For a standalone mobile model use the smaller document, set each tuft count to floor(count/4)
-and node `lod` to false. The fixture writes all four GLBs when `AIVERSE_MODELING_DUMP_DIR`
-points to an existing output directory. Run `aiverse_modeling_texture_bake_tests --fur` and
+and node `lod` to false. The fixture writes all four GLBs when `NEMI_MODELING_DUMP_DIR`
+points to an existing output directory. Run `nemi_modeling_texture_bake_tests --fur` and
 then use the following commands in that directory. The CPU bear fixture casts five rays from each
 lit vertex toward a broad key through the shared SPATIUM triangle BVH. Ambient and fill
 stay visible. The studio floor uses the full triangle set in both comparisons. The
@@ -38,13 +38,13 @@ offline harness supplies bind-pose multipliers and an optional field of view thr
 The 3×3 CPU resolve and the runtime sun shadow filter are independent.
 
 ```sh
-aiverse_modeling_fur_frame --check-shadow
-aiverse_modeling_fur_frame BrownBearPC.glb pc.png bear left full
-aiverse_modeling_fur_frame BrownBearPC.glb control.png bear left surface
-aiverse_modeling_fur_frame BrownBearPC.glb reverse.png bear right full
-aiverse_modeling_fur_frame BrownBearPC.glb portrait.png muzzle
-aiverse_modeling_fur_frame BrownBearMobile.glb mobile.png bear
-aiverse_modeling_fur_frame BrownBearBase.glb base.png bear
+nemi_modeling_fur_frame --check-shadow
+nemi_modeling_fur_frame BrownBearPC.glb pc.png bear left full
+nemi_modeling_fur_frame BrownBearPC.glb control.png bear left surface
+nemi_modeling_fur_frame BrownBearPC.glb reverse.png bear right full
+nemi_modeling_fur_frame BrownBearPC.glb portrait.png muzzle
+nemi_modeling_fur_frame BrownBearMobile.glb mobile.png bear
+nemi_modeling_fur_frame BrownBearBase.glb base.png bear
 ```
 
 Use `surface` only with the bear exports that have a bare last LOD. It removes the
@@ -53,10 +53,10 @@ draw the same visible geometry. The test assumes a rigid asset with unique verte
 ranges. It does not measure runtime performance.
 
 For a Metal comparison at 1280×720 run the following command and repeat with
-`AIVERSE_MACRO_SSAA` unset for the native baseline.
+`NEMI_MACRO_SSAA` unset for the native baseline.
 
 ```sh
-AIVERSE_MACRO_SSAA=4 aiverse_modelview BrownBearPC.glb --native --keep-ground --pitch 6 --yaw 0 --distance 3.98 --quality high --shadows high --detail-shadows --lod-report --lod-fade 0
+NEMI_MACRO_SSAA=4 nemi_modelview BrownBearPC.glb --native --keep-ground --pitch 6 --yaw 0 --distance 3.98 --quality high --shadows high --detail-shadows --lod-report --lod-fade 0
 ```
 
 For the other side add `--sun-dir -0.75,0.82,0.56`. The direction points toward
@@ -150,7 +150,7 @@ A small mobile starting point for the node field is
   MeshOps.cpp. The bake and its GPU twin use the same maps as single ends.
 - `shadowDiffusion` (metres, 0–1, default 0) softens the received sun shadow
   on medium and high shadow tiers. Start at 0.003 for a full-size coat. GLB
-  stores the radius in `extras.aiverseShadowDiffusion` on each affected material.
+  stores the radius in `extras.nemiShadowDiffusion` on each affected material.
   Patches with different radii retain shared maps and separate material factors.
   Raised triangles cast shadows even at radius zero when shadow rendering is on.
 - `occlusion` (0–1, default 0) estimates light blocked by neighbouring locks in the
@@ -176,7 +176,7 @@ A small mobile starting point for the node field is
   and three triangles (seven for a split lock) to the same primitive. With tufts the native LOD chain keeps a quarter at
   320 projected pixels and only the undercoat at 112. Counts below four omit the middle step.
   This replaces document decimation for that node. Set node `lod:false` to keep full detail.
-  Readers ignoring the AIVERSE GLB LOD extension see full detail. Compare `tufts:0` to the full
+  Readers ignoring the Nemi GLB LOD extension see full detail. Compare `tufts:0` to the full
   asset and profile fragment time on the target device. Opaque triangles can still overlap.
 
 ## Start through MCP
@@ -455,7 +455,7 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
   saving them with `modeling_edit`.
 - The game build never links the modeling library: the device receives an ordinary GLB, as with `pack_asset.py`.
 - Library API: `runModelingScript(source, parameters, &log)`, `livePatchModelPacket(glb)`, `liveModelTarget(target)`
-  in `<aiverselib/modeling/Modeling.h>`. Test: `aiverse_modeling_script_tests` (also checks that the engine's
+  in `<nemilib/modeling/Modeling.h>`. Test: `nemi_modeling_script_tests` (also checks that the engine's
   `parseModelPacket` and model importer accept the packet).
 
 ## Studio workbench, picking and gizmos (4.1.0, stage M6)
@@ -476,7 +476,7 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
   parameter is refused. Saves the next revision.
 - Library API: `previewCamera`, `pickModel`, `pickJson`, `gizmoEdit` (`libraries/modeling/Viewport.cpp`); the Studio
   preview renderer uses the same `previewCamera`. Picking and gizmos are interactive control code (one ray, one node),
-  so they have no GPU twin. Test: `aiverse_modeling_viewport_tests`.
+  so they have no GPU twin. Test: `nemi_modeling_viewport_tests`.
 
 ## Edges, symmetry and snapping (4.1.0, stage M10)
 
@@ -509,7 +509,7 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
   deg)`, `qmul(a, b)` (a after b), `lookAt(dir, up?)` (+Z toward dir), `qrotate(q, v)`.
 - GPU twin: exempt (catalog `modeling.edges`): bevel, symmetrize and reflect are topology construction, linear in the
   input and run once per build; snapping and placement are single interactive queries like picking.
-  Test: `aiverse_modeling_edges_tests` (`modeling_edges`).
+  Test: `nemi_modeling_edges_tests` (`modeling_edges`).
 
 ## Moving parts and joints (4.1.0)
 
@@ -559,7 +559,7 @@ A node with a `joint` key moves relative to its parent: lids, doors, drawers, wh
 - Studio: Modeling → Workbench → **Moving parts and joints**: per joint a value slider (saves one revision on release),
   **Check range** (sweep, shows the free range and where the part hits), **Open/close clip**; a form to add or change the
   joint of the picked part (type, axis, limits) with **Pivot at picked point**; **Physics scene** shows the Box3D JSON.
-- Library: `<aiverselib/modeling/Joints.h>` (`parseJoints`, `jointMatrix`, `applyJoints`, `jointList`, `setJointValues`,
+- Library: `<nemilib/modeling/Joints.h>` (`parseJoints`, `jointMatrix`, `applyJoints`, `jointList`, `setJointValues`,
   `setJoint`, `jointClip`, `jointPhysics`, `jointSweep`, `jointCatalog`). Example: `examples/modeling/scripts/chest.lua`
   (lid hinge on a parameter, drawer slider with a physics spring, swinging handles, an `Open` clip).
 - GPU twin: the sweep's per-point work (nearest-triangle distance and ray-crossing parity per sample and point,
@@ -568,13 +568,13 @@ A node with a `joint` key moves relative to its parent: lids, doors, drawers, wh
   `GPU-TWIN: exempt` (`modeling.joints`): control code over at most 512 nodes, once per edit. Joints are authoring data in
   float; the simulation state is Box3D's (float mode), not the modeling library's.
 - Tests: `modeling_joints` (bind pose, limits, parameters, clamping, clips vs posed builds, Lua, sweep, physics export
-  and, with `AIVERSE_ENABLE_PHYSICS`, the exported scene in a real Box3D World: the lid falls shut onto its limit, the
+  and, with `NEMI_ENABLE_PHYSICS`, the exported scene in a real Box3D World: the lid falls shut onto its limit, the
   drawer settles at its spring target), `modeling_authoring` (MCP), `physics_runtime` (world-axis hinge, slider, motor,
   weld, values after restore), the GPU fixture in `compute_gpu_vulkan` / `compute_gpu_gles`.
 
 ## Models from a description (4.1.0, stage M7)
 
-- Agent workflow: `skills/visuals/aiverse-modeling/references/text-to-model.md` (plan real sizes → Lua script →
+- Agent workflow: `skills/visuals/nemi-modeling/references/text-to-model.md` (plan real sizes → Lua script →
   `modeling_describe` and previews → fix loop → finish). Example scripts: `examples/modeling/scripts/` (chair, table,
   lamp, crate, barrel, bookshelf, rocket, mug, cart from built-in parts).
 - `modeling_describe {name | document, parameters?}` returns the overall `size`/`min`/`max`, per-node world bounds,
@@ -616,7 +616,7 @@ z = 0, front face towards +Z). Common extrusion keys: `depth` (m, default 0.05; 
 ## Models from a picture (4.1.0)
 
 The agent builds the model with the usual parts and scripts, then compares it with the picture from the same view
-and fixes what differs. Agent workflow: `skills/visuals/aiverse-modeling/references/image-to-model.md`.
+and fixes what differs. Agent workflow: `skills/visuals/nemi-modeling/references/image-to-model.md`.
 
 - `modeling_reference {picture | picturePath, height?, samples?, tolerance?, mode?, background?, threshold?,
   minArea?, keepLargest?, fillHoles?}` reads the picture's silhouette (transparent PNG, or a plain background found
@@ -640,10 +640,10 @@ and fixes what differs. Agent workflow: `skills/visuals/aiverse-modeling/referen
   need a cut-out (transparent PNG) or `mode:"color"` with `background`. The comparison checks outlines only, not
   colours or inner detail. Example: `examples/modeling/reference/vase.png` → `examples/modeling/scripts/vase_from_picture.lua`
   (front view IoU 0.989).
-- Library: `<aiverselib/modeling/ImageMatch.h>` (`renderView`, `extractSilhouette`, `matchSilhouettes`,
-  `silhouetteContours`, `latheProfile`), `<aiverselib/modeling/Outline.h>` (`textOutlines`, `svgOutlines`,
+- Library: `<nemilib/modeling/ImageMatch.h>` (`renderView`, `extractSilhouette`, `matchSilhouettes`,
+  `silhouetteContours`, `latheProfile`), `<nemilib/modeling/Outline.h>` (`textOutlines`, `svgOutlines`,
   `extrudeOutlines`, `outlineGeometry`). Tests: `modeling_image_text`, `modeling_image_text_mcp`, GPU fixture in
-  `aiverse_compute_gpu_vulkan` / `aiverse_compute_gpu_gles`.
+  `nemi_compute_gpu_vulkan` / `nemi_compute_gpu_gles`.
 
 ## Collisions and pre-fractured pieces (4.1.0, stage M8)
 
@@ -657,7 +657,7 @@ and fixes what differs. Agent workflow: `skills/visuals/aiverse-modeling/referen
   editable: the node becomes a construction node, each cell a construction mesh node, each piece a boolean intersect
   of the two (a child of the original, same material). Pieces the shape does not reach are dropped. `bonds` list
   pieces whose cells share a face with the shared cell-face area: author FRACTURE `Member`s per piece and `Bond`s from
-  this list (`skills/world/aiverse-fracture`). Same seed, same cut.
+  this list (`skills/world/nemi-fracture`). Same seed, same cut.
 - `destruction_bake {name, expectedRevision, node, pieces, seed, options}` does the same fracture and writes
   `models/<name>.destruction.json`, a SHATTER destruction asset (`docs/agents/destruction.md`, engine loader
   `engine/destruction/Asset.h`): an intact root chunk with the pieces as children, per-piece bounds, health from
@@ -669,7 +669,7 @@ and fixes what differs. Agent workflow: `skills/visuals/aiverse-modeling/referen
   Voronoi pieces when they break).
 - Limits: booleans use the BSP CSG (convex operands up to ~250 faces, e.g. a sphere of 16×8 segments); fitting and
   fracture are authoring-time and rare, so they have no GPU twin. Library: `collisionShapes`, `physicsBodies`,
-  `fractureDocument`. Test `modeling_physics` (fits, bodies, and, when the build has `AIVERSE_ENABLE_PHYSICS`, balls
+  `fractureDocument`. Test `modeling_physics` (fits, bodies, and, when the build has `NEMI_ENABLE_PHYSICS`, balls
   dropped in a real Box3D scene on a table, a mesh body and a falling dynamic sphere; fracture volumes, bonds, seeds).
 
 ## Sculpting (4.1.0)
@@ -756,7 +756,7 @@ Limits: one UV set; overlapping UV charts keep the first triangle per texel; UVs
 `uvOutsideTriangles`); non-uniform node scale bends the tangent frame slightly; at most 16 Mi texels per document and
 2 million source triangles. Skinned nodes bake in the bind pose.
 
-GPU twins: `libraries/include/aiverselib/modeling/GpuTextureBake.h` (`GpuTextureBake`) runs the per-texel trace (cage
+GPU twins: `libraries/include/nemilib/modeling/GpuTextureBake.h` (`GpuTextureBake`) runs the per-texel trace (cage
 ray, tangent-space normal, curvature, occlusion) and the wear pass on Vulkan, GLES 3.1 and Metal from one kernel body
 (catalog `modeling.texture_bake_trace`, `modeling.texture_bake_wear`, Tolerance). The CPU references in `TextureBake.h`
 are the same formulas over the same object-median hierarchy, direction table and integer hash; see `docs/compute-gpu.md`
@@ -819,7 +819,7 @@ for any project; nothing in them is tied to a genre.
   decides where elements go is branching control over a few hundred elements and is exempt
   (`modeling.generator_layout`, `GPU-TWIN: exempt` in `Generators.cpp`); rocks and displaced canopies reuse the
   `modeling.sdf_field`, `modeling.volume_mesh` and `modeling.mesh_displace` twins.
-- **Library.** `<aiverselib/modeling/Generators.h>`: `generatorCatalog`, `generateDocument`, `generatorVariants`,
+- **Library.** `<nemilib/modeling/Generators.h>`: `generatorCatalog`, `generateDocument`, `generatorVariants`,
   `expandGenerators`, `generatorGeometry`. Generators are authoring code: float geometry, no simulation state, so they
   do not use `Real`. Test `modeling_generators` (element volumes and winding, every kind × style × three seeds builds and
   rests on y = 0, determinism, variants, generator nodes with document parameters and material maps, Lua, examples).
@@ -911,18 +911,18 @@ a bounded CSG/bevel operation already in progress finishes before it is observed
 At most eight queued/uncollected jobs. Progress is running/finished, not a fabricated
 percentage. Async jobs never publish or overwrite a newer source revision.
 
-The standalone `aiverse_modeling <project-dir> [engine-dir]` tool reads JSON lines
+The standalone `nemi_modeling <project-dir> [engine-dir]` tool reads JSON lines
 `{op,arguments}` on stdin and returns the same operation result on stdout. It uses
 Workspace directly, without a GUI or Python dependency.
 
 ## Validation
 
-Use a desktop build configured with `-DAIVERSE_BUILD_STUDIO_HTML5=ON`. The preview check launches the packaged HTML Studio and its MCP executable.
+Use a desktop build configured with `-DNEMI_BUILD_STUDIO_HTML5=ON`. The preview check launches the packaged HTML Studio and its MCP executable.
 
 ```sh
-cmake --build <build> --target aiverse_modeling_tests aiverse_animation_tests aiverse_studio aiversemcp
-<build>/aiverse_modeling_tests
-<build>/aiverse_animation_tests
+cmake --build <build> --target nemi_modeling_tests nemi_animation_tests nemi_studio nemimcp
+<build>/nemi_modeling_tests
+<build>/nemi_animation_tests
 python3 tests/modeling/mcp_preview.py --build <build> --output /tmp/modeling-preview
 ```
 
@@ -990,7 +990,7 @@ at most 4096 in total), `twist` (radians per metre around local Y) and `bend` (r
 Ellipsoids, mesh fields, density textures, repeats, twists and bends are not exact distances, so volumes using them
 mesh every brick; keep their resolution moderate.
 
-GPU twin (stage M1): `libraries/include/aiverselib/modeling/GpuSdfField.h` (`GpuSdfField`) evaluates the compiled
+GPU twin (stage M1): `libraries/include/nemilib/modeling/GpuSdfField.h` (`GpuSdfField`) evaluates the compiled
 field program on a lattice on Vulkan, GLES 3.1 and Metal from one kernel body (catalog `modeling.sdf_field`,
 Tolerance). CPU reference: `sampleSdfLattice` in `SdfField.h`. Every operation kind, frame, density texture, baked
 mesh field and the integer value noise (GpuNoise's lattice, bit-identical) run on the GPU; the check allows
@@ -1008,8 +1008,8 @@ Use [Forma](https://github.com/wrong-nebula/forma) as an optional external autho
 The tested CLI is 0.4.5, revision `91b530c3827dd2c85edc5704e29312062acdf361`
 (GPL-3.0-or-later). Build that checkout separately with
 `cargo build --locked --release --bin forma`. No Forma source, executable or Rust
-dependency ships in AIVERSE or in a game. Build the AIVERSE target
-`aiverse_modeling_cli` to obtain `aiverse_modeling`. Put both programs on PATH
+dependency ships in Nemi or in a game. Build the Nemi target
+`nemi_modeling_cli` to obtain `nemi_modeling`. Put both programs on PATH
 or pass `--forma PATH --modeling PATH`.
 
 From the engine root, use an existing project and a trusted script. Forma can load
@@ -1041,7 +1041,7 @@ revision to refresh the game asset. MCP clients can use `modeling_list`,
 
 The offline test uses `tests/modeling/stand.glb`, generated by
 `forma eval --strict --scene --out tests/modeling/stand.glb < examples/modeling/stand.forma`.
-Set `AIVERSE_FORMA` to the executable path for live evaluation in `modeling_forma`.
+Set `NEMI_FORMA` to the executable path for live evaluation in `modeling_forma`.
 
 ## Modeling library plan (4.1.0)
 
@@ -1050,7 +1050,7 @@ The engine never depends on it (checked by `tools/layers/check_layers.py`).
 
 | Stage | Scope |
 |---|---|
-| M0 | Core moved from `tools/modeling` to `libraries/modeling` as `AIVERSE::lib_modeling`; behaviour unchanged. Surface proxies stay a host tool (`aiverse_surface_proxy`). |
+| M0 | Core moved from `tools/modeling` to `libraries/modeling` as `NEMI::lib_modeling`; behaviour unchanged. Surface proxies stay a host tool (`nemi_surface_proxy`). |
 | M1 | SDF volumes: sparse bricks, smooth booleans, more primitives and domain operations, mesh to field; GPU twin for field evaluation. |
 | M2 | Mesh operations: face selection, extrude/inset/bevel, loft, sweep along splines, deformers, profiles with holes. |
 | M3 | Document v2: operation graph, subgraphs, selectors; part library with sockets, arrays, scattering, instances. |

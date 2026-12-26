@@ -32,12 +32,12 @@
     "engine/world/EvolvePlanetRootSupport.h",
     "engine/world/TerraWeaveForestEcology.h",
     "engine/world/TerraWeaveRootEvents.h",
-    "libraries/include/aiverselib/world/EvolvePlanetForestEcology.h",
-    "libraries/include/aiverselib/world/EvolvePlanetNaturalFalls.h",
-    "libraries/include/aiverselib/world/EvolvePlanetNutrients.h",
-    "libraries/include/aiverselib/world/WorldProcessesPlanetForestPipeline.h",
+    "libraries/include/nemilib/world/EvolvePlanetForestEcology.h",
+    "libraries/include/nemilib/world/EvolvePlanetNaturalFalls.h",
+    "libraries/include/nemilib/world/EvolvePlanetNutrients.h",
+    "libraries/include/nemilib/world/WorldProcessesPlanetForestPipeline.h",
     "site/manifest.json",
-    "skills/world/aiverse-evolve/SKILL.md",
+    "skills/world/nemi-evolve/SKILL.md",
     "tests/editor/planet_forest_mcp.py",
     "tests/planet_ecology_bench.cpp",
     "tests/planet_forest_visual_test.cpp",
@@ -64,7 +64,7 @@
       "status": "pass",
       "note": "Grass birth, lineage, expiry, site reuse and timeline restore verified.",
       "evidence": [
-        "libraries/include/aiverselib/world/EvolvePlanetForestEcology.h",
+        "libraries/include/nemilib/world/EvolvePlanetForestEcology.h",
         "tests/world_processes_gamecore_native_test.cpp"
       ]
     },
@@ -72,14 +72,14 @@
       "status": "pass",
       "note": "Shared ECS lifecycle with one binding per clump, no blade entities.",
       "evidence": [
-        "libraries/include/aiverselib/world/EvolvePlanetForestEcology.h"
+        "libraries/include/nemilib/world/EvolvePlanetForestEcology.h"
       ]
     },
     "native_api": {
       "status": "pass",
       "note": "Exercised by the native fixture.",
       "evidence": [
-        "libraries/include/aiverselib/world/EvolvePlanetForestEcology.h",
+        "libraries/include/nemilib/world/EvolvePlanetForestEcology.h",
         "tests/world_processes_gamecore_native_test.cpp"
       ]
     },
@@ -87,7 +87,7 @@
       "status": "pass",
       "note": "Authoring instructions and example updated.",
       "evidence": [
-        "skills/world/aiverse-evolve/SKILL.md"
+        "skills/world/nemi-evolve/SKILL.md"
       ]
     },
     "mcp": {
@@ -145,7 +145,7 @@
       "status": "pass",
       "note": "Uses existing engine and Studio dependencies.",
       "evidence": [
-        "libraries/include/aiverselib/world/EvolvePlanetForestEcology.h"
+        "libraries/include/nemilib/world/EvolvePlanetForestEcology.h"
       ]
     },
     "headless": {
@@ -201,7 +201,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-evolve"
+      "nemi-evolve"
     ],
     "mcp_tools": [
       "planet_forest_get",

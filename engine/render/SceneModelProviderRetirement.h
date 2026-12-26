@@ -1,4 +1,4 @@
-// AIVERSE — owner-thread GPU completion queue for WHOLE scene Model owners.
+// Nemi — owner-thread GPU completion queue for WHOLE scene Model owners.
 // Unlike a shared_ptr to an AppearanceAsset snapshot, a queued provider
 // retains its ModelResourceCache, shared textures and rollback image pool.
 // The native scene host owns all provider lifetimes; gameplay ECS never does.
@@ -11,7 +11,7 @@
 #include <memory>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class SceneModelProviderRetirement final {
     using Owner=std::unique_ptr<ModelAssetProvider>;
@@ -194,4 +194,4 @@ private:
     uint64_t orphanedOwners_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

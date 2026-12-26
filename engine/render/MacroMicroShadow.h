@@ -4,7 +4,7 @@
 // intersections. Does not trace terrain/substrate, scene geometry or AO.
 #include "MacroAnalytic.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 constexpr uint32_t maxMicroShadowCandidates=32;
 constexpr float microShadowRangeCells=3.f,microShadowBiasCells=.002f;
 
@@ -163,4 +163,4 @@ inline MicroShadowResult evaluateStandaloneMicroShadow(const MaterialProfile& p,
     return evaluateMicroShadow(p,s,receiver,light,false,0.f,
         [](int32_t,int32_t,float,float,float& z){z=0.f;return true;});
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -12,7 +12,7 @@
 #include <windows.h>
 #endif
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 fs::path graphPath(const Workspace& ws, const std::string& name) {

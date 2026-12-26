@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct SculptGpuSourceIndex {
     std::uint32_t vertex=0;
@@ -342,7 +342,7 @@ inline bool sculptGpuMaskSourceSetValid(
 // preserved by GpuMorphMeshStream's 48B→60B packing kernel. A CPU-built
 // position stream is NOT read by the GPU expansion: only the already
 // published current-frame ModelDraw::vertexOverride is sampled.
-inline constexpr const char* kSculptGpuSourceExpandMSL=AIVERSE_MSL_SOURCE(R"MSL(
+inline constexpr const char* kSculptGpuSourceExpandMSL=NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Input { uint vertexIndex; uint triangleId; };
@@ -401,7 +401,7 @@ kernel void cs_main(device const uint* source [[buffer(0)]],
 // Homogeneous standard Mask material only. The 32B output is binary
 // compatible with SculptGpuMaskVertex (12B packed position, 4B RGBA ID,
 // 16B original authoring UV and vertex alpha). Never read CPU positions.
-inline constexpr const char* kSculptGpuSourceMaskExpandMSL=AIVERSE_MSL_SOURCE(R"MSL(
+inline constexpr const char* kSculptGpuSourceMaskExpandMSL=NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Input { uint vertexIndex; uint triangleId; };
@@ -459,4 +459,4 @@ kernel void cs_main(device const uint* source [[buffer(0)]],
     output[threadIndex].uvAlpha=masks[request.vertexIndex].uvAlpha;
 }
 )MSL");
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

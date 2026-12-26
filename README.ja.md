@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/aiverse-engine-dark.svg">
-    <img src="docs/images/aiverse-engine-light.svg" alt="AIVERSE ENGINE" width="480">
+    <img src="docs/images/aiverse-engine-light.svg" alt="Nemi ENGINE" width="480">
   </picture>
 </p>
 
@@ -45,14 +45,14 @@
   <a href="docs/ja/overview.md">詳細な概要</a>
 </p>
 
-> **別のプロジェクトから AIVERSE を使いますか？** 空のプロジェクトから始めるエージェントや開発者は、まず [docs/agents/using-aiverse.md](docs/agents/using-aiverse.md) を読んでください。最初のコマンド、適用されるルール、目的からエンジンの既存機能を探す方法を説明しています。
+> **別のプロジェクトから Nemi を使いますか？** 空のプロジェクトから始めるエージェントや開発者は、まず [docs/agents/using-nemi.md](docs/agents/using-nemi.md) を読んでください。最初のコマンド、適用されるルール、目的からエンジンの既存機能を探す方法を説明しています。
 
 ---
 
 ## 📸 スクリーンショット
 
 <p align="center">
-  <img src="docs/images/readme/museum-atrium.jpg" alt="AIVERSE museum atrium: GI, reflections, volumetric light and a tree" width="860">
+  <img src="docs/images/readme/museum-atrium.jpg" alt="Nemi museum atrium: GI, reflections, volumetric light and a tree" width="860">
 </p>
 
 <p align="center">
@@ -66,14 +66,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the aiverse-roads and aiverse-city-blocks skills" width="860">
+  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the nemi-roads and nemi-city-blocks skills" width="860">
 </p>
 
 ---
 
 ## ✨ 概要
 
-**AIVERSE** は、ひとつの目的のためにゼロから書かれた C++20 エンジンです。**どんなジャンル**のゲームも、
+**Nemi** は、ひとつの目的のためにゼロから書かれた C++20 エンジンです。**どんなジャンル**のゲームも、
 一からプログラミングするのではなく、**記述する**だけで作れるようにすること。
 
 ゲームはデータのフォルダです。オブジェクト、ルール、レベル、UI、サウンド、エフェクト。エンジンは
@@ -92,17 +92,17 @@
 
 ゲーム作りを難しくしているのはグラフィックではありません。難しいのはその下にあるもの、つまり移動、戦闘、AI、
 ネットワーク、バランス、成長要素です。汎用エンジンはレンダラーを提供し、残りはすべてあなた任せです。
-AIVERSE はメカニクスそのものを提供し、エージェントがゲームに取り組めるようにします。
+Nemi はメカニクスそのものを提供し、エージェントがゲームに取り組めるようにします。
 
-| 課題 | AIVERSE の解決策 |
+| 課題 | Nemi の解決策 |
 |---|---|
 | **汎用エンジンはゲームプレイを提供しない。** Unity、Unreal、Godot はレンダリングと物理を提供しますが、大群の経路探索、コンボとパリィのある戦闘、敵 AI、ターン順、カードのルール、経済は、どのスタジオも数か月かけて自作しています。 | メカニクスがエンジンの構成要素です。完全な RTS / FPS モジュールに加え、他ジャンル向けの 166 の決定論的ライブラリ。データで設定し、足りなければプロジェクト独自の C++ モジュールで拡張します。Lua は UI ロジック用です。 |
 | **従来のエンジンは AI エージェントに向いていない。** バイナリのシーン、すべてが GUI 経由、素早いフィードバックがない。エージェントは手探りで作業することになります。 | プロジェクトは読めるテキストファイルです。約 190 の MCP ツールがマップ、ルール、地形、UI、エフェクト、ライティング、ビルドをカバー。エージェントは結果を自分で検証できます。ボット対戦、合否判定付きシナリオ、バランス表、「did you mean…」と提案するルールリンター、スクリーンショット。 |
 | **マルチプレイは同期ズレとの終わりなき戦い。** `float` がひとつあるだけで、iPhone と Android の対戦はずれていきます。 | シミュレーションはどこでもビット単位で同一です。浮動小数点ではなく固定小数点、独自の乱数生成器、チェックサム。CI はプッシュのたびに Linux x64/ARM64、Windows、macOS の対戦結果を照合します。ネットワークに流れるのはコマンドだけ。ロールバック付きロックステップと、マッチメイキングとリプレイ判定を備えたサーバーがあります。 |
 | **モバイル GPU は非力なのに、ゲームは美しくなければならない。** | 影、パーティクル、地形、ポストエフェクトなど、負荷の高い機能はすべて品質レベルを持ち、古い Mali や Adreno から Apple Silicon まで GPU に合わせて自動調整されます。 |
-| **全プラットフォームでのリリースはそれだけで一大プロジェクト。** 署名、アイコン、ストアや広告の SDK。 | `aiversebuild` ひとつのコマンドで .app、Xcode プロジェクト、Gradle/APK、Web、.exe を作成。アイコンとスプラッシュ画面は自動生成。App Store、Google Play、RuStore、Yandex Games、Steam、AdMob、AppLovin などのプラグインを用意し、ビルドにはゲームが選んだものだけが含まれます。 |
+| **全プラットフォームでのリリースはそれだけで一大プロジェクト。** 署名、アイコン、ストアや広告の SDK。 | `nemibuild` ひとつのコマンドで .app、Xcode プロジェクト、Gradle/APK、Web、.exe を作成。アイコンとスプラッシュ画面は自動生成。App Store、Google Play、RuStore、Yandex Games、Steam、AdMob、AppLovin などのプラグインを用意し、ビルドにはゲームが選んだものだけが含まれます。 |
 | **新しいゲームは毎回ゼロから。** | 30 以上のプレイ可能なテンプレート、受け入れチェックリスト付きのジャンルキット、エージェント向けの 354 のスキル。新しいゲームは動くゲームから始まります。 |
-| **メタと LiveOps はプロジェクトごとに書き直し。** | `aiverse::meta`：ショップ、通貨、クエスト、パス、デイリー報酬、スタミナ、クラン、トーナメント、天井付きの宝箱。JSON で設定します。 |
+| **メタと LiveOps はプロジェクトごとに書き直し。** | `nemi::meta`：ショップ、通貨、クエスト、パス、デイリー報酬、スタミナ、クラン、トーナメント、天井付きの宝箱。JSON で設定します。 |
 
 ---
 
@@ -126,7 +126,7 @@ AIVERSE はメカニクスそのものを提供し、エージェントがゲー
 | **放置、工場、コロニー** | `big-numbers`、`offline-production`（正確なオフライン進行）、`production-networks`、`logistics`、`tasks` |
 | **リズムゲーム** | `rhythm-timing`：テンポマップとフレームレートに依存しない判定 |
 | **レース、乗り物** | `vehicle-controllers`：車（トルク、ギア、トラクション、ドリフト）、戦車、ホバークラフト、飛行機、座席、ダメージゾーン；レースセッション：スターティンググリッド、カウントダウン、順番どおりのチェックポイント、周回、順位、逆走、レースボット；どのプロジェクトでも使えるマップの `race` ブロック、共通 HUD とチェイスカメラ、テンプレート 2 個 |
-| **あらゆるモバイルゲーム** | `aiverse::meta` と LiveOps、チュートリアル、UI 画面、ストアと広告のプラグイン |
+| **あらゆるモバイルゲーム** | `nemi::meta` と LiveOps、チュートリアル、UI 画面、ストアと広告のプラグイン |
 
 ボートとピットストップはまだ[ロードマップ](docs/genre-mechanics-roadmap.md)上にあります。スポーツのルールは `sports-rules` で提供されています。ライブラリの全一覧：
 [`libraries/catalog.json`](libraries/catalog.json) と[ジャンルパッケージ](docs/mechanics-packages.md)。
@@ -139,10 +139,10 @@ AIVERSE はメカニクスそのものを提供し、エージェントがゲー
 flowchart LR
     A["アイデア、アート、音楽"] --> B["「ゲームを作る」ウィザード<br/>または MCP 経由の AI エージェント"]
     B --> C["プロジェクト = データ<br/>game.json · rules.json<br/>レベル · ui · fx · audio"]
-    C --> D["AIVERSE エンジン<br/>ジャンルモジュール · ライブラリ<br/>レンダリング · ネットワーク · サウンド"]
+    C --> D["Nemi エンジン<br/>ジャンルモジュール · ライブラリ<br/>レンダリング · ネットワーク · サウンド"]
     D --> E["検証<br/>ボット · シナリオ · バランス<br/>スクリーンショット · リプレイ"]
     E -- "修正" --> C
-    D --> F["aiversebuild<br/>iOS · Android · Web<br/>Windows · macOS"]
+    D --> F["nemibuild<br/>iOS · Android · Web<br/>Windows · macOS"]
 ```
 
 オブジェクトはただの記述です。これは RTS テンプレート `skirmish` の農民で、金と木を集め、
@@ -170,13 +170,13 @@ flowchart LR
 
 ## 🔁 Unity からの移行
 
-インポーターに Unity プロジェクトを指定すると、AIVERSE のプロジェクトができあがります。アセット、シーン、パラメーターは自動で移行され、それ以外はレポートにまとめられ、エージェントが MCP 経由で移行を仕上げます。エディターの **プロジェクト → エンジンプロジェクトをインポート**、MCP の `port_scan` / `port_import` / `port_report` / `port_resolve` からも使えます。
+インポーターに Unity プロジェクトを指定すると、Nemi のプロジェクトができあがります。アセット、シーン、パラメーターは自動で移行され、それ以外はレポートにまとめられ、エージェントが MCP 経由で移行を仕上げます。エディターの **プロジェクト → エンジンプロジェクトをインポート**、MCP の `port_scan` / `port_import` / `port_report` / `port_resolve` からも使えます。
 
 ```bash
-python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/to/MyGame --mode auto
+python3 tools/importers/port/nemi_port.py /path/to/UnityProject --out /path/to/MyGame --mode auto
 ```
 
-| Unity では | AIVERSE では |
+| Unity では | Nemi では |
 |---|---|
 | シーン | マップ `maps/*.json`：オブジェクト配置、カメラ、2D/3D モード |
 | プレハブ、ネストしたプレハブ、バリアント | `rules.json` のオブジェクトタイプ。シリアライズされたフィールド（`hp`、`speed`、`damage`、`fireRate` など）はデータブロックになる |
@@ -185,8 +185,8 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 | モデル、テクスチャ、マテリアル、サウンド | そのままコピー。PBR マテリアル、glTF/FBX/OBJ は直接読み込み |
 | スプライトと Tilemap | アトラスのスプライトとタイルマップ |
 | ParticleSystem | `fx/*.json`。ほぼすべてのモジュールに対応 |
-| Inspector、Hierarchy、Scene、Game | AIVERSE エディターの同じウィンドウ |
-| Build Settings、Unity IAP、Unity Ads | `aiversebuild`、ストアと広告のプラグイン |
+| Inspector、Hierarchy、Scene、Game | Nemi エディターの同じウィンドウ |
+| Build Settings、Unity IAP、Unity Ads | `nemibuild`、ストアと広告のプラグイン |
 | Addressables / Asset Bundles | `.rpak` パック、ビルド分割とコンテンツのダウンロード |
 
 レポートでは各項目が「正確に移行」「近似で移行」「未移行」に分類されます。再インポートしても編集内容は保持されます。アセットのシリアライズは **Force Text** が必要です。Godot プロジェクトも同じ方法でインポートできます。詳細：[エンジンプロジェクトのインポート](docs/ja/engine-import.md)。
@@ -243,7 +243,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 **ツール**
 - Unity 風のドッキング式エディター：シーン、インスペクター、地形、エフェクト、ライティング、UI、テストプレイ、デバイスシミュレーター
-- `aiversemcp`：エージェント向け MCP サーバー — マップの PHYSIS 設定、検証、Undo/Redo
+- `nemimcp`：エージェント向け MCP サーバー — マップの PHYSIS 設定、検証、Undo/Redo
 - [PULSE](docs/pulse.md) — 場所、カメラの向き、イベントから遅いフレームを特定
 - **「ゲームを作る」**ウィザード
 - エージェント向けの 354 のスキルと、受け入れチェックリスト付きのジャンルキット
@@ -253,7 +253,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 <td valign="top">
 
 **リリース**
-- `aiversebuild`：.app、Xcode、Gradle/APK、Web、.exe
+- `nemibuild`：.app、Xcode、Gradle/APK、Web、.exe
 - `.rpak` リソースパック（zstd）、ビルド分割とコンテンツのダウンロード
 - ストアと広告のプラグイン
 - HTML/CSS によるゲーム内 UI（RmlUi）、ローカライズ
@@ -271,11 +271,11 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 **1. エンジンをビルドする**（macOS。Xcode、Python 3 と CMake が必要）：
 
 ```bash
-./studio_mac.command                    # AIVERSE Studio（エディタ。Xcode、CMake、Python 3、Node.js が必要）
-./studio_mac.command ~/.aiverse/packages/templates/mushrooms   # ……別のプロジェクトで
+./studio_mac.command                    # Nemi Studio（エディタ。Xcode、CMake、Python 3、Node.js が必要）
+./studio_mac.command ~/.nemi/packages/templates/mushrooms   # ……別のプロジェクトで
 ```
 
-Windows：`studio_windows.cmd [project]` で `AiverseStudio.exe` をビルドして開きます（Visual Studio 2022、
+Windows：`studio_windows.cmd [project]` で `NemiStudio.exe` をビルドして開きます（Visual Studio 2022、
 CMake、Python 3、Node.js が必要。WebView2 Runtime と Vulkan で動作）。
 
 `studio_mac.command` は Web UI とネイティブの Studio をビルドして開きます。エンジンだけなら：
@@ -285,20 +285,20 @@ Linux では HTML5 Studio は WebKitGTK 4.1（2.40 以降）、SQLite、X11、Vu
 
 ```bash
 (cd apps/studio-web && npm install && npm run build)
-cmake --preset linux-release -DAIVERSE_BUILD_STUDIO_HTML5=ON
-cmake --build --preset linux-release --target aiverse_studio
-./build/linux-release/apps/studio-native/AiverseStudio
+cmake --preset linux-release -DNEMI_BUILD_STUDIO_HTML5=ON
+cmake --build --preset linux-release --target nemi_studio
+./build/linux-release/apps/studio-native/NemiStudio
 ```
 
-Linux でエンジンだけをビルドするには `cmake --preset linux-release -DAIVERSE_BUILD_STUDIO_HTML5=OFF` と `cmake --build --preset linux-release` を使います。`builds` ブランチにはビルド済みのツールもあります。 [ビルド済みのエンジンとツール](docs/ja/overview.md#ビルド済みエンジンbuilds-ブランチとコンパイラー不要の-aiversemcp)
+Linux でエンジンだけをビルドするには `cmake --preset linux-release -DNEMI_BUILD_STUDIO_HTML5=OFF` と `cmake --build --preset linux-release` を使います。`builds` ブランチにはビルド済みのツールもあります。 [ビルド済みのエンジンとツール](docs/ja/overview.md#ビルド済みエンジンbuilds-ブランチとコンパイラー不要の-nemimcp)
 
 **2. ゲームを作る。** ハブで**「ゲームを作る」**を押すか、テンプレートからプロジェクトを作成します。
 Game ウィンドウですぐにボットと遊べます。
 
-**3. AI エージェントを接続する。** Studio の **Agent** パネルは開いているプロジェクトで Claude Code を直接実行します（変更はすべて元に戻せます）。独自のクライアントを接続するには `aiversemcp` を登録します。Claude Code の場合：
+**3. AI エージェントを接続する。** Studio の **Agent** パネルは開いているプロジェクトで Claude Code を直接実行します（変更はすべて元に戻せます）。独自のクライアントを接続するには `nemimcp` を登録します。Claude Code の場合：
 
 ```bash
-claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
+claude mcp add nemi -- /path/to/nemimcp --engine /path/to/Nemi
 ```
 
 あとはエージェントにこう頼むだけです：*「冬のマップで Northgard 風のストラテジーを作って、
@@ -307,7 +307,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 **4. リリースする：**
 
 ```bash
-./build/mac/aiversebuild --project "My Game.aiverse" --target all   # macOS、iOS、Android、Web、Windows
+./build/mac/nemibuild --project "My Game.nemi" --target all   # macOS、iOS、Android、Web、Windows
 ```
 
 ---
@@ -317,7 +317,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 エンジンは活発に開発中です。検証済みの項目：
 
 - ✅ **Linux**：クライアント、エディター、テスト、ボット対戦。x64 と ARM64 でチェックサムが一致。クライアントは Vulkan（Mesa lavapipe）でも動作
-- ✅ **macOS / Metal**：ビルド、テスト、ゲーム。`aiversebuild` → .app とシミュレーター向けビルド付きの iOS プロジェクト
+- ✅ **macOS / Metal**：ビルド、テスト、ゲーム。`nemibuild` → .app とシミュレーター向けビルド付きの iOS プロジェクト
 - ✅ **Web**：ヘッドレス Chromium（WebGL2）で対戦が動作
 - ✅ **Windows**：MinGW でクロスビルドした .exe を Wine で実行
 - 🛠 RTS と FPS 以外のジャンルのテンプレートは制作中
@@ -344,7 +344,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [FPS](docs/fps.md) · [大規模ワールド](docs/large-worlds.md) · [複数サーバー上の一つのワールド](docs/distributed-world.md) | FPS モジュール |
 | [見下ろし型ヒーロー](docs/direct-control.md) · [運転](docs/driving.md) · [街の交通](docs/traffic.md) | 街のゲーム: 車、信号、歩行者、緊急サービス、仕事を持つ住民 |
 | [AGENTS.md](AGENTS.md) | エンジン本体を変更するエージェント向けのルール |
-| [Using AIVERSE](docs/agents/using-aiverse.md) | 別プロジェクトからエンジンを使う：最初の手順、ルール、目的による検索 |
+| [Using Nemi](docs/agents/using-nemi.md) | 別プロジェクトからエンジンを使う：最初の手順、ルール、目的による検索 |
 | [Unity からの移行](docs/ja/engine-import.md) | シーン、プレハブ、アセットのインポートと、エージェントによるロジックの移植 |
 
 ## 📄 ライセンス
@@ -359,4 +359,4 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 
 **Terra を優先:** [ネイティブの樹木、密な草、ワークフロー](docs/terrain/vegetation-authoring.md)。独自の生成処理は TerraWeave にない機能に限定します。
 
-LENS カメラ: [オーサリングと MCP](skills/visuals/aiverse-lens/SKILL.md)、[ネイティブ統合とキャプチャ](skills/visuals/aiverse-lens-native/SKILL.md)。
+LENS カメラ: [オーサリングと MCP](skills/visuals/nemi-lens/SKILL.md)、[ネイティブ統合とキャプチャ](skills/visuals/nemi-lens-native/SKILL.md)。

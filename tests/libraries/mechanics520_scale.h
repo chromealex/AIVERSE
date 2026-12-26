@@ -1,5 +1,5 @@
 #pragma once
-#include <aiverselib/mechanics/project/ProjectMechanics.h>
+#include <nemilib/mechanics/project/ProjectMechanics.h>
 #include "engine/sim/Replay.h"
 #include "tests/AlwaysCheck.h"
 #include <algorithm>
@@ -13,7 +13,7 @@
 // The measurement harness owns no gameplay state. Each row submits actual Workshop
 // commands into the same warmed GameCore world, restored before every repetition.
 namespace workshop_scale {
-using namespace aiverse;
+using namespace nemi;
 namespace m = lib::mechanics;
 namespace project = m::authoring;
 
@@ -41,7 +41,7 @@ inline Json tile(int64_t x, int64_t z) {
 inline Json scaledMap(const Replay& rep, unsigned groups) {
     auto map = Json::parseFile(rep.mapPath);
     const auto original = map["entities"];
-    AIVERSE_TEST_CHECK(original.size() == 6);
+    NEMI_TEST_CHECK(original.size() == 6);
     auto entities = Json::array();
     // A fixed 8 x 4 field removes grid growth as a confounder.
     map.set("size", tile(192, 64));
@@ -68,7 +68,7 @@ inline unsigned schedule(Simulation& sim, Action action, const std::vector<Group
     unsigned count = 0;
     auto submit = [&](const char* id, Entity source, unsigned after = 0, std::vector<int64_t> args = {}) {
         const auto index = game::scriptCommandIndex(cards, id);
-        AIVERSE_TEST_CHECK(index >= 0 && cards[index].native == "project_mechanics" && cards[index].card);
+        NEMI_TEST_CHECK(index >= 0 && cards[index].native == "project_mechanics" && cards[index].card);
         Command cmd;
         cmd.player = 1;
         cmd.tick = sim.tick() + after;
@@ -77,7 +77,7 @@ inline unsigned schedule(Simulation& sim, Action action, const std::vector<Group
         cmd.units = {source};
         cmd.args = std::move(args);
         cmd.seq = ++count;
-        AIVERSE_TEST_CHECK(sim.submit(std::move(cmd)) == sim.tick() + after);
+        NEMI_TEST_CHECK(sim.submit(std::move(cmd)) == sim.tick() + after);
     };
     for (auto& g : groups) {
         switch (action) {
@@ -117,44 +117,44 @@ inline void checkEffects(Simulation& sim, Action action, const std::vector<Group
         w.eachExistingConst<m::ChronosClip>([&](Entity e, const m::ChronosClip& clip) {
             if (clip.actor == e && w.has<project::TimeDouble>(e)) echoSources.insert(clip.source.packed());
         });
-        for (auto& g : groups) AIVERSE_TEST_CHECK(echoSources.count(g.runner.packed()) == 1);
+        for (auto& g : groups) NEMI_TEST_CHECK(echoSources.count(g.runner.packed()) == 1);
     }
     for (auto& g : groups) {
         const auto hp = w.get<game::Unit>(g.runner).hp;
         switch (action) {
-        case Action::Idle: AIVERSE_TEST_CHECK(hp == 100_fx); break;
+        case Action::Idle: NEMI_TEST_CHECK(hp == 100_fx); break;
         case Action::Chronos:
-            AIVERSE_TEST_CHECK(w.has<m::ChronosClip>(g.runner));
-            if (second) AIVERSE_TEST_CHECK(w.get<Transform>(g.runner).pos.x > g.origin.x);
+            NEMI_TEST_CHECK(w.has<m::ChronosClip>(g.runner));
+            if (second) NEMI_TEST_CHECK(w.get<Transform>(g.runner).pos.x > g.origin.x);
             break;
         case Action::Nexus:
-            AIVERSE_TEST_CHECK(hp == 85_fx && w.get<game::Unit>(g.witness).hp == 95_fx);
+            NEMI_TEST_CHECK(hp == 85_fx && w.get<game::Unit>(g.witness).hp == 95_fx);
             break;
         case Action::Polaris:
-            AIVERSE_TEST_CHECK(w.get<project::MagnetGrip>(g.stand).target == g.runner);
-            if (second) AIVERSE_TEST_CHECK(w.get<Transform>(g.runner).pos.z > g.origin.z);
+            NEMI_TEST_CHECK(w.get<project::MagnetGrip>(g.stand).target == g.runner);
+            if (second) NEMI_TEST_CHECK(w.get<Transform>(g.runner).pos.z > g.origin.z);
             break;
         case Action::Palimpsest: {
             const auto& pieces = w.get<m::StructureState>(g.panel).pieces;
-            AIVERSE_TEST_CHECK(second ? pieces.at(1).health == 80 : pieces.empty());
+            NEMI_TEST_CHECK(second ? pieces.at(1).health == 80 : pieces.empty());
             break;
         }
-        case Action::Oath: AIVERSE_TEST_CHECK(hp == 90_fx && !w.get<lib::systems::OathState>(g.runner).count); break;
+        case Action::Oath: NEMI_TEST_CHECK(hp == 90_fx && !w.get<lib::systems::OathState>(g.runner).count); break;
         case Action::Resonance: {
             const auto& drive = w.get<project::ResonanceDrive>(g.stand);
-            AIVERSE_TEST_CHECK(drive.level > 0_fx && (!second || drive.rises == 1));
+            NEMI_TEST_CHECK(drive.level > 0_fx && (!second || drive.rises == 1));
             break;
         }
         case Action::Parallax:
-            AIVERSE_TEST_CHECK(w.get<m::CarryableDef>(g.panel).half.x == (second ? 1_fx : 2_fx));
+            NEMI_TEST_CHECK(w.get<m::CarryableDef>(g.panel).half.x == (second ? 1_fx : 2_fx));
             break;
-        case Action::Forensics: AIVERSE_TEST_CHECK(w.get<society::Person>(g.runner).knowledge == 6); break;
+        case Action::Forensics: NEMI_TEST_CHECK(w.get<society::Person>(g.runner).knowledge == 6); break;
         case Action::Umbra:
-            AIVERSE_TEST_CHECK(w.get<project::ShadowHold>(g.stand).target == g.runner);
-            AIVERSE_TEST_CHECK(w.get<game::Buffs>(g.runner).stunUntil >= sim.tick());
+            NEMI_TEST_CHECK(w.get<project::ShadowHold>(g.stand).target == g.runner);
+            NEMI_TEST_CHECK(w.get<game::Buffs>(g.runner).stunUntil >= sim.tick());
             break;
-        case Action::Glyph: AIVERSE_TEST_CHECK(w.get<game::BridgeLaid>(g.gate).laid == !second); break;
-        case Action::Fold: AIVERSE_TEST_CHECK(w.get<Transform>(g.witness).pos.x > g.origin.x + 15_fx); break;
+        case Action::Glyph: NEMI_TEST_CHECK(w.get<game::BridgeLaid>(g.gate).laid == !second); break;
+        case Action::Fold: NEMI_TEST_CHECK(w.get<Transform>(g.witness).pos.x > g.origin.x + 15_fx); break;
         }
     }
 }
@@ -187,14 +187,14 @@ void run(const Replay& rep, MeasureAllocations count) {
         sim.world().enableCowSnapshots(false);
         sim.step();
         const auto& placed = game::mapPlaced(sim.world());
-        AIVERSE_TEST_CHECK(placed.size() == 6 * n);
+        NEMI_TEST_CHECK(placed.size() == 6 * n);
         std::vector<Group> groups;
         for (size_t i = 0; i < placed.size(); i += 6)
             groups.push_back({placed[i], placed[i+1], placed[i+2], placed[i+3], placed[i+5],
                               sim.world().get<Transform>(placed[i]).pos});
         for (size_t g = 0; g < n; ++g) {
-            AIVERSE_TEST_CHECK(groups[g].origin.x == Real::fromInt(4 + (g % 8) * 24));
-            AIVERSE_TEST_CHECK(groups[g].origin.z == Real::fromInt(4 + (g / 8) * 16));
+            NEMI_TEST_CHECK(groups[g].origin.x == Real::fromInt(4 + (g % 8) * 24));
+            NEMI_TEST_CHECK(groups[g].origin.z == Real::fromInt(4 + (g / 8) * 16));
         }
         SimSnapshot base;
         sim.saveState(base);
@@ -207,32 +207,32 @@ void run(const Replay& rep, MeasureAllocations count) {
             out.commands = schedule(sim, action, groups);
             for (unsigned t = 0; t < steps; ++t) {
                 sim.step();
-                AIVERSE_TEST_CHECK(sim.accessViolations().empty());
+                NEMI_TEST_CHECK(sim.accessViolations().empty());
                 // The magnet follows four movement steps. Sample the double before its short clip expires.
                 const unsigned second = action == Action::Polaris ? 3 : 2;
                 if (t == 0 || t == second) checkEffects(sim, action, groups, t == second);
             }
             sim.setAccessAudit(false);
-            AIVERSE_TEST_CHECK(sim.executedCommands().size() == out.commands);
+            NEMI_TEST_CHECK(sim.executedCommands().size() == out.commands);
             out.expected = sim.checksum();
             // The archive limit applies to individual persistent chunks, not total
             // resident memory. Check both this bound and a real save/load round trip.
             for (const auto& schema : sim.persistentSchemas()) {
                 PersistentEcsRegistry::LoadedHash::Chunk chunk;
-                AIVERSE_TEST_CHECK(sim.capturePersistentSchema(schema.id, chunk));
+                NEMI_TEST_CHECK(sim.capturePersistentSchema(schema.id, chunk));
                 out.largestChunk = std::max(out.largestChunk, chunk.bytes.size());
             }
-            AIVERSE_TEST_CHECK(out.largestChunk && out.largestChunk <= PersistentEcsRegistry::kMaxPayload);
+            NEMI_TEST_CHECK(out.largestChunk && out.largestChunk <= PersistentEcsRegistry::kMaxPayload);
             const auto saved = sim.serialize();
             out.saveBytes = saved.size();
             sim.loadState(base);
-            AIVERSE_TEST_CHECK(!saved.empty() && sim.deserialize(saved) && sim.checksum() == out.expected);
+            NEMI_TEST_CHECK(!saved.empty() && sim.deserialize(saved) && sim.checksum() == out.expected);
             sim.loadState(base);
             schedule(sim, action, groups);
             auto requests = count(sim, steps);
             out.calls = requests.calls;
             out.bytes = requests.bytes;
-            AIVERSE_TEST_CHECK(sim.checksum() == out.expected);
+            NEMI_TEST_CHECK(sim.checksum() == out.expected);
         }
         // Rotate the starting row. Exclude restore, submission and checksums from every timed window.
         for (unsigned r = 0; r < repeats; ++r) {
@@ -248,9 +248,9 @@ void run(const Replay& rep, MeasureAllocations count) {
                     out.wall[r * steps + t] = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
                 }
                 const auto end = std::clock();
-                AIVERSE_TEST_CHECK(begin != std::clock_t(-1) && end >= begin);
+                NEMI_TEST_CHECK(begin != std::clock_t(-1) && end >= begin);
                 out.cpu += end - begin;
-                AIVERSE_TEST_CHECK(sim.checksum() == out.expected);
+                NEMI_TEST_CHECK(sim.checksum() == out.expected);
             }
         }
         for (size_t i = 0; i < samples.size(); ++i) {

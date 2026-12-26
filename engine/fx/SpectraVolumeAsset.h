@@ -8,7 +8,7 @@
 #include <initializer_list>
 #include <optional>
 
-namespace aiverse::spectra::volume {
+namespace nemi::spectra::volume {
 struct AuthoredLight {
     float3 position{},color{1,1,1};
     float radius=5,intensity=0;

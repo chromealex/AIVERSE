@@ -4,7 +4,7 @@
 #include <cmath>
 #include <span>
 
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 // Vulkan allows float division with up to 2.5 ulp error, and mobile drivers
 // (Adreno) use it, so a GPU slab test may disagree with the CPU when a ray
 // grazes a box edge or corner (entry and exit times equal). This accepts:
@@ -58,4 +58,4 @@ inline bool gpuRayHitAgrees(const GpuRayHit& a,const GpuRayHit& e,const GpuRay& 
     }
     return true;
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

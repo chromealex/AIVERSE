@@ -1,7 +1,7 @@
 #include "engine/world/TerraWeaveCavernsLodTransition.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 static CaveMesh coarse(unsigned axis){
     CaveMesh m; m.key={0,0,0};
     auto v=[&](float a,float b,float c){

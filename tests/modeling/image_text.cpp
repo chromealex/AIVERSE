@@ -1,7 +1,7 @@
 // Modeling library: 3D text and logos (Outline.h) and model from a picture (ImageMatch.h).
-#include <aiverselib/modeling/ImageMatch.h>
-#include <aiverselib/modeling/Modeling.h>
-#include <aiverselib/modeling/Outline.h>
+#include <nemilib/modeling/ImageMatch.h>
+#include <nemilib/modeling/Modeling.h>
+#include <nemilib/modeling/Outline.h>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -10,11 +10,11 @@
 #include <iostream>
 #include <map>
 #include <tuple>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 static int checks = 0;
 static void check(bool b, const std::string &s) {
     ++checks;
@@ -89,14 +89,14 @@ int main(int argc, char **argv) {
     try {
         // ---------------------------------------------------------------- text
         Json info;
-        auto text = Json::parse(R"({"kind":"text","text":"AIVERSE","size":0.2,"depth":0.05})");
+        auto text = Json::parse(R"({"kind":"text","text":"Nemi","size":0.2,"depth":0.05})");
         auto mesh = outlineGeometry(text, nullptr, &info);
         auto s = stats(mesh);
         check(s.openEdges == 0, "text without bevel is closed (" + std::to_string(s.openEdges) + " open edges)");
         check(std::abs(s.lo.y) < 1e-6f && s.hi.y > .195f && s.hi.y < .215f, "cap height 0.2 m, bottom at 0: " + std::to_string(s.hi.y));
         check(std::abs(s.lo.z + .025f) < 1e-6f && std::abs(s.hi.z - .025f) < 1e-6f, "depth centred on z");
         check(std::abs(s.lo.x + s.hi.x) < .01f && s.hi.x - s.lo.x > .8f, "centred line, width " + std::to_string(s.hi.x - s.lo.x));
-        check(info["regions"].integer() == 7 && info["holes"].integer() == 2, "AIVERSE: 7 letters, holes in A and R: " + info.dump(-1));
+        check(info["regions"].integer() == 7 && info["holes"].integer() == 2, "Nemi: 7 letters, holes in A and R: " + info.dump(-1));
         check(s.volume > 0, "outward winding (positive volume)");
         // volume = cap area x depth without a bevel; cap area from the front cap triangles
         double capArea = 0;
@@ -134,7 +134,7 @@ int main(int argc, char **argv) {
         // project fonts: copy a built-in TTF next to a temporary project
         {
             namespace fs = std::filesystem;
-            const auto root = fs::temp_directory_path() / "aiverse_modeling_text_test";
+            const auto root = fs::temp_directory_path() / "nemi_modeling_text_test";
             fs::create_directories(root / "fonts");
             // regular weight differs from semibold: different width for the same text
             setModelingProjectRoot(root.string());

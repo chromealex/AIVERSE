@@ -8,7 +8,7 @@
 #include "engine/render/MacroNormal.h"
 #include <memory>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct TerrainControlMacroSlot {
     std::string materialAsset;
     uint64_t domainKey=0; // stable asset/chart identity, never camera/LOD ID
@@ -105,4 +105,4 @@ inline std::optional<TerrainControlMacroGpuUniforms> packTerrainControlMacroAppe
     if(!any)return {};
     return u;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

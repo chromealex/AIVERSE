@@ -3,7 +3,7 @@
 #include <array>
 #include <cmath>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 namespace {
 
 bool validDetail(DetailLevel d){return uint8_t(d)<=uint8_t(DetailLevel::Macro3);}
@@ -162,4 +162,4 @@ bool makeScreenPoint(const ScreenGrid& g,const ScreenLocation& p,
     out=next;return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

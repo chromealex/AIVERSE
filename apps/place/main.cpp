@@ -1,4 +1,4 @@
-// aiverse_place: multiplayer physics sandbox on net::replica + physics::Scene (docs/replica.md § Place hosting).
+// nemi_place: multiplayer physics sandbox on net::replica + physics::Scene (docs/replica.md § Place hosting).
 //   serve  --scene FILE --key HEX64|--key-file F [--port N] [--ws-port N] [--reconnect-seconds 30] [--seconds S]
 //   serve  --scene FILE --insecure ...                      dev: guests, plain UDP
 //   ticket --key HEX64|--key-file F --player ID [--seconds 3600] [--server host:port]
@@ -20,14 +20,14 @@
 #include "engine/net/Udp.h"
 #include "engine/net/WebSocket.h"
 
-namespace aiverse::place {
+namespace nemi::place {
 int runStudioGroup(const std::string&,const std::string&,const Json&,const std::string&,bool);
 int runStudioPeer(const char*,const std::string&,const std::string&,const std::string&,bool);
 }
-using namespace aiverse;
-using namespace aiverse::place;
+using namespace nemi;
+using namespace nemi::place;
 
-#ifdef AIVERSE_PLACE_CLIENT
+#ifdef NEMI_PLACE_CLIENT
 int runPlaceClient(LinkConfig link, const std::string& language, bool suspendOnFocus, const char* argv0);   // PlaceView.cpp
 #endif
 
@@ -49,15 +49,15 @@ struct Args {
 };
 
 const char* kUsage =
-    "usage: aiverse_place serve --scene FILE (--key HEX64 | --key-file F | --insecure) [--port 27300] [--ws-port N]\n"
+    "usage: nemi_place serve --scene FILE (--key HEX64 | --key-file F | --insecure) [--port 27300] [--ws-port N]\n"
     "                           [--reconnect-seconds 30] [--seconds S]\n"
-    "       aiverse_place ticket (--key HEX64 | --key-file F) --player ID [--seconds 3600] [--server host:port]\n"
-    "       aiverse_place keygen\n"
-    "       aiverse_place client --connect ADDR [--scene LOCAL_FILE] [--ticket T | --ticket-file F] [--player NAME] [--insecure] [--lang en|ru]\n"
+    "       nemi_place ticket (--key HEX64 | --key-file F) --player ID [--seconds 3600] [--server host:port]\n"
+    "       nemi_place keygen\n"
+    "       nemi_place client --connect ADDR [--scene LOCAL_FILE] [--ticket T | --ticket-file F] [--player NAME] [--insecure] [--lang en|ru]\n"
     "                            [--suspend-on-focus-loss]\n"
-    "       aiverse_place bots --connect ADDR [--count 8] [--seconds 60] [--key HEX64 | --key-file F | --tickets FILE]\n"
+    "       nemi_place bots --connect ADDR [--count 8] [--seconds 60] [--key HEX64 | --key-file F | --tickets FILE]\n"
     "                          [--insecure] [--prefix bot] [--drop-at S] [--drop-count 1]\n"
-    "       aiverse_place load [--scene FILE] [--clients 16] [--seconds 30] [--profile 4g] [--late 20]\n"
+    "       nemi_place load [--scene FILE] [--clients 16] [--seconds 30] [--profile 4g] [--late 20]\n"
     "ADDR: host:port (encrypted UDP with a ticket; plain UDP with --insecure) or ws://host:port (wss:// via a TLS proxy)\n";
 
 Json readScene(const std::string& path) {
@@ -75,27 +75,27 @@ std::string readText(const std::string& path) {
     return text;
 }
 
-// --key HEX64 or --key-file F (keeps the key off the command line, like aiverse_battle).
+// --key HEX64 or --key-file F (keeps the key off the command line, like nemi_battle).
 std::optional<net::Key> serverKey(const Args& a) {
     std::string hex = a.get("--key", "");
     std::string file = a.get("--key-file", "");
     if (!file.empty()) hex = readText(file);
     if (hex.empty()) return std::nullopt;
     auto k = net::keyFromHex(hex);
-    if (!k) throw std::runtime_error("the server key must be 64 hex digits (aiverse_place keygen makes one)");
+    if (!k) throw std::runtime_error("the server key must be 64 hex digits (nemi_place keygen makes one)");
     return k;
 }
 
 // Only graphical Place client builds consume ticket decoding.
-// AIVERSE_BUILD_CLIENT=OFF intentionally omits this code and its warning.
-#ifdef AIVERSE_PLACE_CLIENT
+// NEMI_BUILD_CLIENT=OFF intentionally omits this code and its warning.
+#ifdef NEMI_PLACE_CLIENT
 std::optional<net::ClientTicket> clientTicket(const Args& a) {
     std::string text = a.get("--ticket", "");
     std::string file = a.get("--ticket-file", "");
     if (!file.empty()) text = readText(file);
     if (text.empty()) return std::nullopt;
     auto t = net::ClientTicket::decode(text);
-    if (!t) throw std::runtime_error("malformed ticket (aiverse_place ticket prints one)");
+    if (!t) throw std::runtime_error("malformed ticket (nemi_place ticket prints one)");
     return t;
 }
 #endif
@@ -141,7 +141,7 @@ int serve(const Args& a) {
                 wsPort ? ", WebSocket " : "", wsPort ? std::to_string(wsPort).c_str() : "", server.scene().tickRate(), server.bodies().size(),
                 a.num("--reconnect-seconds", 30));
     if (!key) std::printf("WARNING: no --key: anybody can join as a guest (dev mode only)\n");
-    else std::printf("admission: tickets required (aiverse_place ticket --key-file ... --player ID)\n");
+    else std::printf("admission: tickets required (nemi_place ticket --key-file ... --player ID)\n");
     if (insecure) std::printf("WARNING: --insecure: plain UDP, nothing is encrypted or authenticated by the transport\n");
     if (wsPort) std::printf("note: WebSocket is plain ws://; on the Internet put a TLS proxy in front (wss://, docs/replica.md § Place hosting)\n");
     std::fflush(stdout);
@@ -323,7 +323,7 @@ int command(int argc, char** argv) {
     if (cmd == "ticket") return ticket(a);
     if (cmd == "keygen") return keygen();
     if (cmd == "client") {
-#ifdef AIVERSE_PLACE_CLIENT
+#ifdef NEMI_PLACE_CLIENT
         auto ticket = clientTicket(a);
         std::string address = a.get("--connect", "");
         if (address.empty() && !ticket) throw std::runtime_error(kUsage);
@@ -339,8 +339,8 @@ int command(int argc, char** argv) {
 }
 }
 
-#ifdef AIVERSE_PLACE_CLIENT
-int aiverseMain(int argc, char** argv) {
+#ifdef NEMI_PLACE_CLIENT
+int nemiMain(int argc, char** argv) {
 #else
 int main(int argc, char** argv) {
 #endif

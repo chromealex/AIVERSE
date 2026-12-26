@@ -4,7 +4,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 namespace {
 constexpr float kPi = std::numbers::pi_v<float>;
 
@@ -184,4 +184,4 @@ bool CaptureChain::process(std::span<float> frame) {
     return speech;
 }
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

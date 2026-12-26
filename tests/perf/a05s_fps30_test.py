@@ -203,7 +203,7 @@ class Device(unittest.TestCase):
         if args == ("date", "+%s"):
             return "1700000000"
         if args == ("am", "start", "-W", "-n", target):
-            self.assertEqual(self.props[probe.KEYS[1]], "AIVERSE_PERF_LOG=5")
+            self.assertEqual(self.props[probe.KEYS[1]], "NEMI_PERF_LOG=5")
             self.on_launch = dict(self.props)
             self.launches.append("start")
             self.running = "42"
@@ -223,7 +223,7 @@ class Device(unittest.TestCase):
         if command.startswith("dumpsys package "):
             return "versionCode=1\nversionName=0.1.0\nlastUpdateTime=2026-12-06"
         self.assertTrue(command.startswith(
-            "logcat -b main -d -v epoch -T 1700000000.000 --pid=42 -s AIVERSE:I | grep "))
+            "logcat -b main -d -v epoch -T 1700000000.000 --pid=42 -s Nemi:I | grep "))
         if isinstance(self.log, BaseException):
             raise self.log
         return self.log
@@ -256,7 +256,7 @@ class Device(unittest.TestCase):
     def test_triangle_budget(self):
         for budget in (0, 250000):
             result = probe.sample("castle", "gles", triangle_budget=budget)
-            self.assertIn("AIVERSE_STRATA_TRI_BUDGET=" + str(budget), self.on_launch.values())
+            self.assertIn("NEMI_STRATA_TRI_BUDGET=" + str(budget), self.on_launch.values())
             self.assertEqual(result["triangle_budget"], budget)
             self.assertFalse(any(self.props.values()))
         for budget in (-1, 100000001, "unsafe"):
@@ -266,9 +266,9 @@ class Device(unittest.TestCase):
             probe.sample("skirmish", "gles", triangle_budget=0)
 
     def test_diagnostics_are_comparisons(self):
-        for kind, prop in (("geometry-only", "AIVERSE_GEOMETRY_ONLY=1"),
-                           ("shadows-off", "AIVERSE_SHADOWS=off"),
-                           ("render-360", "AIVERSE_RENDER_SCALE=0.333333")):
+        for kind, prop in (("geometry-only", "NEMI_GEOMETRY_ONLY=1"),
+                           ("shadows-off", "NEMI_SHADOWS=off"),
+                           ("render-360", "NEMI_RENDER_SCALE=0.333333")):
             result = probe.sample("castle", "gles", diagnostic=kind)
             self.assertIn(prop, self.on_launch.values())
             self.assertEqual(result["diagnostic"], kind)
@@ -372,7 +372,7 @@ class Device(unittest.TestCase):
                                                                "version_code": 60001}), patch.object(self, "log", log):
                 measured = probe.sample("spheres", "gles", recooked=True, extended=True)
             self.assertEqual(measured["fps30"], expected)
-            self.assertIn("AIVERSE_EXIT_AFTER_FRAMES=10000", self.on_launch.values())
+            self.assertIn("NEMI_EXIT_AFTER_FRAMES=10000", self.on_launch.values())
             self.assertFalse(measured["comparison_only"])
             self.assertTrue(measured["extended"])
             self.assertFalse(any(self.props.values()))

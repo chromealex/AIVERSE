@@ -118,7 +118,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lighting"
+      "nemi-lighting"
     ],
     "mcp_tools": [],
     "studio_panels": [],

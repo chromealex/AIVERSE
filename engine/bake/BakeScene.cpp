@@ -5,7 +5,7 @@
 #include "../data/Json.h"
 #include "LightmapUnwrap.h"
 
-namespace aiverse::bake {
+namespace nemi::bake {
 
 namespace {
 struct Hasher {
@@ -258,4 +258,4 @@ void SceneBuilder::addTerrain(const std::function<float(float, float)>& heightAt
     scene_.instances.push_back(std::move(in));
 }
 
-} // namespace aiverse::bake
+} // namespace nemi::bake

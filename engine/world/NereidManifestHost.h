@@ -3,7 +3,7 @@
 #pragma once
 #include "engine/world/NereidWaterManifest.h"
 #include "engine/world/NereidUnderwaterPrisma.h"
-namespace aiverse::world {
+namespace nemi::world {
 class NereidManifestHost {
 public:
     // Parse completely before changing the last-good scene. A missing block
@@ -49,4 +49,4 @@ private:
     std::string signature_;
     size_t configured_=0;
 };
-} // namespace aiverse::world
+} // namespace nemi::world

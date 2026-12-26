@@ -10,7 +10,7 @@
 
 struct lua_State;
 
-namespace aiverse::game {
+namespace nemi::game {
 class GameCore;
 struct ScriptCommandDef;
 
@@ -190,7 +190,7 @@ struct NativeDefinition {
     uint32_t version;
     NativeFactory create;
 };
-// Native modules compiled into this executable. The generated NativeRegistry.cpp (part of AIVERSE::native_modules,
+// Native modules compiled into this executable. The generated NativeRegistry.cpp (part of NEMI::native_modules,
 // project code above the engine) registers them through one NativeRegistrar; a binary without modules has none.
 struct NativeRegistrar { explicit NativeRegistrar(std::vector<NativeDefinition> definitions); };
 std::vector<NativeDefinition> compiledNativeModules();
@@ -267,4 +267,4 @@ private:
     };
     std::vector<Entry> entries_;
 };
-} // namespace aiverse::game
+} // namespace nemi::game

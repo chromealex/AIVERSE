@@ -1,7 +1,7 @@
 #include "Workspace.h"
 #include "engine/game/GameCore.h"
 #include "engine/actor/ActorModule.h"
-namespace aiverse::editor {
+namespace nemi::editor {
 void registerActorOps(Workspace& ws) {
     auto schema=Json::parse(R"({"type":"object","properties":{"rules":{"type":"object"},"map":{"type":"object"}},"additionalProperties":false})");
     ws.registerOp({"actor_get","Read the actor-session rules (rules.actor) and the open world-space map.",Json::parse(R"({"type":"object","properties":{}})"),[&ws](const Json&) {

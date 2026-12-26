@@ -1,12 +1,12 @@
 // Identical AI policy and persistent component schemas in two unrelated hosts.
-#include <aiverselib/BehaviorEcs.h>
+#include <nemilib/BehaviorEcs.h>
 #include "tests/AlwaysCheck.h"
 #include <iostream>
 #include <array>
 #include <memory>
 
-using namespace aiverse;
-using namespace aiverse::lib;
+using namespace nemi;
+using namespace nemi::lib;
 struct ExplorerTag {std::uint32_t marker{1};};
 struct WorkerTag {std::uint32_t marker{1};};
 inline void io(Archive& a,ExplorerTag& tag){a(tag.marker);}
@@ -56,8 +56,8 @@ public:
                     ++input->revision;
                     return true;
                 };
-                AIVERSE_TEST_CHECK(dispatchAiIntent(current,e,commit)==AiDispatchStatus::Accepted);
-                AIVERSE_TEST_CHECK(dispatchAiIntent(current,e,commit)==AiDispatchStatus::Stale);
+                NEMI_TEST_CHECK(dispatchAiIntent(current,e,commit)==AiDispatchStatus::Accepted);
+                NEMI_TEST_CHECK(dispatchAiIntent(current,e,commit)==AiDispatchStatus::Stale);
             }
         });
     }
@@ -76,29 +76,29 @@ std::uint64_t exercise(bool cow) {
     sim.step();
     const auto& read=static_cast<const World&>(sim.world());
     const auto* initial=read.tryGetConst<AiPlanningInputComponent>(host->agent);
-    AIVERSE_TEST_CHECK(initial && initial->facts==1);
+    NEMI_TEST_CHECK(initial && initial->facts==1);
     SimSnapshot snap;sim.saveState(snap);
     const auto serialized=sim.serialize();
     const auto checksum=sim.checksum();
-    AIVERSE_TEST_CHECK(!serialized.empty());
+    NEMI_TEST_CHECK(!serialized.empty());
     const auto finish=[&]() {
         sim.step();sim.step();sim.step();
         const auto* input=read.tryGetConst<AiPlanningInputComponent>(host->agent);
         const auto* result=read.tryGetConst<AiPlanningIntentComponent>(host->agent);
-        AIVERSE_TEST_CHECK(input && input->facts==6);
+        NEMI_TEST_CHECK(input && input->facts==6);
         const auto* tag=read.tryGetConst<Tag>(host->agent);
-        AIVERSE_TEST_CHECK(tag && tag->marker==1);
-        AIVERSE_TEST_CHECK(result && result->status==AiPlanStatus::Found && result->action==0);
+        NEMI_TEST_CHECK(tag && tag->marker==1);
+        NEMI_TEST_CHECK(result && result->status==AiPlanStatus::Found && result->action==0);
         return sim.checksum();
     };
     const auto expected=finish();
     sim.loadState(snap);
-    AIVERSE_TEST_CHECK(sim.checksum()==checksum);
-    AIVERSE_TEST_CHECK(finish()==expected);
+    NEMI_TEST_CHECK(sim.checksum()==checksum);
+    NEMI_TEST_CHECK(finish()==expected);
     std::string error;
-    AIVERSE_TEST_CHECK(sim.deserialize(serialized,&error));
-    AIVERSE_TEST_CHECK(sim.checksum()==checksum);
-    AIVERSE_TEST_CHECK(finish()==expected);
+    NEMI_TEST_CHECK(sim.deserialize(serialized,&error));
+    NEMI_TEST_CHECK(sim.checksum()==checksum);
+    NEMI_TEST_CHECK(finish()==expected);
     return expected;
 }
 static void traceParity(){
@@ -116,31 +116,31 @@ static void traceParity(){
     bp.set("id",Json::number(int64_t(1)));
     SimSnapshot snap;traced.saveState(snap);
     auto reader=traced.openDiagnosticSource("ai.planning.trace",bp);
-    AIVERSE_TEST_CHECK(bool(reader));
-    AIVERSE_TEST_CHECK(reader(host->agent.packed()).getStr("status")=="armed");
-    AIVERSE_TEST_CHECK(traced.advance(1.0,8,true)==1&&traced.tick()==1);
+    NEMI_TEST_CHECK(bool(reader));
+    NEMI_TEST_CHECK(reader(host->agent.packed()).getStr("status")=="armed");
+    NEMI_TEST_CHECK(traced.advance(1.0,8,true)==1&&traced.tick()==1);
     plain.step();
-    AIVERSE_TEST_CHECK(traced.checksum()==plain.checksum());
+    NEMI_TEST_CHECK(traced.checksum()==plain.checksum());
     const auto captured=reader(host->agent.packed());
-    AIVERSE_TEST_CHECK(captured.getStr("status")=="captured"&&captured["breakpoint"].getBool("hit"));
-    AIVERSE_TEST_CHECK(captured.getInt("tick",-1)==0&&captured["events"].size()>0);
-    AIVERSE_TEST_CHECK(traced.consumeDiagnosticPause()&&!traced.consumeDiagnosticPause());
+    NEMI_TEST_CHECK(captured.getStr("status")=="captured"&&captured["breakpoint"].getBool("hit"));
+    NEMI_TEST_CHECK(captured.getInt("tick",-1)==0&&captured["events"].size()>0);
+    NEMI_TEST_CHECK(traced.consumeDiagnosticPause()&&!traced.consumeDiagnosticPause());
     traced.loadState(snap);
-    AIVERSE_TEST_CHECK(reader(host->agent.packed()).getStr("status")=="invalidated");
-    AIVERSE_TEST_CHECK(!traced.consumeDiagnosticPause());
-    traced.step();AIVERSE_TEST_CHECK(traced.checksum()==plain.checksum());
+    NEMI_TEST_CHECK(reader(host->agent.packed()).getStr("status")=="invalidated");
+    NEMI_TEST_CHECK(!traced.consumeDiagnosticPause());
+    traced.step();NEMI_TEST_CHECK(traced.checksum()==plain.checksum());
     // A hit beyond retained trace capacity still matches without changing policy.
     std::array<AiTraceEvent,1> storage{};
     AiTraceMatch match{AiTraceKind::TreeEnter,8};
     AiTraceBuffer buffer(storage,&match);
     buffer.push({AiTraceKind::TreeEnter,1});buffer.push({AiTraceKind::TreeEnter,8});
-    AIVERSE_TEST_CHECK(buffer.truncated()&&match.hit&&match.event.id==8&&buffer.events().size()==1);
+    NEMI_TEST_CHECK(buffer.truncated()&&match.hit&&match.event.id==8&&buffer.events().size()==1);
 }
 int main() {
     traceParity();
     const auto baseline=exercise<ExplorerTag>(false);
-    AIVERSE_TEST_CHECK(exercise<WorkerTag>(false)==baseline);
-    AIVERSE_TEST_CHECK(exercise<ExplorerTag>(true)==baseline);
-    AIVERSE_TEST_CHECK(exercise<WorkerTag>(true)==baseline);
+    NEMI_TEST_CHECK(exercise<WorkerTag>(false)==baseline);
+    NEMI_TEST_CHECK(exercise<ExplorerTag>(true)==baseline);
+    NEMI_TEST_CHECK(exercise<WorkerTag>(true)==baseline);
     std::cout<<"PASS shared AI planning ECS save/restore and COW replay\n";
 }

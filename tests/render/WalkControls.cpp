@@ -11,8 +11,8 @@
 #include <set>
 #include <cassert>
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::bench;
+using namespace nemi;
+using namespace nemi::bench;
 int main(int argc,char** argv) {
     // --- time of day
     TimeOfDayState base;base.sunDirection={0,1,0};base.sunIntensity=4.5f;base.skyColor={.3f,.33f,.38f};

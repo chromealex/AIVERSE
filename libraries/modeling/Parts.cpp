@@ -3,13 +3,13 @@
 // resolved, into the part's nodes (ids prefixed "<instance>." and parented under it), optionally repeated by a
 // linear or radial pattern. Instance parameters override the part defaults and may themselves reference document
 // parameters, so one slider can drive every copy. Expansion is data rewriting only (no geometry work).
-#include <aiverselib/modeling/Modeling.h>
-#include <aiverselib/modeling/Generators.h>
+#include <nemilib/modeling/Modeling.h>
+#include <nemilib/modeling/Generators.h>
 #include <algorithm>
 #include <cmath>
 #include <set>
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 // Built-in parts. Lengths in metres; every part sits on its local origin with +Y up.
 constexpr char kBuiltinParts[] = R"([
@@ -247,4 +247,4 @@ Json expandParts(const Json& input) {
     return next;
 }
 
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

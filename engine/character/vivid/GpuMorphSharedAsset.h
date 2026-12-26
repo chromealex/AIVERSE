@@ -14,7 +14,7 @@
 #include <span>
 #include <string>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 class GpuMorphSharedAsset final {
 public:
@@ -69,4 +69,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

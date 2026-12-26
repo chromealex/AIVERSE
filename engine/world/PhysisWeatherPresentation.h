@@ -16,7 +16,7 @@
 #include <map>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 // Light of a stroke `seconds` after its first flash: it flares `flashes` times
 // within half a second, every time for about a twentieth of a second.
@@ -258,4 +258,4 @@ private:
     std::map<std::uint64_t, double> turned_;
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

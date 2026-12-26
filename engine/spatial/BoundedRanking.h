@@ -2,7 +2,7 @@
 #include <array>
 #include <cstddef>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Bounded sorted candidate reduction. Caller owns metric, validity, identity
 // and tie policies. Equal-ranked entries retain arrival order. Duplicates
@@ -32,4 +32,4 @@ private:
     std::size_t limit_=0,count_=0;
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

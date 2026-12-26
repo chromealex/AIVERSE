@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline bool isSpectraPackagePath(const std::filesystem::path& p){
     auto ext=p.extension().string();
     std::transform(ext.begin(),ext.end(),ext.begin(),[](unsigned char c){return char(std::tolower(c));});

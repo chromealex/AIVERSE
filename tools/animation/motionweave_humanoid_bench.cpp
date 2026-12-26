@@ -1,8 +1,8 @@
 // MotionWeave per-character CPU cost on a 53-bone procedural humanoid.
-// Host-only, opt-in (AIVERSE_BUILD_TOOLS); timings are machine-dependent and
+// Host-only, opt-in (NEMI_BUILD_TOOLS); timings are machine-dependent and
 // deliberately not part of CTest.
 //
-//   aiverse_motionweave_humanoid_bench [--counts 1,10,100,1000] [--gaits 24]
+//   nemi_motionweave_humanoid_bench [--counts 1,10,100,1000] [--gaits 24]
 //                                      [--scenarios clip,blend,blend-ik,mm,mm-ik]
 //                                      [--repeats 3] [--no-phases]
 //
@@ -27,11 +27,11 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::motionweave;
-namespace fx = aiverse::motionweave_fixture;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::motionweave;
+namespace fx = nemi::motionweave_fixture;
+namespace nemi::platform {
 bool readContentFile(const std::string&, std::string&) { return false; }
 }
 

@@ -8,7 +8,7 @@
 #include <numbers>
 #include <stdexcept>
 
-namespace aiverse::audio::contact {
+namespace nemi::audio::contact {
 namespace {
 constexpr float kPi = std::numbers::pi_v<float>, kAir = 1.2f, kSpeed = 343.f;   // density of air, speed of sound
 
@@ -67,8 +67,8 @@ struct Push {
 float ringTime(float decay) { return 6.9078f / decay; }
 float held(float decay, float grip) { return decay * (1 + 6 * grip) + 25 * grip; }
 
-AIVERSE_SIMD_NO_CONTRACT void bankScalar(float* x, float* y, const float* c, const float* s, const float* g, const float* o, int padded, const float* force, float* sum, int count) {
-    AIVERSE_SIMD_STRICT_FP
+NEMI_SIMD_NO_CONTRACT void bankScalar(float* x, float* y, const float* c, const float* s, const float* g, const float* o, int padded, const float* force, float* sum, int count) {
+    NEMI_SIMD_STRICT_FP
     for (int i = 0; i < count; ++i) {
         float lane[4]{};
         for (int k = 0; k < padded; ++k) {
@@ -79,9 +79,9 @@ AIVERSE_SIMD_NO_CONTRACT void bankScalar(float* x, float* y, const float* c, con
         sum[i] += (lane[0] + lane[1]) + (lane[2] + lane[3]);
     }
 }
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
 void bankVector(float* x, float* y, const float* c, const float* s, const float* g, const float* o, int padded, const float* force, float* sum, int count) {
-    AIVERSE_SIMD_STRICT_FP
+    NEMI_SIMD_STRICT_FP
     for (int i = 0; i < count; ++i) {
         __m128 lane = _mm_setzero_ps();
         const __m128 f = _mm_set1_ps(force[i]);
@@ -98,9 +98,9 @@ void bankVector(float* x, float* y, const float* c, const float* s, const float*
         sum[i] += (l[0] + l[1]) + (l[2] + l[3]);
     }
 }
-#elif defined(AIVERSE_SIMD_NEON)
-AIVERSE_SIMD_NO_CONTRACT void bankVector(float* x, float* y, const float* c, const float* s, const float* g, const float* o, int padded, const float* force, float* sum, int count) {
-    AIVERSE_SIMD_STRICT_FP
+#elif defined(NEMI_SIMD_NEON)
+NEMI_SIMD_NO_CONTRACT void bankVector(float* x, float* y, const float* c, const float* s, const float* g, const float* o, int padded, const float* force, float* sum, int count) {
+    NEMI_SIMD_STRICT_FP
     for (int i = 0; i < count; ++i) {
         float32x4_t lane = vdupq_n_f32(0);
         const float32x4_t f = vdupq_n_f32(force[i]);
@@ -117,9 +117,9 @@ AIVERSE_SIMD_NO_CONTRACT void bankVector(float* x, float* y, const float* c, con
         sum[i] += (l[0] + l[1]) + (l[2] + l[3]);
     }
 }
-#elif defined(AIVERSE_SIMD_WASM128)
+#elif defined(NEMI_SIMD_WASM128)
 void bankVector(float* x, float* y, const float* c, const float* s, const float* g, const float* o, int padded, const float* force, float* sum, int count) {
-    AIVERSE_SIMD_STRICT_FP
+    NEMI_SIMD_STRICT_FP
     for (int i = 0; i < count; ++i) {
         v128_t lane = wasm_f32x4_splat(0);
         const v128_t f = wasm_f32x4_splat(force[i]);
@@ -138,7 +138,7 @@ void bankVector(float* x, float* y, const float* c, const float* s, const float*
 } // namespace
 
 void resonatorBank(float* x, float* y, const float* cos, const float* sin, const float* gain, const float* out, int padded, const float* force, float* sum, int count, simd::SimdBackend backend) {
-#if defined(AIVERSE_SIMD_SSE2) || defined(AIVERSE_SIMD_NEON) || defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_SSE2) || defined(NEMI_SIMD_NEON) || defined(NEMI_SIMD_WASM128)
     if (simd::simdResolve(backend) != simd::SimdBackend::Scalar) { bankVector(x, y, cos, sin, gain, out, padded, force, sum, count); return; }
 #else
     (void)backend;
@@ -469,4 +469,4 @@ std::vector<Sound> contactFromJson(const Json& j, const std::string& path, int r
     return out;
 }
 
-} // namespace aiverse::audio::contact
+} // namespace nemi::audio::contact

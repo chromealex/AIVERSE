@@ -4,7 +4,7 @@
 #include "BridgePrimitives.h"
 #include <initializer_list>
 
-namespace aiverse::lib::systems::bridgeDetail {
+namespace nemi::lib::systems::bridgeDetail {
 
 inline float bridgeSpanDepthRatio(BridgeMaterialSystem mat) {
     switch (mat) {
@@ -286,4 +286,4 @@ public:
     }
 };
 
-} // namespace aiverse::lib::systems::bridgeDetail
+} // namespace nemi::lib::systems::bridgeDetail

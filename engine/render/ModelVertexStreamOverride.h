@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class ModelVertexOverrideStatus : std::uint8_t {
     Disabled,
@@ -80,4 +80,4 @@ inline bool modelVertexOverrideGpuReady(const gfx::Device& dev,const Model& mode
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

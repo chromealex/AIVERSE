@@ -23,7 +23,7 @@
 #include <emscripten/emscripten.h>
 #endif
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 // One empty frame plus a yield, so asynchronous completions (fences, map callbacks) can arrive.
 inline void giPumpFrame(gfx::Device& d) {
     d.beginFrame(8, 8);
@@ -162,4 +162,4 @@ inline void runGi(gfx::Device& d) {
     for (int i = 0; i < 4; ++i) giPumpFrame(d);
     gpu.collectRetirements();
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

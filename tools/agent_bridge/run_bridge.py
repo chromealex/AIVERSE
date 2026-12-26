@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Run the AIVERSE Agent Bridge on your own computer (macOS, Linux, Windows).
+"""Run the Nemi Agent Bridge on your own computer (macOS, Linux, Windows).
 
 One command starts everything a MARKUP Debug build needs on the local network:
-  * a private store (SQLite) in the bridge home folder (default ~/.aiverse/agent-bridge),
+  * a private store (SQLite) in the bridge home folder (default ~/.nemi/agent-bridge),
   * a local certificate authority and a server certificate for this computer's LAN address,
   * the TLS device gateway (pairing, feedback, proposals, receipts) with rate/body limits,
   * an MCP configuration for a local agent (stdio; the credential stays in a private file),
@@ -10,7 +10,7 @@ One command starts everything a MARKUP Debug build needs on the local network:
 
     python3 tools/agent_bridge/run_bridge.py start --project "$PROJECT_ROOT"
     python3 tools/agent_bridge/run_bridge.py pair            # new pairing code (bridge running)
-    python3 tools/agent_bridge/run_bridge.py build-args      # flags for aiversebuild --config Debug
+    python3 tools/agent_bridge/run_bridge.py build-args      # flags for nemibuild --config Debug
     python3 tools/agent_bridge/run_bridge.py status
 
 Nothing secret is printed except the short single-use pairing code, which is meant to be typed on
@@ -39,17 +39,17 @@ from store import Store, BridgeError  # noqa: E402
 
 DEFAULT_PORT = 8443
 SESSION_TTL = 12 * 3600
-MCP_NAME = "aiverse-bridge"
-WAKE_PROMPT = ("New AIVERSE MARKUP feedback arrived through the Agent Bridge (feedback id in "
-               "$AIVERSE_FEEDBACK_ID). Follow the aiverse-markup-bridge skill: read it with "
+MCP_NAME = "nemi-bridge"
+WAKE_PROMPT = ("New Nemi MARKUP feedback arrived through the Agent Bridge (feedback id in "
+               "$NEMI_FEEDBACK_ID). Follow the nemi-markup-bridge skill: read it with "
                "markup_get_feedback and markup_get_screenshot, then propose a bounded LivePatch "
                "correction with livepatch_propose (with a short note) or explain in the note why none "
                "is possible. Never apply or accept anything yourself.")
 
 
 def default_home():
-    env = os.environ.get("AIVERSE_BRIDGE_HOME")
-    return Path(env).expanduser() if env else Path.home() / ".aiverse" / "agent-bridge"
+    env = os.environ.get("NEMI_BRIDGE_HOME")
+    return Path(env).expanduser() if env else Path.home() / ".nemi" / "agent-bridge"
 
 
 def private_write(path, text):
@@ -116,7 +116,7 @@ def make_ca(home):
         with tempfile.TemporaryDirectory() as t:
             cnf = Path(t) / "ca.cnf"
             cnf.write_text("[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=v3\n"
-                           "[dn]\nCN=AIVERSE Agent Bridge local CA\nO=AIVERSE development (this computer only)\n"
+                           "[dn]\nCN=Nemi Agent Bridge local CA\nO=Nemi development (this computer only)\n"
                            "[v3]\nbasicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n"
                            "subjectKeyIdentifier=hash\n")
             _run_openssl(["ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(key)])
@@ -164,8 +164,8 @@ def _crypto_ca(key_path, cert_path):
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.x509.oid import NameOID
     key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "AIVERSE Agent Bridge local CA"),
-                      x509.NameAttribute(NameOID.ORGANIZATION_NAME, "AIVERSE development (this computer only)")])
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Nemi Agent Bridge local CA"),
+                      x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Nemi development (this computer only)")])
     now = datetime.datetime.now(datetime.timezone.utc)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
             .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(minutes=5))
@@ -227,7 +227,7 @@ def project_hash(project):
     """Stable nonsecret project identity: SHA-256 of the project's game.json bytes."""
     game = Path(project) / "game.json"
     if not game.is_file():
-        raise SystemExit("not an AIVERSE project (no game.json): pass --project with the game folder")
+        raise SystemExit("not a Nemi project (no game.json): pass --project with the game folder")
     return hashlib.sha256(game.read_bytes()).hexdigest()
 
 
@@ -312,7 +312,7 @@ def print_banner(origin, code, expires, fingerprint, home, port, mcp_ready):
     mins = max(1, int((expires - time.time()) // 60))
     line = "=" * 72
     print(line)
-    print("AIVERSE Agent Bridge is running on this computer")
+    print("Nemi Agent Bridge is running on this computer")
     print(line)
     print("Bridge address (built into the Debug APK, editable in MARKUP):  " + origin)
     print("")
@@ -374,7 +374,7 @@ def cmd_start(args):
     state = load_state(home)
     state.update({"origin": origin, "host": host, "port": port, "ca": str(home / "ca.pem")})
     save_state(home, state)
-    # build profile read by 'aiversebuild --markup' and by 'run_bridge.py build-args'
+    # build profile read by 'nemibuild --markup' and by 'run_bridge.py build-args'
     private_write(home / "build.json", json.dumps({"origin": origin, "build": build, "project": project,
                                                    "ca": str(home / "ca.pem")}, indent=1))
     python = mcp_python(home)
@@ -504,7 +504,7 @@ def usb_origin(adb, args):
 
 
 def cmd_launch(args):
-    """Run a desktop Debug build with a fresh single-use code in AIVERSE_BRIDGE_PAIR_CODE (no typing)."""
+    """Run a desktop Debug build with a fresh single-use code in NEMI_BRIDGE_PAIR_CODE (no typing)."""
     home = Path(args.home).expanduser() if args.home else default_home()
     os.umask(0o077)
     store = Store(str(home / "bridge.db"))
@@ -513,7 +513,7 @@ def cmd_launch(args):
     cmd = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not cmd:
         raise SystemExit("usage: run_bridge.py launch -- <game executable> [args...]")
-    env = dict(os.environ, AIVERSE_BRIDGE_PAIR_CODE=create_pairing(home, store, args.ttl)["code"])
+    env = dict(os.environ, NEMI_BRIDGE_PAIR_CODE=create_pairing(home, store, args.ttl)["code"])
     raise SystemExit(subprocess.call(cmd, env=env))
 
 
@@ -553,7 +553,7 @@ def cmd_status(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--home", help="Bridge home folder (default: $AIVERSE_BRIDGE_HOME or ~/.aiverse/agent-bridge)")
+    p.add_argument("--home", help="Bridge home folder (default: $NEMI_BRIDGE_HOME or ~/.nemi/agent-bridge)")
     sub = p.add_subparsers(dest="action", required=True)
     s = sub.add_parser("start", help="Start the bridge (Ctrl+C stops it)")
     s.add_argument("--project", help="Game folder (game.json) the Debug build is made from")
@@ -584,7 +584,7 @@ def main():
     la.add_argument("--ttl", type=int, default=SESSION_TTL)
     la.add_argument("command", nargs=argparse.REMAINDER)
     la.set_defaults(func=cmd_launch)
-    b = sub.add_parser("build-args", help="aiversebuild flags for a MARKUP Debug build against this bridge")
+    b = sub.add_parser("build-args", help="nemibuild flags for a MARKUP Debug build against this bridge")
     b.add_argument("--json", action="store_true")
     b.set_defaults(func=cmd_build_args)
     st = sub.add_parser("status")

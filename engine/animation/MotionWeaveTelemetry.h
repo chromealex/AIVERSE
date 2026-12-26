@@ -5,7 +5,7 @@
 #include <limits>
 #include <optional>
 
-namespace aiverse::motionweave_telemetry {
+namespace nemi::motionweave_telemetry {
 struct Sample {
     graph_telemetry::Identity identity;
     uint64_t sequence=0;
@@ -70,4 +70,4 @@ inline std::optional<Sample> read(const World& presentation,
     r.set("note",Json::string("Published presentation state. Evaluation can be budget-throttled. Program IDs are dependencies, not measured node execution."));
     return out;
 }
-} // namespace aiverse::motionweave_telemetry
+} // namespace nemi::motionweave_telemetry

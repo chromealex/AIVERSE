@@ -17,39 +17,39 @@
     "engine/core/GraphPowerAllocation.h",
     "engine/core/GraphSupportCache.h",
     "engine/core/Graphs.h",
-    "libraries/include/aiverselib/Grid.h",
-    "libraries/include/aiverselib/algorithms/BlueNoise.h",
-    "libraries/include/aiverselib/algorithms/Bvh.h",
-    "libraries/include/aiverselib/algorithms/Geometry2D.h",
-    "libraries/include/aiverselib/algorithms/Geometry3D.h",
-    "libraries/include/aiverselib/algorithms/GeometryClip.h",
-    "libraries/include/aiverselib/algorithms/GeometryContactCache.h",
-    "libraries/include/aiverselib/algorithms/GeometryConvex.h",
-    "libraries/include/aiverselib/algorithms/GeometryDistance.h",
-    "libraries/include/aiverselib/algorithms/GeometryEPA.h",
-    "libraries/include/aiverselib/algorithms/GeometryManifold.h",
-    "libraries/include/aiverselib/algorithms/GeometrySweep.h",
-    "libraries/include/aiverselib/algorithms/GridFields.h",
-    "libraries/include/aiverselib/algorithms/GridVolume.h",
-    "libraries/include/aiverselib/algorithms/GridWatershed.h",
-    "libraries/include/aiverselib/algorithms/Noise.h",
-    "libraries/include/aiverselib/algorithms/NoiseBatch.h",
-    "libraries/include/aiverselib/algorithms/NoiseSimd.h",
-    "libraries/include/aiverselib/algorithms/Random.h",
-    "libraries/include/aiverselib/algorithms/RandomSampling.h",
-    "libraries/include/aiverselib/algorithms/RandomSequences.h",
-    "libraries/include/aiverselib/algorithms/Spatial.h",
-    "libraries/include/aiverselib/algorithms/SpatialSampling.h",
-    "libraries/include/aiverselib/algorithms/SpatialTree.h",
-    "libraries/include/aiverselib/algorithms/Voronoi.h",
+    "libraries/include/nemilib/Grid.h",
+    "libraries/include/nemilib/algorithms/BlueNoise.h",
+    "libraries/include/nemilib/algorithms/Bvh.h",
+    "libraries/include/nemilib/algorithms/Geometry2D.h",
+    "libraries/include/nemilib/algorithms/Geometry3D.h",
+    "libraries/include/nemilib/algorithms/GeometryClip.h",
+    "libraries/include/nemilib/algorithms/GeometryContactCache.h",
+    "libraries/include/nemilib/algorithms/GeometryConvex.h",
+    "libraries/include/nemilib/algorithms/GeometryDistance.h",
+    "libraries/include/nemilib/algorithms/GeometryEPA.h",
+    "libraries/include/nemilib/algorithms/GeometryManifold.h",
+    "libraries/include/nemilib/algorithms/GeometrySweep.h",
+    "libraries/include/nemilib/algorithms/GridFields.h",
+    "libraries/include/nemilib/algorithms/GridVolume.h",
+    "libraries/include/nemilib/algorithms/GridWatershed.h",
+    "libraries/include/nemilib/algorithms/Noise.h",
+    "libraries/include/nemilib/algorithms/NoiseBatch.h",
+    "libraries/include/nemilib/algorithms/NoiseSimd.h",
+    "libraries/include/nemilib/algorithms/Random.h",
+    "libraries/include/nemilib/algorithms/RandomSampling.h",
+    "libraries/include/nemilib/algorithms/RandomSequences.h",
+    "libraries/include/nemilib/algorithms/Spatial.h",
+    "libraries/include/nemilib/algorithms/SpatialSampling.h",
+    "libraries/include/nemilib/algorithms/SpatialTree.h",
+    "libraries/include/nemilib/algorithms/Voronoi.h",
     "skills/catalog.json",
-    "skills/core/aiverse-geometry-algorithms/SKILL.md",
-    "skills/core/aiverse-graphs/SKILL.md",
-    "skills/core/aiverse-grid/SKILL.md",
-    "skills/core/aiverse-math/SKILL.md",
-    "skills/core/aiverse-noise/SKILL.md",
-    "skills/core/aiverse-random/SKILL.md",
-    "skills/core/aiverse-spatial/SKILL.md",
+    "skills/core/nemi-geometry-algorithms/SKILL.md",
+    "skills/core/nemi-graphs/SKILL.md",
+    "skills/core/nemi-grid/SKILL.md",
+    "skills/core/nemi-math/SKILL.md",
+    "skills/core/nemi-noise/SKILL.md",
+    "skills/core/nemi-random/SKILL.md",
+    "skills/core/nemi-spatial/SKILL.md",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/noise_benchmark.cpp",
     "tests/libraries/noise_simd_tests.inc",
@@ -65,10 +65,10 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-math",
-      "aiverse-geometry-algorithms",
-      "aiverse-noise",
-      "aiverse-graphs"
+      "nemi-math",
+      "nemi-geometry-algorithms",
+      "nemi-noise",
+      "nemi-graphs"
     ],
     "mcp_tools": [],
     "studio_methods": [],
@@ -80,7 +80,7 @@
       "note": "Fixed-point numerics, geometry, spatial queries, graph primitives and batched noise are shared core or library APIs.",
       "evidence": [
         "docs/handoffs/algorithms-stage50-noise-benchmark.md",
-        "skills/core/aiverse-math/SKILL.md"
+        "skills/core/nemi-math/SKILL.md"
       ]
     },
     "architecture": {
@@ -96,15 +96,15 @@
       "note": "The deterministic APIs are provided in the core and public algorithm headers.",
       "evidence": [
         "engine/core/FixedQuaternion.h",
-        "libraries/include/aiverselib/algorithms/NoiseBatch.h"
+        "libraries/include/nemilib/algorithms/NoiseBatch.h"
       ]
     },
     "skill": {
       "status": "pass",
       "note": "Core math, noise, spatial and graph recipes register the existing public APIs.",
       "evidence": [
-        "skills/core/aiverse-math/SKILL.md",
-        "skills/core/aiverse-noise/SKILL.md"
+        "skills/core/nemi-math/SKILL.md",
+        "skills/core/nemi-noise/SKILL.md"
       ]
     },
     "mcp": {
@@ -132,7 +132,7 @@
       "note": "The algorithms produce values for their callers. No mutable simulation resource or new archive schema is introduced.",
       "evidence": [
         "engine/core/FixedQuaternion.h",
-        "libraries/include/aiverselib/algorithms/NoiseBatch.h"
+        "libraries/include/nemilib/algorithms/NoiseBatch.h"
       ]
     },
     "graphs": {
@@ -199,8 +199,8 @@
       "status": "pass",
       "note": "The algorithm and noise skills document interfaces, scalar semantics and backend dispatch.",
       "evidence": [
-        "skills/core/aiverse-noise/SKILL.md",
-        "skills/core/aiverse-math/SKILL.md"
+        "skills/core/nemi-noise/SKILL.md",
+        "skills/core/nemi-math/SKILL.md"
       ]
     }
   },

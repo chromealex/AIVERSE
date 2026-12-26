@@ -4,7 +4,7 @@
 #include <bit>
 #include <string_view>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Keep the existing replay, rollback and network command encodings. City admits 32 argument words.
 inline constexpr size_t kMaxChatBytes = 256;
@@ -50,4 +50,4 @@ inline std::string chatText(const Command& cmd) {
         text[i] = char(uint8_t(uint64_t(cmd.args[i / 8]) >> (8 * (i % 8))));
     return validChatText(text) ? text : std::string{};
 }
-} // namespace aiverse::game
+} // namespace nemi::game

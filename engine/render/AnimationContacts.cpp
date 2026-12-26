@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 [[noreturn]] void fail(const std::string& s){throw std::runtime_error("IK contacts: "+s);}
 float num(const Json& j,float d){if(j.isNull())return d;double v=j.toDouble();if(!j.isNumber()||!std::isfinite(v)||std::abs(v)>1000000)fail("invalid number");return float(v);}

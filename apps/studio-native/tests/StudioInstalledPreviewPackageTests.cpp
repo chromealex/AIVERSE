@@ -2,10 +2,10 @@
 #include "tests/TestCheck.h"
 #include <chrono>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::editor;
+using namespace nemi;
+using namespace nemi::editor;
 int main(){
-    const auto root=fs::temp_directory_path()/("aiverse-preview-loader-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto root=fs::temp_directory_path()/("nemi-preview-loader-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     const auto dir=root/"fixture-sdk";
     fs::create_directories(dir);
     struct Cleanup{fs::path path;~Cleanup(){std::error_code e;fs::remove_all(path,e);}} cleanup{root};
@@ -19,18 +19,18 @@ int main(){
     info.set("preview",preview);files.set("preview.html",Json::string(studioPreviewPackageDigest(body)));info.set("files",files);
     write(dir/"preview.html",body);write(dir/"plugin.json",info.dump());
     const auto installed=readInstalledStudioPreviewPackage(root,"fixture-sdk");
-    AIVERSE_TEST_CHECK(installed.body==body&&!installed.picking&&installed.version=="1.0.0");
-    AIVERSE_TEST_CHECK(installed.bodyDigest==studioPreviewPackageDigest(body));
+    NEMI_TEST_CHECK(installed.body==body&&!installed.picking&&installed.version=="1.0.0");
+    NEMI_TEST_CHECK(installed.bodyDigest==studioPreviewPackageDigest(body));
     for(const auto* id:{"..","../fixture-sdk","/fixture-sdk","fixture-sdk/../fixture-sdk","con","aux.txt","COM1"})
-        AIVERSE_TEST_CHECK(reject([&]{readInstalledStudioPreviewPackage(root,id);}));
+        NEMI_TEST_CHECK(reject([&]{readInstalledStudioPreviewPackage(root,id);}));
     write(dir/"preview.html","<h1>Altered</h1>");
-    AIVERSE_TEST_CHECK(reject([&]{readInstalledStudioPreviewPackage(root,"fixture-sdk");}));
+    NEMI_TEST_CHECK(reject([&]{readInstalledStudioPreviewPackage(root,"fixture-sdk");}));
     write(dir/"preview.html",body);
     info.member("preview").set("entry",Json::string("../other.html"));write(dir/"plugin.json",info.dump());
-    AIVERSE_TEST_CHECK(reject([&]{readInstalledStudioPreviewPackage(root,"fixture-sdk");}));
+    NEMI_TEST_CHECK(reject([&]{readInstalledStudioPreviewPackage(root,"fixture-sdk");}));
     info.set("preview",preview);info.member("preview").set("picking",Json::fromBool(true));
     write(dir/"plugin.json",info.dump());
     auto updated=readInstalledStudioPreviewPackage(root,"fixture-sdk");
-    AIVERSE_TEST_CHECK(updated.picking&&updated.manifestDigest!=installed.manifestDigest);
+    NEMI_TEST_CHECK(updated.picking&&updated.manifestDigest!=installed.manifestDigest);
     std::cout<<"Installed Studio preview package PASS\n";
 }

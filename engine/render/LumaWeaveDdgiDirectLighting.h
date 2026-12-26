@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveDdgiSpatialMaterials.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class DdgiLightKind {Point,Spot,Sphere,Tube,Directional};
 struct DdgiSpatialLight {
  DdgiLightKind kind{};

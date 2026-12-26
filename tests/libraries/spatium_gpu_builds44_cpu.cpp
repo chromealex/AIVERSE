@@ -12,7 +12,7 @@
 #include <iostream>
 #include <limits>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM stage 44 GPU-build CPU failure: "<<what<<"\n";std::exit(1);}}
 
 namespace {
@@ -313,7 +313,7 @@ int main(){
     }
     // 5. Quality versus Bvh.h (same integer scene, leaf size 8, binary).
     {
-        using namespace aiverse::lib::algorithms;
+        using namespace nemi::lib::algorithms;
         const auto rows=makeScene(20000,1234,false);
         std::vector<BvhEntry<3,uint64_t>> entries;
         for(uint32_t i=0;i<rows.size();++i){

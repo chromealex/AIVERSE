@@ -4,13 +4,13 @@
   "provides": ["consent"],
   "android": {
     "java": "android/java",
-    "classes": { "ump": "com.aiverse.plugins.UmpPlugin" },
+    "classes": { "ump": "software.nemi.plugins.UmpPlugin" },
     "dependencies": ["com.google.android.ump:user-messaging-platform:3.1.0"],
     "manifest": { "application": ["<meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"${appId}\"/>"] }
   },
   "ios": {
     "sources": ["ios/*.mm"],
-    "classes": { "ump": "AiverseUmpPlugin" },
+    "classes": { "ump": "NemiUmpPlugin" },
     "pods": ["pod 'GoogleUserMessagingPlatform', '3.0.0'"],
     "plist": ["<key>GADApplicationIdentifier</key><string>${appId}</string>"]
   }

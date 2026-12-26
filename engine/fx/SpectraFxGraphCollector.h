@@ -10,7 +10,7 @@
 #include "SpectraFxEventMap.h"
 #include "SpectraFxGraphPlayback.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 // Register after gameplay systems so events are already emitted. The
 // ".collect" suffix also lets Simulation::present() drive network mirrors.
@@ -49,4 +49,4 @@ inline void installSpectraFxOneShotGraphCollector(
 //   5. scene.render() then ParticleSystem::render(fog)
 // On rollback, game reset or scene unload call playback.reset() and ensure
 // stale event streams are not replayed as newly confirmed presentation events.
-} // namespace aiverse::fx
+} // namespace nemi::fx

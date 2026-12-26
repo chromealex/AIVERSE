@@ -2,7 +2,7 @@
 
 #include <set>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 std::string mapStem(const std::string& mapFile) {
     size_t slash = mapFile.find_last_of("/\\");
@@ -55,4 +55,4 @@ std::vector<SourceString> collectSourceStrings(const Json& manifest, const Json&
     return out;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

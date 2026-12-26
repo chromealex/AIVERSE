@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 enum class SplatFormat : uint8_t { Unknown, Ply, DotSplat, Spz, Aspl, Gltf };
 
@@ -63,4 +63,4 @@ SplatImportResult decodeDotSplat(std::span<const uint8_t> bytes, const SplatImpo
 SplatImportResult decodeSplatGltf(std::span<const uint8_t> bytes, const SplatImportOptions& options);
 SplatImportResult decodeSpz(std::span<const uint8_t> bytes, const SplatImportOptions& options);
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

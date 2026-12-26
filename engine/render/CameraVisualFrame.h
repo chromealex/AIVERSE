@@ -1,4 +1,4 @@
-// AIVERSE LENS: immutable frame contract for camera-independent geometry.
+// Nemi LENS: immutable frame contract for camera-independent geometry.
 // A native view/animation system prepares one logical frame exactly once,
 // then supplies a pure submitter for every camera. This interface does not
 // depend on game, MotionWeave internals or GPU textures.
@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <utility>
 #include <type_traits>
-namespace aiverse::render {
+namespace nemi::render {
 struct CameraVisualFrameId {
     uint64_t simulationTick=0;
     uint64_t presentationFrame=0;
@@ -51,4 +51,4 @@ auto makeCameraVisualFrame(const PreparedFrame& frame,CameraVisualFrameId id,Sub
     return CameraVisualFrame<PreparedFrame,std::decay_t<SubmitFn>>(
         frame,id,std::forward<SubmitFn>(fn));
 }
-} // namespace aiverse::render
+} // namespace nemi::render

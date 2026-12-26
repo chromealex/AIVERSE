@@ -46,7 +46,7 @@
       "status": "pass",
       "note": "Existing STRATA verification skill points to the updated diagnostics and acceptance notes.",
       "evidence": [
-        "skills/visuals/aiverse-strata/SKILL.md",
+        "skills/visuals/nemi-strata/SKILL.md",
         "docs/strata.md"
       ]
     },
@@ -108,7 +108,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Castle comparison and AIVERSE_STRATA_LOG usage are documented.",
+      "note": "Castle comparison and NEMI_STRATA_LOG usage are documented.",
       "evidence": [
         "docs/strata.md"
       ]
@@ -144,7 +144,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-strata"
+      "nemi-strata"
     ],
     "mcp_tools": [],
     "studio_panels": [],

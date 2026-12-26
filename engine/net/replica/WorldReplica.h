@@ -6,7 +6,7 @@
 #include <charconv>
 #include <set>
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 
 // Read-only presentation data. Never install a second gameplay simulation on the peer.
 struct WorldSample {
@@ -179,4 +179,4 @@ public:
         return result;
     }
 };
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

@@ -16,7 +16,7 @@
 #include "Conn.h"
 #include "Crypto.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 constexpr uint32_t kTicketVersion = 1;
 
@@ -52,4 +52,4 @@ std::optional<TicketClaims> openTicket(const Key& serverKey, const Bytes& sealed
 std::string compatibilityKey(const std::string& appVersion, uint32_t protocol, const std::string& mapId);
 uint64_t compatibilityHash(const std::string& key);
 
-} // namespace aiverse::net
+} // namespace nemi::net

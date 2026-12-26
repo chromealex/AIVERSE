@@ -11,7 +11,7 @@
 #include <fstream>
 #include <string>
 
-using namespace aiverse::video;
+using namespace nemi::video;
 
 namespace {
 int failures = 0;

@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 using MorphVec3 = std::array<float, 3>;
 struct MorphVertex {
@@ -114,4 +114,4 @@ private:
     std::vector<GpuMorphLink> links_;
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

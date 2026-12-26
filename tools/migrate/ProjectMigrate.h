@@ -1,19 +1,19 @@
 // Project migration to the current API major (build/project-migrate-5, docs/api-versioning.md#project-migration).
-// One library behind `aiversebuild --migrate`, the MCP operation project_migrate and the Studio wizard: a plan
+// One library behind `nemibuild --migrate`, the MCP operation project_migrate and the Studio wizard: a plan
 // (what would change, file by file) and the same steps applied. Steps only rewrite what they own, as text, so
 // comments and formatting of the user's files survive. This includes nested actor rules, project InputFlow
-// data and CMake link declarations. The project file (<Title>.aiverse / .rtsproj) gets
+// data and CMake link declarations. The project file (<Title>.nemi / .rtsproj) gets
 // "format": 5 and the engine version last. A dry run writes nothing.
 #pragma once
 #include <filesystem>
 #include <string>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 class Json;
 }
 
-namespace aiverse::migrate {
+namespace nemi::migrate {
 
 // Project format written by this engine: the API major (engine/core/ApiVersion.h). Project files of 4.x and
 // earlier carry "format": 1 (or have no project file at all); both count as format 4.
@@ -36,10 +36,10 @@ struct MigrationReport {
     std::vector<std::string> notices;     // what the migration cannot change and the user should know
     std::vector<std::string> errors;      // blocking problems: nothing is written when any is present
     Json toJson() const;
-    std::string text() const;             // human-readable report (aiversebuild)
+    std::string text() const;             // human-readable report (nemibuild)
 };
 
-// Plans (dryRun) or applies every step for the project in `dir` (folder, game.json, .aiverse or .rtsproj).
+// Plans (dryRun) or applies every step for the project in `dir` (folder, game.json, .nemi or .rtsproj).
 // `engineVersion` is written into the project file ("engine"). Applying is all-or-nothing per file: each file is
 // written once, after all steps planned their edits on it; a project already at the current format with no
 // pending edits reports no changes.
@@ -67,4 +67,4 @@ bool renameTopLevelKey(std::string& text, const std::string& from, const std::st
 // Replaces the CMake target name `from` with `to` where it stands as a whole identifier. Returns the count.
 int replaceIdentifier(std::string& text, const std::string& from, const std::string& to);
 
-} // namespace aiverse::migrate
+} // namespace nemi::migrate

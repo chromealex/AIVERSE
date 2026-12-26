@@ -42,7 +42,7 @@
     "engine/world/ground/SoftBody.h",
     "engine/world/ground/SoftGround.cpp",
     "engine/world/ground/SoftGround.h",
-    "skills/world/aiverse-soft-ground/SKILL.md",
+    "skills/world/nemi-soft-ground/SKILL.md",
     "tests/ground/ground_map.cpp",
     "tests/ground/ground_mcp.py",
     "tests/ground/soft_body.cpp",
@@ -85,7 +85,7 @@
       "status": "pass",
       "note": "Routing, steps and traps.",
       "evidence": [
-        "skills/world/aiverse-soft-ground/SKILL.md"
+        "skills/world/nemi-soft-ground/SKILL.md"
       ]
     },
     "mcp": {
@@ -196,7 +196,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-soft-ground"
+      "nemi-soft-ground"
     ],
     "mcp_tools": [
       "ground_materials",

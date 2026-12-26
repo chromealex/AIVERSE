@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfClipmap.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfPendingPublication {
  SdfBrickKey key;
  uint32_t page,slot,format;

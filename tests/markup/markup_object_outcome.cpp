@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <type_traits>
-using aiverse::studio::StudioMarkupObjectOutcome;
+using nemi::studio::StudioMarkupObjectOutcome;
 static_assert(std::is_trivially_copyable_v<StudioMarkupObjectOutcome>);
 int main(){
     unsigned count=0;

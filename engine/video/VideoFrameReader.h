@@ -16,7 +16,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 class VideoFrameReader {
 public:
@@ -65,4 +65,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::video
+} // namespace nemi::video

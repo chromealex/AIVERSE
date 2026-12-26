@@ -78,7 +78,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Run: Windows x64 MSVC with a real export. Linux x64 gcc: build and aiverse_hosted_view_tests. Not run: macOS. Android, iOS and web do not contain the actor and voxel hosts.",
+      "note": "Run: Windows x64 MSVC with a real export. Linux x64 gcc: build and nemi_hosted_view_tests. Not run: macOS. Android, iOS and web do not contain the actor and voxel hosts.",
       "evidence": []
     },
     "dependencies": {
@@ -100,7 +100,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "No recorded test report in the repository. New checks in studio_game_surface and aiverse_hosted_view_tests; see the handoff.",
+      "note": "No recorded test report in the repository. New checks in studio_game_surface and nemi_hosted_view_tests; see the handoff.",
       "evidence": []
     },
     "handoff": {

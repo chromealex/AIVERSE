@@ -8,9 +8,9 @@
 
 struct lua_State;
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Registers the global `sound` table. *host may change or be null later (read on every call).
 void openScriptSound(lua_State* L, ScriptSound* const* host);
 
-} // namespace aiverse::game
+} // namespace nemi::game

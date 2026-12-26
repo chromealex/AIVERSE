@@ -5,7 +5,7 @@
 #include "engine/physics/Scene.h"
 #include <cstdint>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 inline bool buildingPhysisSweptOccupied(
     const physics::Scene& physicsScene,const world::Bounds& first,
@@ -39,4 +39,4 @@ inline auto buildingCommonPhysisSweptProbe(
                    physicsScene,first,second,filter);
     };
 }
-} // namespace aiverse::building
+} // namespace nemi::building

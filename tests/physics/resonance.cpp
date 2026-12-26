@@ -3,8 +3,8 @@
 #include <limits>
 #include <stdexcept>
 
-using namespace aiverse;
-using namespace aiverse::lib::mechanics::resonance;
+using namespace nemi;
+using namespace nemi::lib::mechanics::resonance;
 
 static void check(bool result, const char* message) {
     if (!result) throw std::runtime_error(message);

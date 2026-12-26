@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 const char* kSection = R"("description":"{fields: [{at: [x, y, z] of the lowest corner, size: [x, z] in metres, is: snow, powder, mud, sand, soil, clay or ash, depth (0.4), cell (0.1), heaps: [{at: [x, z], radius, height}], bodies: [{is: jelly, rubber, foam, flesh, dough or clay, at, size, cells}]}], loads: {unit type: {kind: feet, wheels, tracks, belly or none, mass in kg, width, length, gauge, stride, radius}}}")";
 Json number(double v, int digits) { return Json::number(v, digits); }
@@ -142,4 +142,4 @@ void registerGroundOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

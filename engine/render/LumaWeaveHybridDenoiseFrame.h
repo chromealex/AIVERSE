@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridDenoiseUpsample.h"
 #include "LumaWeaveHybridHistoryRegistry.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridDenoiseFrameBuffers {
  HybridLightingBuffer current,previous,history,values,scratch,lowGuides,fullGuides,output;
 };

@@ -12,7 +12,7 @@
 #include "Model.h"
 #include "engine/data/Json.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Fills `out` (width, height, rgba). Throws std::runtime_error with a readable message on a bad spec
 // (unknown pattern, size out of 8..2048).
@@ -26,4 +26,4 @@ float textureVoronoi(float u,float v,int period,uint32_t seed);
 // One-line description per pattern and the keys it reads (MCP schema / editor tooltips).
 std::string texturePatternHelp();
 
-} // namespace aiverse::render
+} // namespace nemi::render

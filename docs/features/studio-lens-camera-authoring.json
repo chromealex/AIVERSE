@@ -16,7 +16,7 @@
     "docs/camera-system.md",
     "apps/editor/core/LensOps.cpp",
     "tests/lens_ops_test.cpp",
-    "skills/visuals/aiverse-lens/SKILL.md"
+    "skills/visuals/nemi-lens/SKILL.md"
   ],
   "traits": {
     "editable": true,
@@ -48,7 +48,7 @@
       "note": "The LENS authoring skill documents project reads, revision checks and native validation.",
       "evidence": [
         "docs/handoff/studio-html5/studio-only-editor.md",
-        "skills/visuals/aiverse-lens/SKILL.md"
+        "skills/visuals/nemi-lens/SKILL.md"
       ]
     },
     "mcp": {
@@ -142,8 +142,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lens",
-      "aiverse-lens-native"
+      "nemi-lens",
+      "nemi-lens-native"
     ],
     "mcp_tools": [
       "lens_scene_get",

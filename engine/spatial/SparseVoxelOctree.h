@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Sparse voxel octree (SPATIUM stage 45) over a 2^L cube of unit voxels.
 // Pointerless breadth-first layout (also the GPU layout): an inner node is
@@ -174,4 +174,4 @@ inline SvoHit denseRaycastReference(uint32_t side,const std::vector<uint8_t>& oc
     return h;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

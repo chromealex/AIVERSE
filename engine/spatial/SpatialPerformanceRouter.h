@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 enum class SpatialBackend : uint8_t {
     CpuFlat,CpuHash,CpuHierarchical,CpuBvh2,CpuBvh4,CpuBvh8,
@@ -215,4 +215,4 @@ inline SpatialRouteDecision chooseSpatialRoute(const SpatialWorkload& w,
     return result;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

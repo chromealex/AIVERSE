@@ -9,7 +9,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 struct AnimationWorkHintComponent {
     float multiplier=1.f;  // rendering-only cost hint, clamped to [0.25,16]
     bool mainThread=false; // host explicitly requires a serial callback lane
@@ -71,4 +71,4 @@ inline std::vector<AnimationWorkChunk> partitionAnimationWork(
     if(begin<cost.size())chunks.push_back({begin,cost.size(),accumulated});
     return chunks;
 }
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

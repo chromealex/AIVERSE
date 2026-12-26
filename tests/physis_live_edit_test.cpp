@@ -5,9 +5,9 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
-using namespace aiverse;
-using namespace aiverse::editor::physis_live;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::editor::physis_live;
+using namespace nemi::physis;
 namespace {
 int failures=0;
 #define CHECK(condition) do { if(!(condition)){std::printf("PHYSIS LIVE EDIT FAIL %s:%d %s\n",__FILE__,__LINE__,#condition);++failures;} } while(0)

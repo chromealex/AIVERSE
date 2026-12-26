@@ -19,7 +19,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "VideoSystem::Host::audioClock (default true) lets a host keep the video's sound playing without using its voice time as the picture clock. The game client clears it and sets threaded = false in capture runs (AIVERSE_EXIT_AFTER_FRAMES), where frames step by a fixed 1/60 s.",
+      "note": "VideoSystem::Host::audioClock (default true) lets a host keep the video's sound playing without using its voice time as the picture clock. The game client clears it and sets threaded = false in capture runs (NEMI_EXIT_AFTER_FRAMES), where frames step by a fixed 1/60 s.",
       "evidence": [
         "docs/agent-handoffs/reel-capture-game-clock-initial.md"
       ]

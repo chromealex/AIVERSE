@@ -17,9 +17,9 @@
 #include "engine/game/DirectControl.h"
 #include "engine/game/Traffic.h"
 
-namespace aiverse { void io(Archive& a, Command& c); }   // engine/sim/Simulation.cpp
+namespace nemi { void io(Archive& a, Command& c); }   // engine/sim/Simulation.cpp
 
-namespace aiverse::net::city {
+namespace nemi::net::city {
 namespace {
 using game::GameCore;
 constexpr uint32_t kMagic = 0x43495459;   // "CITY"
@@ -505,15 +505,15 @@ void Server::broadcast() {
         c.moving = k.moving;
         cands.push_back(c);
     });
-    std::vector<aiverse::lib::algorithms::BvhEntry<2, uint32_t>> rows;
+    std::vector<nemi::lib::algorithms::BvhEntry<2, uint32_t>> rows;
     rows.reserve(cands.size());
     for (uint32_t i = 0; i < cands.size(); ++i) {
         const int64_t x = int(cands[i].p.x.toInt()), z = int(cands[i].p.y.toInt());
         rows.push_back({i, {{x, z}, {x, z}}});
     }
-    aiverse::lib::algorithms::SortedCellGrid<2, uint32_t> grid;
+    nemi::lib::algorithms::SortedCellGrid<2, uint32_t> grid;
     grid.build(rows, 16);
-    aiverse::lib::algorithms::SortedCellGrid<2, uint32_t>::Scratch gridScratch;
+    nemi::lib::algorithms::SortedCellGrid<2, uint32_t>::Scratch gridScratch;
     std::vector<uint32_t> near;
 
     struct Flying { Shot s; Vec2 p; };

@@ -7,7 +7,7 @@
     "engine/mechanics/world/VehicleRegionTransfer.h",
     "tests/world/region_gamecore_integration_test.cpp",
     "tests/world/vehicle_region_group_test.cpp",
-    "skills/world/aiverse-region-lifecycle/SKILL.md",
+    "skills/world/nemi-region-lifecycle/SKILL.md",
     "docs/agent-handoffs/open-world-mixed-group.md",
     "docs/agent-handoffs/open-world-reference-admission.md",
     "docs/open-world-framework.md"
@@ -48,7 +48,7 @@
       "status": "pass",
       "note": "Registered region lifecycle skill documents reference enumeration and crew admission.",
       "evidence": [
-        "skills/world/aiverse-region-lifecycle/SKILL.md"
+        "skills/world/nemi-region-lifecycle/SKILL.md"
       ]
     },
     "mcp": {
@@ -112,7 +112,7 @@
       "note": "The GameCore native module configures typed codecs, semantic seats and foreign links.",
       "evidence": [
         "tests/world/region_gamecore_integration_test.cpp",
-        "skills/world/aiverse-region-lifecycle/SKILL.md"
+        "skills/world/nemi-region-lifecycle/SKILL.md"
       ]
     },
     "tests": {
@@ -134,7 +134,7 @@
       "status": "pass",
       "note": "Host contract, setup example and limits are documented.",
       "evidence": [
-        "skills/world/aiverse-region-lifecycle/SKILL.md",
+        "skills/world/nemi-region-lifecycle/SKILL.md",
         "docs/open-world-framework.md"
       ]
     },
@@ -146,7 +146,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-region-lifecycle"
+      "nemi-region-lifecycle"
     ],
     "mcp_tools": [],
     "studio_panels": [],

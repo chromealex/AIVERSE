@@ -14,7 +14,7 @@ Use `.ply` (3DGS), `.splat`, `.spz`, static `.gltf` / `.glb` with `KHR_gaussian_
 The garden is synthetic, so it has no capture licence: `tools/splat/make_demo_scan.py garden.ply` builds it and
 `splatconv garden.ply scans/garden.aspl --max-sh 0` converts it.
 
-Run: `AiverseGame --project demos/splat-scene --map 0`.
+Run: `NemiGame --project demos/splat-scene --map 0`.
 
 To time the 40,000-splat scan by itself, follow the
 [offscreen Metal instructions](../../docs/splats.md#timing-the-garden-on-metal).

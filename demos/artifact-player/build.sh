@@ -3,6 +3,6 @@
 # PACKAGE: the unpacked package aiverse-play (npm pack aiverse-play), or a folder made by apps/artifact/build.sh.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-package=$(cd "${1:?Pass the folder with aiverse.js}" && pwd)
+package=$(cd "${1:?Pass the folder with nemi.js}" && pwd)
 mkdir -p "${2:?Pass the output directory}"
-cp "$package/aiverse.js" "$package/THIRD_PARTY_NOTICES.txt" "$here/index.html" "$here"/../../apps/artifact/games/*.html "$2/"
+cp "$package/nemi.js" "$package/THIRD_PARTY_NOTICES.txt" "$here/index.html" "$here"/../../apps/artifact/games/*.html "$2/"

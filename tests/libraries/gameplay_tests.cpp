@@ -1,13 +1,13 @@
 #include "engine/gameplay/Diagnostics.h"
 #include "engine/gameplay/Input.h"
 #include "engine/gameplay/Camera.h"
-#include <aiverselib/gameplay/Construction.h>
-#include <aiverselib/gameplay/Configured.h>
-#include <aiverselib/gameplay/Squads.h>
-#include <aiverselib/gameplay/Feedback.h>
-#include <aiverselib/gameplay/Tutorial.h>
-#include <aiverselib/gameplay/Saves.h>
-#include <aiverselib/gameplay/NativeCommands.h>
+#include <nemilib/gameplay/Construction.h>
+#include <nemilib/gameplay/Configured.h>
+#include <nemilib/gameplay/Squads.h>
+#include <nemilib/gameplay/Feedback.h>
+#include <nemilib/gameplay/Tutorial.h>
+#include <nemilib/gameplay/Saves.h>
+#include <nemilib/gameplay/NativeCommands.h>
 #include "engine/data/Json.h"
 #include <array>
 #include <cstdlib>
@@ -16,7 +16,7 @@
 #include <limits>
 #define CHECK(...) do { if(!(__VA_ARGS__)){std::cerr<<"Failed "<<__LINE__<<": "<<#__VA_ARGS__<<'\n';std::abort();} }while(false)
 int main(){
-    using namespace aiverse::lib::gameplay;
+    using namespace nemi::lib::gameplay;
     DecisionTrace trace(2);for(int i=0;i<4;++i)trace.record({i,0,0,{Reason::Blocked}});CHECK(trace.events().size()==2&&trace.events().front().tick==2);CHECK(reasonKey(Reason::Blocked)=="library.reason.blocked");
     const std::array bindings{Binding{2,20,4,1,2,5},Binding{1,10,4,1,2,5}};
     CHECK(resolveInput(bindings,{4,1,2})==10);CHECK(!resolveInput(bindings,{4,0,2}));CHECK(deadzone(-1000,100)==-1000&&deadzone(99,100)==0);
@@ -60,13 +60,13 @@ int main(){
     using Store=std::map<int,int>;Store store{{1,3}};std::int64_t version=1;
     const std::array<Migration<Store>,2> migrations{{{1,2,[](auto& s){s[1]+=2;return true;}},{2,3,[](auto& s){s[1]=0;return false;}}}};
     CHECK(!migrate<Store>(store,version,3,migrations));CHECK(version==1&&store[1]==3);CHECK(migrate<Store>(store,version,2,migrations));CHECK(version==2&&store[1]==5);
-    auto parsed=readGameplaySettings(aiverse::Json::parse(R"({"schemaVersion":1,"inventory":{"slots":4},"construction":{"requireTerritory":true}})"));CHECK(parsed.value&&parsed.value->inventory.slots==4&&parsed.value->construction.requireTerritory);
-    CHECK(!readGameplaySettings(aiverse::Json::parse(R"({"schemaVersion":1,"inventory":{"slots":1.5}})")).value);
-    CHECK(!readGameplaySettings(aiverse::Json::parse(R"({"schemaVersion":1,"camera":{"minZoom":200,"maxZoom":1}})")).value);
-    CHECK(!readGameplaySettings(aiverse::Json::parse(R"({"schemaVersion":1,"unknown":{}})")).value);
-    CHECK(!readGameplaySettings(aiverse::Json::parse(R"({"schemaVersion":1,"input":{"allowRebind":1}})")).value);
-    const std::array entities{aiverse::Entity{3,1},aiverse::Entity{1,1},aiverse::Entity{3,1}};
-    auto cmd=buildCommand(20,1,7,entities,4,{},true);CHECK(cmd.type==aiverse::game::kCmdBuild&&cmd.units.size()==2&&cmd.units[0].index==1&&cmd.flags==aiverse::kCmdQueue);
-    CHECK(abilityCommand(20,1,8,entities,2,{}).type==aiverse::game::kCmdAbility);CHECK(formationCommand(20,1,9,entities,1).type==aiverse::game::kCmdFormation);
+    auto parsed=readGameplaySettings(nemi::Json::parse(R"({"schemaVersion":1,"inventory":{"slots":4},"construction":{"requireTerritory":true}})"));CHECK(parsed.value&&parsed.value->inventory.slots==4&&parsed.value->construction.requireTerritory);
+    CHECK(!readGameplaySettings(nemi::Json::parse(R"({"schemaVersion":1,"inventory":{"slots":1.5}})")).value);
+    CHECK(!readGameplaySettings(nemi::Json::parse(R"({"schemaVersion":1,"camera":{"minZoom":200,"maxZoom":1}})")).value);
+    CHECK(!readGameplaySettings(nemi::Json::parse(R"({"schemaVersion":1,"unknown":{}})")).value);
+    CHECK(!readGameplaySettings(nemi::Json::parse(R"({"schemaVersion":1,"input":{"allowRebind":1}})")).value);
+    const std::array entities{nemi::Entity{3,1},nemi::Entity{1,1},nemi::Entity{3,1}};
+    auto cmd=buildCommand(20,1,7,entities,4,{},true);CHECK(cmd.type==nemi::game::kCmdBuild&&cmd.units.size()==2&&cmd.units[0].index==1&&cmd.flags==nemi::kCmdQueue);
+    CHECK(abilityCommand(20,1,8,entities,2,{}).type==nemi::game::kCmdAbility);CHECK(formationCommand(20,1,9,entities,1).type==nemi::game::kCmdFormation);
     std::cout<<"Gameplay configuration, commands and subsystem scenarios passed\n";
 }

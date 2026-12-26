@@ -13,7 +13,7 @@
 #include <filesystem>
 #include <utility>
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 namespace {
 
 constexpr uint32_t kBackColorId = 0xFFFFFFF0u, kBackDepthId = 0xFFFFFFF1u;   // framebuffer cache keys of the back buffer
@@ -57,18 +57,18 @@ bool VulkanDevice::createInstance(bool wantSurface, std::string& error) {
             std::find_if(want.begin(), want.end(), [&](const char* w) { return name == w; }) == want.end())
             want.push_back(name.c_str());
     std::vector<const char*> layers;
-    const bool validation = envOn("AIVERSE_VK_VALIDATION");
+    const bool validation = envOn("NEMI_VK_VALIDATION");
     if (validation) {
         vkEnumerateInstanceLayerProperties(&n, nullptr);
         std::vector<VkLayerProperties> ls(n);
         vkEnumerateInstanceLayerProperties(&n, ls.data());
         for (const auto& l : ls) if (std::strcmp(l.layerName, "VK_LAYER_KHRONOS_validation") == 0) layers.push_back("VK_LAYER_KHRONOS_validation");
-        if (layers.empty()) std::fprintf(stderr, "[vulkan] AIVERSE_VK_VALIDATION: VK_LAYER_KHRONOS_validation is not installed\n");
+        if (layers.empty()) std::fprintf(stderr, "[vulkan] NEMI_VK_VALIDATION: VK_LAYER_KHRONOS_validation is not installed\n");
         if (hasExtension(exts, VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) want.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
     auto app = vkStruct<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
-    app.pApplicationName = "AIVERSE";
-    app.pEngineName = "AIVERSE";
+    app.pApplicationName = "Nemi";
+    app.pEngineName = "Nemi";
     app.apiVersion = api >= VK_API_VERSION_1_1 ? VK_API_VERSION_1_1 : VK_API_VERSION_1_0;
     auto ci = vkStruct<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
     // Portability drivers (MoltenVK on macOS) are only enumerated with this
@@ -102,7 +102,7 @@ bool VulkanDevice::pickDevice(std::string& error) {
     vkEnumeratePhysicalDevices(instance_, &n, nullptr);
     std::vector<VkPhysicalDevice> gpus(n);
     vkEnumeratePhysicalDevices(instance_, &n, gpus.data());
-    const char* forced = std::getenv("AIVERSE_VK_DEVICE");   // index or part of the name
+    const char* forced = std::getenv("NEMI_VK_DEVICE");   // index or part of the name
     std::vector<GpuCandidate> candidates(n);
     std::vector<uint32_t> families(n, 0);
     std::vector<char> computes(n, 0);
@@ -171,10 +171,10 @@ bool VulkanDevice::pickDevice(std::string& error) {
     cubeArray_ = have.imageCubeArray;
     enable.samplerAnisotropy = have.samplerAnisotropy;
     samplerAnisotropy_ = have.samplerAnisotropy;
-    // AIVERSE_VK_ROBUST=1 (debugging GPU faults, rt/fixes-m3): robustBufferAccess, plus VK_EXT_robustness2
+    // NEMI_VK_ROBUST=1 (debugging GPU faults, rt/fixes-m3): robustBufferAccess, plus VK_EXT_robustness2
     // robustBufferAccess2 below when the device has it. Off by default (cost); buffer device address reads
     // (RT hit records) are not covered by either -- the kernels bound those themselves (rtrRecordOk).
-    const bool robust = envOn("AIVERSE_VK_ROBUST");
+    const bool robust = envOn("NEMI_VK_ROBUST");
     if (robust) enable.robustBufferAccess = have.robustBufferAccess;
     const float priority = 1.0f;
     auto qi = vkStruct<VkDeviceQueueCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
@@ -200,7 +200,7 @@ bool VulkanDevice::pickDevice(std::string& error) {
     if (hasExtension(ex, "VK_KHR_portability_subset")) deviceExts.push_back("VK_KHR_portability_subset");
     // Optional bindless texture tables (RT materials, VkTextureTable.cpp): the descriptor-indexing
     // subset below, queried through vkGetPhysicalDeviceFeatures2 (Vulkan 1.1). Absent: tables are
-    // reported unavailable, nothing else changes. AIVERSE_VK_NO_BINDLESS=1 forces that path.
+    // reported unavailable, nothing else changes. NEMI_VK_NO_BINDLESS=1 forces that path.
     auto indexing = vkStruct<VkPhysicalDeviceDescriptorIndexingFeaturesEXT>(
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT);
     descriptorIndexing_ = false; maxTableTextures_ = 0;
@@ -209,7 +209,7 @@ bool VulkanDevice::pickDevice(std::string& error) {
             vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceFeatures2"));
         auto properties2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
             vkGetInstanceProcAddr(instance_, "vkGetPhysicalDeviceProperties2"));
-        if (!envOn("AIVERSE_VK_NO_BINDLESS") && features2 && properties2 &&
+        if (!envOn("NEMI_VK_NO_BINDLESS") && features2 && properties2 &&
             gpuProps_.apiVersion >= VK_API_VERSION_1_1 &&
             hasExtension(ex, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)) {
             auto query = vkStruct<VkPhysicalDeviceDescriptorIndexingFeaturesEXT>(
@@ -322,8 +322,8 @@ bool VulkanDevice::pickDevice(std::string& error) {
     }
     if (depthFormat_ == VK_FORMAT_UNDEFINED) return fail("Vulkan: no sampled depth format");
     uscaled_ = features(VK_FORMAT_R8G8B8A8_USCALED).bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT;
-    // AIVERSE_VK_NO_USCALED=1 forces the fallback (tests on drivers that have USCALED).
-    if (const char* e = std::getenv("AIVERSE_VK_NO_USCALED"); e && *e == '1') uscaled_ = false;
+    // NEMI_VK_NO_USCALED=1 forces the fallback (tests on drivers that have USCALED).
+    if (const char* e = std::getenv("NEMI_VK_NO_USCALED"); e && *e == '1') uscaled_ = false;
     if (!uscaled_) std::fprintf(stderr, "[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader\n");
     return true;
 }
@@ -428,7 +428,7 @@ bool VulkanDevice::init(const VulkanWindow& window, std::string& error) {
     pl.pSetLayouts = &setLayout_;
     vkCreatePipelineLayout(device_, &pl, nullptr, &pipelineLayout_);
 
-    gpuTiming_ = envOn("AIVERSE_VK_GPU_TIMING");
+    gpuTiming_ = envOn("NEMI_VK_GPU_TIMING");
     {
         uint32_t qn = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(gpu_, &qn, nullptr);
@@ -644,13 +644,13 @@ bool VulkanDevice::createSwapchain() {
     ci.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
     // Pre-rotation (see rotatePresent_). Needs an RGBA8 UNORM surface format
     // that can be a storage image; otherwise the compositor rotates as before.
-    // AIVERSE_VK_PRE_ROTATE=0 turns it off.
+    // NEMI_VK_PRE_ROTATE=0 turns it off.
     rotatePresent_ = 0;
     if (window_.kind == VulkanWindow::Kind::Android && !rotFailed_ &&
         (caps.currentTransform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR)) &&
         (caps.supportedTransforms & caps.currentTransform) &&
         (caps.supportedUsageFlags & VK_IMAGE_USAGE_STORAGE_BIT)) {
-        const char* off = std::getenv("AIVERSE_VK_PRE_ROTATE");
+        const char* off = std::getenv("NEMI_VK_PRE_ROTATE");
         VkFormatProperties rgba{};
         vkGetPhysicalDeviceFormatProperties(gpu_, VK_FORMAT_R8G8B8A8_UNORM, &rgba);
         bool surfaceRgba = false;
@@ -820,11 +820,11 @@ void VulkanDevice::abandonRetirementTokenAfterIdle(uint64_t token) {
     retirementFences_.erase(it);
 }
 
-// Bounded fence waits (rt/fixes-m3): a hung GPU must not block the process forever. AIVERSE_VK_GPU_WAIT_SECONDS
+// Bounded fence waits (rt/fixes-m3): a hung GPU must not block the process forever. NEMI_VK_GPU_WAIT_SECONDS
 // (default 120 s: software rasterizers are slow); a timeout marks the device unhealthy like a lost device.
 uint64_t VulkanDevice::gpuWaitTimeoutNs() {
     static const uint64_t ns = [] {
-        const char* e = std::getenv("AIVERSE_VK_GPU_WAIT_SECONDS");
+        const char* e = std::getenv("NEMI_VK_GPU_WAIT_SECONDS");
         const double v = e ? std::atof(e) : 0.0;
         return uint64_t((v > 0.0 ? v : 120.0) * 1e9);
     }();
@@ -834,7 +834,7 @@ uint64_t VulkanDevice::gpuWaitTimeoutNs() {
 void VulkanDevice::prepareSlot() {
     if(!healthy_)return;
     FrameSlot& s = slots_[size_t(slot_)];
-    const VkResult waited=aiverse::pulse::timed(aiverse::pulse::Phase::FrameSlot, [&] { return vkWaitForFences(device_,1,&s.fence,VK_TRUE,gpuWaitTimeoutNs()); });
+    const VkResult waited=nemi::pulse::timed(nemi::pulse::Phase::FrameSlot, [&] { return vkWaitForFences(device_,1,&s.fence,VK_TRUE,gpuWaitTimeoutNs()); });
     if(waited==VK_TIMEOUT)std::fprintf(stderr,"[gfx] Vulkan: frame fence wait timed out (GPU hung?), device marked unhealthy\n");
     if(waited!=VK_SUCCESS){healthy_=false;collectScopeTiming(s,false);collectFrameTiming(s,false);return;}
     collectScopeTiming(s,true);
@@ -1130,7 +1130,7 @@ bool VulkanDevice::beginFrameInternal(int w,int h,bool offscreen) {
         if (w != swapForW_ || h != swapForH_) swapDirty_ = true;   // resized: the driver may not report it (X11)
         if (swapDirty_ || !swapchain_) { swapForW_ = w; swapForH_ = h; createSwapchain(); }
         for (int attempt = 0; swapchain_ && attempt < 2; ++attempt) {
-            const VkResult r = aiverse::pulse::timed(aiverse::pulse::Phase::Drawable, [&] { return vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, s.acquired, VK_NULL_HANDLE, &swapIndex_); });
+            const VkResult r = nemi::pulse::timed(nemi::pulse::Phase::Drawable, [&] { return vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, s.acquired, VK_NULL_HANDLE, &swapIndex_); });
             if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) { swapAcquired_ = true; if (r == VK_SUBOPTIMAL_KHR && swapchainChanged()) swapDirty_ = true; break; }
             if (r != VK_ERROR_OUT_OF_DATE_KHR || !createSwapchain()) break;
         }
@@ -1433,7 +1433,7 @@ void VulkanDevice::endFrame() {
         auto pi = vkStruct<VkPresentInfoKHR>(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
         pi.waitSemaphoreCount = 1; pi.pWaitSemaphores = &swapRendered_[swapIndex_];
         pi.swapchainCount = 1; pi.pSwapchains = &swapchain_; pi.pImageIndices = &swapIndex_;
-        const VkResult r = aiverse::pulse::timed(aiverse::pulse::Phase::Present, [&] { return vkQueuePresentKHR(queue_, &pi); });
+        const VkResult r = nemi::pulse::timed(nemi::pulse::Phase::Present, [&] { return vkQueuePresentKHR(queue_, &pi); });
         if (r == VK_ERROR_OUT_OF_DATE_KHR || (r == VK_SUBOPTIMAL_KHR && swapchainChanged())) swapDirty_ = true;
         swapAcquired_ = false;
     }
@@ -1461,24 +1461,24 @@ void VulkanDevice::endFrame() {
     prepareSlot();
 }
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 namespace {
 // Per-user cache folder for windowed desktop devices (the first launch compiles every GLSL program
-// and builds every pipeline; later launches load both): AIVERSE_VK_CACHE_DIR (or "off"), else
-// %LOCALAPPDATA%\AIVERSE\vk-cache on Windows, $XDG_CACHE_HOME/aiverse/vk-cache or ~/.cache/aiverse/vk-cache.
+// and builds every pipeline; later launches load both): NEMI_VK_CACHE_DIR (or "off"), else
+// %LOCALAPPDATA%\Nemi\vk-cache on Windows, $XDG_CACHE_HOME/nemi/vk-cache or ~/.cache/nemi/vk-cache.
 // The SPIR-V entries live in a sub-folder named after the shader translator build, so a changed
 // translator never reads programs it did not write.
 std::string defaultVulkanCacheDir() {
-    if (const char* e = std::getenv("AIVERSE_VK_CACHE_DIR"); e && *e)
+    if (const char* e = std::getenv("NEMI_VK_CACHE_DIR"); e && *e)
         return std::string(e) == "off" || std::string(e) == "0" ? std::string() : std::string(e);
 #ifdef _WIN32
-    if (const char* l = std::getenv("LOCALAPPDATA"); l && *l) return std::string(l) + "\\AIVERSE\\vk-cache";
+    if (const char* l = std::getenv("LOCALAPPDATA"); l && *l) return std::string(l) + "\\Nemi\\vk-cache";
 #else
-    if (const char* x = std::getenv("XDG_CACHE_HOME"); x && *x) return std::string(x) + "/aiverse/vk-cache";
-    if (const char* h = std::getenv("HOME"); h && *h) return std::string(h) + "/.cache/aiverse/vk-cache";
+    if (const char* x = std::getenv("XDG_CACHE_HOME"); x && *x) return std::string(x) + "/nemi/vk-cache";
+    if (const char* h = std::getenv("HOME"); h && *h) return std::string(h) + "/.cache/nemi/vk-cache";
 #endif
     return {};
 }
@@ -1509,4 +1509,4 @@ bool vulkanSetWindow(Device& device, const VulkanWindow* window) {
     return static_cast<vk::VulkanDevice&>(device).setWindow(window);
 }
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

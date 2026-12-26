@@ -63,7 +63,7 @@
     "engine/ui/UiLayer.cpp",
     "engine/ui/UiLayer.h",
     "engine/ui/UiTextFit.cpp",
-    "skills/ui/aiverse-localization/SKILL.md",
+    "skills/ui/nemi-localization/SKILL.md",
     "tests/i18n/i18n_text_tests.cpp",
     "tools/i18n/main.cpp"
   ],
@@ -75,7 +75,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-localization"
+      "nemi-localization"
     ],
     "mcp_tools": [
       "i18n_status",
@@ -120,7 +120,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "i18n::pendingBatch/applyTranslations/languageStatus, loadProjectTables/openTable/addLanguages/checkFonts/estimateFit, i18n::toVisual/shapeArabic/languageDirection, FontSet, UiLayer::addFallbackFont/addLazyFallbackFont/setTextDirection/textOverflows; exercised by aiverse_i18n_text_tests.",
+      "note": "i18n::pendingBatch/applyTranslations/languageStatus, loadProjectTables/openTable/addLanguages/checkFonts/estimateFit, i18n::toVisual/shapeArabic/languageDirection, FontSet, UiLayer::addFallbackFont/addLazyFallbackFont/setTextDirection/textOverflows; exercised by nemi_i18n_text_tests.",
       "evidence": [
         "engine/i18n/Translation.h",
         "engine/i18n/ProjectLocalization.h",
@@ -131,14 +131,14 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/ui/aiverse-localization rewritten: add languages, agent translation step, fonts, RTL, fit checks, live switch.",
+      "note": "skills/ui/nemi-localization rewritten: add languages, agent translation step, fonts, RTL, fit checks, live switch.",
       "evidence": [
-        "skills/ui/aiverse-localization/SKILL.md"
+        "skills/ui/nemi-localization/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Seven i18n_* Workspace ops registered in aiversemcp (tools/list shows all seven on the Linux build).",
+      "note": "Seven i18n_* Workspace ops registered in nemimcp (tools/list shows all seven on the Linux build).",
       "evidence": [
         "apps/editor/core/LocalizationOps.cpp"
       ]
@@ -187,7 +187,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "CLI aiverse_i18n and the Workspace ops run headless; the fit check needs a display (client run).",
+      "note": "CLI nemi_i18n and the Workspace ops run headless; the fit check needs a display (client run).",
       "evidence": [
         "tools/i18n/main.cpp"
       ]
@@ -201,7 +201,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Recorded on 6ddb6aa1: aiverse_i18n_text_tests (UTF-8, direction, Hebrew reorder, Arabic shaping, FontSet with ui.ttf, translation round trip incl. refusals), aiverse_i18n check of the 9 engine tables (0 errors), check_layers, site check. Studio web: tsc clean, dock tests 80/80 (not in the recorded report). Client runs under Xvfb/Vulkan: see docs/evidence/localization.",
+      "note": "Recorded on 6ddb6aa1: nemi_i18n_text_tests (UTF-8, direction, Hebrew reorder, Arabic shaping, FontSet with ui.ttf, translation round trip incl. refusals), nemi_i18n check of the 9 engine tables (0 errors), check_layers, site check. Studio web: tsc clean, dock tests 80/80 (not in the recorded report). Client runs under Xvfb/Vulkan: see docs/evidence/localization.",
       "evidence": [
         "docs/evidence/game-localization-linux-i18n.json",
         "tests/i18n/i18n_text_tests.cpp"

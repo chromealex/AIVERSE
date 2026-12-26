@@ -1,4 +1,4 @@
-# AIVERSE — genre-neutral SceneAttachmentHost
+# Nemi — genre-neutral SceneAttachmentHost
 
 Stage 160 adds **stable scene + prefab object identity** and a scene lifecycle
 host for the existing `EcsAttachmentScene` **presentation World**. None of
@@ -46,15 +46,15 @@ reimport paths intentionally produce new generation-safe handles.
 ```cpp
 #include "engine/view/SceneAttachmentHost.h"
 
-aiverse::World visualWorld; // cosmetic presentation World, not Simulation
-aiverse::view::SceneAttachmentHost host(visualWorld);
+nemi::World visualWorld; // cosmetic presentation World, not Simulation
+nemi::view::SceneAttachmentHost host(visualWorld);
 
 auto visualParent = visualWorld.create();
 uint64_t nativeSceneId = 17;   // allocated by the host scene manager
 std::string objectKey = "42";  // stable, scene-local object ID
 std::string error;
 
-aiverse::Json layoutJson = /* validated attachment layout */;
+nemi::Json layoutJson = /* validated attachment layout */;
 bool published = host.activate(
     {nativeSceneId, objectKey},
     visualParent,
@@ -67,16 +67,16 @@ bool published = host.activate(
     &error);
 
 // No serialized ECS handles. Source+child names and affine data only.
-aiverse::Json saved = host.save(nativeSceneId, objectKey);
-aiverse::Json wholeSceneAttachments = host.saveScene(nativeSceneId);
+nemi::Json saved = host.save(nativeSceneId, objectKey);
+nemi::Json wholeSceneAttachments = host.saveScene(nativeSceneId);
 
 // Resolve a freshly created child Entity every time after reload:
-aiverse::Entity torch = host.resolveChild(
+nemi::Entity torch = host.resolveChild(
     nativeSceneId, objectKey, "left-hand-tool");
 
 // Render on the presentation owner thread after exactly ONE parent
 // Animator/Graph evaluation; temporary read leases cover submission:
-aiverse::view::ImportedAttachmentAuthoring::Prepared frame;
+nemi::view::ImportedAttachmentAuthoring::Prepared frame;
 if(host.prepare(nativeSceneId,objectKey,
                 modelProvider.resources(), parentWorld, frame, &error)) {
     frame.object.draw.pose=&alreadyEvaluatedParentPose;

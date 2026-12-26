@@ -23,7 +23,7 @@
     "engine/collab/Session.h",
     "engine/compute/ComputeTwinCatalog.h",
     "skills/catalog.json",
-    "skills/editor/aiverse-collab/SKILL.md",
+    "skills/editor/nemi-collab/SKILL.md",
     "tests/collab/collab_link_tests.cpp",
     "tests/collab/collab_studio_map_tests.cpp",
     "tests/collab/collab_tests.cpp",
@@ -90,7 +90,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "AIVERSE::collab: Op/Host/Client (Session.h), HostServer/ParticipantLink/Invite (Link.h). Studio wiring pending (C3).",
+      "note": "NEMI::collab: Op/Host/Client (Session.h), HostServer/ParticipantLink/Invite (Link.h). Studio wiring pending (C3).",
       "evidence": [
         "engine/collab/Session.h",
         "engine/collab/Link.h"
@@ -98,14 +98,14 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "skills/editor/aiverse-collab registered in tools/skills/catalog.py; catalog check validated 325 skills.",
+      "note": "skills/editor/nemi-collab registered in tools/skills/catalog.py; catalog check validated 325 skills.",
       "evidence": [
-        "skills/editor/aiverse-collab/SKILL.md"
+        "skills/editor/nemi-collab/SKILL.md"
       ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "collab_status/host/join/leave/presence/undo/redo registered (linked-only) in the built aiversemcp; audit_registry FEATURE registered. Live linked-Studio call not run (no Studio app on Linux cloud).",
+      "note": "collab_status/host/join/leave/presence/undo/redo registered (linked-only) in the built nemimcp; audit_registry FEATURE registered. Live linked-Studio call not run (no Studio app on Linux cloud).",
       "evidence": [
         "apps/editor/core/Workspace.cpp"
       ]
@@ -187,7 +187,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-collab"
+      "nemi-collab"
     ],
     "mcp_tools": [
       "collab_status",

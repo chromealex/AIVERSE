@@ -12,7 +12,7 @@
 #include <map>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Value-only physical checkpoint, from the existing consequence owner.
 struct PlanetForestMotionSample {
@@ -99,4 +99,4 @@ private:
     PlanetForestModels authored_,pendingAuthored_;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

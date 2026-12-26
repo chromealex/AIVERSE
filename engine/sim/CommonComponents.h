@@ -5,7 +5,7 @@
 #include "../core/ECS.h"
 #include "../core/Fixed.h"
 
-namespace aiverse {
+namespace nemi {
 
 struct Transform {
     Vec3 pos{};
@@ -48,4 +48,4 @@ struct Owner {
     uint8_t player = 0; // 0 = neutral
 };
 
-} // namespace aiverse
+} // namespace nemi

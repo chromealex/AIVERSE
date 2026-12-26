@@ -4,7 +4,7 @@
 // plays and when he leaves, and asks who has been away too long (their property goes back to the world).
 // State: extras[player].world = {account, seen, online, op}. One receipt per player is kept: a newer save
 // replaces the older one, so a server that saves every minute does not grow the state.
-namespace aiverse::meta {
+namespace nemi::meta {
 namespace {
 constexpr size_t kMaxAccountBytes = 65536;
 ServiceReply handle(const ServiceConfig &, Json &s, const Principal &who, const ServiceRequest &r, Time now) {
@@ -56,4 +56,4 @@ void modules::world(Modules &m) {
     m.features.insert("world");
     m.handlers["world"] = handle;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

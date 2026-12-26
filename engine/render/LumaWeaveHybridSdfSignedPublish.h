@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfGpuPublish.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Destination is an inactive snapshot. Host reserves unique page and sample slots.
 // Signed reservation = 4, signed resident = 5. Separate from unsigned flags 1/2.
 inline constexpr uint32_t sdfSignedReserved=4,sdfSignedResident=5;
@@ -41,7 +41,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+sdfSignedPublishBody+"}";
 }
 inline std::string sdfSignedPublishMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 struct Params{uint4 a,b,c;};
 #define FLOAT(x) as_type<float>(x)

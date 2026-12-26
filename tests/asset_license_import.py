@@ -1,4 +1,4 @@
-"""Run with the asset_license_audit executable and optionally splatconv and aiversemcp."""
+"""Run with the asset_license_audit executable and optionally splatconv and nemimcp."""
 import gzip
 import hashlib
 import json

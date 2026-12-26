@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::bake {
+namespace nemi::bake {
 
 struct GpuMeshDistanceJob {
     MeshDistanceGrid grid;                 // origin, spacing, dimension (samples filled by finish)
@@ -102,4 +102,4 @@ public:
     }
 };
 
-} // namespace aiverse::bake
+} // namespace nemi::bake

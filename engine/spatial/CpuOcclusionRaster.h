@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // CPU software occlusion (SPATIUM stage 42): rasterise occluder triangles
 // into a conservative farthest-depth buffer, build an HZB with the halving
@@ -95,4 +95,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

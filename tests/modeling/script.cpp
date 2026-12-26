@@ -1,15 +1,15 @@
 // Modeling library M5: Lua model scripts (sandbox, budgets, parameters, parts) and LivePatch model packets that
 // the engine's device-side parser accepts and the engine importer loads.
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include "engine/livepatch/AssetPatch.h"
 #include <cmath>
 #include <functional>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 static int checks = 0;
 static void check(bool b, const std::string &s) {
     ++checks;

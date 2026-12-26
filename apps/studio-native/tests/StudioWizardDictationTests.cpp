@@ -5,7 +5,7 @@ namespace fake {
 bool supported = true, busy = false, listening = false, recording = false;
 std::string locale, text, error;
 }
-namespace aiverse::editor::speech {
+namespace nemi::editor::speech {
 bool supported() { return fake::supported; }
 void start(const std::string& locale, const std::vector<std::string>&) {
     fake::locale = locale;
@@ -22,7 +22,7 @@ bool takeResult(std::string& out) { out = fake::text; fake::text.clear(); return
 std::string error() { return fake::error; }
 }
 int main() {
-    using namespace aiverse;
+    using namespace nemi;
     studio::StudioWizardDictation controller;
     auto call = [&](const char* action, const char* owner = "idea") {
         Json req = Json::object();

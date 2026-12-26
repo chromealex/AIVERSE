@@ -35,7 +35,7 @@ extern "C" {
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 
@@ -149,7 +149,7 @@ std::vector<std::string> gameLanguages(const Workspace& ws) {
 } // namespace
 
 // directory that holds the engine assets as "engine/..." next to the client (the client reads them
-// relative to its working directory when AIVERSE_CONTENT points at a project folder)
+// relative to its working directory when NEMI_CONTENT points at a project folder)
 fs::path engineAssetsRoot(const Workspace& ws, const std::string& exe) {
     // a folder with only engine/ in it: the client's own content folder also holds a sample game, whose
     // files would fill in for what the project lacks (audio.json, fx) through the relative-path fallback
@@ -622,20 +622,20 @@ void registerUiOps(Workspace& ws) {
 
 std::string runGameClient(const Workspace& ws, const std::vector<std::pair<std::string, std::string>>& env,
                           const std::vector<std::string>& args, int& rc) {
-    if (ws.gameExe.empty() || !fs::exists(ws.gameExe)) throw std::runtime_error("game client (AiverseGame) not found next to the editor / aiversemcp");
+    if (ws.gameExe.empty() || !fs::exists(ws.gameExe)) throw std::runtime_error("game client (NemiGame) not found next to the editor / nemimcp");
     if (ws.project.dir.empty()) throw std::runtime_error("no game is open: call open_game first");
     const fs::path cwd = engineAssetsRoot(ws, ws.gameExe);
     std::string argText;
     for (const auto& a : args) argText += " " + shellArg(a);
 #if defined(_WIN32)
-    _putenv_s("AIVERSE_CONTENT", ws.project.dir.c_str());
+    _putenv_s("NEMI_CONTENT", ws.project.dir.c_str());
     for (const auto& [k, v] : env) _putenv_s(k.c_str(), v.c_str());
     const std::string cmd = "cd /d " + shellArg(cwd.string()) + " && " + shellArg(ws.gameExe) + argText + " 2>&1";
     std::string out = runCapture(cmd, rc);
     for (const auto& kv : env) _putenv_s(kv.first.c_str(), "");
     return out;
 #else
-    std::string cmd = "cd " + shellArg(cwd.string()) + " && AIVERSE_CONTENT=" + shellArg(ws.project.dir);
+    std::string cmd = "cd " + shellArg(cwd.string()) + " && NEMI_CONTENT=" + shellArg(ws.project.dir);
     for (const auto& [k, v] : env) cmd += " " + k + "=" + shellArg(v);
     cmd += " " + shellArg(ws.gameExe) + argText + " 2>&1";
     return runCapture(cmd, rc);
@@ -643,10 +643,10 @@ std::string runGameClient(const Workspace& ws, const std::vector<std::pair<std::
 }
 
 // ui_preview's client run, shared with the localization fit check (i18n_fit_check): `textReport` set
-// makes the client write UiLayer::textOverflows() of its last frames there (AIVERSE_UI_TEXT_REPORT).
+// makes the client write UiLayer::textOverflows() of its last frames there (NEMI_UI_TEXT_REPORT).
 Json runUiPreview(Workspace& ws, const Json& p, const std::string& textReport) {
     fs::path g; requireGame(ws, g);
-    if (ws.gameExe.empty() || !fs::exists(ws.gameExe)) throw std::runtime_error("game client (AiverseGame) not found next to the editor / aiversemcp");
+    if (ws.gameExe.empty() || !fs::exists(ws.gameExe)) throw std::runtime_error("game client (NemiGame) not found next to the editor / nemimcp");
     int w = int(p["width"].integer(0)), h = int(p["height"].integer(0));
     std::string devName;
     if (p.has("device")) {
@@ -684,20 +684,20 @@ Json runUiPreview(Workspace& ws, const Json& p, const std::string& textReport) {
     const fs::path cwd = engineAssetsRoot(ws, ws.gameExe);
     std::string cmd;
 #if defined(_WIN32)
-    _putenv_s("AIVERSE_CONTENT", g.string().c_str());
-    _putenv_s("AIVERSE_UI_SAVE_DIR", (tmp / "save").string().c_str());
-    _putenv_s("AIVERSE_SCREENSHOT", shot.string().c_str());
-    _putenv_s("AIVERSE_EXIT_AFTER_FRAMES", std::to_string(frames).c_str());
-    _putenv_s("AIVERSE_SPLASH", "off");
-    _putenv_s("AIVERSE_AUDIO", "off");
-    _putenv_s("AIVERSE_UI_SAFE_AREA", safeEnv);
-    _putenv_s("AIVERSE_UI_TEXT_REPORT", textReport.c_str());
+    _putenv_s("NEMI_CONTENT", g.string().c_str());
+    _putenv_s("NEMI_UI_SAVE_DIR", (tmp / "save").string().c_str());
+    _putenv_s("NEMI_SCREENSHOT", shot.string().c_str());
+    _putenv_s("NEMI_EXIT_AFTER_FRAMES", std::to_string(frames).c_str());
+    _putenv_s("NEMI_SPLASH", "off");
+    _putenv_s("NEMI_AUDIO", "off");
+    _putenv_s("NEMI_UI_SAFE_AREA", safeEnv);
+    _putenv_s("NEMI_UI_TEXT_REPORT", textReport.c_str());
     cmd = "cd /d " + shellArg(cwd.string()) + " && " + shellArg(ws.gameExe) + args + " 2>&1";
 #else
-    cmd = "cd " + shellArg(cwd.string()) + " && AIVERSE_CONTENT=" + shellArg(g.string()) + " AIVERSE_UI_SAVE_DIR=" + shellArg((tmp / "save").string()) +
-          " AIVERSE_SCREENSHOT=" + shellArg(shot.string()) + " AIVERSE_EXIT_AFTER_FRAMES=" + std::to_string(frames) +
-          " AIVERSE_SPLASH=off AIVERSE_AUDIO=off AIVERSE_UI_SAFE_AREA=" + shellArg(safeEnv) +
-          (textReport.empty() ? std::string() : " AIVERSE_UI_TEXT_REPORT=" + shellArg(textReport)) + " " + shellArg(ws.gameExe) + args + " 2>&1";
+    cmd = "cd " + shellArg(cwd.string()) + " && NEMI_CONTENT=" + shellArg(g.string()) + " NEMI_UI_SAVE_DIR=" + shellArg((tmp / "save").string()) +
+          " NEMI_SCREENSHOT=" + shellArg(shot.string()) + " NEMI_EXIT_AFTER_FRAMES=" + std::to_string(frames) +
+          " NEMI_SPLASH=off NEMI_AUDIO=off NEMI_UI_SAFE_AREA=" + shellArg(safeEnv) +
+          (textReport.empty() ? std::string() : " NEMI_UI_TEXT_REPORT=" + shellArg(textReport)) + " " + shellArg(ws.gameExe) + args + " 2>&1";
 #endif
     int rc = 0;
     const std::string out = runCapture(cmd, rc);
@@ -743,4 +743,4 @@ Json runUiPreview(Workspace& ws, const Json& p, const std::string& textReport) {
     return r;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

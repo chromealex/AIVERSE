@@ -22,7 +22,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct TerraWeaveVirtualAtlasSource {
     int width = 0, height = 0;
@@ -341,4 +341,4 @@ inline void connectTerraWeaveVirtualTextureSampling(
         });
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

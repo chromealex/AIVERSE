@@ -1,4 +1,4 @@
-// AIVERSE XR · teleport (roadmap xr-ar, stage X5).
+// Nemi XR · teleport (roadmap xr-ar, stage X5).
 //
 //  * Presentation (client): XrTeleportDriver reads the TeleportAim action (inputflow_presets::xrReference()) and the
 //    aim pose of one hand, casts a parabolic arc with computeTeleportArc() through a ray callback supplied by the game
@@ -26,7 +26,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 using lib::gameplay::enhanced::XrVec3;
 
@@ -245,4 +245,4 @@ private:
     float fade_ = 0;
 };
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

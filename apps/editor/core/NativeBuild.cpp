@@ -12,7 +12,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 std::string quote(const std::string& s) {
@@ -136,32 +136,32 @@ NativeBuildPlan planNativeBuild(const std::string& engineDir, const std::string&
     if (useNinja) { p.configureArgs.insert(p.configureArgs.end(), {"-G", "Ninja", "-DCMAKE_MAKE_PROGRAM=" + ninja}); }
     p.configureArgs.insert(p.configureArgs.end(), {
         "-DCMAKE_BUILD_TYPE=Release",
-        "-DAIVERSE_CONTENT_DIR=" + projectDir,
-        "-DAIVERSE_NATIVE_DIR=",            // a stale override must not pick another project's modules
-        "-DAIVERSE_BUILD_TESTS=OFF", "-DAIVERSE_BUILD_SERVER=OFF",
-        // the client with the project's modules: run on the project folder (AIVERSE_CONTENT), no content copy
-        "-DAIVERSE_BUILD_CLIENT=ON", "-DAIVERSE_CLIENT_BUNDLE_CONTENT=OFF", "-DAIVERSE_GAME_EXECUTABLE=AiverseGame"});
-    p.configureArgs.insert(p.configureArgs.end(), {"-DAIVERSE_BUILD_STUDIO_HTML5=ON", "-DAIVERSE_BUILD_EDITOR=OFF", "-DAIVERSE_ENABLE_PHYSICS=ON"});
-    if (host == "macos") p.configureArgs.push_back("-DAIVERSE_STUDIO_BUNDLE_ID=com.aiverse.studio.html5.project");
-    p.buildArgs = {"--build", p.buildDir, "--config", "Release", "--target", "aiverse_studio", "aiverse_headless", "aiverse_client"};
+        "-DNEMI_CONTENT_DIR=" + projectDir,
+        "-DNEMI_NATIVE_DIR=",            // a stale override must not pick another project's modules
+        "-DNEMI_BUILD_TESTS=OFF", "-DNEMI_BUILD_SERVER=OFF",
+        // the client with the project's modules: run on the project folder (NEMI_CONTENT), no content copy
+        "-DNEMI_BUILD_CLIENT=ON", "-DNEMI_CLIENT_BUNDLE_CONTENT=OFF", "-DNEMI_GAME_EXECUTABLE=NemiGame"});
+    p.configureArgs.insert(p.configureArgs.end(), {"-DNEMI_BUILD_STUDIO_HTML5=ON", "-DNEMI_BUILD_EDITOR=OFF", "-DNEMI_ENABLE_PHYSICS=ON"});
+    if (host == "macos") p.configureArgs.push_back("-DNEMI_STUDIO_BUNDLE_ID=software.nemi.studio.html5.project");
+    p.buildArgs = {"--build", p.buildDir, "--config", "Release", "--target", "nemi_studio", "nemi_headless", "nemi_client"};
     if (jobs > 0) p.buildArgs.insert(p.buildArgs.end(), {"--parallel", std::to_string(jobs)});
     const fs::path bd(p.buildDir);
     const bool multiConfig = usesConfigurationDirectory(bd, host, ninja, cacheExists);
     const fs::path studioBin = bd / "apps/studio-native" / (multiConfig ? "Release" : "");
     const fs::path bin = multiConfig ? bd / "Release" : bd;
     if (host == "macos") {
-        p.launchTarget = (studioBin / "AiverseStudioHTML5.app").string();
-        p.editorBinary = (fs::path(p.launchTarget) / "Contents/MacOS/AiverseStudioHTML5").string();
-        p.headlessBinary = (bin / "aiverse_headless").string();
-        p.clientBinary = (bin / "AiverseGame.app" / "Contents" / "MacOS" / "AiverseGame").string();
+        p.launchTarget = (studioBin / "NemiStudioHTML5.app").string();
+        p.editorBinary = (fs::path(p.launchTarget) / "Contents/MacOS/NemiStudioHTML5").string();
+        p.headlessBinary = (bin / "nemi_headless").string();
+        p.clientBinary = (bin / "NemiGame.app" / "Contents" / "MacOS" / "NemiGame").string();
     } else if (host == "windows") {
-        p.editorBinary = p.launchTarget = (studioBin / "AiverseStudio.exe").string();
-        p.headlessBinary = (bin / "aiverse_headless.exe").string();
-        p.clientBinary = (bin / "AiverseGame.exe").string();
+        p.editorBinary = p.launchTarget = (studioBin / "NemiStudio.exe").string();
+        p.headlessBinary = (bin / "nemi_headless.exe").string();
+        p.clientBinary = (bin / "NemiGame.exe").string();
     } else {
-        p.editorBinary = p.launchTarget = (studioBin / "AiverseStudio").string();
-        p.headlessBinary = (bin / "aiverse_headless").string();
-        p.clientBinary = (bin / "AiverseGame").string();
+        p.editorBinary = p.launchTarget = (studioBin / "NemiStudio").string();
+        p.headlessBinary = (bin / "nemi_headless").string();
+        p.clientBinary = (bin / "NemiGame").string();
     }
     return p;
 }
@@ -176,7 +176,7 @@ std::string nativeBuildCommand(const NativeBuildPlan& p) {
 }
 
 int nativeBuildJobs() {
-    if (const char* e = std::getenv("AIVERSE_NATIVE_BUILD_JOBS"); e && std::atoi(e) > 0) return std::atoi(e);
+    if (const char* e = std::getenv("NEMI_NATIVE_BUILD_JOBS"); e && std::atoi(e) > 0) return std::atoi(e);
     return std::max(1, int(std::thread::hardware_concurrency() / 2));
 }
 
@@ -295,4 +295,4 @@ bool isProjectBuildExe(const std::string& exe) {
     return false;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

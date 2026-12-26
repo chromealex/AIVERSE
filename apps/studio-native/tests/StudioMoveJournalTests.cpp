@@ -9,8 +9,8 @@
 #include <stdexcept>
 #include <string>
 namespace fs=std::filesystem;
-using aiverse::studio::StudioMoveJournal;
-using aiverse::studio::StudioMoveJournalOperation;
+using nemi::studio::StudioMoveJournal;
+using nemi::studio::StudioMoveJournalOperation;
 
 static void writeFile(const fs::path& path,const std::string& value) {
     std::ofstream out(path,std::ios::binary|std::ios::trunc);
@@ -112,19 +112,19 @@ int main() {
         }
         // v6: binary-safe moved GLB snapshot and exact pending recovery.
         {
-            using namespace aiverse::studio;
+            using namespace nemi::studio;
             const auto model=root/"A"/"Moved.glb",target=root/"B"/"Moved.glb";
-            StudioModelRepairDocument doc;doc.binary=true;doc.json=aiverse::Json::parse(R"({"images":[{"uri":"Stone.png"}]})");
+            StudioModelRepairDocument doc;doc.binary=true;doc.json=nemi::Json::parse(R"({"images":[{"uri":"Stone.png"}]})");
             studioGlbAppendU32(doc.tail,4);studioGlbAppendU32(doc.tail,0x004e4942);doc.tail.append("\xff\0\x80\x01",4);
             const auto before=studioEncodeModelRepair(doc);
-            auto images=doc.json["images"];auto image=images[0];image.set("uri",aiverse::Json::string("../A/Stone.png"));images.at(0)=std::move(image);doc.json.set("images",std::move(images));
+            auto images=doc.json["images"];auto image=images[0];image.set("uri",nemi::Json::string("../A/Stone.png"));images.at(0)=std::move(image);doc.json.set("images",std::move(images));
             const auto after=studioEncodeModelRepair(doc);
             writeFile(model,before);
             StudioMoveJournal journal(project);
             journal.begin({{"A/Moved.glb","B/Moved.glb"}},false,false,{{fs::path("content/A/Moved.glb"),before,after}});
             fs::rename(model,target);writeFile(target,after);
             const auto pending=project/".aiverse-cache"/"studio-move-journal"/"pending.json";
-            const auto manifest=aiverse::Json::parse(readFile(pending));
+            const auto manifest=nemi::Json::parse(readFile(pending));
             expect(manifest.getInt("version")==8&&manifest["resources"][0].getStr("encoding")=="hex","GLB journal lacks binary encoding");
             StudioMoveJournal::recover(project);
             expect(readFile(model)==before&&!fs::exists(target),"Binary resource exact recovery failed");
@@ -132,16 +132,16 @@ int main() {
         }
         // v8: interruption after compact GLB publication at the moved path.
         {
-            using namespace aiverse::studio;
+            using namespace nemi::studio;
             const auto model=root/"A"/"Stream.glb",target=root/"B"/"Stream.glb";
-            auto doc=aiverse::Json::parse(R"({"images":[{"uri":"Stone.png"}]})");
+            auto doc=nemi::Json::parse(R"({"images":[{"uri":"Stone.png"}]})");
             std::string tail;studioGlbAppendU32(tail,4);studioGlbAppendU32(tail,0x004e4942);tail.append("\xff\0\x80\x01",4);
             const auto before=studioEncodeGlbPrefix(doc,tail.size());
             writeFile(model,before+tail);
             const auto snapshot=studioReadGlbPrefix(model);
-            auto images=doc["images"];auto image=images[0];image.set("uri",aiverse::Json::string("../A/Stone.png"));images.at(0)=std::move(image);doc.set("images",std::move(images));
+            auto images=doc["images"];auto image=images[0];image.set("uri",nemi::Json::string("../A/Stone.png"));images.at(0)=std::move(image);doc.set("images",std::move(images));
             const auto after=studioEncodeGlbPrefix(doc,tail.size());
-            aiverse::editor::ProjectFileEdit edit{fs::path("content/A/Stream.glb"),before,after,snapshot.digest,snapshot.tailBytes};
+            nemi::editor::ProjectFileEdit edit{fs::path("content/A/Stream.glb"),before,after,snapshot.digest,snapshot.tailBytes};
             StudioMoveJournal journal(project);
             journal.begin({{"A/Stream.glb","B/Stream.glb"}},false,false,{edit});
             fs::rename(model,target);edit.path=fs::canonical(target);
@@ -218,8 +218,8 @@ int main() {
         fs::create_directories((project/newSlot).parent_path());
         writeFile(project/newSlot,"replacement");
         const std::vector<StudioMoveJournalOperation> replacement{
-            {"content/B/Stone.png",oldSlot,aiverse::studio::studioAssetFileDigest(moved)},
-            {newSlot,"content/B/Stone.png",aiverse::studio::studioAssetFileDigest(project/newSlot)}
+            {"content/B/Stone.png",oldSlot,nemi::studio::studioAssetFileDigest(moved)},
+            {newSlot,"content/B/Stone.png",nemi::studio::studioAssetFileDigest(project/newSlot)}
         };
         for(int phase=0;phase<3;++phase){
             StudioMoveJournal journal(project);journal.begin(replacement,true,true);
@@ -247,7 +247,7 @@ int main() {
         // S6f.4a: stage independent map and manifest owners, then
         // exercise interruption at each existing-document publication boundary.
         {
-            using namespace aiverse::editor;
+            using namespace nemi::editor;
             const auto p=fs::canonical(project)/"CoordinatedSave";
             fs::create_directories(p/"maps");
             const auto mapFile=p/"maps"/"scene.json";
@@ -259,8 +259,8 @@ int main() {
             expect(map.save(mapFile.string(),&error),"Cannot create saved map fixture");
             const auto mapBefore=readFile(mapFile);
             Project owner;owner.dir=p.string();owner.savedManifestText=manifestBefore;
-            owner.manifest=aiverse::Json::parse(manifestBefore);
-            owner.manifest.set("name",aiverse::Json::string("After"));owner.manifestDirty=true;
+            owner.manifest=nemi::Json::parse(manifestBefore);
+            owner.manifest.set("name",nemi::Json::string("After"));owner.manifestDirty=true;
             map.beginEdit();map.data.name="After";
             auto stagedMap=map;auto stagedProject=owner;
             auto edits=stagedMap.stageExistingSave(p);
@@ -280,14 +280,14 @@ int main() {
             const auto lock=stagedMap.beginStagedSave();
             applyProjectFileEdits(p,edits);stagedMap.finishStagedSave();
             expect(!stagedMap.dirty&&!stagedProject.manifestDirty,"Joint save retained dirty flags");
-            expect(aiverse::Json::parseFile(mapFile.string()).getStr("name")=="After"&&
-                   aiverse::Json::parseFile(manifestFile.string()).getStr("name")=="After",
+            expect(nemi::Json::parseFile(mapFile.string()).getStr("name")=="After"&&
+                   nemi::Json::parseFile(manifestFile.string()).getStr("name")=="After",
                 "Joint save did not publish both owners");
         }
         // S6f.4b.1: absent output is distinct from an existing empty file.
         // Recover every publication prefix of a new map and manifest.
         {
-            using namespace aiverse::editor;
+            using namespace nemi::editor;
             const auto p=fs::canonical(project)/"NewMapSave";
             fs::create_directories(p/"maps");
             const auto manifest=p/"game.json",mapFile=p/"maps"/"new.json";
@@ -344,7 +344,7 @@ int main() {
         // S6f.4b.2: history checkpoint and map/terrain data have one
         // durable commit point, including the first checkpoint creation.
         {
-            using namespace aiverse::editor;
+            using namespace nemi::editor;
             const auto p=fs::canonical(project)/"AtomicMapHistory";
             fs::create_directories(p/"maps");
             const auto file=p/"maps"/"scene.json";

@@ -27,11 +27,11 @@ FONTS = REPO / "third_party/fonts/inter"
 
 # Weapons: third-party CC BY 4.0 models from Sketchfab. Not in the engine repository: on the Mac
 # they sit in demos/museum/assets-incoming/ (gitignored; package draft in demos/museum/packages/).
-# AIVERSE_MUSEUM_WEAPONS: their folder relative to the scene folder (a packaged build keeps them in
+# NEMI_MUSEUM_WEAPONS: their folder relative to the scene folder (a packaged build keeps them in
 # scene/weapons, .github/workflows/museum-windows.yml; demos/museum/run.command links them into
 # scene/weapons too and sets "weapons"); default ../assets-incoming (demos/museum/scene). Renderbench reads
 # them relative to the scene folder on its streaming worker (WalkRange::importWeapon).
-ASSETS = os.environ.get("AIVERSE_MUSEUM_WEAPONS", "").strip().rstrip("/\\") or "../assets-incoming"
+ASSETS = os.environ.get("NEMI_MUSEUM_WEAPONS", "").strip().rstrip("/\\") or "../assets-incoming"
 WEAPONS = [
     {
         "id": "xd-sub-compact",
@@ -42,7 +42,7 @@ WEAPONS = [
                   "fire": "Armature|FPS_Pistol_Fire", "reload": "Armature|FPS_Pistol_Reload_full",
                   "reloadPartial": "Armature|FPS_Pistol_Reload_easy"},
         "magazine": 10, "reserve": 60, "fireIntervalSeconds": 0.16, "reloadSeconds": 1.65,
-        # Measured with aiverse_museum_range_assets (engine importer): metres, the rig looks along
+        # Measured with nemi_museum_range_assets (engine importer): metres, the rig looks along
         # model +Z from Head_Cam_014 at (0, 0.216, 0); the pistol's muzzle is at (-0.045, 0.108, 0.52)
         # at t = 0 of the idle clip, on the slide bone Rif_059.
         "view": {"offset": [0.0, -0.216, 0.0], "rotationDegrees": [0.0, 180.0, 0.0], "scale": 1.0},
@@ -100,7 +100,7 @@ def sign_png(ctx, name, title, lines, accent, size=(1600, 900), small=50, footer
     for line in lines:
         d.text((80, y), line, font=font(small), fill=(200, 204, 210)); y += int(small * 1.45)
     if footer:
-        d.text((80, H - 80), "AIVERSE · native renderbench", font=font(32), fill=(120, 126, 134))
+        d.text((80, H - 80), "Nemi · native renderbench", font=font(32), fill=(120, 126, 134))
     ctx.textures.mkdir(parents=True, exist_ok=True)
     img.save(ctx.textures / f"sign_{name}.png", optimize=True)
     return f"textures/sign_{name}.png"

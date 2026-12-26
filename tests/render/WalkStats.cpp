@@ -6,7 +6,7 @@
 #include <string>
 
 int main() {
-    aiverse::bench::WalkStats s;
+    nemi::bench::WalkStats s;
     s.window = 10;
     for(int i = 0; i < 20; ++i) s.frame(i < 15 ? 10.0 : 40.0, {{"render", 4.0}, {"gi.update", 1.0}, {"render/sub", 2.0}});
     s.frame(10.0, {{"render", 4.0}, {"stream.upload", 8.0}});   // a section that starts late

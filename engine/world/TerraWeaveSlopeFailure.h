@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct SlopeSoil {
     lib::nereid::ShoreSoil soil=lib::nereid::ShoreSoil::Loam;
@@ -216,4 +216,4 @@ inline SlopeFailureOutcome applySlopeFailures(
     return out;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 
 static Model makeRigidVehicle() {
     Model m;

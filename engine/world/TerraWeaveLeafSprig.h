@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 using SprigVec = arbor_detail::V3;
 
@@ -358,4 +358,4 @@ inline SprigMesh sprigMesh(const LeafSprig& s, int detail) {
     return m;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

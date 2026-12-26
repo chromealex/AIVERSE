@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <stdexcept>
 
-namespace aiverse::splash {
+namespace nemi::splash {
 
 namespace {
 
@@ -386,4 +386,4 @@ Choice resolveMapBlock(const Json& splash) {
     return resolveBlock(splash);
 }
 
-} // namespace aiverse::splash
+} // namespace nemi::splash

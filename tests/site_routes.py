@@ -12,7 +12,7 @@ languages = {p.stem for p in (Path(__file__).resolve().parents[1] / 'site/i18n')
 files = {'/' + p.relative_to(out).as_posix() for p in out.rglob('*') if p.is_file()}
 pages = {p for p in files if p.endswith('.html') and not p.startswith(('/demos/', '/media/'))}
 redirects = {p: re.findall(r'location\.replace\("([^"]+)"', (out / p[1:]).read_text(encoding='utf-8'))
-             for p in pages if 'name="aiverse-redirect"' in (out / p[1:]).read_text(encoding='utf-8')}
+             for p in pages if 'name="nemi-redirect"' in (out / p[1:]).read_text(encoding='utf-8')}
 pages -= redirects.keys()
 assert pages and '/index.html' in pages
 # Addresses published before the extensionless URLs: links in releases and READMEs still use them.

@@ -18,11 +18,11 @@
 
 ## Первый нативный этап
 
-`engine/mechanics/EcsTransmute.h` предоставляет две операции для существующего поля типа `aiverse::Real`. Единица измерения входит в тип правила. Для одного поля выбирайте одну единицу во всех сценах. Следующий фрагмент предполагает, что `coin` и `weight` уже созданы в `world`.
+`engine/mechanics/EcsTransmute.h` предоставляет две операции для существующего поля типа `nemi::Real`. Единица измерения входит в тип правила. Для одного поля выбирайте одну единицу во всех сценах. Следующий фрагмент предполагает, что `coin` и `weight` уже созданы в `world`.
 
 ```cpp
-using namespace aiverse;
-namespace tx = aiverse::lib::mechanics::transmute;
+using namespace nemi;
+namespace tx = nemi::lib::mechanics::transmute;
 struct Prop { Real mass, bounce; };
 using Mass = tx::Rule<Prop, &Prop::mass, units::Unit::Kilogram>;
 world.add<Prop>(coin, Prop{1_fx, 0_fx});
@@ -104,9 +104,9 @@ sim.submit(command);
 Для вызова из C++ подключите `engine/game/TransmuteMap.h` и `engine/mechanics/EcsTransmuteHost.h`. На карте с массами 9 и 1 кг у участников выдайте следующую команду.
 
 ```cpp
-namespace tx = aiverse::lib::mechanics::transmute;
-const auto& live = aiverse::game::mapPlaced(sim.world());
-sim.submit(tx::bodyCommand(aiverse::game::kCmdTransmute, 1, tx::BodyField::Mass,
+namespace tx = nemi::lib::mechanics::transmute;
+const auto& live = nemi::game::mapPlaced(sim.world());
+sim.submit(tx::bodyCommand(nemi::game::kCmdTransmute, 1, tx::BodyField::Mass,
     tx::BodyAction::Transfer, {live.at(2), live.at(3), 3_fx, 1}, 2));
 ```
 
@@ -118,6 +118,6 @@ sim.submit(tx::bodyCommand(aiverse::game::kCmdTransmute, 1, tx::BodyField::Mass,
 
 Пример `examples/native/transmute/ai/transmute.json` открывается штатным редактором AI Graph в Studio. Поместите файл в каталог `ai` проекта. Дерево с идентификатором 1 проверяет бит 0 фактов «на плите не хватает массы» и при выполнении условия предлагает действие 1. Его стоимость в планировщике служит выбору действия. Цену для отправителя определяет только компонент на карте.
 
-Сначала прочитайте граф через `ai_graph_get` с именем `transmute`. Проверяйте изменения через `ai_graph_validate`. Для сохранения через `ai_graph_set` передайте исходный граф в `expected` и текущий `projectLifetime` из `ai_graph_list` в `expectedProjectLifetime`. Идентификатор действия должен совпадать с привязкой в проекте. После загрузки графа функция `transmute_example::propose` в `examples/native/transmute/TransmuteIntent.h` превращает решение планировщика в команду. Хост передаёт её через `sim.submit`. Сам граф не меняет мир. Пример использует `AIVERSE::lib_behavior` и `AIVERSE::lib_transmute`.
+Сначала прочитайте граф через `ai_graph_get` с именем `transmute`. Проверяйте изменения через `ai_graph_validate`. Для сохранения через `ai_graph_set` передайте исходный граф в `expected` и текущий `projectLifetime` из `ai_graph_list` в `expectedProjectLifetime`. Идентификатор действия должен совпадать с привязкой в проекте. После загрузки графа функция `transmute_example::propose` в `examples/native/transmute/TransmuteIntent.h` превращает решение планировщика в команду. Хост передаёт её через `sim.submit`. Сам граф не меняет мир. Пример использует `NEMI::lib_behavior` и `NEMI::lib_transmute`.
 
 Оба опыта рисует `Renderer3D` в одной трёхмерной сцене (`demos/transmute/View.cpp`). В браузере нужен WebGL 2. Сценарии с монетой и пружиной доступны в [интерактивном примере](../../demos/transmute/README.md). [Исходное состояние](../devlog/media/2026-12-20-gameplay-transmute/before.jpg), [открытые ворота и отскок](../devlog/media/2026-12-20-gameplay-transmute/after.jpg), [узкий экран](../devlog/media/2026-12-20-gameplay-transmute/mobile.jpg).

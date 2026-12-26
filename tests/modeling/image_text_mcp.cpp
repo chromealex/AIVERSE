@@ -2,17 +2,17 @@
 // text geometry with a project font through modeling_edit / modeling_describe. argv[1]: engine source root (fonts).
 #include "apps/editor/core/BrandingOps.h"
 #include "apps/editor/core/ModelingOps.h"
-#include <aiverselib/modeling/ImageMatch.h>
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/ImageMatch.h>
+#include <nemilib/modeling/Modeling.h>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 static int checks = 0;
 static void check(bool b, const std::string &s) {
     ++checks;
@@ -20,9 +20,9 @@ static void check(bool b, const std::string &s) {
 }
 int main(int argc, char **argv) {
     namespace fs = std::filesystem;
-    require(argc > 1, "usage: aiverse_modeling_image_text_mcp_tests <engine source root>");
+    require(argc > 1, "usage: nemi_modeling_image_text_mcp_tests <engine source root>");
     const fs::path source = argv[1];
-    const auto root = fs::temp_directory_path() / "aiverse-modeling-image-text-mcp";
+    const auto root = fs::temp_directory_path() / "nemi-modeling-image-text-mcp";
     try {
         fs::remove_all(root);
         fs::create_directories(root / "fonts");

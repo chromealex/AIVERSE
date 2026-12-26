@@ -5,14 +5,14 @@
 #include "engine/platform/Platform.h"
 #include "engine/ui/UiLayer.h"
 
-namespace aiverse::ui {
+namespace nemi::ui {
 struct UiLayer::Impl {};
 UiLayer::UiLayer() = default;
 UiLayer::~UiLayer() = default;
 void UiLayer::setDynamicTexture(const std::string&, gfx::TextureHandle, int, int, bool) {}
 }
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string& path, std::string& out) {
     std::ifstream input(path);
     if (!input) return false;
@@ -23,7 +23,7 @@ bool readContentFile(const std::string& path, std::string& out) {
 }
 }
 
-namespace aiverse::render {
+namespace nemi::render {
 TextureRef TextureCache::resolve(const std::string&, bool, const std::string&, bool) {
     TextureRef ref;
     ref.tex = {1};

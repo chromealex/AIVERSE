@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 namespace {
 FoliageInstance makeInstance(uint64_t key, uint32_t species, int64_t x, int64_t z) {

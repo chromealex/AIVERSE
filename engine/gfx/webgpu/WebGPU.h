@@ -12,7 +12,7 @@
 
 #include "engine/gfx/Gfx.h"
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 using WebGPUDeviceReady = std::function<void(std::unique_ptr<Device> device, const std::string& error)>;
 
@@ -37,4 +37,4 @@ bool webGPUWantsWebGL2(const Device& device);
 // usable pack the request ends with nullptr (WebGL2), except in record mode.
 constexpr const char* kWebGPUPackUrl = "shaders.wgslpack";
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

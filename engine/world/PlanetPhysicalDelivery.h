@@ -3,7 +3,7 @@
 #pragma once
 #include "engine/world/PlanetFractureDelivery.h"
 #include "engine/world/EvolvePlanetRootSupport.h"
-namespace aiverse::lib::worldprocess {
+namespace nemi::lib::worldprocess {
 struct PlanetPhysicalDeliveryBatch {
     std::vector<fracture::PlanetCollapseDelivery> collapses;
     std::vector<evolve::PlanetPlantFall> plants;
@@ -37,4 +37,4 @@ inline bool commitPlanetPhysicalDelivery(World& world,const game::Surface& surfa
         if(!evolve::commitPlanetPlantFall(staged,event,tick,plant))return false;
     world=std::move(staged);return true;
 }
-} // namespace aiverse::lib::worldprocess
+} // namespace nemi::lib::worldprocess

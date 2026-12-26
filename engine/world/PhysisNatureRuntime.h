@@ -26,7 +26,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 class PhysisNatureRuntime {
 public:
@@ -116,9 +116,9 @@ public:
         // Volumes need the HDR frame; without it the particle funnel stays.
         const bool weatherDrawn = config_.weather && t.prisma && t.prisma->hdrRequested();
         (void)weatherDrawn;
-        // A client built without SpectraFX (AIVERSE_CLIENT_WITH_FX=OFF) does not link
+        // A client built without SpectraFX (NEMI_CLIENT_WITH_FX=OFF) does not link
         // fx::ParticleSystem; it never sets t.particles, so this part is compiled out.
-#ifndef AIVERSE_CLIENT_NO_FX
+#ifndef NEMI_CLIENT_NO_FX
         if (config_.fx && t.particles) {
             if (!fxTried_) {
                 fxTried_ = true;
@@ -167,7 +167,7 @@ public:
     // Map unload / menu / disconnect: stops effects and sounds, restores the
     // authored sky and clears published wind.
     void stop(const Targets& t) {
-#ifndef AIVERSE_CLIENT_NO_FX
+#ifndef NEMI_CLIENT_NO_FX
         if (t.particles && fxReady_) fx_.reset(*t.particles);
 #endif
         if (t.audio) audio_.reset(*t.audio);
@@ -268,4 +268,4 @@ private:
     std::shared_ptr<const terraweave::ForestWindField> lastField_;
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

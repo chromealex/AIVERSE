@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <span>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 class MediaClock {
     int64_t duration_ = 0, position_ = 0;
@@ -80,4 +80,4 @@ inline FramePick pickFrame(std::span<const int64_t> queuedPtsUs, int64_t mediaUs
     return p;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

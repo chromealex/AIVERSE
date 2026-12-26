@@ -14,7 +14,7 @@ where the game is slow or falls over on hardware it never tested. Opt-in only, n
 | Reference collection server | `tools/telemetry/telemetry_server.py` |
 | Stack symbolization | `tools/telemetry/symbolize.py` |
 | Studio window and MCP | **Device Telemetry** window, `studio.deviceTelemetry`, `studio_device_telemetry` |
-| Skill | `skills/core/aiverse-device-telemetry/SKILL.md` |
+| Skill | `skills/core/nemi-device-telemetry/SKILL.md` |
 
 ## Turning it on
 
@@ -41,7 +41,7 @@ telemetry.optIn(false)   -- also deletes every report not sent yet and a pending
 ```
 
 The answer is stored in `userDataDir()/telemetry/<game id>/consent.json` (one folder per game: desktop platforms share `userDataDir()`). For a test on a device without changing game.json:
-`AIVERSE_TELEMETRY_ENDPOINT=http://127.0.0.1:8791/v1/report AIVERSE_TELEMETRY_INTERVAL=30`.
+`NEMI_TELEMETRY_ENDPOINT=http://127.0.0.1:8791/v1/report NEMI_TELEMETRY_INTERVAL=30`.
 
 ## What is collected
 
@@ -119,7 +119,7 @@ crash-free sessions, crash groups with the latest stack and versions.
 
 Window **Device Telemetry** (Runtime group, opens on demand): totals, devices slowest first, crash groups with the
 stack of the latest crash of each group, versions. The server is game.json `telemetry.dashboard`, else the endpoint
-without `/v1/report`, else `$AIVERSE_TELEMETRY_SERVER`; the read token comes from `$AIVERSE_TELEMETRY_READ_TOKEN` or
+without `/v1/report`, else `$NEMI_TELEMETRY_SERVER`; the read token comes from `$NEMI_TELEMETRY_READ_TOKEN` or
 the window's "Server…" form, which keeps URL and token in memory for the session and never writes them to the project.
 
 MCP (connected Studio): `studio_device_telemetry {expectedProject, action}` with `refresh` (optional `days`, `version`,
@@ -134,10 +134,10 @@ python3 tools/telemetry/symbolize.py --symbols <folder with unstripped binaries>
 
 ## Tests
 
-- `aiverse_device_telemetry_test` (CTest `device_telemetry`): histogram, scrubbing, endpoint rules, consent gate and its
+- `nemi_device_telemetry_test` (CTest `device_telemetry`): histogram, scrubbing, endpoint rules, consent gate and its
   persistence, interval and crash JSON, offline queue / retry / rejection / cap, opt-out deletion, vitals on the host,
   a real SIGSEGV and an uncaught exception in child processes.
-- `aiverse_studio_telemetry_test` (CTest `studio_telemetry`): server resolution, query validation, background states,
+- `nemi_studio_telemetry_test` (CTest `studio_telemetry`): server resolution, query validation, background states,
   stale replies, connect.
 - `tests/telemetry_server_test.py` (CTest `telemetry_server`): ingest key, schema and path rejection, dedupe, ranking,
   crash grouping with the engine's signature, read token, no client address stored.

@@ -2,7 +2,7 @@
 #include <emscripten/emscripten.h>
 #include <vector>
 
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 namespace {
 std::vector<float> vertices;
 }

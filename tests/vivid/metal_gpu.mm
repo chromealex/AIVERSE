@@ -16,7 +16,7 @@
 #include <vector>
 #include <utility>
 
-using namespace aiverse::vivid;
+using namespace nemi::vivid;
 
 namespace {
 void check(bool ok, const char* message) {

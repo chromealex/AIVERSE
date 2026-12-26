@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridProbeClipmap.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline bool retainHybridProbes(gfx::Device& dev,gfx::BufferHandle source,gfx::BufferHandle dest,
  uint32_t sourceCount,uint32_t destCount,const std::vector<HybridProbeRemap>& map,uint64_t budget){
  if(!dev.gpuHealthy()||!dev.supportsStorageBufferCopy()||!source.valid()||!dest.valid()||

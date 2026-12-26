@@ -7,11 +7,11 @@
 #include <set>
 #include <vector>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string&){return false;}
 }
 int main() {
-    using namespace aiverse::render;
+    using namespace nemi::render;
     auto backing=std::make_shared<int>(1);
     // The page layout is deliberately private to GlobalGeometryPool.cpp.
     // An aliasing shared_ptr provides an identity without accessing that
@@ -29,22 +29,22 @@ int main() {
     two.insertIfAbsent("third.glb",make());
     const auto a=one.geometryPoolModelReferences();
     const auto b=two.geometryPoolModelReferences();
-    AIVERSE_TEST_CHECK(a.size()==2 && b.size()==1);
+    NEMI_TEST_CHECK(a.size()==2 && b.size()==1);
     std::set<const GeometryPoolPage*> identities;
     for(const Model* model:a)identities.insert(model->geometryPoolPage.get());
     for(const Model* model:b)identities.insert(model->geometryPoolPage.get());
-    AIVERSE_TEST_CHECK(identities.size()==1); // device owner would charge page once
+    NEMI_TEST_CHECK(identities.size()==1); // device owner would charge page once
     const auto before=page.use_count();
     const auto weakA=one.geometryPoolPageReferences();
     const auto weakB=two.geometryPoolPageReferences();
-    AIVERSE_TEST_CHECK(weakA.size()==2 && weakB.size()==1);
-    AIVERSE_TEST_CHECK(page.use_count()==before); // no GPU page ownership
+    NEMI_TEST_CHECK(weakA.size()==2 && weakB.size()==1);
+    NEMI_TEST_CHECK(page.use_count()==before); // no GPU page ownership
     std::set<GeometryPoolPageReference,std::owner_less<GeometryPoolPageReference>> weakIdentities;
     weakIdentities.insert(weakA.begin(),weakA.end());
     weakIdentities.insert(weakB.begin(),weakB.end());
-    AIVERSE_TEST_CHECK(weakIdentities.size()==1);
-    AIVERSE_TEST_CHECK(one.gpuOwnerEstimate().sharedGeometryResidentModels==2);
-    AIVERSE_TEST_CHECK(two.gpuOwnerEstimate().sharedGeometryResidentModels==1);
+    NEMI_TEST_CHECK(weakIdentities.size()==1);
+    NEMI_TEST_CHECK(one.gpuOwnerEstimate().sharedGeometryResidentModels==2);
+    NEMI_TEST_CHECK(two.gpuOwnerEstimate().sharedGeometryResidentModels==1);
     // geometryPoolReferencedStats(device, combined models) is the
     // real backend/device-owner entrypoint. Do not sum host reports.
 }

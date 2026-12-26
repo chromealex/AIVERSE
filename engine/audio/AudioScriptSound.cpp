@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 bool AudioScriptSound::available() const { return e_.running(); }
 
@@ -97,4 +97,4 @@ bool AudioScriptSound::speaking(uint32_t v, ScriptSpeechState& out) const {
     return true;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

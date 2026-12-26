@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -1015,9 +1015,9 @@ void GameOverlays::drawScreenInst(const OverlayDef& d, size_t di, const Inst& in
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game
 
-namespace aiverse::game {
+namespace nemi::game {
 void GameOverlays::drawCanvas(const std::vector<ViewDrawBatch>& batches, float ox, float oy, void* drawList) {
     if (batches.empty() || !dev_) return;
     ImDrawList* dl = drawList ? static_cast<ImDrawList*>(drawList) : ImGui::GetBackgroundDrawList();
@@ -1057,4 +1057,4 @@ void GameOverlays::drawCanvas(const std::vector<ViewDrawBatch>& batches, float o
         if (textured) dl->PopTexture();
     }
 }
-} // namespace aiverse::game
+} // namespace nemi::game

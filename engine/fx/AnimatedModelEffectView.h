@@ -5,7 +5,7 @@
 #include "../render/Renderer3D.h"
 #include "../render/SunShadowActorSource.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 // Model and texture lifetime belongs to the native provider. The submitted draw borrows
 // frame-local pose/material arrays, retained here through the renderer's scene submission.
 class AnimatedModelEffectView {
@@ -84,4 +84,4 @@ public:
         }
     }
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

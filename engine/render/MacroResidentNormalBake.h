@@ -6,7 +6,7 @@
 #include "ModelImageUploadTransaction.h"
 #include <string_view>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 inline bool residentNormalReliefRequested(const Material& m)noexcept{
     return (m.macro.mode==MaterialMode::Normal||m.macro.mode==MaterialMode::Granular)&&
@@ -126,4 +126,4 @@ inline bool stageResidentNormalRelief(gfx::Device& dev,ModelImageUploadTransacti
     material.macroDerivedHeightTex=index;if(error)error->clear();return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

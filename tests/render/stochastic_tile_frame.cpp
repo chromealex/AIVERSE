@@ -9,7 +9,7 @@
 // frame carries both the colour and the normal response. Readback pixels are
 // reprojected to the ground and correlated at a one-tile lag along X and Z in
 // near / mid / far distance bands. Writes PNGs and metrics.csv to the folder
-// in AIVERSE_STOCHASTIC_TILE_CAPTURE (skips with 77 when unset).
+// in NEMI_STOCHASTIC_TILE_CAPTURE (skips with 77 when unset).
 #include "engine/platform/Platform.h"
 #include "engine/gfx/Gfx.h"
 #include "engine/render/CameraPng.h"
@@ -23,7 +23,7 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace aiverse;
+using namespace nemi;
 namespace {
 constexpr int kW=1280,kH=720;
 constexpr float kEye=1.6f,kPitch=-25.f*3.14159265f/180.f,kTanHalf=0.57735027f,kPeriod=0.5f;
@@ -99,8 +99,8 @@ struct Band{const char* name;double z0,z1;};
 constexpr Band kBands[]={{"near",1.8,3.5},{"mid",5,10},{"far",12,30}};
 } // namespace
 
-int aiverseMain(int,char**) {
-    const char* out=std::getenv("AIVERSE_STOCHASTIC_TILE_CAPTURE");
+int nemiMain(int,char**) {
+    const char* out=std::getenv("NEMI_STOCHASTIC_TILE_CAPTURE");
     if(!out)return 77;
     const std::filesystem::path output(out);
     std::filesystem::create_directories(output);

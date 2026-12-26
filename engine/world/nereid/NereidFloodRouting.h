@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 struct WaterFloodCell {
     int32_t x=0,z=0;                  // grid cells, signed
@@ -543,4 +543,4 @@ inline void addNereidFloodRoutingSystem(
         });
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

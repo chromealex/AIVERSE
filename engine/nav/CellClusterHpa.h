@@ -17,7 +17,7 @@
 #include <vector>
 #include "engine/nav/BestFirstSearch.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 struct CellClusterTopo {
     static constexpr int kC = 16;
@@ -276,4 +276,4 @@ inline uint64_t cellClusterHpaDigest(const CellClusterHpaGraph& G) {
     return h;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

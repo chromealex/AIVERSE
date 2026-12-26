@@ -5,7 +5,7 @@
 #include "engine/mechanics/FixedRegeneration.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -535,4 +535,4 @@ void GameCore::tagReleased(Simulation& sim, Entity n, uint32_t group, Entity fro
     onUnitReleased(sim, from, n);   // onSpawn payloads, hypnosis (SkillObjects.cpp)
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

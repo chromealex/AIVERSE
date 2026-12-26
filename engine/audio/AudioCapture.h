@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 struct CaptureConfig {
     int sampleRate = 48000;
@@ -47,4 +47,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

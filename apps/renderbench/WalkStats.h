@@ -1,7 +1,7 @@
 #pragma once
 // Walk performance overlay (recipe walk.stats, --stats, web ?stats; issue #484): frame pacing p50 / p95 over the
 // last frames, the CPU sections of the frame (FrameStalls scopes: render, gi.update, scene.submit, ...) and, where
-// the device has a per-pass GPU timeline (GpuPassStats, AIVERSE_GPU_PASSES=1), GPU milliseconds per pass. When a
+// the device has a per-pass GPU timeline (GpuPassStats, NEMI_GPU_PASSES=1), GPU milliseconds per pass. When a
 // counter is not available it says so instead of showing zeros (WebGL2 has no per-pass GPU timeline).
 // Diagnostics only: reads timings the host already collects; no effect on rendering.
 #include <algorithm>
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct WalkStats {
     size_t window = 120;                                   // frames kept
     std::deque<float> intervals;                           // ms between frames
@@ -78,4 +78,4 @@ struct WalkStats {
         return out;
     }
 };
-}  // namespace aiverse::bench
+}  // namespace nemi::bench

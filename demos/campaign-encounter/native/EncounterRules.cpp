@@ -8,8 +8,8 @@
 #include <vector>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::game;
+using namespace nemi;
+using namespace nemi::game;
 
 bool livingUnit(Simulation& sim, Entity e) {
     World& w = sim.world();
@@ -53,4 +53,4 @@ struct OutpostRules {
 };
 } // namespace
 
-std::unique_ptr<aiverse::game::NativeModule> createEncounterRules() { return NativeSystem::ported<OutpostRules>(); }
+std::unique_ptr<nemi::game::NativeModule> createEncounterRules() { return NativeSystem::ported<OutpostRules>(); }

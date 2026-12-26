@@ -1,7 +1,7 @@
 #include "engine/world/TerraWeaveCavernsLodWeld.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 int main(){
     CaveMesh original; original.key={0,0,0};
     original.vertices={{0,0,0,0,1,0},{1,0,0,0,1,0},{0,1,0,0,1,0},

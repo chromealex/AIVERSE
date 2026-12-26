@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::splat::test {
+namespace nemi::render::splat::test {
 
 inline void require(bool ok, const std::string& why, const gfx::Device& d) {
     if (!ok) throw std::runtime_error(why + ": " + d.lastError());
@@ -305,7 +305,7 @@ struct ProbeQuad {
         sd.glslVertex = "layout(location=0) in vec2 a_corner;\nlayout(std140) uniform U0 { highp vec4 u_z; };\n"
                         "void main(){gl_Position=vec4(a_corner,u_z.x,1.0);}\n";
         sd.glslFragment = "precision highp float;\nout vec4 o_color;\nvoid main(){o_color=vec4(0.0,0.0,1.0,1.0);}\n";
-        sd.msl = AIVERSE_MSL_SOURCE(R"MSL(
+        sd.msl = NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 { float4 z; };
@@ -416,7 +416,7 @@ inline void runRender(gfx::Device& d) {
     v.eye = cam.eye();
     v.nearCull = cam.zNear;
     const mat4 model = mat4::rotateY(0.3f);
-    const char* captureDir = std::getenv("AIVERSE_SPLAT_CAPTURE");
+    const char* captureDir = std::getenv("NEMI_SPLAT_CAPTURE");
 
     // Reference: CPU projection + gather + CPU rasterizer of the same view.
     const float fx = v.proj.m[0] * 0.5f * float(W), fy = v.proj.m[5] * 0.5f * float(H);
@@ -598,7 +598,7 @@ inline void runGarden(gfx::Device& d, const char* file) {
     size_t covered = 0;
     for (size_t i = 3; i < pixels.size(); i += 4) covered += pixels[i] > 32;
     require(usedGpu && covered > size_t(width * height / 10), "garden GPU frame has content", d);
-    writeCapture(std::getenv("AIVERSE_SPLAT_CAPTURE"), "splat-garden", pixels, width, height);
+    writeCapture(std::getenv("NEMI_SPLAT_CAPTURE"), "splat-garden", pixels, width, height);
     std::cout << "splat garden GPU 40000 at 960x540, covered=" << covered << " warmup=" << warmup
               << " samples=" << samples << " submit+wait median_ms=" << 0.5 * (timings[(samples - 1) / 2] + timings[samples / 2])
               << " p95_ms=" << timings[(samples * 95 + 99) / 100 - 1] << '\n';
@@ -709,7 +709,7 @@ inline int run(gfx::Device& d) {
             }
         gpu.shutdown(d);
         runRender(d);
-        if (const char* garden = std::getenv("AIVERSE_SPLAT_GARDEN")) runGarden(d, garden);
+        if (const char* garden = std::getenv("NEMI_SPLAT_GARDEN")) runGarden(d, garden);
         runProxy(d, makeScanCloud(), "scan", 0.1f);
         runLight(d, makeScanCloud(), "scan centre", {0.0f, 1.0f, 0.0f});
         runLight(d, makeScanCloud(), "scan outside", {6.0f, 2.0f, 1.0f});
@@ -735,4 +735,4 @@ inline int run(gfx::Device& d) {
     }
 }
 
-} // namespace aiverse::render::splat::test
+} // namespace nemi::render::splat::test

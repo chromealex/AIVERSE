@@ -8,7 +8,7 @@
 #include "engine/core/FixedMath.h"
 #include "engine/world/TerraWeaveSphere.h"
 
-namespace aiverse::gen {
+namespace nemi::gen {
 
 using spatial::sphereArcTurns;
 namespace {
@@ -275,4 +275,4 @@ bool generatePlanet(Ctx& c, Json& body, std::string* err) {
     return true;
 }
 
-} // namespace aiverse::gen
+} // namespace nemi::gen

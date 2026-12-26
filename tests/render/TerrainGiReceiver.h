@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/render/Renderer3D.h"
 #include "engine/view/game/GameTerrainShaders.h"
-namespace aiverse::test {
+namespace nemi::test {
 // Real production terrain shader and vertex ABI, with an asset-free receiver.
 struct TerrainGiReceiver {
     gfx::BufferHandle vertices{};

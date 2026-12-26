@@ -6,12 +6,12 @@
 // token (after the user agreed in Studio's dialog or in the conversation) publishes.
 #include "ModelingPackOps.h"
 #include "PackageTool.h"
-#include <aiverselib/modeling/AssetPack.h>
+#include <nemilib/modeling/AssetPack.h>
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 using modeling::require;
@@ -213,4 +213,4 @@ void registerModelingPackOps(Workspace &ws) {
             return runPythonJsonTool(ws.engineDir, "tools/pkg/publish_package.py", args);
         }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

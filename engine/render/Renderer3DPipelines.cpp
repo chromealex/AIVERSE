@@ -37,7 +37,7 @@
 #include "Renderer3DModelDetails.h"
 #include "Renderer3DModelShadowChecks.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 using namespace model_detail;
 
 namespace {
@@ -396,25 +396,25 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
     ShaderEntry* entry = nullptr;
     for (auto& [k, s] : modelShaders_) if (k == skey) entry = &s;
     if (!entry) {
-        if(std::getenv("AIVERSE_STREAM_TRACE"))std::fprintf(stderr,"[stream-pipeline] shader=%u graph=%d\n",shaderKey,graph?1:0);
+        if(std::getenv("NEMI_STREAM_TRACE"))std::fprintf(stderr,"[stream-pipeline] shader=%u graph=%d\n",shaderKey,graph?1:0);
         std::string defs;
-        defs += "#define AIVERSE_INST " + std::to_string(instanced ? r.instanceLimit_ : 1) + "\n";
+        defs += "#define NEMI_INST " + std::to_string(instanced ? r.instanceLimit_ : 1) + "\n";
         if (gpuInstances && r.dev_->info().backend == gfx::Backend::Metal){
             defs += "#define GPU_INSTANCE_BUFFER 1\n";
             if(macroAppearance)defs+=gfx::gpuIcbMacroModeDefine(macroAppearance);
         }
-        if (opaqueUnlit) defs += "#define AIVERSE_OPAQUE_UNLIT 1\n";
-        if (singleCompare) defs += "#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n";
+        if (opaqueUnlit) defs += "#define NEMI_OPAQUE_UNLIT 1\n";
+        if (singleCompare) defs += "#define NEMI_MOBILE_SINGLE_COMPARE 1\n";
         if (skinned) defs += "#define SKINNED 1\n";
         if (baked) defs += "#define BAKED 1\n";
         if (morph) defs += "#define MORPH 1\n";
         if(particleSide)defs+="#define MACRO_PARTICLE_SIDE "+std::to_string(particleSide)+"\n";
         if (normalMap) defs += "#define NORMALMAP 1\n";
-        if (environment) defs += "#define AIVERSE_MODEL_ENVIRONMENT 1\n";
+        if (environment) defs += "#define NEMI_MODEL_ENVIRONMENT 1\n";
         if (probeSlot >= 0) defs += reflection_probe::defines(probeSlot);
         if (mask) defs += "#define ALPHAMASK 1\n";
         if (alphaR8) defs += "#define VIRTUAL_ALPHA_MASK 1\n";
-        if (vtSampling) defs += "#define AIVERSE_MODEL_VT 1\n";
+        if (vtSampling) defs += "#define NEMI_MODEL_VT 1\n";
         // Only fragment-only, opaque Shader Graph permutations can have
         // their direct texture slots remapped into the Metal PBR ICB
         // argument table. Vertex-graph texture arguments stay on CPU draws.
@@ -426,8 +426,8 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
             !graph->outputs.count("vertexNormal") &&
             graph->textures.size() <= 4 && !vtTrilinear;
         if (graphIcbCandidate) {
-            defs += "#define AIVERSE_SG_ICB_GRAPH 1\n";
-            defs += "#define AIVERSE_SG_TEXTURE_COUNT " +
+            defs += "#define NEMI_SG_ICB_GRAPH 1\n";
+            defs += "#define NEMI_SG_TEXTURE_COUNT " +
                 std::to_string(graph->textures.size()) + "\n";
         }
         if (materialPalette) defs += "#define MATERIAL_PALETTE 1\n";
@@ -447,8 +447,8 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
             defs += "#define DYNAMIC_GI_BUFFER "+std::to_string((vtSampling||macroGi)?8:7)+"\n";
             defs += std::string("#define DYNAMIC_GI_UNIFORM U")+((vtSampling||macroGi)?"7":"6")+"\n";
         }
-        if (lightmap || probes) defs += "#define AIVERSE_GIQ " + std::to_string(r.bakedGi_.bakedQuality() == BakedQuality::Low ? 1 : 2) + "\n";
-        defs += "#define AIVERSE_Q " + std::to_string(int(r.matQuality_)) + "\n";
+        if (lightmap || probes) defs += "#define NEMI_GIQ " + std::to_string(r.bakedGi_.bakedQuality() == BakedQuality::Low ? 1 : 2) + "\n";
+        defs += "#define NEMI_Q " + std::to_string(int(r.matQuality_)) + "\n";
         std::string vs = defs + (shadow ? shaders::kModelShadowVS : shaders::kModelVS);
         std::string fs = defs + (probeSlot >= 0 ? reflection_probe::glslAtlasDeclaration(probeSlot) : std::string()) +
             (shadow ? shaders::kModelShadowFS : shaders::kModelFS);
@@ -500,7 +500,7 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
                     if(metal) {
                         // The entry point starts a line ("fragment float4 fs_main("): a bare "fragment " also
                         // matches comments, and the parameter list would then be appended to a helper inserted
-                        // before the entry (the subsurface block's aiverseSssThrough: Metal compile error).
+                        // before the entry (the subsurface block's nemiSssThrough: Metal compile error).
                         const auto f=source.find("\nfragment ");
                         const auto at=f==std::string::npos?f:source.find(") {",f);
                         // Direct Metal graph parameters are not valid in a
@@ -508,13 +508,13 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
                         // same resources from IcbPbrTextures [[buffer(8)]].
                         if(at!=std::string::npos)
                             source.insert(at,
-                                "#if !defined(AIVERSE_ICB_PBR)\n"+
+                                "#if !defined(NEMI_ICB_PBR)\n"+
                                 args+"\n#endif\n");
                     } else source=declarations+source;
                     const auto uv=metal?"in.uv":"v_uv", wp=metal?"in.wpos":"v_wpos", np=metal?"in.nrm":"v_nrm";
                     std::string code;
                     if(metal && graphIcbCandidate) {
-                        code+="#if defined(AIVERSE_ICB_PBR)\n";
+                        code+="#if defined(NEMI_ICB_PBR)\n";
                         for(size_t i=0;i<graph->textures.size();++i) {
                             const auto slot=std::to_string(kGraphTextureSlot+int(i));
                             code+="#define tex"+slot+" icbTextures.tex"+slot+"\n";
@@ -669,7 +669,7 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
             !gpuInstances && !skinned && !baked && !morph &&
             !lightmap && !probes && !materialPalette && !outline && !maskPass &&
             !materialCapture && !gbufferMrt && msl==defs+shaders::kModelMSL) {
-            msl += "\n// AIVERSE_RIGID_MESH_ENTRY\n";
+            msl += "\n// NEMI_RIGID_MESH_ENTRY\n";
         }
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
         sd.linearTarget = gbufferMrt||tileReplay||displacedReceiver;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
@@ -711,7 +711,7 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
         }
     }
     if(warmingPipelines_ && entry->failed)warmingFailed_=true;
-    if(std::getenv("AIVERSE_STREAM_TRACE"))std::fprintf(stderr,"[stream-pipeline-state] key=%u phase=%d\n",pipeKey,phase);
+    if(std::getenv("NEMI_STREAM_TRACE"))std::fprintf(stderr,"[stream-pipeline-state] key=%u phase=%d\n",pipeKey,phase);
     gfx::PipelineHandle ph;
     if (!entry->failed) {
         gfx::PipelineDesc pd;
@@ -967,4 +967,4 @@ void ModelPipelineCache::destroyVariants(gfx::Device& dev) {
     pendingModelPipes_.clear(); modelPipes_.clear(); modelShaders_.clear();
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

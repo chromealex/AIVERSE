@@ -3,7 +3,7 @@
 Select **Build → Asset licences → Check declarations** to check the open project's
 `asset-licenses.json`. The MCP operation `asset_license_check` returns the same
 count, metadata issues (up to 50) and block decision. Studio checks metadata only.
-A Release build through `aiversebuild` also reads the registered files and verifies
+A Release build through `nemibuild` also reads the registered files and verifies
 their SHA-256 digests. Debug builds skip the audit. Keep the ledger under version
 control. Loose and packed project copies exclude it. Include any required public
 credits and notices separately.

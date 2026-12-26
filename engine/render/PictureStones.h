@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct PictureStone {
     float u = 0, v = 0;             // centre, 0..1
@@ -62,4 +62,4 @@ struct PlacedPictureStone {
 void placePictureStones(std::span<const PictureStone> stones, double scale, bool stochastic, uint32_t seed,
                         double x0, double z0, double x1, double z1, std::vector<PlacedPictureStone>& out);
 
-} // namespace aiverse::render
+} // namespace nemi::render

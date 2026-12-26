@@ -7,7 +7,7 @@
 #include "engine/render/GeometryClipmapVirtualShaders.h"
 #include "engine/render/MacroBoundedReliefSearchShaders.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 inline constexpr const char* kTerrainMacroCombinedReliefGLSL=R"GLSL(
 struct TerrainMacroCombinedSlot {
     vec4 rows;
@@ -221,7 +221,7 @@ MacroRayHit terrainMacroTraceCombined(TerrainMacroCombinedRay r,
     return hit;
 }
 )GLSL";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kTerrainMacroCombinedReliefMSL="";
 #else
 inline constexpr const char* kTerrainMacroCombinedReliefMSL=R"MSL(
@@ -438,4 +438,4 @@ static MacroRayHit terrainMacroTraceCombined(texture2d_array<float,access::read>
 }
 )MSL";
 #endif
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

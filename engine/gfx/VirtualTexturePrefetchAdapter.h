@@ -1,4 +1,4 @@
-// AIVERSE virtual-texture demand-driven prefetch adapter.
+// Nemi virtual-texture demand-driven prefetch adapter.
 // Converts generic UV visibility into bounded asynchronous page requests.
 // Must run on the VirtualTextureFileStreamer owner/render thread.
 #pragma once
@@ -9,7 +9,7 @@
 
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 struct VirtualTexturePrefetchDispatch {
     VirtualTexturePrefetchStats planning;
@@ -72,4 +72,4 @@ inline VirtualTexturePrefetchDispatch prefetchWrappedVirtualPages(
     return prefetchVisibleVirtualPages(streamer,planner,normalized);
 }
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

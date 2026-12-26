@@ -15,8 +15,8 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
-using namespace aiverse;
-namespace n=aiverse::lib::nereid;
+using namespace nemi;
+namespace n=nemi::lib::nereid;
 static void check(bool value,const std::string& why){if(!value)throw std::runtime_error(why);}
 
 struct Bounds{double minX=1e300,maxX=-1e300,minZ=1e300,maxZ=-1e300;};

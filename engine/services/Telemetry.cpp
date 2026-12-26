@@ -12,11 +12,11 @@
 #include <sstream>
 #include <system_error>
 
-#ifndef AIVERSE_ENGINE_VERSION
-#define AIVERSE_ENGINE_VERSION "dev"
+#ifndef NEMI_ENGINE_VERSION
+#define NEMI_ENGINE_VERSION "dev"
 #endif
 
-namespace aiverse::telemetry {
+namespace nemi::telemetry {
 namespace fs = std::filesystem;
 
 namespace {
@@ -96,11 +96,11 @@ Config Config::parse(const std::string& sectionJson) {
 
 Config Config::fromGame() {
     Config c = parse(plugins::gameSection("telemetry"));
-    if (const char* e = std::getenv("AIVERSE_TELEMETRY_ENDPOINT"); e && *e) {
+    if (const char* e = std::getenv("NEMI_TELEMETRY_ENDPOINT"); e && *e) {
         if (endpointAllowed(e)) c.endpoint = e;
-        else std::fprintf(stderr, "[telemetry] AIVERSE_TELEMETRY_ENDPOINT refused (use https://, http:// only for localhost)\n");
+        else std::fprintf(stderr, "[telemetry] NEMI_TELEMETRY_ENDPOINT refused (use https://, http:// only for localhost)\n");
     }
-    if (const char* e = std::getenv("AIVERSE_TELEMETRY_INTERVAL"); e && *e) c.intervalSec = std::clamp(std::atof(e), 1.0, 3600.0);
+    if (const char* e = std::getenv("NEMI_TELEMETRY_INTERVAL"); e && *e) c.intervalSec = std::clamp(std::atof(e), 1.0, 3600.0);
     return c;
 }
 
@@ -137,7 +137,7 @@ void resetForTests() { S() = State{}; }
 // --- session ---------------------------------------------------------------------------------------------------
 Session::Session(Config cfg, BuildInfo build, DeviceInfo device, Sender send)
     : cfg_(std::move(cfg)), build_(std::move(build)), device_(std::move(device)), send_(std::move(send)), id_(randomId()) {
-    if (build_.engine.empty()) build_.engine = AIVERSE_ENGINE_VERSION;
+    if (build_.engine.empty()) build_.engine = NEMI_ENGINE_VERSION;
     // continue numbering after what an earlier run left in the queue, so names stay in send order
     for (const auto& f : queuedFiles()) fileSeq_ = std::max<uint32_t>(fileSeq_, uint32_t(std::strtoul(f.c_str(), nullptr, 10)));
 }
@@ -263,7 +263,7 @@ void Session::pump(double nowSec) {
     auto job = std::make_shared<InFlight>();
     job->file = files.front();
     std::vector<std::pair<std::string, std::string>> headers = {{"Content-Type", "application/json"}};
-    if (!cfg_.key.empty()) headers.emplace_back("X-Aiverse-Telemetry-Key", cfg_.key);
+    if (!cfg_.key.empty()) headers.emplace_back("X-Nemi-Telemetry-Key", cfg_.key);
     lastSend_ = nowSec;
     inFlight_ = job;
     if (!send_(cfg_.endpoint, headers, body, [job](int status) { job->status.store(std::max(0, status), std::memory_order_release); })) {
@@ -306,4 +306,4 @@ std::string Session::statusJson() const {
     return json::dump(o);
 }
 
-}  // namespace aiverse::telemetry
+}  // namespace nemi::telemetry

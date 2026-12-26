@@ -2,13 +2,13 @@
 // match each frame. Kept in its own file so the client only calls a handful of methods.
 #pragma once
 #include "engine/view/game/GameViewScript.h"
-#ifdef AIVERSE_CLIENT_NO_FX
+#ifdef NEMI_CLIENT_NO_FX
 #include <cstdio>
 #include <string>
 #include "engine/render/Renderer3D.h"
 #include "engine/view/game/GameView.h"
-namespace aiverse::render { class Prisma; }
-namespace aiverse::client {
+namespace nemi::render { class Prisma; }
+namespace nemi::client {
 class ClientFx {
 public:
     void setGpuDeviceLease(render::RenderDeviceLifetime::Lease) {}
@@ -43,7 +43,7 @@ public:
     void renderReactive(gfx::Device&, gfx::TextureHandle, int, int) {}
     render::GpuOwnedMemoryStats ownedGpuMemoryStats() const { return {}; }
 };
-} // namespace aiverse::client
+} // namespace nemi::client
 #else
 #include "engine/fx/ParticleSystem.h"
 #include "engine/fx/SpectraSceneVolumeWorld.h"
@@ -62,11 +62,11 @@ public:
 #include "engine/render/TextureCache.h"
 #include "engine/fx/GameFx.h"
 #include "engine/world/SpectraLiveFields.h"
-#include "libraries/include/aiverselib/mechanics/SpectraSourceMirror.h"
-#include "libraries/include/aiverselib/mechanics/SpectraGpuAttachmentEcsAdapter.h"
+#include "libraries/include/nemilib/mechanics/SpectraSourceMirror.h"
+#include "libraries/include/nemilib/mechanics/SpectraGpuAttachmentEcsAdapter.h"
 #include "engine/view/game/GameView.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 class ClientFx {
 public:
@@ -294,5 +294,5 @@ private:
     render::mat4 space_;
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client
 #endif

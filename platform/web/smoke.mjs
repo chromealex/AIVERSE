@@ -4,8 +4,8 @@
 //
 //   npm install --no-save playwright && npx playwright install chromium
 //   node platform/web/smoke.mjs <build dir with index.html> [out dir] [seconds] [query]
-// AIVERSE_SMOKE_REQUIRE_MATCH=1 requires the engine's first-map-frame log.
-// AIVERSE_SMOKE_VIEWPORT=WxH (default 1280x760) sizes the page, e.g. 640x380 for a heavy scene on a software-GL runner.
+// NEMI_SMOKE_REQUIRE_MATCH=1 requires the engine's first-map-frame log.
+// NEMI_SMOKE_VIEWPORT=WxH (default 1280x760) sizes the page, e.g. 640x380 for a heavy scene on a software-GL runner.
 import { chromium } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -15,7 +15,7 @@ const root = path.resolve(process.argv[2] ?? 'build/web');
 const outDir = path.resolve(process.argv[3] ?? 'web-smoke');
 const seconds = Number(process.argv[4] ?? 20);
 const query = process.argv[5] ?? 'map=0&spectate';
-const requireMatch = process.env.AIVERSE_SMOKE_REQUIRE_MATCH === '1';
+const requireMatch = process.env.NEMI_SMOKE_REQUIRE_MATCH === '1';
 fs.mkdirSync(outDir, { recursive: true });
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.data': 'application/octet-stream' };
@@ -35,10 +35,10 @@ const browser = await chromium.launch({
 });
 let failed = false;
 try {
-  // AIVERSE_SMOKE_VIEWPORT=WxH: a smaller canvas for heavy scenes on software GL runners (SwiftShader is fill-bound).
-  const [vw, vh] = (process.env.AIVERSE_SMOKE_VIEWPORT ?? '1280x760').split('x').map(Number);
+  // NEMI_SMOKE_VIEWPORT=WxH: a smaller canvas for heavy scenes on software GL runners (SwiftShader is fill-bound).
+  const [vw, vh] = (process.env.NEMI_SMOKE_VIEWPORT ?? '1280x760').split('x').map(Number);
   const page = await browser.newPage({ viewport: { width: vw > 0 ? vw : 1280, height: vh > 0 ? vh : 760 } });
-  if (process.env.AIVERSE_SMOKE_NO_PARALLEL_SHADER_COMPILE === '1') {
+  if (process.env.NEMI_SMOKE_NO_PARALLEL_SHADER_COMPILE === '1') {
     // Exercise the non-KHR route even when SwiftShader supports it.
     await page.addInitScript(() => {
       const proto = WebGL2RenderingContext.prototype;
@@ -75,7 +75,7 @@ try {
   await page.waitForFunction(() => getComputedStyle(document.getElementById('status')).display === 'none', null, { timeout: 60000 });
   // This route deliberately finishes warmup before starting gameplay.
   // A splash screenshot alone must not count as a successful smoke.
-  if (process.env.AIVERSE_SMOKE_NO_PARALLEL_SHADER_COMPILE === '1') {
+  if (process.env.NEMI_SMOKE_NO_PARALLEL_SHADER_COMPILE === '1') {
     await page.waitForFunction(() => {
       // The C++ shell publishes this through the browser console; see
       // the Node-side log check below after each browser event-loop turn.

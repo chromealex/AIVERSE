@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 const char* vs=R"(
 layout(location=0) in vec3 pos;
@@ -25,7 +25,7 @@ void main(){
  outColor=rtsDisplay(vec4(mix(color.rgb,vec3(1),edge*0.55),fill*style.x));
 }
 )";
-const char* msl=AIVERSE_MSL_SOURCE(R"(
+const char* msl=NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U {float4x4 vp;float4 bounds,color,style;};struct In {float3 pos [[attribute(0)]];};struct Out {float4 pos [[position]];float2 uv;};
@@ -159,7 +159,7 @@ void main(){
  outColor=rtsDisplay(vec4(color,abs(fid-style.w)<0.5?0.0:style.x));   // style.w: the transparent id (-1: none)
 }
 )";
-const char* cellMsl=AIVERSE_MSL_SOURCE(R"(
+const char* cellMsl=NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U {float4x4 vp;float4 bounds,size,borderColor,style,outside,groundA,groundB,coastA,beach,shallow,earthNear,earthFar,foam;};struct In {float3 pos [[attribute(0)]];};struct Out {float4 pos [[position]];float2 uv;};

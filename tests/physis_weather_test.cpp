@@ -7,8 +7,8 @@
 #include <cstdio>
 #include <set>
 #include <string>
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 
 namespace {
 int failures = 0;

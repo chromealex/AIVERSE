@@ -1,4 +1,4 @@
-// AIVERSE texture mip residency planning; CPU-only presentation policy.
+// Nemi texture mip residency planning; CPU-only presentation policy.
 // Request the coarsest mip of every layer/face first. Never expose a sampler
 // that can select a mip unless all its layers are resident. No GPU I/O here.
 #pragma once
@@ -9,7 +9,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 struct TextureMipRequest {
     int mip = -1;
@@ -134,4 +134,4 @@ private:
     std::vector<uint8_t> states_; // 0 absent, 1 claimed/in-flight, 2 resident
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

@@ -158,24 +158,24 @@
     "examples/libraries/mechanics/anatomy/humanoid_sof.json",
     "examples/libraries/mechanics/anatomy/spider_arachnid.json",
     "libraries/catalog.json",
-    "libraries/include/aiverselib/mechanics/anatomy/Anatomy.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyBuilder.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyContext.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyDamagePolicy.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyData.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyEcs.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyGeometry.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyPasses.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyPersistence.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyPipeline.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyRepair.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomySpatialIndex.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyTypes.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyWoundAndSupport.h",
-    "libraries/include/aiverselib/mechanics/anatomy/AnatomyWoundsBridge.h",
+    "libraries/include/nemilib/mechanics/anatomy/Anatomy.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyBuilder.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyContext.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyDamagePolicy.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyData.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyEcs.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyGeometry.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyPasses.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyPersistence.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyPipeline.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyRepair.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomySpatialIndex.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyTypes.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyWoundAndSupport.h",
+    "libraries/include/nemilib/mechanics/anatomy/AnatomyWoundsBridge.h",
     "skills/catalog.json",
-    "skills/core/aiverse-mesh-fracture/SKILL.md",
-    "skills/gameplay/aiverse-anatomy-damage/SKILL.md",
+    "skills/core/nemi-mesh-fracture/SKILL.md",
+    "skills/gameplay/nemi-anatomy-damage/SKILL.md",
     "tests/animation/climbing.inc",
     "tests/ecs_cross_genre_anatomy_test.cpp",
     "tests/libraries/CMakeLists.txt",
@@ -225,7 +225,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "No genre split, single-owner boundaries respected under docs/agents/destruction.md: SHATTER (engine/destruction/ + engine/physics/DestructionDebris.h) is the sole structural destruction owner; AIVERSE::lib_mesh_fracture (engine/geometry/fracture/) stays on the float/presentation mesh layer (caps/interior faces/UVs for SHATTER D6); AIVERSE::lib_anatomy_damage covers character wounds and dismemberment. Zero layer/genre/numeric/ecs-only violations in Schism files, all 7 Schism core algorithms explicitly registered as GPU-TWIN: exempt in engine/compute/ComputeTwinCatalog.h (212/212 OK).",
+      "note": "No genre split, single-owner boundaries respected under docs/agents/destruction.md: SHATTER (engine/destruction/ + engine/physics/DestructionDebris.h) is the sole structural destruction owner; NEMI::lib_mesh_fracture (engine/geometry/fracture/) stays on the float/presentation mesh layer (caps/interior faces/UVs for SHATTER D6); NEMI::lib_anatomy_damage covers character wounds and dismemberment. Zero layer/genre/numeric/ecs-only violations in Schism files, all 7 Schism core algorithms explicitly registered as GPU-TWIN: exempt in engine/compute/ComputeTwinCatalog.h (212/212 OK).",
       "evidence": [
         "docs/agents/destruction.md",
         "docs/evidence/anatomy-damage-stage15-1-repo-audits.json",
@@ -234,20 +234,20 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Public C++20 headers under libraries/include/aiverselib/mechanics/anatomy/ (AIVERSE::lib_anatomy_damage) and engine/geometry/fracture/ (AIVERSE::lib_mesh_fracture); backward-compatible SurfaceLocomotion leg-enable/sag/tilt parameters.",
+      "note": "Public C++20 headers under libraries/include/nemilib/mechanics/anatomy/ (NEMI::lib_anatomy_damage) and engine/geometry/fracture/ (NEMI::lib_mesh_fracture); backward-compatible SurfaceLocomotion leg-enable/sag/tilt parameters.",
       "evidence": [
-        "libraries/include/aiverselib/mechanics/anatomy/Anatomy.h",
-        "libraries/include/aiverselib/mechanics/anatomy/AnatomyEcs.h",
+        "libraries/include/nemilib/mechanics/anatomy/Anatomy.h",
+        "libraries/include/nemilib/mechanics/anatomy/AnatomyEcs.h",
         "engine/geometry/fracture/MeshFracture.h",
         "docs/evidence/anatomy-damage-stage15-1-msvc-runtime.json"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "English-only aiverse-anatomy-damage and aiverse-mesh-fracture skills registered in skills/catalog.json (341 skills, 26 intents); catalog.py check, catalog_test.py and strict audit pass with 0 errors / 0 warnings.",
+      "note": "English-only nemi-anatomy-damage and nemi-mesh-fracture skills registered in skills/catalog.json (341 skills, 26 intents); catalog.py check, catalog_test.py and strict audit pass with 0 errors / 0 warnings.",
       "evidence": [
-        "skills/gameplay/aiverse-anatomy-damage/SKILL.md",
-        "skills/core/aiverse-mesh-fracture/SKILL.md",
+        "skills/gameplay/nemi-anatomy-damage/SKILL.md",
+        "skills/core/nemi-mesh-fracture/SKILL.md",
         "docs/evidence/anatomy-damage-stage15-1-repo-audits.json"
       ]
     },
@@ -270,7 +270,7 @@
       "status": "pass",
       "note": "Binary save/load/hash/store/restore (v1 golden_hash=4687937066034402219 preserved when maxPersistentWounds==0, v2_golden_hash=993920601994720978 persistent wounds round-trip verified; reserved record kinds 136..143), corruption rejection, ECS save v10 (32+ mixed entities, mid-tick queued-command round-trip) and COW rollback verified.",
       "evidence": [
-        "libraries/include/aiverselib/mechanics/anatomy/AnatomyPersistence.h",
+        "libraries/include/nemilib/mechanics/anatomy/AnatomyPersistence.h",
         "docs/evidence/anatomy-damage-stage15-1-msvc-runtime.json"
       ]
     },
@@ -292,7 +292,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows x64 MSVC Release (standalone /W4 /WX and root) and Debug -DAIVERSE_FORCE_PORTABLE_MUL=1 PASSED at Stage 15.1 (f3c8356f328f). Prior macOS integration reran standalone library tests with AppleClang arm64 ASan+UBSan (3/3 passed) and arm64 Release at c240e125f3; full merged-tree Mac quick gate on Stage 15.1 remains pending. The follow-up passed AppleClang Release and ASan/UBSan. MinGW compiled the x64 test object. Windows runtime verification of this delta remains pending.",
+      "note": "Windows x64 MSVC Release (standalone /W4 /WX and root) and Debug -DNEMI_FORCE_PORTABLE_MUL=1 PASSED at Stage 15.1 (f3c8356f328f). Prior macOS integration reran standalone library tests with AppleClang arm64 ASan+UBSan (3/3 passed) and arm64 Release at c240e125f3; full merged-tree Mac quick gate on Stage 15.1 remains pending. The follow-up passed AppleClang Release and ASan/UBSan. MinGW compiled the x64 test object. Windows runtime verification of this delta remains pending.",
       "evidence": [
         "docs/evidence/anatomy-damage-stage15-1-msvc-runtime.json",
         "docs/evidence/anatomy-damage-565-mac-sanitizers.json",
@@ -302,7 +302,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "AIVERSE::lib_anatomy_damage isolates on aiverse_engine + combat-actions + wounds-disease; AIVERSE::lib_mesh_fracture is header-only over AIVERSE::lib_spatial with zero engine/render deps; validated by libraries/catalog.py check (166 entries).",
+      "note": "NEMI::lib_anatomy_damage isolates on nemi_engine + combat-actions + wounds-disease; NEMI::lib_mesh_fracture is header-only over NEMI::lib_spatial with zero engine/render deps; validated by libraries/catalog.py check (166 entries).",
       "evidence": [
         "libraries/catalog.json",
         "docs/evidence/anatomy-damage-stage15-1-repo-audits.json"
@@ -327,7 +327,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Stage 15.1 Windows MSVC Release (standalone + root) and Debug -DAIVERSE_FORCE_PORTABLE_MUL=1 suites (10/10 commands) PASSED at f3c8356f328f with bit-identical hashes (v1=4687937066034402219, v2=993920601994720978, bench checksum=2310924867478234056, glass=14331296498155710334, wall3d=2788727662083777602) plus 11/11 Python repo and ECS-only governance audits. Follow-up checked the validator against the PR on 524288 profiles, including equality of diagnostic messages. Historical Windows and repository reports refer to the unmodified PR.",
+      "note": "Stage 15.1 Windows MSVC Release (standalone + root) and Debug -DNEMI_FORCE_PORTABLE_MUL=1 suites (10/10 commands) PASSED at f3c8356f328f with bit-identical hashes (v1=4687937066034402219, v2=993920601994720978, bench checksum=2310924867478234056, glass=14331296498155710334, wall3d=2788727662083777602) plus 11/11 Python repo and ECS-only governance audits. Follow-up checked the validator against the PR on 524288 profiles, including equality of diagnostic messages. Historical Windows and repository reports refer to the unmodified PR.",
       "evidence": [
         "docs/evidence/anatomy-damage-stage15-1-msvc-runtime.json",
         "docs/evidence/anatomy-damage-stage15-1-repo-audits.json",
@@ -347,7 +347,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "Updated docs/mechanics-packages.md, docs/capability-status.json, docs/ecs-mechanic-composition.md, docs/devlog/systems.json, skills/gameplay/aiverse-anatomy-damage/SKILL.md, skills/core/aiverse-mesh-fracture/SKILL.md and all 9 README translations (readme-check 0 problems, site-check 298 entries 0 errors).",
+      "note": "Updated docs/mechanics-packages.md, docs/capability-status.json, docs/ecs-mechanic-composition.md, docs/devlog/systems.json, skills/gameplay/nemi-anatomy-damage/SKILL.md, skills/core/nemi-mesh-fracture/SKILL.md and all 9 README translations (readme-check 0 problems, site-check 298 entries 0 errors).",
       "evidence": [
         "docs/mechanics-packages.md",
         "docs/ecs-mechanic-composition.md",
@@ -362,8 +362,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-anatomy-damage",
-      "aiverse-mesh-fracture"
+      "nemi-anatomy-damage",
+      "nemi-mesh-fracture"
     ],
     "mcp_tools": [],
     "studio_panels": [],

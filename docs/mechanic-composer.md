@@ -4,7 +4,7 @@ Say what a unit should do. The engine finds the ECS systems and components it al
 same small match with and without it to show that it works. No code is generated, and the same text gives the same result every time.
 
 Code: `engine/playtest/MechanicComposer.h` (reading and writing the rules), `engine/game/MechanicTrial.h` (the match). Skill:
-`skills/gameplay/aiverse-mechanic-composer/SKILL.md`. Demo: `demos/mechanic-composer`.
+`skills/gameplay/nemi-mechanic-composer/SKILL.md`. Demo: `demos/mechanic-composer`.
 
 ## Through MCP
 

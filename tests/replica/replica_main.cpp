@@ -1,4 +1,4 @@
-// Test runner + benchmark (`aiverse_replica_tests --bench`): 64 clients, 2000 moving objects.
+// Test runner + benchmark (`nemi_replica_tests --bench`): 64 clients, 2000 moving objects.
 #include <chrono>
 #include <cstring>
 #include <random>

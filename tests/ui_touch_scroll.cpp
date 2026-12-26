@@ -7,9 +7,9 @@
 #include <cstdio>
 #include <thread>
 
-using aiverse::ui::TouchScroll;
-using aiverse::ui::UiLayer;
-namespace platform = aiverse::platform;
+using nemi::ui::TouchScroll;
+using nemi::ui::UiLayer;
+namespace platform = nemi::platform;
 
 namespace {
 int failures = 0;

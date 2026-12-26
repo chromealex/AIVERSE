@@ -1,5 +1,5 @@
 // iOS and macOS: AVCaptureDevice authorization for audio (iOS 7+, macOS 10.14+). The prompt text is the app's
-// NSMicrophoneUsageDescription (aiversebuild writes it from game.json "voice"). The completion handler runs on an
+// NSMicrophoneUsageDescription (nemibuild writes it from game.json "voice"). The completion handler runs on an
 // arbitrary queue: it only flips an atomic the main thread reads.
 #include "engine/platform/Microphone.h"
 
@@ -7,7 +7,7 @@
 
 #include <atomic>
 
-namespace aiverse::platform::microphone {
+namespace nemi::platform::microphone {
 namespace {
 std::atomic<int> g_asking{0};
 } // namespace
@@ -27,4 +27,4 @@ void request() {
     if (g_asking.exchange(1)) return;
     [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL) { g_asking.store(0); }];
 }
-} // namespace aiverse::platform::microphone
+} // namespace nemi::platform::microphone

@@ -13,7 +13,7 @@ Added `engine/world/NereidConfluenceEcsPresentation.h`:
 ```cpp
 // At an ECS read barrier; matching NEREID water scene snapshot already prepared:
 scene.setNereidConfluences(
-    aiverse::world::snapshotNereidEcsConfluences(sim.world()));
+    nemi::world::snapshotNereidEcsConfluences(sim.world()));
 ```
 Only live complete junctions are copied; invalid active junction policies throw, missing linked water ECS entities suppress the entire record. No persisted presentation state; no independent water/cascade physics. The scene checks matching water snapshot IDs and footprint coverage at the mouth before contributing.
 
@@ -27,7 +27,7 @@ Updated `engine/world/WorldScene.h` ripple advection and `engine/world/WorldScen
 - NEW `engine/world/NereidConfluenceEcsPresentation.h`
 - MODIFIED `engine/world/WorldScene.h`
 - MODIFIED `engine/world/WorldScene.cpp`
-- UPDATED `docs/nereid/HANDOFF.md`, `docs/nereid/ARCHITECTURE.md`, `skills/gameplay/aiverse-nereid-water/SKILL.md`, and this standalone handoff.
+- UPDATED `docs/nereid/HANDOFF.md`, `docs/nereid/ARCHITECTURE.md`, `skills/gameplay/nemi-nereid-water/SKILL.md`, and this standalone handoff.
 
 Source ECS `WaterConfluenceComponent` is canonical. The snapshot uses value copies only, and must not be retained beyond publication transaction assumptions. No GPU reupload or authored river mesh modification occurs to change flow; water tile flow remains an approximation sampled at tile centers.
 

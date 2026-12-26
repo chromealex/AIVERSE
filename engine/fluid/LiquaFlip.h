@@ -4,7 +4,7 @@
 #include "Liqua.h"
 #include <algorithm>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 struct FlipGrid {
     std::array<uint32_t,3> size{}, stride{};
@@ -231,4 +231,4 @@ inline auto flipSubstep(FlipWork<Real>& work) {
     };
 }
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

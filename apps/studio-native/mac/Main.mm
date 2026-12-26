@@ -1,4 +1,4 @@
-// AIVERSE Studio, macOS shell: WKWebView UI + native Metal Scene / Game views (sibling NSViews over the DOM
+// Nemi Studio, macOS shell: WKWebView UI + native Metal Scene / Game views (sibling NSViews over the DOM
 // viewport rects, no CPU frame streaming). Everything that is not Cocoa lives in apps/studio-native/StudioHost
 // (shared with the Windows shell, win/Main.cpp).
 #import <AppKit/AppKit.h>
@@ -28,12 +28,12 @@
 #include <string>
 #include <vector>
 
-#ifndef AIVERSE_STUDIO_SOURCE_DIR
-#define AIVERSE_STUDIO_SOURCE_DIR "."
+#ifndef NEMI_STUDIO_SOURCE_DIR
+#define NEMI_STUDIO_SOURCE_DIR "."
 #endif
 
-using aiverse::Json;
-namespace studio = aiverse::studio;
+using nemi::Json;
+namespace studio = nemi::studio;
 
 @interface StudioWindowChrome : NSView
 @end
@@ -203,8 +203,8 @@ public:
         for(int i=0;i<int(studio::StudioSurface::Count)-int(studio::StudioSurface::Material);++i)assetLayers_[i]=(__bridge void*)shell_->assetViews_[i].layer;
         sceneLayer_=scene;gameLayer_=game;fxLayer_=fx;
     }
-    std::unique_ptr<aiverse::gfx::Device> createDevice(studio::StudioSurface surface) override {
-        return aiverse::gfx::createMetalDevice(
+    std::unique_ptr<nemi::gfx::Device> createDevice(studio::StudioSurface surface) override {
+        return nemi::gfx::createMetalDevice(
             surface>=studio::StudioSurface::Material?assetLayers_[int(surface)-int(studio::StudioSurface::Material)]:
             surface==studio::StudioSurface::Scene?sceneLayer_:
             surface==studio::StudioSurface::Fx?fxLayer_:gameLayer_);
@@ -224,7 +224,7 @@ public:
         NSWindow* window=view.window ?: shell_->window_;
         return !view.hidden && !window.isMiniaturized && window.visible;
     }
-    void humanReference(studio::StudioSurface surface,const aiverse::Json& input) override {
+    void humanReference(studio::StudioSurface surface,const nemi::Json& input) override {
         auto* view=(StudioCharacterSurface*)shell_->assetViews_[int(surface)-int(studio::StudioSurface::Material)];
         if(input.getStr("kind")=="brushCursor"){
             CGFloat radius=std::clamp(input["radius"].toDouble(),0.,view.bounds.size.height);
@@ -255,7 +255,7 @@ public:
         view.photoMirror=input.getBool("mirror");
         view.needsLayout=YES;
     }
-    void captureStudioWindow(aiverse::gfx::Device::CaptureFn done) override {
+    void captureStudioWindow(nemi::gfx::Device::CaptureFn done) override {
         NSWindow* window=shell_->window_;
         if (!window.isVisible || window.isMiniaturized) { done(0,0,{});return; }
         const CGWindowID target=CGWindowID(window.windowNumber);
@@ -391,7 +391,7 @@ public:
     }
     PlayerExitStatus launchGamePlayer(const std::vector<std::string>& args) override {
         const std::filesystem::path bundle=NSBundle.mainBundle.bundlePath.UTF8String;
-        const auto player=std::filesystem::path("AiverseGame.app/Contents/MacOS/AiverseGame");
+        const auto player=std::filesystem::path("NemiGame.app/Contents/MacOS/NemiGame");
         const auto embedded=bundle/"Contents/Helpers"/player;
         const auto exe=studio::studioNetworkPlayer(std::filesystem::is_regular_file(embedded)?embedded:bundle.parent_path()/player);
         return launchExecutable(exe,args);
@@ -419,14 +419,14 @@ public:
     std::filesystem::path legacyEditorSettingsDir() override {
         NSString* dir = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
         if (!dir) return {};
-        return std::filesystem::path(dir.fileSystemRepresentation) / "AIVERSE Editor";
+        return std::filesystem::path(dir.fileSystemRepresentation) / "Nemi Editor";
     }
     std::filesystem::path cacheDir() override {
         NSString* caches=NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES).firstObject ?: NSTemporaryDirectory();
         return std::filesystem::path(caches.UTF8String);
     }
     void rememberLastProject(const std::string& dir) override {
-        [[NSUserDefaults standardUserDefaults] setObject:ns(dir) forKey:@"AiverseLastProject"];
+        [[NSUserDefaults standardUserDefaults] setObject:ns(dir) forKey:@"NemiLastProject"];
     }
     Json windowRequest(const std::string& method, const Json& params) override { return [shell_ windowRequest:method params:params]; }
     bool hasFloatingWindows() override { return shell_->floatWebs_.count>0; }
@@ -457,10 +457,10 @@ private:
 };
 
 // Developer automation for scene-only wind-mask screenshots (no desktop or
-// WebView capture): AIVERSE_STUDIO_WIND_SHOTS=<dir> walks preview states,
+// WebView capture): NEMI_STUDIO_WIND_SHOTS=<dir> walks preview states,
 // grabs the Metal Scene drawable as PPM files, then quits when
-// AIVERSE_STUDIO_SHOTS_EXIT=1. Camera: AIVERSE_STUDIO_SHOT_CAMERA="x y z dist yaw pitch".
-// Splash art (AIVERSE_STUDIO_SKY_SHOTS=<dir>): the engine's PhysicalSky at several times of day, captured
+// NEMI_STUDIO_SHOTS_EXIT=1. Camera: NEMI_STUDIO_SHOT_CAMERA="x y z dist yaw pitch".
+// Splash art (NEMI_STUDIO_SKY_SHOTS=<dir>): the engine's PhysicalSky at several times of day, captured
 // from an own window like the wind shots. The images become the default project splash backgrounds.
 struct SkyShotRunner {
     std::string dir;
@@ -481,7 +481,7 @@ struct SkyShotRunner {
         return list;
     }
     static SkyShotRunner& get() {
-        static SkyShotRunner r=[]{SkyShotRunner s;if(const char* d=std::getenv("AIVERSE_STUDIO_SKY_SHOTS"))s.dir=d;return s;}();
+        static SkyShotRunner r=[]{SkyShotRunner s;if(const char* d=std::getenv("NEMI_STUDIO_SKY_SHOTS"))s.dir=d;return s;}();
         return r;
     }
 };
@@ -513,9 +513,9 @@ struct WindShotRunner {
     static WindShotRunner& get() {
         static WindShotRunner r=[]{
             WindShotRunner w;
-            if(const char* d=std::getenv("AIVERSE_STUDIO_WIND_SHOTS"))w.dir=d;
-            if(const char* e=std::getenv("AIVERSE_STUDIO_SHOTS_EXIT"))w.exitAfter=std::string(e)=="1";
-            if(const char* c=std::getenv("AIVERSE_STUDIO_SHOT_CAMERA"))
+            if(const char* d=std::getenv("NEMI_STUDIO_WIND_SHOTS"))w.dir=d;
+            if(const char* e=std::getenv("NEMI_STUDIO_SHOTS_EXIT"))w.exitAfter=std::string(e)=="1";
+            if(const char* c=std::getenv("NEMI_STUDIO_SHOT_CAMERA"))
                 w.hasCamera=std::sscanf(c,"%f %f %f %f %f %f",&w.camera[0],&w.camera[1],&w.camera[2],&w.camera[3],&w.camera[4],&w.camera[5])==6;
             return w;
         }();
@@ -846,34 +846,34 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
         owner:self userInfo:nil];
     [self addTrackingArea:tracking_];
 }
-- (void)sendMouse:(NSEvent*)event type:(aiverse::platform::EventType)type {
-    if(type==aiverse::platform::EventType::MouseDown)[self.window makeFirstResponder:self];
+- (void)sendMouse:(NSEvent*)event type:(nemi::platform::EventType)type {
+    if(type==nemi::platform::EventType::MouseDown)[self.window makeFirstResponder:self];
     const auto p=[self convertPoint:event.locationInWindow fromView:nil];
-    aiverse::platform::Event e;e.type=type;e.x=p.x;e.y=p.y;e.button=int(event.buttonNumber);
+    nemi::platform::Event e;e.type=type;e.x=p.x;e.y=p.y;e.button=int(event.buttonNumber);
     e.deltaX=event.deltaX;e.deltaY=event.deltaY;
     // Cocoa's scrolling accessors are only valid for scroll-wheel events.
-    if(type==aiverse::platform::EventType::MouseWheel) {
+    if(type==nemi::platform::EventType::MouseWheel) {
         e.wheelX=event.scrollingDeltaX;e.wheelY=event.scrollingDeltaY;
     }
-    e.mods=((event.modifierFlags & NSEventModifierFlagShift)?aiverse::platform::kModShift:0)|
-        ((event.modifierFlags & NSEventModifierFlagControl)?aiverse::platform::kModCtrl:0)|
-        ((event.modifierFlags & NSEventModifierFlagOption)?aiverse::platform::kModAlt:0)|
-        ((event.modifierFlags & NSEventModifierFlagCommand)?aiverse::platform::kModSuper:0);
+    e.mods=((event.modifierFlags & NSEventModifierFlagShift)?nemi::platform::kModShift:0)|
+        ((event.modifierFlags & NSEventModifierFlagControl)?nemi::platform::kModCtrl:0)|
+        ((event.modifierFlags & NSEventModifierFlagOption)?nemi::platform::kModAlt:0)|
+        ((event.modifierFlags & NSEventModifierFlagCommand)?nemi::platform::kModSuper:0);
     if (auto* core=[self core]) core->gameEvent(e);
 }
-- (void)mouseDown:(NSEvent*)e { [self sendMouse:e type:aiverse::platform::EventType::MouseDown]; }
+- (void)mouseDown:(NSEvent*)e { [self sendMouse:e type:nemi::platform::EventType::MouseDown]; }
 - (void)rightMouseDown:(NSEvent*)e { [self mouseDown:e]; }
 - (void)otherMouseDown:(NSEvent*)e { [self mouseDown:e]; }
-- (void)mouseUp:(NSEvent*)e { [self sendMouse:e type:aiverse::platform::EventType::MouseUp]; }
+- (void)mouseUp:(NSEvent*)e { [self sendMouse:e type:nemi::platform::EventType::MouseUp]; }
 - (void)rightMouseUp:(NSEvent*)e { [self mouseUp:e]; }
 - (void)otherMouseUp:(NSEvent*)e { [self mouseUp:e]; }
-- (void)mouseMoved:(NSEvent*)e { [self sendMouse:e type:aiverse::platform::EventType::MouseMove]; }
+- (void)mouseMoved:(NSEvent*)e { [self sendMouse:e type:nemi::platform::EventType::MouseMove]; }
 - (void)mouseDragged:(NSEvent*)e { [self mouseMoved:e]; }
 - (void)rightMouseDragged:(NSEvent*)e { [self mouseMoved:e]; }
 - (void)otherMouseDragged:(NSEvent*)e { [self mouseMoved:e]; }
-- (void)scrollWheel:(NSEvent*)e { [self sendMouse:e type:aiverse::platform::EventType::MouseWheel]; }
+- (void)scrollWheel:(NSEvent*)e { [self sendMouse:e type:nemi::platform::EventType::MouseWheel]; }
 - (void)sendKey:(NSEvent*)event down:(BOOL)down {
-    using namespace aiverse::platform;
+    using namespace nemi::platform;
     Event e;e.type=down?EventType::KeyDown:EventType::KeyUp;e.repeat=event.isARepeat;
     NSString* text=event.charactersIgnoringModifiers;
     e.key=studio::studioGameKey(text.UTF8String?text.UTF8String:"");
@@ -914,7 +914,7 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
 - (void)keyDown:(NSEvent*)e { [self sendKey:e down:YES]; }
 - (void)keyUp:(NSEvent*)e { [self sendKey:e down:NO]; }
 - (BOOL)resignFirstResponder {
-    aiverse::platform::Event e;e.type=aiverse::platform::EventType::FocusLost;
+    nemi::platform::Event e;e.type=nemi::platform::EventType::FocusLost;
     if (auto* core=[self core]) core->gameEvent(e);
     return [super resignFirstResponder];
 }
@@ -926,21 +926,21 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
         // The Metal-under-HTML path requires WebKit to leave its page canvas unpainted.
         htmlComposite_=composite && [WKWebView instancesRespondToSelector:NSSelectorFromString(@"_setDrawsBackground:")];
         if(composite && !htmlComposite_) NSLog(@"[studio-web] Transparent page canvas unavailable; using native Scene input");
-        const std::string root=aiverse::platform::resolveEngineDir(AIVERSE_STUDIO_SOURCE_DIR,nullptr);
-        aiverse::platform::setEngineAssetsDir([[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"engine"].UTF8String);
+        const std::string root=nemi::platform::resolveEngineDir(NEMI_STUDIO_SOURCE_DIR,nullptr);
+        nemi::platform::setEngineAssetsDir([[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"engine"].UTF8String);
         platform_=std::make_unique<MacPlatform>(self);
         core_=std::make_unique<studio::StudioHost>(*platform_,root,htmlComposite_);
         if (listenPort && !core_->session().listenForAgent(listenPort))
             throw std::runtime_error("Could not start the authenticated Studio agent listener");
-        // An agent / no-focus run without --listen still answers aiversemcp on the default port when it is free
+        // An agent / no-focus run without --listen still answers nemimcp on the default port when it is free
         // (token-authenticated, localhost), so MCP reaches this Studio instead of starting a second one.
         else if (listenPort==0 && !studioTakesFocus() &&
-                 !core_->session().listenForAgent(aiverse::editor::net::kDefaultPort))
-            std::fprintf(stderr,"[agent-link] port %d is busy: aiversemcp cannot reach this Studio; start it with --listen PORT\n",
-                         aiverse::editor::net::kDefaultPort);
+                 !core_->session().listenForAgent(nemi::editor::net::kDefaultPort))
+            std::fprintf(stderr,"[agent-link] port %d is busy: nemimcp cannot reach this Studio; start it with --listen PORT\n",
+                         nemi::editor::net::kDefaultPort);
         const std::string exeDir=[[[NSBundle mainBundle] executablePath] stringByDeletingLastPathComponent].UTF8String;
-        core_->session().setBuildTool(aiverse::editor::findBuildTool(exeDir,root));
-        core_->session().setMcpTool(exeDir+"/aiversemcp");
+        core_->session().setBuildTool(nemi::editor::findBuildTool(exeDir,root));
+        core_->session().setMcpTool(exeDir+"/nemimcp");
         core_->setPendingProject(project);
         NSURL* bundled=[[NSBundle mainBundle] URLForResource:@"index" withExtension:@"html" subdirectory:@"studio-web"];
         dist_=bundled ? [[[bundled URLByDeletingLastPathComponent] path] stringByStandardizingPath]
@@ -968,7 +968,7 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
     if (!url) return NO;
     // file:// navigation is deliberately disallowed. All production assets
     // must resolve through the read-only, same-origin app bundle scheme.
-    if ([url.scheme isEqualToString:@"aiverse-studio"] &&
+    if ([url.scheme isEqualToString:@"nemi-studio"] &&
         [url.host isEqualToString:@"shell"])
         return [url.path isEqualToString:@"/index.html"] || [url.path isEqualToString:@"/"];
     return devURL_ && [url.scheme isEqualToString:@"http"] &&
@@ -979,9 +979,9 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
         try {
             const std::string path=file.fileSystemRepresentation;
             std::string error;
-            if (!aiverse::editor::isProjectFilePath(path))
-                throw std::runtime_error("Select an AIVERSE project file.");
-            const auto dir=aiverse::editor::resolveProjectDir(path,&error);
+            if (!nemi::editor::isProjectFilePath(path))
+                throw std::runtime_error("Select a Nemi project file.");
+            const auto dir=nemi::editor::resolveProjectDir(path,&error);
             if (dir.empty()) throw std::runtime_error(error);
             if (!mainWebReady_ && !hasFinderProject_) {
                 core_->setPendingProject(dir);
@@ -1012,12 +1012,12 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
     studioWatchBackgroundPointer();
     if (!studioTakesFocus()) // agent / test runs: keep rendering while another app is in front (no App Nap)
         backgroundActivity_=[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
-                                                                           reason:@"AIVERSE Studio without focus"];
+                                                                           reason:@"Nemi Studio without focus"];
     window_=studioNewWindow(NSMakeRect(0,0,1440,900),
         NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable|NSWindowStyleMaskFullSizeContentView);
     // The shell retains its main window through core shutdown, as for owned floats.
     window_.releasedWhenClosed=NO;
-    window_.title=@"AIVERSE";
+    window_.title=@"Nemi";
     window_.titleVisibility=NSWindowTitleHidden;
     window_.titlebarAppearsTransparent=YES;
     window_.delegate=self;
@@ -1092,7 +1092,7 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
         [window_ makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
     } else {
-        // --no-focus / AIVERSE_NO_FOCUS (agent runs, MCP launch): on screen, the person keeps keyboard focus
+        // --no-focus / NEMI_NO_FOCUS (agent runs, MCP launch): on screen, the person keeps keyboard focus
         [window_ orderFrontRegardless];
         if (NSApp.isActive) [NSApp deactivate];
     }
@@ -1104,7 +1104,7 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
         } else {
             NSLog(@"[studio-web] loading from bundled scheme, root=%@",dist_);
         }
-        NSURL* url=[NSURL URLWithString:@"aiverse-studio://shell/index.html"];
+        NSURL* url=[NSURL URLWithString:@"nemi-studio://shell/index.html"];
         [web_ loadRequest:[NSURLRequest requestWithURL:url]];
     }
     timer_=[NSTimer timerWithTimeInterval:1.0/60 target:self selector:@selector(tick) userInfo:nil repeats:YES];
@@ -1119,7 +1119,7 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
         bar=[[NSMenu alloc] init];
         NSMenuItem* appItem=[[NSMenuItem alloc] init];
         NSMenu* appMenu=[[NSMenu alloc] init];
-        [appMenu addItemWithTitle:@"Quit AIVERSE" action:@selector(terminate:) keyEquivalent:@"q"];
+        [appMenu addItemWithTitle:@"Quit Nemi" action:@selector(terminate:) keyEquivalent:@"q"];
         appItem.submenu=appMenu;[bar addItem:appItem];
         NSApp.mainMenu=bar;
     }
@@ -1137,8 +1137,8 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
 // Every Studio WebView (main window and floating panels) shares one bridge and one session.
 - (WKWebView*)makeWebViewWithFrame:(NSRect)frame {
     WKWebViewConfiguration* cfg=[[WKWebViewConfiguration alloc] init];
-    [cfg.userContentController addScriptMessageHandler:self name:@"aiverse"];
-    if (assets_) [cfg setURLSchemeHandler:assets_ forURLScheme:@"aiverse-studio"];
+    [cfg.userContentController addScriptMessageHandler:self name:@"nemi"];
+    if (assets_) [cfg setURLSchemeHandler:assets_ forURLScheme:@"nemi-studio"];
     WKWebView* web=nil;
     if (htmlComposite_) {
         web=[[StudioTransparentWebView alloc] initWithFrame:frame configuration:cfg];
@@ -1202,7 +1202,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
         const std::string title=params.getStr("title");
         NSWindow* w=currentWeb_.window;
         if (title.size()>64 || !w || w==window_) throw std::runtime_error("Invalid window title");
-        w.title=ns(title).length ? ns(title) : @"AIVERSE";
+        w.title=ns(title).length ? ns(title) : @"Nemi";
         result.set("ok",Json::fromBool(true));
         return result;
     }
@@ -1247,7 +1247,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
         NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable);
     window.releasedWhenClosed=NO;
     [window setFrame:frame display:NO];
-    window.title=ns(title.empty()?std::string("AIVERSE"):title);
+    window.title=ns(title.empty()?std::string("Nemi"):title);
     window.delegate=self;
     window.acceptsMouseMovedEvents=YES;
     window.tabbingMode=NSWindowTabbingModeDisallowed;
@@ -1257,7 +1257,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     floatWindows_[nsKey]=window;floatWebs_[nsKey]=web;
     NSString* query=[NSString stringWithFormat:@"?window=%@&panels=%s",nsKey,panels.c_str()];
     NSURL* url=devURL_ ? [NSURL URLWithString:query relativeToURL:devURL_]
-                       : [NSURL URLWithString:[@"aiverse-studio://shell/index.html" stringByAppendingString:query]];
+                       : [NSURL URLWithString:[@"nemi-studio://shell/index.html" stringByAppendingString:query]];
     [web loadRequest:[NSURLRequest requestWithURL:url]];
     studioPresentWindow(window);
     result.set("opened",Json::fromBool(true));
@@ -1328,7 +1328,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
         core_->surfaceDetached(studio::StudioSurface::Game);
         [window_.contentView addSubview:gameViewport_ positioned:NSWindowAbove relativeTo:web_];
     }
-    [web.configuration.userContentController removeScriptMessageHandlerForName:@"aiverse"];
+    [web.configuration.userContentController removeScriptMessageHandlerForName:@"nemi"];
     [floatWindows_ removeObjectForKey:panel];[floatWebs_ removeObjectForKey:panel];
     if (dictationWeb_ == web) { core_->cancelWizardDictation(); dictationWeb_ = nil; }
     if (currentWeb_==web) currentWeb_=nil;
@@ -1340,7 +1340,7 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     if (core_->projectLoading() || core_->session().workspace().project.dir.empty()) return;
     if(!packagePreviewFixtureAttempted_){
         packagePreviewFixtureAttempted_=YES;
-        if(const char* map=std::getenv("AIVERSE_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP");map&&*map){
+        if(const char* map=std::getenv("NEMI_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP");map&&*map){
             try{
                 studio::StudioPreviewPackageScopes::Grant grant{"preview-fixture",core_->session().workspace().project.dir,{map},false};
                 core_->openPreviewPackageWindow(grant,studio::previewPackageFixtureBody());
@@ -1359,11 +1359,11 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
         if(!run.window) {
             run.window=[[NSWindow alloc] initWithContentRect:NSMakeRect(80,80,1600,900)
                 styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
-            run.window.title=@"AIVERSE sky shots";run.window.releasedWhenClosed=NO;
+            run.window.title=@"Nemi sky shots";run.window.releasedWhenClosed=NO;
             run.view=[[StudioMetalView alloc] initWithFrame:NSMakeRect(0,0,1600,900)];
             run.window.contentView=run.view;[run.window orderFront:nil];
             run.view.layer.contentsScale=1.0;
-            run.scene=std::make_unique<studio::StudioScene>(aiverse::gfx::createMetalDevice((__bridge void*)run.view.layer));
+            run.scene=std::make_unique<studio::StudioScene>(nemi::gfx::createMetalDevice((__bridge void*)run.view.layer));
             std::filesystem::create_directories(run.dir);
         }
         const auto& stages=SkyShotRunner::stages();
@@ -1401,13 +1401,13 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
             const NSRect frame=NSMakeRect(60,60,1280,800);
             run.window=[[NSWindow alloc] initWithContentRect:frame
                 styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
-            run.window.title=@"AIVERSE wind shots";
+            run.window.title=@"Nemi wind shots";
             run.window.releasedWhenClosed=NO;
             run.view=[[StudioMetalView alloc] initWithFrame:NSMakeRect(0,0,1280,800)];
             run.window.contentView=run.view;
             [run.window orderFront:nil];
             run.view.layer.contentsScale=run.window.backingScaleFactor;
-            run.scene=std::make_unique<studio::StudioScene>(aiverse::gfx::createMetalDevice((__bridge void*)run.view.layer));
+            run.scene=std::make_unique<studio::StudioScene>(nemi::gfx::createMetalDevice((__bridge void*)run.view.layer));
         }
         const CGFloat scale=run.window.backingScaleFactor;
         const int w=int(run.view.bounds.size.width*scale), h=int(run.view.bounds.size.height*scale);
@@ -1583,14 +1583,14 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     // allowed below the shell. A nil targetFrame is a new-window request and stays refused.
     if (action.targetFrame && !action.targetFrame.isMainFrame) {
         NSString* url=action.request.URL.absoluteString ?: @"";
-        done(aiverse::studio::studioChildFrameUrlAllowed(url.UTF8String) ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+        done(nemi::studio::studioChildFrameUrlAllowed(url.UTF8String) ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
         return;
     }
     done([self trusted:action.request.URL] ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message {
     (void)controller;
-    if (![message.name isEqualToString:@"aiverse"] || !message.frameInfo.isMainFrame ||
+    if (![message.name isEqualToString:@"nemi"] || !message.frameInfo.isMainFrame ||
         ![self trusted:message.frameInfo.request.URL] || ![NSJSONSerialization isValidJSONObject:message.body]) return;
     NSError* error=nil;
     NSData* data=[NSJSONSerialization dataWithJSONObject:message.body options:0 error:&error];
@@ -1610,12 +1610,12 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
     [timer_ invalidate];
     timer_=nil;
     core_->shutdown(); // hosted game and Scene release GPU resources before the CAMetalLayers
-    [web_.configuration.userContentController removeScriptMessageHandlerForName:@"aiverse"];
+    [web_.configuration.userContentController removeScriptMessageHandlerForName:@"nemi"];
 }
 @end
 
-// PlatformMac.mm (aiverse_runtime) owns main() and forwards to aiverseMain().
-int aiverseMain(int argc,char** argv) {
+// PlatformMac.mm (nemi_runtime) owns main() and forwards to nemiMain().
+int nemiMain(int argc,char** argv) {
     @autoreleasepool {
         std::string project;
         bool dev=false, composite=false;
@@ -1625,25 +1625,25 @@ int aiverseMain(int argc,char** argv) {
             if(arg=="--dev")dev=true;
             else if(arg=="--html-composite")composite=true;
             else if(arg=="--listen" && i+1<argc) {
-                listenPort=aiverse::editor::net::parseListenPort(argv[++i]);
+                listenPort=nemi::editor::net::parseListenPort(argv[++i]);
                 if(!listenPort){std::fprintf(stderr,"Invalid --listen port\n");return 2;}
             }
             else if(arg=="--project"&&i+1<argc)project=argv[++i];
-            else if(const auto p=aiverse::platform::windowPresenceArgument(argv[i]);p!=aiverse::platform::WindowPresence::Foreground)
-                setenv(aiverse::platform::windowPresenceEnvName(p),"1",1);   // Studio and every game it starts
-            else { std::fprintf(stderr,"Usage: AiverseStudioHTML5 [--dev] [--html-composite] [--listen PORT] [--project /path/to/project] [--no-focus|--background]\n"); return 2; }
+            else if(const auto p=nemi::platform::windowPresenceArgument(argv[i]);p!=nemi::platform::WindowPresence::Foreground)
+                setenv(nemi::platform::windowPresenceEnvName(p),"1",1);   // Studio and every game it starts
+            else { std::fprintf(stderr,"Usage: NemiStudioHTML5 [--dev] [--html-composite] [--listen PORT] [--project /path/to/project] [--no-focus|--background]\n"); return 2; }
         }
         // Without --project, reopen the last project chosen in the Open panel.
         if(project.empty()) {
-            NSString* last=[[NSUserDefaults standardUserDefaults] stringForKey:@"AiverseLastProject"];
-            if (last.length) project=aiverse::editor::resolveProjectDir(last.fileSystemRepresentation, nullptr);
+            NSString* last=[[NSUserDefaults standardUserDefaults] stringForKey:@"NemiLastProject"];
+            if (last.length) project=nemi::editor::resolveProjectDir(last.fileSystemRepresentation, nullptr);
         }
         try {
             // argv is parsed above: AppKit must not also turn arguments (--no-focus, --project <dir>) into
             // openFiles requests, whose "Could not open project" alert activated Studio before its window existed
             [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"NSTreatUnknownArgumentsAsOpen": @"NO"}];
             [NSApplication sharedApplication];
-            const auto association = aiverse::editor::ensureFileAssociation(NSBundle.mainBundle.executablePath.fileSystemRepresentation);
+            const auto association = nemi::editor::ensureFileAssociation(NSBundle.mainBundle.executablePath.fileSystemRepresentation);
             if (!association.empty()) std::fprintf(stderr, "%s\n", association.c_str());
             // Regular even without focus: Studio keeps its Dock icon and menu bar; it just never activates itself
             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];

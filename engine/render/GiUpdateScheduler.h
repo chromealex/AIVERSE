@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class GiDirtyReason : uint8_t {
     Lighting = 1, Geometry = 2, Material = 4, Environment = 8
@@ -256,4 +256,4 @@ private:
     std::vector<Slot> slots_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

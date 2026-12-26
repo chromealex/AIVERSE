@@ -17,7 +17,7 @@
 #include <string>
 #include <thread>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 class VideoPlayer {
 public:
@@ -98,4 +98,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::video
+} // namespace nemi::video

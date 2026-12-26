@@ -105,7 +105,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "aiverse_rules_load, encounters_rules_parse_and_errors and rules_split_editor_saves_back pass on Windows MSVC and Linux gcc/clang; full aiverse_tests passes on all three. Fork CI and local results are recorded in the handoff; no in-repo test report.",
+      "note": "nemi_rules_load, encounters_rules_parse_and_errors and rules_split_editor_saves_back pass on Windows MSVC and Linux gcc/clang; full nemi_tests passes on all three. Fork CI and local results are recorded in the handoff; no in-repo test report.",
       "evidence": [
         "docs/agent-handoffs/rules-module-block-not-object-initial.md"
       ]

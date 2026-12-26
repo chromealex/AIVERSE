@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace aiverse::pulse {
+namespace nemi::pulse {
 // Owner-thread start-to-start samples. beginFrame N+1 belongs to interval N.
 // GPU-TWIN: exempt — optional clock reads, no simulation or rendering work.
 enum class Phase : size_t { Begin, End, Content, Plugins, FrameSlot, Drawable, Present, Count };
@@ -38,4 +38,4 @@ template<class Fn> decltype(auto) timed(Phase phase, Fn&& fn) {
     } timer{size_t(phase), Clock::now()};
     return fn();
 }
-} // namespace aiverse::pulse
+} // namespace nemi::pulse

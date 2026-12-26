@@ -10,7 +10,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
-#define AIVERSE_GLSL_DYNAMIC_GI_AT(TEX) \
+#define NEMI_GLSL_DYNAMIC_GI_AT(TEX) \
     "\n" \
     "#if defined(DYNAMIC_GI)\n" \
     "layout(std140) uniform U6 { vec4 u_dynamicGiOrigin; vec4 u_dynamicGiSize; vec4 u_dynamicGiRing;\n" \
@@ -81,9 +81,9 @@
     "}\n" \
     "#endif\n"
 
-#define AIVERSE_GLSL_DYNAMIC_GI AIVERSE_GLSL_DYNAMIC_GI_AT("tex13")
+#define NEMI_GLSL_DYNAMIC_GI NEMI_GLSL_DYNAMIC_GI_AT("tex13")
 
-#define AIVERSE_MSL_DYNAMIC_GI AIVERSE_MSL_SOURCE( \
+#define NEMI_MSL_DYNAMIC_GI NEMI_MSL_SOURCE( \
     "\n" \
     "#if defined(DYNAMIC_GI)\n" \
     "#ifndef DYNAMIC_GI_TEXTURE\n" \

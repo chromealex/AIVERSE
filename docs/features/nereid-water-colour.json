@@ -40,7 +40,7 @@
       "status": "pass",
       "note": "The NEREID skill names the spectral mode and links its guide.",
       "evidence": [
-        "skills/gameplay/aiverse-nereid-water/SKILL.md"
+        "skills/gameplay/nemi-nereid-water/SKILL.md"
       ]
     },
     "mcp": {
@@ -127,7 +127,7 @@
   "integrations": {
     "mcp_tools": [],
     "skills": [
-      "aiverse-nereid-water"
+      "nemi-nereid-water"
     ],
     "studio_methods": [],
     "studio_panels": []

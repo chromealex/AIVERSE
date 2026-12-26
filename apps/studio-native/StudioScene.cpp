@@ -70,8 +70,8 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::studio {
-using namespace aiverse::render;
+namespace nemi::studio {
+using namespace nemi::render;
 
 // A single presentation owner on the Scene render thread. The preview renderer
 // is isolated from the Scene's camera, lighting, packet cache and post-FX.
@@ -605,13 +605,13 @@ StudioScene::StudioScene(std::unique_ptr<gfx::Device> device)
     deviceLifetime_=std::make_unique<render::RenderDeviceLifetime>(*device_);
     facialGpu_.setDeviceLease(deviceLifetime_->lease());
     renderer_.setGpuDeviceLease(deviceLifetime_->lease());
-    if (!renderer_.init(*device_)) throw std::runtime_error("AIVERSE Renderer3D init failed");
-    lodDiagnostics_=std::getenv("AIVERSE_LOD_DIAGNOSTICS")!=nullptr;
+    if (!renderer_.init(*device_)) throw std::runtime_error("Nemi Renderer3D init failed");
+    lodDiagnostics_=std::getenv("NEMI_LOD_DIAGNOSTICS")!=nullptr;
     renderer_.setLodDiagnosticsEnabled(lodDiagnostics_);
     if (!post_.init(*device_)) throw std::runtime_error("Studio HDR init failed");
     PrismaSettings postSettings;postSettings.hdr=HdrMode::On;
     post_.setSettings(postSettings);post_.setQuality(PrismaQuality::High);
-    lodDiagnostics_=std::getenv("AIVERSE_LOD_DIAGNOSTICS")!=nullptr;
+    lodDiagnostics_=std::getenv("NEMI_LOD_DIAGNOSTICS")!=nullptr;
     renderer_.setLodDiagnosticsEnabled(lodDiagnostics_);
     antialiasing_.setGpuDeviceLease(deviceLifetime_->lease());
     if(!antialiasing_.init(*device_))throw std::runtime_error("Studio anti-aliasing init failed");
@@ -3819,7 +3819,7 @@ Json StudioScene::drawNature(int width,int height,StudioNaturePreview& state,con
     const auto& forestTiles = view.forest.tiles();
     const auto toPoint = [](const auto& v) {
         const auto metres = [](float f) { return Real::fromRatio(std::llround(f * 100.), 100); };
-        return aiverse::Vec3{metres(v.x), metres(v.y), metres(v.z)};
+        return nemi::Vec3{metres(v.x), metres(v.y), metres(v.z)};
     };
     const auto start = toPoint(renderer_.cameraPos());
     const bool treeInSight = state.forestEnabled && forestTiles.spatial().cast(
@@ -4328,7 +4328,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             device_->endFrame();
             if(portraitSequence_.active())portraitSequence_.drain(*device_);
             facialReady_=submitted && synced && !compiling;
-            static const bool timings=std::getenv("AIVERSE_VIVID_TIMINGS")!=nullptr;
+            static const bool timings=std::getenv("NEMI_VIVID_TIMINGS")!=nullptr;
             if(timings && facialReady_ && elapsed>0) {
                 const auto cpu=std::chrono::duration<double,std::milli>(
                     std::chrono::steady_clock::now()-frameStart).count();

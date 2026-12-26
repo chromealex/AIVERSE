@@ -23,7 +23,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 enum class TrafficAxis : uint8_t { X = 0, Z = 1 };
 enum class TrafficLight : uint8_t { Green = 0, Yellow = 1, Red = 2 };
@@ -462,7 +462,7 @@ struct TrafficWalkSearch {
     struct After {
         bool operator()(const Node& a, const Node& b) const { return a.f != b.f ? a.f > b.f : a.h != b.h ? a.h > b.h : a.cell > b.cell; }
     };
-    ::aiverse::nav::SearchFrontier<Node, After> heap;   // SPATIUM search frontier, kept between calls
+    ::nemi::nav::SearchFrontier<Node, After> heap;   // SPATIUM search frontier, kept between calls
 };
 inline bool trafficWalkRoute(int w, int h, const std::vector<uint8_t>& walk, int start, int goal, TrafficWalkSearch& s, std::vector<int32_t>& out, int maxNodes = 200000) {
     out.clear();
@@ -474,13 +474,13 @@ inline bool trafficWalkRoute(int w, int h, const std::vector<uint8_t>& walk, int
     const int gx = goal % w, gz = goal / w;
     auto est = [&](int c) { const int dx = c % w - gx, dz = c / w - gz; return (dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz); };
     using Node = TrafficWalkSearch::Node;
-    using ::aiverse::nav::SearchStep;
+    using ::nemi::nav::SearchStep;
     s.heap.clear();
     s.seen[size_t(start)] = s.stamp; s.g[size_t(start)] = 0; s.parent[size_t(start)] = -1;
     s.heap.push({est(start), est(start), start});
     int nodes = 0;
     bool found = false;
-    ::aiverse::nav::runBestFirstSearch(s.heap,
+    ::nemi::nav::runBestFirstSearch(s.heap,
         [&](const Node& n) {
             if (n.f - n.h > s.g[size_t(n.cell)]) return SearchStep::Skip;   // a better way to it was found since
             if (n.cell == goal) { found = true; return SearchStep::Stop; }
@@ -506,4 +506,4 @@ inline bool trafficWalkRoute(int w, int h, const std::vector<uint8_t>& walk, int
     return true;
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

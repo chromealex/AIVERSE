@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 // RGBA8 (linear, nearest, no mips): four exact bytes, independent of host
 // endianness and float mantissa. Zero denotes dormant/no birth.
 struct SpectraFxCrystalIdentityTexel {
@@ -27,4 +27,4 @@ inline float crystalIdentityRandom(uint32_t birth,uint32_t salt,uint32_t channel
     const uint32_t h=crystalIdentityMix(birth^crystalIdentityMix(salt)^crystalIdentityMix(channel));
     return float(h>>8u)*(1.f/16777215.f);
 }
-} // namespace aiverse::fx
+} // namespace nemi::fx

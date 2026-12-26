@@ -8,7 +8,7 @@
 #pragma once
 #include "Localization.h"
 
-namespace aiverse::i18n {
+namespace nemi::i18n {
 
 struct GameLanguages {
     std::string source = "en";
@@ -39,4 +39,4 @@ std::vector<std::string> languageFonts(const FileReader& read, const std::string
 std::string readSavedLanguage(const std::string& userDir);
 bool saveLanguage(const std::string& userDir, const std::string& tag);
 
-} // namespace aiverse::i18n
+} // namespace nemi::i18n

@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 struct BuildingAperturePose {
     std::string socketId;
@@ -439,4 +439,4 @@ private:
     uint64_t sceneId_=0,revision_=0;
     bool attached_=false,faulted_=false;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

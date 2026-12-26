@@ -5,7 +5,7 @@
 // matched to GpuMetadataHeader/GpuPrimitive/GpuNode and GpuSelectedCluster.
 // This kernel only produces candidate ranges/counters; NO draw submission.
 // No CPU readback is used during rendering. Async readback is diagnostics only.
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 #if defined(__EMSCRIPTEN__)
 // WebGL cannot use the Vulkan selection or temporal/indirect kernels.
 inline const char* vulkanGpuCullingShader(){return "";}
@@ -403,4 +403,4 @@ void main(){
 
 #endif // !__EMSCRIPTEN__
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

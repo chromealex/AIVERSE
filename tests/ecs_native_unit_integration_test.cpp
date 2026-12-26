@@ -7,8 +7,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-using namespace aiverse;
-namespace g=aiverse::game;
+using namespace nemi;
+namespace g=nemi::game;
 namespace fixture {
 struct Counter { int32_t ticks=3; Real bonus=Real::fromRatio(1,2); };
 struct Ledger { int64_t processed=11; };
@@ -16,7 +16,7 @@ struct Rogue { int value=7; };
 void io(Archive& a,Counter& v){a(v.ticks,v.bonus);}
 void io(Archive& a,Ledger& v){a(v.processed);}
 struct Native {
-    static aiverse::SystemAccess tickAccess() { return g::nativeOpsAccess(g::NativeOps::None).write<Counter>().writeResource<Ledger>(); }
+    static nemi::SystemAccess tickAccess() { return g::nativeOpsAccess(g::NativeOps::None).write<Counter>().writeResource<Ledger>(); }
     static void setup(g::GameCore&,Simulation& s,g::NativeState& state,const Json&) {
         s.registerPersistentComponent<Counter>("test.native.counter",1);
         s.registerPersistentResource<Ledger>("test.native.ledger",1);
@@ -43,7 +43,7 @@ static void check(bool yes,const std::string& error){
     if(!yes)throw std::runtime_error(error);
 }
 static std::unique_ptr<Simulation> make(bool native){
-    const std::string base=std::string(AIVERSE_TEMPLATES_DIR)+"/mushrooms/";
+    const std::string base=std::string(NEMI_TEMPLATES_DIR)+"/mushrooms/";
     Json rules=readComposedJson(base+"rules.json",fileReader());
     const Json map=Json::parseFile(base+"maps/duel.json");
     std::vector<g::NativeDefinition> definitions;
@@ -76,7 +76,7 @@ int main(){
     check(sim->world().get<fixture::Counter>(e).ticks==11,"native tick missed");
     const uint64_t expected=sim->checksum();
     const std::string bytes=sim->serialize();
-    check(bytes.size()>8 && uint8_t(bytes[4])==(aiverse::kDeterministicSimulation?10:15),"native unit save not v10");
+    check(bytes.size()>8 && uint8_t(bytes[4])==(nemi::kDeterministicSimulation?10:15),"native unit save not v10");
     auto loaded=make(true);std::string error;
     check(loaded->deserialize(bytes,&error),"unit/native reload: "+error);
     check(loaded->checksum()==expected,"reloaded checksum mismatch");
@@ -98,7 +98,7 @@ int main(){
     check(rogue->serialize().empty(),"unregistered native pool was saved");
     auto legacy=make(false);
     const std::string old=legacy->serialize();
-    check(old.size()>8 && uint8_t(old[4])==(aiverse::kDeterministicSimulation?9:15),"unit project without native changed v9");
+    check(old.size()>8 && uint8_t(old[4])==(nemi::kDeterministicSimulation?9:15),"unit project without native changed v9");
     check(!loaded->deserialize(old,&error),"native simulation accepted missing v10 state");
     const std::string before=loaded->serialize();
     const uint64_t hash=loaded->checksum();

@@ -1,7 +1,7 @@
 #pragma once
 #include "RegionWalCheckpointIdentity.h"
 #include <string>
-namespace aiverse::world {
+namespace nemi::world {
 struct RegionCheckpointManifest {
     RegionWalCheckpointIdentity identity;
     uint64_t generation=0;

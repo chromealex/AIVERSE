@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Exact geometric predicates on double coordinates (every float converts to
 // double exactly). A double evaluation with a conservative error bound
@@ -531,4 +531,4 @@ private:
     uint32_t epoch_=0,last_=0;
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

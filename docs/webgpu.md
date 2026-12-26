@@ -14,7 +14,7 @@ stay on the existing WebGL2 (GLES3) backend. GPU twins (compute) run in the brow
   creates the WebGL2 context and runs on GLES3. A canvas can hold only one context type, so if WebGPU
   already took `#canvas`, the fallback replaces it with a fresh clone. `device.lost` during play shuts the
   game's GPU resources down and requests a new device (WebGL2 if that fails), like a WebGL context loss.
-- **Build switch.** CMake `AIVERSE_WEBGPU` (default OFF until W5) defines `AIVERSE_WITH_WEBGPU` and adds
+- **Build switch.** CMake `NEMI_WEBGPU` (default OFF until W5) defines `NEMI_WITH_WEBGPU` and adds
   `--use-port=emdawnwebgpu`. `GfxWebGPU.cpp` is always compiled on web; without the switch
   `requestWebGPUDevice` returns false and the platform stays on WebGL2.
 - **Backend over emdawnwebgpu** (Emscripten port `--use-port=emdawnwebgpu`, C API `webgpu.h`), code in
@@ -32,8 +32,8 @@ stay on the existing WebGL2 (GLES3) backend. GPU twins (compute) run in the brow
 
 | Path | What it does |
 | --- | --- |
-| `engine/gfx/vulkan/VkShaderCompiler.cpp` | `AIVERSE_SHADER_CORPUS_DIR=<dir>`: a native Vulkan run writes every final GLSL program and its SPIR-V (`<fnv>.<vert|frag|comp|rq>.{glsl,spv}`). Off unless set. Set `AIVERSE_VK_SPV_DIR` to a scratch folder as well so the on-disk program cache does not hide programs. |
-| `tools/webgpu/glsl_webgpu_spv.cpp` (`aiverse_glsl_webgpu_spv`) | Host tool: final GLSL -> SPIR-V prepared for Tint. Adds a prelude and textual rewrites only (below). |
+| `engine/gfx/vulkan/VkShaderCompiler.cpp` | `NEMI_SHADER_CORPUS_DIR=<dir>`: a native Vulkan run writes every final GLSL program and its SPIR-V (`<fnv>.<vert|frag|comp|rq>.{glsl,spv}`). Off unless set. Set `NEMI_VK_SPV_DIR` to a scratch folder as well so the on-disk program cache does not hide programs. |
+| `tools/webgpu/glsl_webgpu_spv.cpp` (`nemi_glsl_webgpu_spv`) | Host tool: final GLSL -> SPIR-V prepared for Tint. Adds a prelude and textual rewrites only (below). |
 | `tools/webgpu/wgsl_corpus.py` | Runs the tool and `tint --format wgsl` over a corpus, writes `<out>/*.wgsl` and `report.json`. |
 | `tools/webgpu/validate_wgsl.mjs` | Compiles every WGSL module in headless Chromium on WebGPU (`createShaderModule`, plus a compute pipeline with `layout: 'auto'` on a device with the adapter's maximum limits). |
 | `tests/webgpu/check_webgpu_prepare.py` (CTest `webgpu_glsl_prepare`) | CPU-only contract: the prepared SPIR-V of a fixture holds no instruction Tint rejects. |
@@ -56,7 +56,7 @@ sampling inside non-uniform branches; the directive keeps GLSL behaviour) and `-
 ### W0 result (2026-12-13, main f4b9c000 + this branch)
 
 Corpus: 590 programs recorded on Mesa lavapipe from the 35 `*_vulkan` CTests plus the Linux client on
-map 0 (`AIVERSE_GFX=vulkan`, Xvfb): 152 vertex, 231 fragment, 202 compute, 5 ray-query.
+map 0 (`NEMI_GFX=vulkan`, Xvfb): 152 vertex, 231 fragment, 202 compute, 5 ray-query.
 
 | Step | Passed |
 | --- | --- |
@@ -76,10 +76,10 @@ Reproduce (cloud container, no GPU):
 
 ```sh
 # 1. corpus from a native Vulkan build on lavapipe
-export AIVERSE_SHADER_CORPUS_DIR=$CORPUS AIVERSE_VK_SPV_DIR=$SCRATCH VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+export NEMI_SHADER_CORPUS_DIR=$CORPUS NEMI_VK_SPV_DIR=$SCRATCH VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
 ctest -R vulkan -j3
 # 2. translate (Tint built from the Dawn repository, host only)
-python3 tools/webgpu/wgsl_corpus.py --corpus $CORPUS --out $OUT --tint $TINT --glsl-tool $BUILD/aiverse_glsl_webgpu_spv
+python3 tools/webgpu/wgsl_corpus.py --corpus $CORPUS --out $OUT --tint $TINT --glsl-tool $BUILD/nemi_glsl_webgpu_spv
 # 3. browser verdict
 node tools/webgpu/validate_wgsl.mjs --dir $OUT --timeout 360
 ```
@@ -98,7 +98,7 @@ uploads, dynamic buffers grow by GPU copy), 2D textures with mips and compressed
 256-byte-row readback buffer -> `mapAsync`, BGRA swizzled to RGBA). Shaders, pipelines and offscreen
 passes return invalid handles with "stage W2" in `lastError()`.
 
-Smoke: `aiverse_webgpu_smoke` (`tests/webgpu/webgpu_smoke_app.cpp`, page `webgpu-smoke.html`) creates a
+Smoke: `nemi_webgpu_smoke` (`tests/webgpu/webgpu_smoke_app.cpp`, page `webgpu-smoke.html`) creates a
 buffer and a texture, clears the screen to (0, 0.5, 1) and captures frame 45.
 `node tools/webgpu/smoke.mjs --dir $WEB_BUILD` runs three cases in headless Chromium and checks backend,
 frame count, the device capture and the page screenshot:
@@ -124,10 +124,10 @@ ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use
   web runtime also compiles (a few KB). The browser derives the same final GLSL as the native backend and
   looks it up; it never compiles GLSL.
 - **Programs, not stages.** Native corpus runs now also write `<vertex fnv>-<fragment fnv>.pair`;
-  `aiverse_glsl_webgpu_spv pair` links both stages (varying locations match) and `wgsl_corpus.py` translates
+  `nemi_glsl_webgpu_spv pair` links both stages (varying locations match) and `wgsl_corpus.py` translates
   pairs. `tools/webgpu/wgsl_pack.py` writes the pack (`engine/gfx/webgpu/WgslPack.h`), mounted at
   `/shaders.wgslpack` (W3 moves it into `index.data` for games). Record corpora with
-  `AIVERSE_VK_NO_USCALED=1` so the UByte4 rescaled programs the browser needs are recorded too; corpus mode
+  `NEMI_VK_NO_USCALED=1` so the UByte4 rescaled programs the browser needs are recorded too; corpus mode
   skips the SPIR-V disk cache.
 - **Orientation.** The WGSL vertex stage negates clip y (prepare step), so texel row 0 is the bottom of clip
   space, as in GL and the unflipped Vulkan backend: render-target sampling and `gl_FragCoord.y` agree.
@@ -135,12 +135,12 @@ ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use
   (backend-internal WGSL), and frame capture reads the back buffer bottom-up.
 - **Backend.** Explicit bind group layouts from the WGSL declarations: group 0 = uniform blocks (one
   per-frame ring with dynamic offsets, 4 KB per slot as on Vulkan) + textures, group 1 = samplers (Tint
-  sampler mapping). Pipeline variants per pass formats, depth, samples, HDR (RGBA16F pass, `AIVERSE_HDR=1`
+  sampler mapping). Pipeline variants per pass formats, depth, samples, HDR (RGBA16F pass, `NEMI_HDR=1`
   program) and which slots hold unfilterable textures (depth, float32 without `float32-filterable`), so
   `sampler2D` on a depth texture works. Offscreen `PassDesc` targets and `beginRenderTargets` (MRT, mip/layer,
   MSAA resolve). Depth textures are `depth32float`. Missing program: `lastError()` names its pair key.
-- **Smoke.** `aiverse_webgpu_smoke_corpus` writes the smoke programs' corpus without a GPU; link the smoke
-  with `-DAIVERSE_WEBGPU_SMOKE_PACK=<pack>`. The scene renders a gradient into a 64x64 target and draws it
+- **Smoke.** `nemi_webgpu_smoke_corpus` writes the smoke programs' corpus without a GPU; link the smoke
+  with `-DNEMI_WEBGPU_SMOKE_PACK=<pack>`. The scene renders a gradient into a 64x64 target and draws it
   back with an indexed, tinted quad (U0, tex0). WebGPU, the fallback and WebGL2 give the same quadrant
   colours in the device readback and in the page screenshot: TL 64,191,0 · TR 191,191,0 · BL 64,64,0 ·
   BR 191,64,0.
@@ -150,9 +150,9 @@ ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use
   copies go into the frame's encoder (or a one-off submit), buffers are mapped after submit, callbacks run at a
   later `beginFrame`; render targets return top-down rows. The smoke checks a texel and an index buffer.
 - **Recording programs from the browser.** On a pack miss the backend pushes the exact final GLSL of both
-  stages to `Module.aiverseWgslMisses`. `node tools/webgpu/record_misses.mjs --dir $WEB_BUILD --corpus
+  stages to `Module.nemiWgslMisses`. `node tools/webgpu/record_misses.mjs --dir $WEB_BUILD --corpus
   $CORPUS [--query '&map=0&spectate']` opens the page with `?gfx=webgpu` and writes the misses as a corpus;
-  then `wgsl_corpus.py --glsl-tool`, `wgsl_pack.py`, relink with `-DAIVERSE_WEBGPU_PACK=<pack>` (game targets
+  then `wgsl_corpus.py --glsl-tool`, `wgsl_pack.py`, relink with `-DNEMI_WEBGPU_PACK=<pack>` (game targets
   mount it at `/shaders.wgslpack`) and record again. This is exact for the web build's own configuration
   (prelude, GLES-style paths), which a native Vulkan corpus is not. A program missing from the pack still
   gets a valid shader handle (its draws are skipped, the miss recorded), so one run lists every missing
@@ -184,8 +184,8 @@ ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use
   for WebGPU, in parallel with the adapter/device request (`emscripten_async_wget2_data`), so WebGL2 visits
   download nothing extra and fast startup is unchanged. When the page gives up on WebGPU (no adapter, a declined
   adapter, a failed device request) it aborts that download before falling back to WebGL2
-  (`tests/web/webgpu_pack_abort.mjs`). CMake `AIVERSE_WEBGPU_PACK` copies it into the game's
-  build directory; `aiversebuild` web output and `tools/web/stage_static.py` carry it. A pack preloaded at
+  (`tests/web/webgpu_pack_abort.mjs`). CMake `NEMI_WEBGPU_PACK` copies it into the game's
+  build directory; `nemibuild` web output and `tools/web/stage_static.py` carry it. A pack preloaded at
   `/shaders.wgslpack` (the smoke app) still wins.
 - **Never draw with missing programs.** No pack, an empty or malformed pack: the device request ends with
   WebGL2. A program the pack lacks (stale pack after a shader change): the page reloads itself with
@@ -218,14 +218,14 @@ ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use
   twins on the web stay on the CPU for now (`supportsCompute` is false there); asynchronous readback for the game
   runtime is W6 work. `GpuFlatQuery::supported` accepts WebGPU with 9 storage slots; SpectraFx keeps its
   compute GLSL when the WebGPU backend is built (its execution policy still excludes WebGPU).
-- **Translation fixes for kernels.** `aiverse_glsl_webgpu_spv` rewrites the -Inf bit pattern to `-3.4e38` and
+- **Translation fixes for kernels.** `nemi_glsl_webgpu_spv` rewrites the -Inf bit pattern to `-3.4e38` and
   NaN bit patterns to a private variable (Tint aborts on NaN constants). `wgsl_corpus.py` moves every split
   `<name>_sampler` to group 1 with its image's binding, translates browser-recorded `.comp.glsl` files and
   works around a Tint minifier bug (`/*` produced by division by a dereference). The compute corpus is recorded
-  natively (`AIVERSE_SHADER_CORPUS_DIR` with `aiverse_compute_gpu_vulkan` on lavapipe): the browser-recorded
+  natively (`NEMI_SHADER_CORPUS_DIR` with `nemi_compute_gpu_vulkan` on lavapipe): the browser-recorded
   texts were a byte-identical subset, so native and web hashes agree. `record_misses.mjs` gained `--page`,
   `--until` and `--show` and writes compute misses.
-- **Test page.** CMake target `aiverse_compute_gpu_web` (AIVERSE_WEBGPU=ON, EXCLUDE_FROM_ALL) builds
+- **Test page.** CMake target `nemi_compute_gpu_web` (NEMI_WEBGPU=ON, EXCLUDE_FROM_ALL) builds
   `compute-gpu-web.html` from `tests/webgpu/compute_gpu_web.cpp`: the 19 fixture families of the native
   `compute_gpu_*` tests on the browser's WebGPU device, unchanged tolerances, `?only=a,b` to pick families,
   output `TWIN <family> PASS|FAIL|SKIP` and `TWINS p/t`. Run it with the pack of 101 kernels next to it:
@@ -237,7 +237,7 @@ ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use
   2.5e-4 off, tolerance 2.2e-4) and audio notes (max error 2.69e-3, tolerance 2e-3; PSNR 88.7 dB passes).
   LIQUA: its kernels compile (pipeline validation passes), but the browser's GPU process drops the device on the
   first fixed-point substep (also with the GPU watchdog off), so it needs a real GPU. Native
-  `aiverse_compute_gpu_vulkan` on lavapipe: all families pass. Web build (game + test page) with
+  `nemi_compute_gpu_vulkan` on lavapipe: all families pass. Web build (game + test page) with
   `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON` clean; CTest `webgpu_glsl_prepare` and `webgpu_wgsl_pack` pass.
 - **Chrome on a real GPU** (Chrome 158, Mac M3 Ultra, WebGPU on Metal, same files): 18 of 19 pass, modeling SDF
   and LIQUA included, no device loss. Only audio notes misses: synthetic/chunked max error 2.45e-3 against 2e-3
@@ -248,8 +248,8 @@ ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use
 
 ## W5 result (2026-12-13): WebGPU by default, timers, loss and freshness
 
-- **Default backend.** A web build that ships a WGSL pack (CMake `AIVERSE_WEBGPU=ON` + `AIVERSE_WEBGPU_PACK`,
-  which defines `AIVERSE_WEBGPU_DEFAULT`) starts on WebGPU; builds without a pack keep WebGL2 and fetch nothing
+- **Default backend.** A web build that ships a WGSL pack (CMake `NEMI_WEBGPU=ON` + `NEMI_WEBGPU_PACK`,
+  which defines `NEMI_WEBGPU_DEFAULT`) starts on WebGPU; builds without a pack keep WebGL2 and fetch nothing
   extra. Order: `?gfx=webgpu|webgl2`, then game.json `"graphics"` (now accepts `"webgpu"` / `"webgl2"`, also per
   platform: `{"web": "webgl2"}`), then the build default (`GraphicsSettings.h` `wantWebGPU`).
 - **Every failure ends on WebGL2.** No adapter / device / pack: WebGL2 at start. A lost device (also a device
@@ -293,8 +293,8 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   R32F...), delivered at a later `beginFrame` like the other reads.
 - **Compute GI on WebGPU.** `GiGpuSmallScene` (bounded one-bounce GI into the RGBA16F probe atlas) accepts
   WebGPU through `backendSupported()`; the kernel is the Vulkan GLSL body from the WGSL pack (storage image 0,
-  buffers 12..15, uniforms 16). Web builds with `AIVERSE_WEBGPU=ON` keep the body (`AIVERSE_WITH_WEBGPU` is now
-  set on `aiverse_engine` too, so every target sees the same headers); WebGL2-only builds still drop it.
+  buffers 12..15, uniforms 16). Web builds with `NEMI_WEBGPU=ON` keep the body (`NEMI_WITH_WEBGPU` is now
+  set on `nemi_engine` too, so every target sees the same headers); WebGL2-only builds still drop it.
   `DynamicGiHost` no longer blocks on GPU work: a light, sun/sky or geometry change while a GI job is in flight
   is kept and published by `update()` once the job's fence completes.
 - **Twin check.** New fixture family `gi` (`tests/render/compute_gpu_gi_fixture.h`, in every `compute_gpu_*`
@@ -302,16 +302,16 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   24 probes x 48 samples, GPU atlas against `GiDynamicProbeReference`. It uses only the resident path (dispatch,
   wait for the fence by running frames, `readTextureAsync`). Tolerance 0.4 % of the largest coefficient (half
   precision atlas). `compute-gpu-web.html?log=1` prints a passing family's measurements.
-- **Checked** (cloud container): `aiverse_compute_gpu_vulkan` on lavapipe, all families PASS, gi max error
+- **Checked** (cloud container): `nemi_compute_gpu_vulkan` on lavapipe, all families PASS, gi max error
   4.3e-4 (0.065 % of peak 0.66); headless Chromium WebGPU (SwiftShader), pack of 104 compute kernels recorded from
   that run: `gi` PASS, max error 1.7e-4 (0.026 % of peak), `noise` and `destruction` PASS. Linux Debug
-  `aiverse_client` builds.
+  `nemi_client` builds.
 - **Open:** in-game twins on the asynchronous path, shadows and GPU culling tiers (W6c); Mac/Chrome-Metal run of
   the `gi` family.
 
 ## W6b result (2026-12-14): compute GI drawn in the browser
 
-- **Page.** CMake target `aiverse_webgpu_gi` (AIVERSE_WEBGPU=ON, EXCLUDE_FROM_ALL) builds `webgpu-gi.html` from
+- **Page.** CMake target `nemi_webgpu_gi` (NEMI_WEBGPU=ON, EXCLUDE_FROM_ALL) builds `webgpu-gi.html` from
   `tests/webgpu/webgpu_gi_app.cpp`: a Renderer3D room open to the sky (white floor, red and green walls, a box),
   direct sun from the renderer, one-bounce indirect light from `GiMainGpuBridge` (the GI compute kernel) sampled by
   the model shader. Built like the game: no ASYNCIFY, the page never blocks; GI jobs finish through the WebGPU
@@ -332,7 +332,7 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   also carry Indirect usage, since the culling kernel writes the arguments into a storage buffer.
 - **Renderer.** `GpuDrawPolicy` admits WebGPU and `GpuSceneDrawCommands` runs its Vulkan kernel there (same
   buffer + push-constant ABI): per-item frustum test, LOD range and `DrawIndexedIndirectCommand` written on the GPU,
-  drawn without a CPU readback. On WebGPU it is opt-in until real-device checks: `AIVERSE_GPU_AUTHORED_DRAWS=1`.
+  drawn without a CPU readback. On WebGPU it is opt-in until real-device checks: `NEMI_GPU_AUTHORED_DRAWS=1`.
   Fix found by WebGPU validation: the "visible count and LOD ranges" buffer is at least one LOD element long
   (WebGPU checks the binding against the shader's minimum size; Vulkan does not).
 - **Checked** (headless Chromium, SwiftShader, `webgpu-gi.html?boxes=48&gpudraws=1`): 32 of 32 eligible model draws
@@ -347,20 +347,20 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   on tick N is applied on tick N + 1 (`Mobile::plan`, save version 17 only with the rule), so it can be solved
   between ticks. Without the rule nothing changes (same checksums as before).
 - **Engine.** `GameCore::setAsyncCompute(device)` + `submitAsyncCompute(device)` (once per frame, inside the frame,
-  outside passes; `GameClient::computeFrame` does it with `AIVERSE_ASYNC_COMPUTE=1`). `OrcaGpuBatch::submit` records
+  outside passes; `GameClient::computeFrame` does it with `NEMI_ASYNC_COMPUTE=1`). `OrcaGpuBatch::submit` records
   the batch into the open frame and reads the velocities back with `readBufferAsync`; `GpuOrca::residentSupported`
   / `gpuKernelSupported(d, n, resident)` admit devices that only offer resident compute. A batch whose result has not
   arrived by the next tick (or that was never submitted) is solved on the CPU from the same packet; saves and
   snapshots (`prepareSnapshot`, `serializeState`) land a batch in flight first; a load or restore drops it.
-- **Checked** (Linux, lavapipe, `aiverse_game_orca_gpu_vulkan`, 96 walkers, 240 ticks): pipelined CPU run vs async
+- **Checked** (Linux, lavapipe, `nemi_game_orca_gpu_vulkan`, 96 walkers, 240 ticks): pipelined CPU run vs async
   run (237 of 238 batches from the GPU), run with every fifth frame missing (189 GPU / 48 CPU), and async run with
   save and load halfway: every tick's checksum identical. Default `"sync"` runs unchanged (CPU, GPU, alternating).
-  Full `aiverse_tests`: 279864 checks, 0 failed.
-- **Browser: not yet.** `webgpu-orca.html` (`aiverse_webgpu_orca`) runs the same match on the page's WebGPU device,
+  Full `nemi_tests`: 279864 checks, 0 failed.
+- **Browser: not yet.** `webgpu-orca.html` (`nemi_webgpu_orca`) runs the same match on the page's WebGPU device,
   and `compute-gpu-web.html?only=orca` now has the ORCA twin family. On headless Chromium + SwiftShader the ORCA
   kernel hangs the GPU process (no progress for minutes, then "GPU process exited unexpectedly", device lost), even
   with 4 walkers; other families pass. Until the kernel is checked on real GPUs (Chrome on Mac / Android), the async
-  path stays opt-in (`AIVERSE_ASYNC_COMPUTE=1`) and the web game keeps the CPU solve.
+  path stays opt-in (`NEMI_ASYNC_COMPUTE=1`) and the web game keeps the CPU solve.
 
 ## W6e result (2026-12-14): two-pass Hi-Z occlusion on WebGPU
 
@@ -368,7 +368,7 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   pack: farthest-depth pyramid in R32F storage textures (halving convention), then the indirect-command partition
   (early list from last frame's pyramid, late list retested against this frame's depth). `dispatchDepthLevel` and
   `DepthResources` ask for resident compute; `GfxWebGPU::supportsStorageTexture` lists R32F / RG32F. Needs the
-  GPU-authored draws (W6c, opt-in `AIVERSE_GPU_AUTHORED_DRAWS=1`) and an offscreen main pass (PRISMA).
+  GPU-authored draws (W6c, opt-in `NEMI_GPU_AUTHORED_DRAWS=1`) and an offscreen main pass (PRISMA).
   `Renderer3D::gpuOcclusionDebug()` exposes the last partition's command buffers for checks.
 - **Checked** (headless Chromium, SwiftShader, `webgpu-gi.html?gi=off&boxes=48&gpudraws=1&prisma=1`): with
   `occluded=48` boxes behind the back wall, 48 of 80 GPU commands held back by the early test and culled by the
@@ -411,18 +411,18 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
 ## W7 result (2026-12-13): Studio, MCP, skill, devlog
 
 - **Project setting.** game.json `"graphics": {"web": "webgpu" | "webgl2"}` (no web key = auto) and the pack at
-  `<project>/webgpu/shaders.wgslpack`. `tools/aiversebuild/WebGraphics.h` turns both into the web build's CMake
-  variables: auto + pack -> `AIVERSE_WEBGPU=ON` + `AIVERSE_WEBGPU_PACK` (WebGPU by default), no pack -> WebGL2
-  only, webgl2 -> no WebGPU code. aiversebuild prints the choice ("Web graphics: ..."). The pack is not game
-  content: aiversebuild leaves the root `webgpu/shaders.wgslpack` out of content.rpak and out of the loose
-  `--no-pack` content folder of desktop and mobile builds (CTest `aiversebuild_content_skips_wgslpack`).
+  `<project>/webgpu/shaders.wgslpack`. `tools/nemibuild/WebGraphics.h` turns both into the web build's CMake
+  variables: auto + pack -> `NEMI_WEBGPU=ON` + `NEMI_WEBGPU_PACK` (WebGPU by default), no pack -> WebGL2
+  only, webgl2 -> no WebGPU code. nemibuild prints the choice ("Web graphics: ..."). The pack is not game
+  content: nemibuild leaves the root `webgpu/shaders.wgslpack` out of content.rpak and out of the loose
+  `--no-pack` content folder of desktop and mobile builds (CTest `nemibuild_content_skips_wgslpack`).
 - **MCP.** Editor op `web_graphics` (`{}` reports mode, pack presence and size; `{mode}` saves, a string
   `graphics` becomes per-platform entries so desktop/Android keep their backend; `expectedManifest` guard).
   Test `tools/mcp/test_web_graphics_stdio.py`.
 - **Studio.** Build window, target Web: card **Web graphics** (backend select, pack state, warning when WebGPU is
   asked without a pack), `studio.buildWebGraphics` + `studio.buildInfo.webGraphics`. Captures:
   `docs/evidence/webgpu-web/studio-web-graphics-{pack,nopack}.png`.
-- **Skill** `skills/visuals/aiverse-webgpu/SKILL.md` (catalog regenerated). Devlog entry `2026-12-13-webgpu-web`,
+- **Skill** `skills/visuals/nemi-webgpu/SKILL.md` (catalog regenerated). Devlog entry `2026-12-13-webgpu-web`,
   roadmap `webgpu-web` done, `webgpu-render-tier` planned for 4.2.0.
 
 ## Device check fixes (2026-12-13, after the Mac/A05s run of templates/mushrooms)
@@ -480,10 +480,10 @@ vendor/architecture/description names a Qualcomm Adreno of generation 6 or older
   light / material tiers were never recorded. With the governor kept from stepping, the same phone stayed on
   WebGPU (48.1 fps against 36.9 on WebGL2).
 - **Fix.** `record_pack.sh` records every query (and with `MOBILE=1` every device) a second time with
-  `&adaptive-fake-ms=40`: the client sets `AIVERSE_ADAPTIVE_FAKE_MS` from it, every frame counts as slow, and
+  `&adaptive-fake-ms=40`: the client sets `NEMI_ADAPTIVE_FAKE_MS` from it, every frame counts as slow, and
   the real governor walks its whole ladder down from the start tier, one rung at a time. These ladder runs last
   150 s. The URL switch is the web form of the existing testing variable; players never pass it.
-- **Guard.** `aiverse_tests` case `lighting_quality_governor_pack_ladder` reads `ladder_load_ms` and
+- **Guard.** `nemi_tests` case `lighting_quality_governor_pack_ladder` reads `ladder_load_ms` and
   `ladder_seconds` from the script and checks that, from every start tier the client can pass, the governor
   reaches the floor (shadows low, lights low, materials low) within the run minus 60 s of loading. A new rung
   or slower stepping that no longer fits fails the test.
@@ -500,7 +500,7 @@ W7 Studio, MCP, skill, devlog (done).
 
 ## 5.0 browser twin verification
 
-Build `aiverse_compute_gpu_web` with `AIVERSE_WEBGPU=ON` and place the current
+Build `nemi_compute_gpu_web` with `NEMI_WEBGPU=ON` and place the current
 `shaders.wgslpack` next to `compute-gpu-web.html`. Run the recording tool
 in strict mode to test the 21 current families, including GI and ORCA.
 In Release and MinSizeRel with SIMD and size optimization, the test page
@@ -542,11 +542,11 @@ A web build starts on WebGPU only when it ships a pack recorded from the same bu
 
 - `tools/webgpu/build_tint.sh $OUT` builds the Tint command line tool with the SPIR-V reader from a pinned
   Dawn release tag (`DAWN_TAG`), without Dawn backends, samples or tests. CI caches `$OUT` keyed on the script.
-- `tools/webgpu/ship_pack.sh record $AIVERSEBUILD $PROJECT $TINT $GLSL_TOOL $WORK [aiversebuild args]` builds a
+- `tools/webgpu/ship_pack.sh record $NEMIBUILD $PROJECT $TINT $GLSL_TOOL $WORK [nemibuild args]` builds a
   copy of the project with `graphics.web = "webgpu"` (the project's own game.json is untouched), records it
   with `MOBILE=1 record_pack.sh` (menu and `&map=0&spectate`, desktop and phone, including the quality ladder)
-  and writes `<project>/webgpu/shaders.wgslpack`. The next ordinary `aiversebuild --target web` run then
-  builds WebGPU by default and copies the pack next to `index.html`. Pass the same aiversebuild arguments
+  and writes `<project>/webgpu/shaders.wgslpack`. The next ordinary `nemibuild --target web` run then
+  builds WebGPU by default and copies the pack next to `index.html`. Pass the same nemibuild arguments
   (for example `--portable-paths`) to both runs so the shader texts match.
 - `tools/webgpu/ship_pack.sh verify $WEB_DIR $WORK` opens the shipped page as a player (no `?gfx=`) on
   desktop and phone profiles, in the menu, in a match and down the quality ladder, and requires

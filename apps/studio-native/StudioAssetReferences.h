@@ -24,7 +24,7 @@
 #include <cstring>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 struct StudioAssetReference {
     std::string document; // project document or current map
@@ -993,4 +993,4 @@ inline Json studioDependencyPage(const std::vector<StudioAssetReference>& refs,
     out.set("coverage",coverage);out.set("depth",Json::number(int64_t(depth)));return out;
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

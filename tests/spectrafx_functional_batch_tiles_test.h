@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/fx/SpectraFunctionalBatchTiles.h"
-namespace aiverse::spectra::functional::tests {
+namespace nemi::spectra::functional::tests {
 inline bool tileRayHit(float3 eye,float3 dir,render::float4 lo,render::float4 hi){
     const float e[]={eye.x,eye.y,eye.z},d[]={dir.x,dir.y,dir.z},l[]={lo.x,lo.y,lo.z},h[]={hi.x,hi.y,hi.z};
     float a=0,b=1000;

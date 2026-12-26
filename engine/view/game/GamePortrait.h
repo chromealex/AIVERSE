@@ -10,7 +10,7 @@
 #include "engine/render/ModelResourceCache.h"
 #include "engine/render/ModelAssetProvider.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class Portrait {
 public:
@@ -21,8 +21,8 @@ public:
                 render::float4 background={.16f,.18f,.22f,1.f});
     void clear();
     // Offscreen target adapter; the reusable preview owns its source and animation.
-    bool renderModelPreview(::aiverse::view::ModelPreview& preview,
-                            const ::aiverse::view::PortraitOptions& options,
+    bool renderModelPreview(::nemi::view::ModelPreview& preview,
+                            const ::nemi::view::PortraitOptions& options,
                             render::float3 team,double time);
     // A material (library name or override object, docs/models.md) on a sphere (shape 0) or a box
     // (shape 1), slowly turning; textures resolve like in rules.json.
@@ -51,7 +51,7 @@ private:
     render::Renderer3D r3d_;
     // Portraits use the SAME engine-level View frame and model paths
     // as the main viewport; the off-screen render targets remain owned here.
-    ::aiverse::View sceneView_;
+    ::nemi::View sceneView_;
     gfx::TextureHandle color_, depth_;
     // Fully portrait-owned generated material preview models; no borrowing
     // and no model-map ownership through the legacy unit View.
@@ -60,4 +60,4 @@ private:
     int size_ = 0;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <string>
-using namespace aiverse::lib::delta;
+using namespace nemi::lib::delta;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 namespace {
 struct Lcg{uint64_t s;uint32_t next(){s=s*6364136223846793005ull+1442695040888963407ull;return uint32_t(s>>33);}};

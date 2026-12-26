@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 enum class EnemyBehaviorMode : int {
     StandTarget = 0,
@@ -272,4 +272,4 @@ inline const std::array<VividArchetypeSpec, 6>& vividEnemyArchetypes() {
     return kSpecs;
 }
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

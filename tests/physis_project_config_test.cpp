@@ -1,8 +1,8 @@
 #include "engine/physis/PhysisProjectConfig.h"
 #include <cstdio>
 #include <memory>
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 namespace {
 int failed=0;
 #define CHECK(c) do { if(!(c)){std::printf("PHYSIS CONFIG FAIL %s:%d %s\n",__FILE__,__LINE__,#c);++failed;} } while(0)

@@ -16,7 +16,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 namespace {
 bool finite(float x) {return std::isfinite(x);}
 bool finite(fx::float3 v) {return finite(v.x)&&finite(v.y)&&finite(v.z);}
@@ -2404,4 +2404,4 @@ void ComputeParticles::switchToCpu(const std::string& why) {
     lastCheckpoint_={};checkpointRevision_=0;
 }
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

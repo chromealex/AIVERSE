@@ -5,7 +5,7 @@
 #include "EffectsData.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 [[noreturn]] void fail(const std::string& where, const std::string& what) { throw std::runtime_error(where + ": " + what); }
@@ -75,4 +75,4 @@ void loadFidelity(Rules& r, const Json& j, EffectParser& ep) {
     r.fidelity = any;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

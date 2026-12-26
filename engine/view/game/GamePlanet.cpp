@@ -4,7 +4,7 @@
 #include "engine/nav/MapGrid.h"
 #include "engine/spatial/CubeSphere.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -434,4 +434,4 @@ void PlanetFieldBlur::operator()(std::vector<uint8_t>& f, int r) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

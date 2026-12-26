@@ -1,7 +1,7 @@
 #include "engine/physis/PhysisStorm.h"
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 namespace {
 int failures=0;
 #define CHECK(v) do { if(!(v)){std::printf("PHYSIS STORM FAIL %s:%d %s\n",__FILE__,__LINE__,#v);++failures;} } while(0)
@@ -41,7 +41,7 @@ void testVorticesAndTracks() {
     world.eachExistingConst<StormEvent>([&](Entity,const StormEvent& e){moved=e;});
     CHECK(moved.center.x==55_fx);
     Sample sample{};
-    CHECK(aiverse::physis::sample(world,0,0,sample)); // below: no dependency on any renderer
+    CHECK(nemi::physis::sample(world,0,0,sample)); // below: no dependency on any renderer
     CHECK(sample.atmosphere.rain>Real{});
     CHECK(sample.atmosphere.pressure<1013_fx);
     World snapshot=world;

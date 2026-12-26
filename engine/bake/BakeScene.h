@@ -15,7 +15,7 @@
 #include "../render/Model.h"
 #include "LightmapData.h"
 
-namespace aiverse::bake {
+namespace nemi::bake {
 
 using render::float2;
 using render::float3;
@@ -122,4 +122,4 @@ bool settingsFromJson(const std::string& json, BakeSettings& s, std::string& err
 // Writes a bake folder (lightmap.json + PNG pages + probes.bin) through `write` (host only).
 bool saveLightmapData(const std::string& folder, const LightmapData& data, const WriteFn& write, std::string& error);
 
-} // namespace aiverse::bake
+} // namespace nemi::bake

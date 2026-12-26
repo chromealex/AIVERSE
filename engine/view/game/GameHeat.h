@@ -4,8 +4,8 @@
 #include "engine/render/HeatSurface.h"
 #include <vector>
 
-namespace aiverse { class World; }
-namespace aiverse::game {
+namespace nemi { class World; }
+namespace nemi::game {
 
 struct HeatSceneFrame {
     struct Volume {
@@ -31,4 +31,4 @@ private:
     gfx::Device* device_ = nullptr;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

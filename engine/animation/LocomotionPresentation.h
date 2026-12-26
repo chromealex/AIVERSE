@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 
 struct RootMotionRouteStep {
     std::string parameter;   // graph parameter set to 1 during the step (all other step parameters 0)
@@ -144,4 +144,4 @@ inline GroundAdaptResult adaptLegsToGround(const render::Model& model, render::P
     return result;
 }
 
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

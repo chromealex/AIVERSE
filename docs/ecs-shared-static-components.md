@@ -1,4 +1,4 @@
-# AIVERSE — Shared and Static ECS components
+# Nemi — Shared and Static ECS components
 
 Status: **opt-in implementation**, branch
 `feature/ecs-shared-static-components`. Do not claim equal read latency or
@@ -6,7 +6,7 @@ production-readiness until native CTest and benchmark results are collected.
 
 ## Why both types?
 
-AIVERSE's production ECS is a deterministic Sparse Set. Keep that layout
+Nemi's production ECS is a deterministic Sparse Set. Keep that layout
 for mutable data (positions, velocity, HP, transient AI state). Configuration
 data, by contrast, is often identical for thousands or millions of entities.
 Copying it in each Entity consumes memory bandwidth, pool memory and snapshot
@@ -45,13 +45,13 @@ store slot until `compactShared<T>()` runs at a structural barrier.
 
 ```cpp
 #include "engine/sim/SharedStaticComponents.h"
-namespace cs = aiverse::storage;
+namespace cs = nemi::storage;
 
 struct WeaponSettings {
     int32_t magazine, damage, range;
     // ...potentially hundreds of bytes...
 };
-// Define io(aiverse::Archive&, WeaponSettings&) in WeaponSettings's namespace
+// Define io(nemi::Archive&, WeaponSettings&) in WeaponSettings's namespace
 // using field-by-field deterministic Archive IO (never raw memcpy).
 
 cs::setShared<WeaponSettings>(world, player, settings);
@@ -67,7 +67,7 @@ const WeaponSettings* weapon=cs::readShared<WeaponSettings>(world,enemy);
 // For hot loops, resolve the store ONCE:
 cs::SharedReadView<WeaponSettings> view(world);
 world.eachExistingConst<cs::SharedRef<WeaponSettings>>(
-    [&](aiverse::Entity entity,const cs::SharedRef<WeaponSettings>& ref) {
+    [&](nemi::Entity entity,const cs::SharedRef<WeaponSettings>& ref) {
         const WeaponSettings* config=view.get(ref); // indexed O(1)
         if(!config) return;
         // process using *config, plus ordinary mutable components...
@@ -97,7 +97,7 @@ const auto* config=cs::readStatic(world,firstUnit,*definitions);
 
 cs::StaticReadView<WeaponSettings> view(world,*definitions);
 world.eachExistingConst<cs::StaticRef<WeaponSettings>>(
-    [&](aiverse::Entity entity,const auto& ref) {
+    [&](nemi::Entity entity,const auto& ref) {
         const WeaponSettings* config=view.get(ref);
         // A single contiguous immutable table lookup.
     });
@@ -124,9 +124,9 @@ Call during `GameModule::setup`, **before** persistence registration seals:
 
 ```cpp
 #include "engine/sim/SharedStaticPersistence.h"
-aiverse::storage::registerSharedPersistence<WeaponSettings>(
+nemi::storage::registerSharedPersistence<WeaponSettings>(
     simulation, "game.weapon", /*schema version*/ 1);
-aiverse::storage::registerStaticPersistence<WeaponSettings>(
+nemi::storage::registerStaticPersistence<WeaponSettings>(
     simulation, "game.weapon.base", /*schema version*/ 1);
 ```
 
@@ -209,7 +209,7 @@ systems merely for performance.
   static bind-once, independent per-entity update, COW snapshots, compaction,
   native Simulation v10 save/load/checksum/rollback, wrong-table rejection.
 - `tests/ecs_shared_static_bench.cpp`, target
-  `aiverse_ecs_shared_static_bench`: Release microbenchmark with 200k
+  `nemi_ecs_shared_static_bench`: Release microbenchmark with 200k
   entities and 64 unique 128-byte configs, normal vs shared/static
   checksum-equivalent read loops; prints memory payload estimates and
   median read times. Not a performance gate.
@@ -233,14 +233,14 @@ parity remain unverified. Keep the feature opt-in until those pass.
 git fetch origin feature/ecs-shared-static-components
 git switch feature/ecs-shared-static-components
 git pull --ff-only origin feature/ecs-shared-static-components
-cmake -S . -B build/ecs-shared-static -DAIVERSE_BUILD_TESTS=ON \
+cmake -S . -B build/ecs-shared-static -DNEMI_BUILD_TESTS=ON \
   -DCMAKE_BUILD_TYPE=Release
 cmake --build build/ecs-shared-static --target \
-  aiverse_ecs_shared_static_components_test \
-  aiverse_ecs_shared_static_bench --parallel 8
+  nemi_ecs_shared_static_components_test \
+  nemi_ecs_shared_static_bench --parallel 8
 ctest --test-dir build/ecs-shared-static --output-on-failure \
   -R '^ecs_shared_static_components_test$'
-./build/ecs-shared-static/aiverse_ecs_shared_static_bench
+./build/ecs-shared-static/nemi_ecs_shared_static_bench
 ```
 
 ## Release COW validation follow-up — 2026-11-19
@@ -255,7 +255,7 @@ test's `assert(exercise(workers)==expected)` also skipped executing
 the 1/3/7-worker cases entirely.
 
 This branch now replaces all **33** such checks with
-`AIVERSE_TEST_CHECK`, including the worker cases; code commits
+`NEMI_TEST_CHECK`, including the worker cases; code commits
 `f858af26` and `8b89d584`. **Re-run the two COW tests in Release**
 before claiming the new checks have passed. The two SceneHierarchy tests
 reported Passed without these warnings. The separate Shared/Static
@@ -278,7 +278,7 @@ payload are stored per entity (plus existing Sparse Set overhead).
 
 ```cpp
 #include "engine/sim/PrefabStaticCatalog.h"
-namespace st = aiverse::storage;
+namespace st = nemi::storage;
 
 st::PrefabStaticCatalogBuilder<UnitConfig> builder;
 builder.add("units/knight", knightConfig);
@@ -293,7 +293,7 @@ if (!catalog->bindWorld(simulation.world()))
 
 // SceneLoadCoordinator::SpawnPrefab callback (after integrating the
 // verified scene branch), or an ordinary native game's entity spawner:
-auto spawn = [catalog](aiverse::World& world, aiverse::Entity entity,
+auto spawn = [catalog](nemi::World& world, nemi::Entity entity,
                       const auto& sceneObject, std::string& error) {
     if (!catalog->attach(world, entity, sceneObject.prefab)) {
         error = "unknown prefab or wrong immutable catalog";
@@ -329,7 +329,7 @@ The new `tests/ecs_prefab_static_catalog_test.cpp` covers sorted
 deterministic registration, deduplicated config aliases, two simulated
 additive scenes (10,000 entities) and a second World, COW/deep restore,
 native Simulation save/load and changed-alias rejection. Its CMake
-target is `aiverse_ecs_prefab_static_catalog_test`. This source has
+target is `nemi_ecs_prefab_static_catalog_test`. This source has
 been committed but **not compiled or executed natively**; the separate
 base Shared/Static and corrected COW tests are already reported passing
 on the Mac Studio.

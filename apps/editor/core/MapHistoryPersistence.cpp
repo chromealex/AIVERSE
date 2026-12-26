@@ -13,7 +13,7 @@
 #include <random>
 #include <algorithm>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs=std::filesystem;
 constexpr size_t MaxBytes=256u*1024u*1024u;

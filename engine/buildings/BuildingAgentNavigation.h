@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 enum class BuildingAgentPhase:uint8_t {
     Idle,ApproachEntrance,OpenEntrance,Enter,Plan,Walk,Stairs,
     ApproachLift,CallLift,BoardLift,SelectFloor,Riding,ExitLift,FinishExit,

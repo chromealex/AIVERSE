@@ -24,7 +24,7 @@
 #include <stdexcept>
 #include <unordered_set>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -591,7 +591,7 @@ void GameView::trimTypes(const std::vector<bool>& keep, bool compact) {
         [this](const render::Model* model) {
             animationCache_.erase(model);
         });
-    if(std::getenv("AIVERSE_STREAM_TRACE"))std::fprintf(stderr,"[residency] released=%zu models=%zu textures=%zu\n",released,resources_.models().size(),resources_.textures()->gpuCount());
+    if(std::getenv("NEMI_STREAM_TRACE"))std::fprintf(stderr,"[residency] released=%zu models=%zu textures=%zu\n",released,resources_.models().size(),resources_.textures()->gpuCount());
 }
 
 // A hot reload is a new GPU/Model publication, not a new gameplay spawn.
@@ -1134,7 +1134,7 @@ bool GameView::applyGraphMaterial(size_t type,size_t choice,const view::LiveAppe
     }
 }
 
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 std::optional<GameView::ScalarPbrState> GameView::scalarPbrState(
         size_t type,size_t choice,size_t material) const {
     if(activeStagedModels_||cameraPreparedCapture_)return {};
@@ -1343,7 +1343,7 @@ void GameView::loadType(uint16_t type) {
     const auto path=requestedModels_[type].empty()?rules_->types[type].view["streaming"].getStr("detailModel"):requestedModels_[type];
     if(path.empty())buildLook(*dev_,rules_->types[type],ready);
     else {auto selected=rules_->types[type];selected.view.set("model",Json::string(path));buildLook(*dev_,selected,ready);}
-    if(std::getenv("AIVERSE_STREAM_TRACE") && rules_->types[type].view["streaming"].has("detailModel"))
+    if(std::getenv("NEMI_STREAM_TRACE") && rules_->types[type].view["streaming"].has("detailModel"))
         std::fprintf(stderr,"[lod-residency] type=%u level=%s\n",unsigned(type),requestedModels_[type].empty()?"detail":"coarse");
     if(!(replacing && ready.shape && !looks_[type].shape))looks_[type]=std::move(ready);
     loadedModels_[type]=requestedModels_[type];
@@ -1891,4 +1891,4 @@ void GameView::defaultProcedural(const UnitType& t, const TypeLook& L, ModelChoi
     if (!c.hasClip[kAnimSpawn]) add("pop", [](ProcAnim&) {});
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

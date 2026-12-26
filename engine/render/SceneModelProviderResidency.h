@@ -1,4 +1,4 @@
-// AIVERSE — shared REAL ModelAssetProvider residency for cosmetic scenes.
+// Nemi — shared REAL ModelAssetProvider residency for cosmetic scenes.
 // A scene lease is a ref-counted claim on the whole native GPU owner, not
 // a shared_ptr to an AppearanceAsset or a substitute for GPU fence proof.
 // The caller must release every lease at the render/scene structural barrier.
@@ -12,7 +12,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class SceneModelProviderResidency final {
 public:
@@ -143,4 +143,4 @@ private:
     uint64_t nextGeneration_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

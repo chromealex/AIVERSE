@@ -4,8 +4,8 @@
 # OFF/ON x Direct/MDI. Default renderer and shaders remain untouched.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-BIN="${AIVERSE_BATCH_BENCH_BIN:-build/batching-stage129/aiverse_material_batches}"
-BASE="${AIVERSE_BATCH_CAPTURE_ROOT:-build/batching-stage129/captures}"
+BIN="${NEMI_BATCH_BENCH_BIN:-build/batching-stage129/nemi_material_batches}"
+BASE="${NEMI_BATCH_CAPTURE_ROOT:-build/batching-stage129/captures}"
 if [[ ! -x "$BIN" ]]; then
  echo "Missing rebuilt Stage129 benchmark executable: $BIN" >&2
  exit 2
@@ -33,8 +33,8 @@ mkdir "$OUT"
  echo "note=geometry_tessellation_and_pipeline_inheritance_explicit_ICB_buffers"
 } > "$OUT/manifest.txt"
 # Optional native launcher evidence: preserve the executable checksum and host.
-if [[ -n "${AIVERSE_BATCH_NATIVE_PROVENANCE_FILE:-}" ]]; then
-  source_file="$AIVERSE_BATCH_NATIVE_PROVENANCE_FILE"
+if [[ -n "${NEMI_BATCH_NATIVE_PROVENANCE_FILE:-}" ]]; then
+  source_file="$NEMI_BATCH_NATIVE_PROVENANCE_FILE"
   [[ -s "$source_file" ]] || { echo "Missing native provenance" >&2; exit 2; }
   grep -Fqx "repo_head=$(git rev-parse HEAD)" "$source_file" || {
     echo "Native provenance HEAD mismatch" >&2; exit 2;
@@ -80,28 +80,28 @@ for entry in off:direct:1 off:mdi:1 on:direct:1 on:mdi:1 on:mdi:2 on:direct:2 of
   name="$OUT/mesh$subdivisions/2048-$quality-$mode$rep"
   CURRENT_LOG="$name.log"
   echo "Stage129 mesh=$subdivisions $quality $mode repeat=$rep"
-  env -u AIVERSE_BATCH_AUTO -u AIVERSE_BATCH_AUTO_COST_TRACE \
-      -u AIVERSE_BATCH_AUTO_TRACE -u AIVERSE_ICB_PROFILE \
-      -u AIVERSE_ICB_SLOW_TRACE -u AIVERSE_BATCH_MODEL_GPU_COUNTERS \
-      -u AIVERSE_EXPERIMENTAL_METAL_ICB -u AIVERSE_GPU_ENCODED_ICB \
-      -u AIVERSE_GPU_AUTHORED_DRAWS -u AIVERSE_GPU_ICB_RIGID \
-      -u AIVERSE_METAL_TRACE_FRAME -u AIVERSE_METAL_TRACE_PATH \
-      -u AIVERSE_METAL_MDI_MIN_COMMANDS -u AIVERSE_BATCH_BENCH_MODE \
-      -u AIVERSE_MATERIALS -u AIVERSE_PALETTE_TEST_QUALITY \
-      -u AIVERSE_GEOMETRY_POOL -u AIVERSE_RENDER_SAFE \
-      -u AIVERSE_AUTO_RIGID_MERGE -u AIVERSE_AUTO_SHADOW_BATCHES \
-      -u AIVERSE_AUTO_MATERIAL_BATCHES \
-      AIVERSE_PALETTE_TEST_CASE=auto_stress \
-      AIVERSE_BATCH_STRESS_ITEMS=2048 \
-      AIVERSE_AUTOLOD=off \
-      AIVERSE_BATCH_DIAGNOSTIC_MESH_SUBDIVISIONS="$subdivisions" \
-      AIVERSE_BATCH_STRESS_POLICY="$mode" \
-      AIVERSE_BATCH_DIAGNOSTIC_MODEL_PASS=full \
-      AIVERSE_BATCH_DIAGNOSTIC_MDI_GROUP_CAP=0 \
-      AIVERSE_METAL_CPU_MDI_INHERIT_PIPELINE="$inherit_pipeline" \
-      AIVERSE_METAL_CPU_MDI=1 AIVERSE_BATCH_CPU_TIMING=1 \
-      AIVERSE_BATCH_FRAME_TIMELINE=1 AIVERSE_BATCH_GPU_TIMELINE=1 \
-      AIVERSE_CAPTURE_SUCCESSFUL_MDI="$([[ "$mode" == mdi ]] && echo 1 || echo 0)" \
+  env -u NEMI_BATCH_AUTO -u NEMI_BATCH_AUTO_COST_TRACE \
+      -u NEMI_BATCH_AUTO_TRACE -u NEMI_ICB_PROFILE \
+      -u NEMI_ICB_SLOW_TRACE -u NEMI_BATCH_MODEL_GPU_COUNTERS \
+      -u NEMI_EXPERIMENTAL_METAL_ICB -u NEMI_GPU_ENCODED_ICB \
+      -u NEMI_GPU_AUTHORED_DRAWS -u NEMI_GPU_ICB_RIGID \
+      -u NEMI_METAL_TRACE_FRAME -u NEMI_METAL_TRACE_PATH \
+      -u NEMI_METAL_MDI_MIN_COMMANDS -u NEMI_BATCH_BENCH_MODE \
+      -u NEMI_MATERIALS -u NEMI_PALETTE_TEST_QUALITY \
+      -u NEMI_GEOMETRY_POOL -u NEMI_RENDER_SAFE \
+      -u NEMI_AUTO_RIGID_MERGE -u NEMI_AUTO_SHADOW_BATCHES \
+      -u NEMI_AUTO_MATERIAL_BATCHES \
+      NEMI_PALETTE_TEST_CASE=auto_stress \
+      NEMI_BATCH_STRESS_ITEMS=2048 \
+      NEMI_AUTOLOD=off \
+      NEMI_BATCH_DIAGNOSTIC_MESH_SUBDIVISIONS="$subdivisions" \
+      NEMI_BATCH_STRESS_POLICY="$mode" \
+      NEMI_BATCH_DIAGNOSTIC_MODEL_PASS=full \
+      NEMI_BATCH_DIAGNOSTIC_MDI_GROUP_CAP=0 \
+      NEMI_METAL_CPU_MDI_INHERIT_PIPELINE="$inherit_pipeline" \
+      NEMI_METAL_CPU_MDI=1 NEMI_BATCH_CPU_TIMING=1 \
+      NEMI_BATCH_FRAME_TIMELINE=1 NEMI_BATCH_GPU_TIMELINE=1 \
+      NEMI_CAPTURE_SUCCESSFUL_MDI="$([[ "$mode" == mdi ]] && echo 1 || echo 0)" \
       "$BIN" unused.obj "$name" > "$name.log" 2>&1
   grep -Eq '^material palette CPU checks=[0-9]+ result=passed$' "$name.log"
   grep -Fqx "stress diagnostic mesh subdivisions=$subdivisions triangles_per_primitive=$((subdivisions * subdivisions)) vertices_per_primitive=$((3 * subdivisions * subdivisions))" "$name.log"

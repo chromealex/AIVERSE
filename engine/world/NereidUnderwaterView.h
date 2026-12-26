@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 // A view snapshot, not a persistent ECS component. The compositor may read
 // attenuation/tint, then apply its own depth-aware fullscreen postprocess.
@@ -91,4 +91,4 @@ inline NereidUnderwaterView sampleNereidUnderwater(
         });
     },camera);
 }
-} // namespace aiverse::world
+} // namespace nemi::world

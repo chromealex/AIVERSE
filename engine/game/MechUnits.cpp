@@ -3,7 +3,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 // ================================================================= detection
@@ -229,4 +229,4 @@ void GameCore::mechTick(Simulation& sim) {
     for (Entity e : addVet) w.add<Veteran>(e, Veteran{});
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

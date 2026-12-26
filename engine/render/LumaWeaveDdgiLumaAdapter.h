@@ -2,7 +2,7 @@
 #include "LumaWeaveDdgiDirectLighting.h"
 #include "LumaWeaveLights.h"
 #include "GiChunkedGeometry.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 template<class PointTransform,class DirectionTransform>
 bool adaptDdgiLumaLights(const LumaWeaveRegistry& registry,PointTransform&& point,
  DirectionTransform&& direction,uint64_t maxLights,std::vector<DdgiSpatialLight>& out){

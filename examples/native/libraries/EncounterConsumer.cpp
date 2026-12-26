@@ -1,20 +1,20 @@
 // boss-encounters in a native module: an inline encounter (one cone attack, one burn), one boss decision, the chosen
 // telegraph begun and stepped to its strike, the burn applied, and every state stored in NativeState. A real
 // authoritative handler passes sim.rng(), applies the hits through the game's damage owner and draws the views.
-#include <aiverselib/mechanics/EncounterData.h>
+#include <nemilib/mechanics/EncounterData.h>
 #include "engine/mechanics/EncounterPersistence.h"
 #include "engine/game/Native.h"
 #include <array>
-bool libraryEncounterConsumerExample(aiverse::game::NativeState& state){
-    using namespace aiverse::lib::mechanics;using aiverse::Real;using aiverse::operator""_fx;
-    auto source=aiverse::Json::parse(R"({"statuses":[{"id":1,"kind":"burn","duration":20,"interval":10,"damagePerTick":5}],
+bool libraryEncounterConsumerExample(nemi::game::NativeState& state){
+    using namespace nemi::lib::mechanics;using nemi::Real;using nemi::operator""_fx;
+    auto source=nemi::Json::parse(R"({"statuses":[{"id":1,"kind":"burn","duration":20,"interval":10,"damagePerTick":5}],
         "attacks":[{"id":1,"shape":"cone","radiusMilli":5000,"halfAngleMilli":167,"windup":4,"active":1,"recovery":4,"damage":30,"statuses":[1]}],
         "bosses":[{"id":1,"phases":[{"id":1,"pattern":[{"attack":1,"maxRangeMilli":3000}]}]}]})");
     EncounterData data;
-    try{data=readEncounterData(source);}catch(const aiverse::JsonError&){return false;}
-    aiverse::Random rng(0x85ebca6bu);BossState boss;boss.boss=1;BossInput in;in.hp=900;in.maxHp=1000;in.targetDistance=2_fx;
+    try{data=readEncounterData(source);}catch(const nemi::JsonError&){return false;}
+    nemi::Random rng(0x85ebca6bu);BossState boss;boss.boss=1;BossInput in;in.hp=900;in.maxHp=1000;in.targetDistance=2_fx;
     auto step=stepBoss(data.bosses,data.attacks,boss,0,in,rng);if(!step||step->attack!=1)return false;
-    CasterPose caster{{},{},true};aiverse::Vec2 hero{{},2_fx};
+    CasterPose caster{{},{},true};nemi::Vec2 hero{{},2_fx};
     auto attack=beginTelegraph(data.attacks,step->attack,1,0,1,2,caster,hero,2);if(!attack)return false;
     const std::array<TelegraphTarget,1> targets{{{2,1,hero,Real::fromRatio(1,2),true}}};
     StatusActorState heroStatus;int64_t damage=0;

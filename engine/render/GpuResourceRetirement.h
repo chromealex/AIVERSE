@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE Stage 37: game-independent fence-backed retirement of GPU resource
+// Nemi Stage 37: game-independent fence-backed retirement of GPU resource
 // handles and complete owner bundles. This is a PRESENTATION/RENDER lifetime
 // facility only; it never updates ECS or treats a CPU frame number as a fence.
 //
@@ -14,7 +14,7 @@
 #include <vector>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 class GpuResourceRetirement {
 public:
     // Never allow a pending owner-bundle callback to be destroyed while the
@@ -231,4 +231,4 @@ private:
         return ready.size();
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

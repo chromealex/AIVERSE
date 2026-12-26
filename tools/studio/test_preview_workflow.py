@@ -34,9 +34,9 @@ class PreviewWorkflowTests(unittest.TestCase):
         launch = "apps/studio-native/tests/stage_windows_launch.ps1"
         self.assertEqual(self.source.count(launch), 1)
         self.assertEqual(windows.count(launch), 1)
-        self.assertLess(windows.index("npm run build"), windows.index("-DAIVERSE_BUILD_STUDIO_HTML5=ON"))
+        self.assertLess(windows.index("npm run build"), windows.index("-DNEMI_BUILD_STUDIO_HTML5=ON"))
         self.assertLess(windows.index('sha256sum -c -'), windows.index(launch))
-        self.assertLess(windows.index(launch), windows.index("Package (aiversebuild)"))
+        self.assertLess(windows.index(launch), windows.index("Package (nemibuild)"))
         self.assertIn('-SoftwareGL "$bin"', windows)
         self.assertNotIn("-SoftwareGL", self.source)
         script = (ROOT / launch).read_text(encoding="utf-8")
@@ -48,9 +48,9 @@ class PreviewWorkflowTests(unittest.TestCase):
         script = (ROOT / "apps/studio-native/tests/stage_windows_launch.ps1").read_text(encoding="utf-8")
         checks = script.split("windows_project_launch.ps1", 1)[1]
         self.assertIn("if ($SoftwareGL)", checks)
-        for exe in ("AiverseStudio.exe", "aiversemcp.exe"):
+        for exe in ("NemiStudio.exe", "nemimcp.exe"):
             self.assertIn("Join-Path $launch '" + exe + "'", checks)
-        self.assertIn("Join-Path $env:AIVERSE_TEMPLATES_DIR", checks)
+        self.assertIn("Join-Path $env:NEMI_TEMPLATES_DIR", checks)
         for name, flag in (("road_race", "--window-inventory"), ("road_race", "--hierarchy"),
                            ("road_race", "--rules"), ("road_race", "--lua-inspector"),
                            ("topdown_arena", "--play")):
@@ -79,10 +79,10 @@ class PreviewWorkflowTests(unittest.TestCase):
                         and isinstance(n.value, ast.Call) and getattr(n.value.func, 'id', '') == 'package'))
         for active in (False, True):
             scope = {'args': types.SimpleNamespace(windows_physical=active),
-                     'env': {'AIVERSE_NO_FOCUS': '1'}, 'widgets': 'controls'}
+                     'env': {'NEMI_NO_FOCUS': '1'}, 'widgets': 'controls'}
             with patch.dict('sys.modules', windows_physical=types.SimpleNamespace(WIDGETS='observer')):
                 exec(compile(ast.Module(body=[setup], type_ignores=[]), '<observer setup>', 'exec'), scope)
-            self.assertEqual('AIVERSE_NO_FOCUS' in scope['env'], not active)
+            self.assertEqual('NEMI_NO_FOCUS' in scope['env'], not active)
             self.assertEqual(scope['widgets'], 'observercontrols' if active else 'controls')
 
     def test_windows_physical_scenarios(self):
@@ -132,7 +132,7 @@ class PreviewWorkflowTests(unittest.TestCase):
         from validate_staged_vulkan import check_host, clean_package, verify, LOADER, DRIVER, ICD
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)
-            (folder / 'AiverseStudio.exe').write_bytes(b'test')
+            (folder / 'NemiStudio.exe').write_bytes(b'test')
             clean_package(folder)
             for name in (LOADER, DRIVER, ICD):
                 with self.assertRaises(ValueError):
@@ -147,8 +147,8 @@ class PreviewWorkflowTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 check_host(log, True)
         ci = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
-        self.assertIn('cmake --preset windows-msvc-ninja -DAIVERSE_VULKAN=ON', ci)
-        self.assertIn('AIVERSE_WITH_VULKAN=1', ci)
+        self.assertIn('cmake --preset windows-msvc-ninja -DNEMI_VULKAN=ON', ci)
+        self.assertIn('NEMI_WITH_VULKAN=1', ci)
         self.assertIn('-SoftwareVulkan "$mesa"', ci)
         stage = (ROOT / 'apps/studio-native/tests/stage_windows_launch.ps1').read_text(encoding='utf-8')
         self.assertIn('validate_staged_vulkan.py $stage.FullName $SoftwareVulkan $vk', stage)

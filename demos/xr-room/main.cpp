@@ -1,5 +1,5 @@
-// AIVERSE XR room (roadmap xr-ar X11): one small room played with the shared XR pieces — InputFlow XR bindings,
-// XR rig, grab and throw, teleport, an in-world UI panel (X6b). In a browser with WebXR (built with AIVERSE_WEB_XR)
+// Nemi XR room (roadmap xr-ar X11): one small room played with the shared XR pieces — InputFlow XR bindings,
+// XR rig, grab and throw, teleport, an in-world UI panel (X6b). In a browser with WebXR (built with NEMI_WEB_XR)
 // "Enter VR" / "Enter AR" start a session and each eye is presented into the XR layer; without a headset the page
 // plays scripted controllers (pick up a cube, lift it, press a panel button, aim a teleport) and shows the head's view.
 #include "engine/gfx/gl/GlExternalBlit.h"
@@ -30,7 +30,7 @@
 #include <emscripten.h>
 #endif
 
-using namespace aiverse;
+using namespace nemi;
 namespace ei = lib::gameplay::inputflow;
 namespace wx = platform::webxr;
 
@@ -403,9 +403,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE int xr_room_ar_preview(int on) {
 extern "C" EMSCRIPTEN_KEEPALIVE int xr_room_held() { int n = 0; world.each<xr::XrHeld>([&](Entity, xr::XrHeld&) { ++n; }); return n; }
 #endif
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     platform::AppConfig cfg;
-    cfg.width = 1280; cfg.height = 720; cfg.highDpi = false; cfg.title = "AIVERSE · XR room";
+    cfg.width = 1280; cfg.height = 720; cfg.highDpi = false; cfg.title = "Nemi · XR room";
     platform::AppCallbacks cb;
     cb.init = [](gfx::Device& dev) {
         device = &dev;

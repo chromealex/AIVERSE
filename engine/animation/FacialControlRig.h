@@ -1,4 +1,4 @@
-// AIVERSE MotionWeave — game-independent compiled facial Control Rig.
+// Nemi MotionWeave — game-independent compiled facial Control Rig.
 // Runs AFTER the sole host-owned Graph/Animator pose evaluation and BEFORE
 // worldMatrices/Renderer3D. No new animation clock or gameplay authority.
 #pragma once
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 
 // One state PER character. Neither the compiled program nor this state
 // owns the Model/GPU cache or an authoritative Simulation/World.
@@ -326,4 +326,4 @@ public:
     }
 };
 
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

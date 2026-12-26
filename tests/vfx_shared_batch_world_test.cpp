@@ -8,8 +8,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-namespace sp = aiverse::spectra;
+using namespace nemi;
+namespace sp = nemi::spectra;
 
 static void check(bool ok, const char* text) {
     if(!ok) throw std::runtime_error(text);

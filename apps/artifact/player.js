@@ -1,7 +1,7 @@
-// AIVERSE.play(game): the page side of the engine. The engine owns the picture, the physics, the sound, the input and
-// every thing in the world; this file gives them short names. The guide is skills/workflow/aiverse-artifact/SKILL.md.
+// NEMI.play(game): the page side of the engine. The engine owns the picture, the physics, the sound, the input and
+// every thing in the world; this file gives them short names. The guide is skills/workflow/nemi-artifact/SKILL.md.
 "use strict";
-const AIVERSE = (() => {
+const NEMI = (() => {
   const ru = (document.documentElement.lang || navigator.language || "en").startsWith("ru");
   const words = ru ? { load: "Загрузка движка", play: "Играть", again: "Ещё раз", go: "Дальше", pause: "Пауза", mute: "Звук", error: "Ошибка в игре", gl: "Браузеру недоступен WebGL 2.", lost: "Видеокарта сбросила картинку. Откройте страницу заново.", broke: "Прошлый запуск оборвался на шаге «%». Теперь картинка легче." }
                    : { load: "Loading the engine", play: "Play", again: "Play again", go: "Continue", pause: "Paused", mute: "Sound", error: "Error in the game", gl: "This browser has no WebGL 2.", lost: "The graphics chip dropped the picture. Open the page again.", broke: "The last start broke off at \"%\". The picture is lighter now." };
@@ -64,7 +64,7 @@ const AIVERSE = (() => {
     scale(s) { return this._s(SET.scale, s); }
     show(on = true) { return this._s(SET.visible, on ? 1 : 0); }
     glow(v) { return this._s(SET.glow, v); }
-    flash(v = 1, seconds = .12) { this.glow(v); AIVERSE.game.after(seconds, () => this.glow(0)); return this; }
+    flash(v = 1, seconds = .12) { this.glow(v); NEMI.game.after(seconds, () => this.glow(0)); return this; }
     spin(x, y, z) { return this._s(SET.spin, x, y, z); }
     color(c, part = -1) { return this._s(SET.color, colour(c), 0, 0, part); }
     light(power, radius = 0) { return this._s(SET.light, power, radius); }
@@ -118,7 +118,7 @@ const AIVERSE = (() => {
   function report(e) {
     trace.set(null);
     console.error(e); broken = true; running = false; M?._aiv_pause?.(1);
-    AIVERSE.errors.push(String(e?.message ?? e));
+    NEMI.errors.push(String(e?.message ?? e));
     if (!ui) return;
     (ui.querySelector("pre") ?? make("pre")).textContent = `${words.error}: ${e?.message ?? e}\n${(e?.stack ?? "").split("\n").slice(1, 4).join("\n")}`;
     if (ui.panel) ui.panel.hidden = true;
@@ -229,8 +229,8 @@ const AIVERSE = (() => {
     over(o) { if (!playing) return; playing = false; const { delay = 0, ...rest } = o; const show = () => { g.pause(); panel({ button: spec.texts?.again ?? words.again, ...rest, onButton: () => { guard(() => o.onButton?.()); begin(); } }); }; delay ? g.after(delay, show) : show(); },
     get playing() { return playing; },
     restart() { begin(); },
-    load(key, def) { try { return JSON.parse(localStorage.getItem("aiverse." + key)) ?? def; } catch { return def; } },
-    save(key, value) { try { localStorage.setItem("aiverse." + key, JSON.stringify(value)); } catch { /* the page keeps nothing here */ } },
+    load(key, def) { try { return JSON.parse(localStorage.getItem("nemi." + key)) ?? def; } catch { return def; } },
+    save(key, value) { try { localStorage.setItem("nemi." + key, JSON.stringify(value)); } catch { /* the page keeps nothing here */ } },
   };
   function sky(s = {}) {
     check(s, "sun side night horizon top sunColor power ambient fog".split(" "), "sky");
@@ -286,7 +286,7 @@ const AIVERSE = (() => {
 
   async function engine(progress) {
     // The engine is a string next to this code: a page may load scripts from a CDN, but not fetch files from it.
-    const packed = AIVERSE.wasm; AIVERSE.wasm = null;
+    const packed = NEMI.wasm; NEMI.wasm = null;
     const size = packed.length, bytes = new Uint8Array(size / 4 * 3 - (packed.endsWith("==") ? 2 : packed.endsWith("=") ? 1 : 0)), step = 1 << 20;
     for (let i = 0; i < size; i += step) {
       const s = atob(packed.slice(i, i + step)), at = i / 4 * 3;
@@ -302,7 +302,7 @@ const AIVERSE = (() => {
   const heard = f => { if (later) later.push(f); else f(); };
 
   async function play(game) {
-    if (spec) fail("AIVERSE.play is called once. Use game.restart() to begin again");
+    if (spec) fail("NEMI.play is called once. Use game.restart() to begin again");
     spec = game;
     if (game.title) document.title ||= game.title;
     style();
@@ -320,7 +320,7 @@ const AIVERSE = (() => {
       const wasmBinary = await engine(v => bar.value = v); bar.value = .75;
       let ready; const up = new Promise(r => ready = r);
       M = { canvas, wasmBinary, ...hooks, engineReady: ready, print: console.log, printErr: console.warn, onAbort: e => report(Error("the engine stopped: " + e)) };
-      M = await AiverseEngine(M); await up; bar.value = .8; if (broke) M._aiv_spare(); 
+      M = await NemiEngine(M); await up; bar.value = .8; if (broke) M._aiv_spare(); 
       const gl = canvas.getContext("webgl2"), chip = gl.getExtension("WEBGL_debug_renderer_info");
       if (chip && /swiftshader|llvmpipe|software/i.test(gl.getParameter(chip.UNMASKED_RENDERER_WEBGL))) M._aiv_software();
       plants = M.UTF8ToString(M._aiv_plants()).split(",");
@@ -356,7 +356,7 @@ const AIVERSE = (() => {
         trace.set(`plants ${plants}, shaders ${busy}`);
         if (open) fill(ui.querySelector(".panel progress"), 1 - (plants + busy) / (most + shaders)); else fill(bar, .8 + .2 * (1 - busy / shaders));
         still = busy ? 0 : still + 1; calm = plants + busy ? 0 : calm + 1;
-        if (!open && still) { open = true; firstScreen(); AIVERSE.opened = performance.now(); document.body.dataset.open = "true"; }
+        if (!open && still) { open = true; firstScreen(); NEMI.opened = performance.now(); document.body.dataset.open = "true"; }
         if (calm > 1) { M.frame = shown; done(); }
       };
     });

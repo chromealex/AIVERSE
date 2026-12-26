@@ -7,7 +7,7 @@
 #include <map>
 #include <set>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 struct PlanetDebrisProjection {
     fracture::Event event{};
     std::string bodyId;
@@ -166,4 +166,4 @@ private:
     std::string bodyId_;
     Vec3 offset_{};
 };
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

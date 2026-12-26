@@ -49,7 +49,7 @@ export default function PluginManagerPanel(_: { projectPath?: string } = {}) {
   const runtime = usePluginRuntime();
   // Leaving a page clears its result, error and pending confirmations.
   const setSelected = (id?: string) => { setError(''); setMessage(''); setConfirm(''); setConsent(''); select(id); };
-  const mac = !!window.webkit?.messageHandlers?.aiverse && !window.__aiverseLinux;
+  const mac = !!window.webkit?.messageHandlers?.nemi && !window.__nemiLinux;
 
   async function run(action: Action, id?: string, quiet = false, path?: string) {
     // A quiet catalog check runs in the background: buttons stay usable, and the manager does not lock the plugin

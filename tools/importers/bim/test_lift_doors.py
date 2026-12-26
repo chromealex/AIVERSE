@@ -16,7 +16,7 @@ def fixture():
         doors.append(dict(id='door-'+oid,openingId=oid,stopId=stop,leaves=[
             dict(id=oid+'-left',closedBounds=[.65,n0,1,n1,z,z+2.1],slideM=-.35),
             dict(id=oid+'-right',closedBounds=[1,n0,1.35,n1,z,z+2.1],slideM=.35)]))
-    return dict(schema=1,format='aiverse-lift-doors-fixture',synthetic=True,completeDoors=True,lift=d,doors=doors)
+    return dict(schema=1,format='nemi-lift-doors-fixture',synthetic=True,completeDoors=True,lift=d,doors=doors)
 
 
 class Doors(unittest.TestCase):

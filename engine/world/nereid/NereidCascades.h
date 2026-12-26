@@ -10,7 +10,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 struct WaterCascadePoint {
     Vec3 position{};
@@ -184,4 +184,4 @@ inline void registerNereidCascadePersistence(Simulation& sim) {
     sim.registerPersistentComponent<WaterCascadeFlowPolicyComponent>(
         "nereid.cascade_flow_policy",1);
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

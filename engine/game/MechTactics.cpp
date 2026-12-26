@@ -4,7 +4,7 @@
 #include <algorithm>
 #include "../core/FixedMath.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -137,4 +137,4 @@ void GameCore::mechTacticsDeath(Simulation& sim, Entity e) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

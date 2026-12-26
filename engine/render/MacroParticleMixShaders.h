@@ -3,7 +3,7 @@
 #pragma once
 #include "MacroCompositeShaders.h"
 #include <string>
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr char particleMixKernel[]=R"(
 uint mixSiteHash(MIX_I2 c, uint seed) {
     uint h=(uint(c.x)*0x9e3779b9u)^(uint(c.y)*0x85ebca6bu)^seed;
@@ -66,8 +66,8 @@ inline std::string particleOwnerKernel(bool metal,bool composite){
     };
     if(composite&&!metal)rename("uniform highp sampler2D tex13;","");
     rename("Macro","ParticleOwner");rename("macro","particleOwner");
-    rename("AIVERSE_MACRO_COMPOSITE","AIVERSE_PARTICLE_OWNER_COMPOSITE");
-    if(composite)kernel="#define AIVERSE_PARTICLE_OWNER_COMPOSITE 1\n"+kernel;
+    rename("NEMI_MACRO_COMPOSITE","NEMI_PARTICLE_OWNER_COMPOSITE");
+    if(composite)kernel="#define NEMI_PARTICLE_OWNER_COMPOSITE 1\n"+kernel;
     return kernel;
 }
 inline bool injectParticleMix(std::string& vertex,std::string& fragmentGlsl,std::string& metalSource,
@@ -185,4 +185,4 @@ inline bool injectParticleMixGlsl(std::string& vs,std::string& fs,
                               unsigned nativeLayout=0,unsigned ownerLayout=0){
     std::string unused;return injectParticleMix(vs,fs,unused,side,nativeMode,ownerMode,nativeLayout,ownerLayout,false);
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

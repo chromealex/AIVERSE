@@ -4,12 +4,12 @@
   "provides": ["ads"],
   "android": {
     "java": "android/java",
-    "classes": { "yandex-ads": "com.aiverse.plugins.YandexAdsPlugin" },
+    "classes": { "yandex-ads": "software.nemi.plugins.YandexAdsPlugin" },
     "dependencies": ["com.yandex.android:mobileads:8.6.0"]
   },
   "ios": {
     "sources": ["ios/*.mm"],
-    "classes": { "yandex-ads": "AiverseYandexAdsPlugin" },
+    "classes": { "yandex-ads": "NemiYandexAdsPlugin" },
     "pods": ["pod 'YandexMobileAds', '8.6.0'"]
   }
 }

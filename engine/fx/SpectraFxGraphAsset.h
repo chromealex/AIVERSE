@@ -12,7 +12,7 @@
 #include "../data/Json.h"
 #include "SpectraFxGraphRegistry.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 struct SpectraFxGraphAsset {
     std::string name;
@@ -241,4 +241,4 @@ private:
         Json a=write3({v.x,v.y,v.z}); a.push(Json::number(double(v.w),6)); return a;
     }
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

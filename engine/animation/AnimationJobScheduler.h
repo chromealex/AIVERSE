@@ -9,7 +9,7 @@
 #include <functional>
 #include <thread>
 #include <vector>
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 inline bool workerSafeGraph(const render::AnimationGraph& graph) {
     for(const auto& node:graph.nodes()) {
         switch(node.kind) {
@@ -80,8 +80,8 @@ inline bool stepAnimationPresentationParallel(World& world,float dt,size_t lanes
 #else
     return dispatchAnimationPresentation(world,dt,lanes,
         [](size_t count,const auto& worker){
-            ::aiverse::runOnThreads(count,worker);   // barrier before the renderer reads poses
+            ::nemi::runOnThreads(count,worker);   // barrier before the renderer reads poses
         });
 #endif
 }
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

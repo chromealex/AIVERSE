@@ -1,4 +1,4 @@
-// AIVERSE optional virtual-texture visibility feedback render pass.
+// Nemi optional virtual-texture visibility feedback render pass.
 // Owns a linear RGBA8 single-sample offscreen color attachment and routes
 // completed readbacks into the generic disk-backed virtual page scheduler.
 // Callers render their own feedback shader: no ECS, camera, terrain or game
@@ -16,7 +16,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 // Compatible pipeline state for a feedback material draw. Callers retain
 // their own vertex layout, shader and culling policy; the feedback pass
@@ -330,4 +330,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

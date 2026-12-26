@@ -21,7 +21,7 @@ def main():
     if args.repeats < 1:
         parser.error('--repeats must be positive')
     runs = []
-    with tempfile.TemporaryDirectory(prefix='aiverse-cloth-sleep-') as temp:
+    with tempfile.TemporaryDirectory(prefix='nemi-cloth-sleep-') as temp:
         for repeat in range(args.repeats):
             for sleep in (0, 1):
                 report = Path(temp) / 'frame.json'
@@ -30,7 +30,7 @@ def main():
                            '--share', '0', '--calm', '1', '--sleep', str(sleep),
                            '--lod', '0', '--auto-lod', '0', '--warmup', str(args.warmup),
                            '--frames', str(args.frames), '--report', str(report)]
-                process = subprocess.run(command, env={**os.environ, 'AIVERSE_ADAPTIVE': 'off'},
+                process = subprocess.run(command, env={**os.environ, 'NEMI_ADAPTIVE': 'off'},
                                          capture_output=True, text=True, check=True)
                 data = json.loads(report.read_text())
                 if not data['gpu'] or not data['healthy']:

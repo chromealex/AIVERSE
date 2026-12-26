@@ -1,4 +1,4 @@
-// AIVERSE XR stage X6b: drawing in-world panels — the panel quad matrix, laser and cursor from the world UI driver
+// Nemi XR stage X6b: drawing in-world panels — the panel quad matrix, laser and cursor from the world UI driver
 // (ray beam, pressed state, poke cursor, idle beam) and the beam box matrix. The GPU half (UiLayer into a render
 // target, quad through Renderer3D) runs in demos/xr-room (check.cjs).
 #include "engine/xr/XrPanelView.h"
@@ -8,16 +8,16 @@
 #include <cstdlib>
 #include <iostream>
 
-namespace ax = aiverse::xr;
-namespace ei = aiverse::lib::gameplay::inputflow;
-namespace conf = aiverse::platform::inputflow_config;
-using aiverse::Entity;
-using aiverse::Real;
+namespace ax = nemi::xr;
+namespace ei = nemi::lib::gameplay::inputflow;
+namespace conf = nemi::platform::inputflow_config;
+using nemi::Entity;
+using nemi::Real;
 #define CHECK(x) do { if (!(x)) { std::cerr << "XR panel view failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 static bool near(double a, double b, double eps = 1e-4) { return std::abs(a - b) <= eps; }
 static Real r(float v) { return Real::fromRatio(std::llround(v * 65536.0), 65536); }
 
-static aiverse::render::float3 apply(const aiverse::render::mat4& m, aiverse::render::float3 p) {
+static nemi::render::float3 apply(const nemi::render::mat4& m, nemi::render::float3 p) {
     return {m.at(0, 0) * p.x + m.at(0, 1) * p.y + m.at(0, 2) * p.z + m.at(0, 3),
             m.at(1, 0) * p.x + m.at(1, 1) * p.y + m.at(1, 2) * p.z + m.at(1, 3),
             m.at(2, 0) * p.x + m.at(2, 1) * p.y + m.at(2, 2) * p.z + m.at(2, 3)};
@@ -25,12 +25,12 @@ static aiverse::render::float3 apply(const aiverse::render::mat4& m, aiverse::re
 
 int main() {
     // ---- Panel quad: unit quad corners land on the panel rectangle ----
-    aiverse::World world;
+    nemi::World world;
     const Entity panel = world.create();
     {
-        auto& t = world.add<aiverse::Transform>(panel);
+        auto& t = world.add<nemi::Transform>(panel);
         t.pos = {r(0.5f), r(1.4f), r(-1.2f)};
-        t.yaw = aiverse::Real::fromRatio(1, 8);  // turned 45° left
+        t.yaw = nemi::Real::fromRatio(1, 8);  // turned 45° left
     }
     world.add<ax::XrWorldPanel>(panel).pitch = Real::fromRatio(1, 24);  // tilted 15° up
     const auto panels = ax::collectXrPanels(world);
@@ -56,7 +56,7 @@ int main() {
     // ---- Laser from the driver ----
     ei::InputFlow input;
     std::string err;
-    CHECK(conf::installAsset(input, aiverse::platform::inputflow_presets::xrReference(), &err));
+    CHECK(conf::installAsset(input, nemi::platform::inputflow_presets::xrReference(), &err));
     ei::XrInput xr(input);
     ei::XrFrame fr;
     fr.controllers[1].active = true;

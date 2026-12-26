@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -44,7 +44,7 @@ float GameView::groundAt(const MapGrid& g, float x, float z) const {
     // Game-owned height policies projected into one generic,
     // allocation-free surface composition helper. All GPU and sim
     // entities still use the same ground placement as before.
-    return ::aiverse::view::composeSurfaceHeight(x,z,
+    return ::nemi::view::composeSurfaceHeight(x,z,
         [this,&g](float px,float pz){return heightAt(g,px,pz);},
         [this](float px,float pz,float terrain) {
             if(stagedRoadFn_)return (*stagedRoadFn_)(px,pz,terrain);
@@ -313,4 +313,4 @@ void GameView::buildTerrainImpl(gfx::Device& dev,const MapGrid& g,
     if (twoD_) twoD_->buildTiles(dev, g, rules_ ? float(rules_->levelHeight.toDouble()) : 1.5f);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

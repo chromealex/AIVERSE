@@ -1,6 +1,6 @@
 """Asset packs: catalog packages of the categories `characters` (VIVID digital humans) and `scenes`.
 
-A pack is installed by aiverse_pkg.py like any content package, into `content/packs/<id>/`, and stays as
+A pack is installed by nemi_pkg.py like any content package, into `content/packs/<id>/`, and stays as
 published (a read-only library; `verify` checks it). Its manifest lists items by type in `provides`
 (looks, characters, wardrobe, scenes, prefabs, environments, models, materials). Studio, MCP and agents list
 those items next to the project's own; editing one first makes a local copy with a free name:
@@ -29,7 +29,7 @@ PACK_TYPES = ('looks', 'characters', 'wardrobe', 'scenes', 'prefabs', 'environme
 COPYABLE = ('looks', 'characters', 'wardrobe', 'scenes', 'prefabs', 'environments')
 NAME_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')       # Studio look / character names (validStudioHumanLookName)
 ITEM_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{0,62}$')
-TEXT_SCAN = {'.json', '.lua', '.rml', '.rcss', '.gltf', '.aiverse', '.md', '.txt'}
+TEXT_SCAN = {'.json', '.lua', '.rml', '.rcss', '.gltf', '.nemi', '.md', '.txt'}
 SKIP_DIRS = {'.git', 'Builds', 'build', 'logs', 'node_modules'}
 CATALOG_REPO_OWNER = 'chromealex'                    # owner of AIVERSE-PACKAGES; official packs are theirs
 VERIFIED_FILE = Path(__file__).resolve().parents[1] / 'studio-plugins' / 'verified-authors.json'
@@ -215,7 +215,7 @@ def _find(project: Path, lock: dict, pack: str, kind: str, iid: str) -> dict:
     for row in assets(project, lock, kind, pack):
         if row['id'] == iid:
             if not row['present']:
-                raise PackError(f"{row['path']} is missing: reinstall the pack (aiverse_pkg.py install)")
+                raise PackError(f"{row['path']} is missing: reinstall the pack (nemi_pkg.py install)")
             return row
     raise PackError(f"pack '{pack}' is not installed or has no {kind} item '{iid}'")
 
@@ -373,7 +373,7 @@ def verified_authors(path: Path | None = None) -> dict:
         return {a['github'].lower(): (a.get('name') or a['github'])[:64] for a in data['authors']
                 if isinstance(a, dict) and isinstance(a.get('github'), str) and OWNER_RE.fullmatch(a['github'])}
     except (OSError, ValueError, TypeError, KeyError):
-        return {CATALOG_REPO_OWNER: 'AIVERSE'}
+        return {CATALOG_REPO_OWNER: 'Nemi'}
 
 
 def author_of(manifest: dict, archive_url: str | None, authors: dict | None = None) -> dict:

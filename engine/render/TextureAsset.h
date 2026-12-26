@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct TextureUploadOptions {
     bool trustShaderSrgbDecode = false; // compressed sRGB UNORM formats need shader decode
     bool forceCpuDecode = false;        // for debugging and GPU compression fallback
@@ -238,4 +238,4 @@ inline gfx::TextureHandle uploadDdsImage(gfx::Device& device, const CompressedIm
     return uploadContainerTexture(device, image, options, error);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

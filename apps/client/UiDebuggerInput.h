@@ -3,7 +3,7 @@
 #include "engine/platform/EnhancedInputAdapter.h"
 #include <stdexcept>
 
-namespace aiverse::client {
+namespace nemi::client {
 class UiDebuggerInput {
 public:
     static constexpr const char* context = "UI.Debugger";
@@ -54,4 +54,4 @@ private:
     platform::Key captured_ = platform::Key::Unknown;
     bool focused_ = true;
 };
-} // namespace aiverse::client
+} // namespace nemi::client

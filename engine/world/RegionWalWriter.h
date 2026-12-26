@@ -15,7 +15,7 @@
 #endif
 #include <windows.h>
 #endif
-namespace aiverse::world {
+namespace nemi::world {
 enum class RegionWalWrite { Ok, Unsupported, Busy, IoError, InvalidSequence, InvalidFrame, NeedsRecovery };
 class RegionWalWriter {
 public:

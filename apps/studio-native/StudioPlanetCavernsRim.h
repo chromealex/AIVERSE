@@ -2,7 +2,7 @@
 #include "apps/editor/core/TerraWeavePlanetCavernsDoc.h"
 #include "engine/world/TerraWeaveCavernsRimTransition.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Local preview only: do not publish this chart-space plan as Earthworks
 // terrain or as native planetary leaf/collision ownership.
 inline terraweave::caverns::CaveSurfaceGroupPlan refinePlanetChartRim(
@@ -42,4 +42,4 @@ inline terraweave::caverns::CaveSurfaceGroupPlan refinePlanetChartRim(
         throw std::invalid_argument("Caverns chart refined boundary mismatch");
     return plan;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

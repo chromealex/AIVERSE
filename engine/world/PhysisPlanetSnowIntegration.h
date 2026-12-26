@@ -7,7 +7,7 @@
 #include <functional>
 #include <memory>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 inline void io(Archive& a,AreaSnowColumn& c) {
     a(c.areaCm2,c.water,c.bulk,c.snowfallCarry,c.meltCarry,c.compactCarry,c.driftCarry,
       c.accepted,c.rejected,c.melted);
@@ -63,4 +63,4 @@ inline void installPlanetSnowpack(Simulation& sim,std::vector<PlanetSnowSeed> se
             throw std::logic_error("PHYSIS planet snowpack rejected incomplete or invalid fixed-tick input");
     });
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

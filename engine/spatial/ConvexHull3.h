@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Exact 3D convex hull (quickhull, SPATIUM stage 45) of integer points with
 // |coordinate| <= kHullCoordLimit, so every orientation determinant is an
@@ -123,4 +123,4 @@ inline int64_t hullVolume6(std::span<const HullPoint> pts,const ConvexHull3& h){
     return v;   // faces CCW outward: every tetra (o, face) has non-negative orientation
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

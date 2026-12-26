@@ -1,7 +1,7 @@
 # FPS: эталонная среда выполнения и примеры
 
 Необязательные скелетные анимации FPS работают на **Nemi Engine MotionWeave**.
-Новые нативные модули линкуют `AIVERSE::MotionWeave` и подключают
+Новые нативные модули линкуют `NEMI::MotionWeave` и подключают
 `"engine/animation/MotionWeave.h"`.
 См. [MotionWeave](motionweave.md). Старый ECS-таргет анимации остаётся рабочим.
 
@@ -52,16 +52,16 @@
 
 ## Среда выполнения и проверка
 
-Соберите `aiverse_client` (AiverseGame), `aiverse_actor_server`, `aiverse_actor_tests`, `aiverse_headless` с помощью CMake.
+Соберите `nemi_client` (NemiGame), `nemi_actor_server`, `nemi_actor_tests`, `nemi_headless` с помощью CMake.
 Первые три исполняемых файла находятся в `<build>/engine/actor/`.
 
 ```sh
-<build>/AiverseGame --project templates/fps_training
-<build>/AiverseGame --project templates/fps_arena --listen
-<build>/engine/actor/aiverse_actor_server --project templates/fps_arena --port 27100
-<build>/AiverseGame --project templates/fps_arena --connect udp://127.0.0.1:27100
-<build>/engine/actor/aiverse_actor_tests examples/actor/arena
-<build>/aiverse_headless --project templates/fps_arena --seed 3 --verify-restore-at 1 --verify-restore-ticks 20
+<build>/NemiGame --project templates/fps_training
+<build>/NemiGame --project templates/fps_arena --listen
+<build>/engine/actor/nemi_actor_server --project templates/fps_arena --port 27100
+<build>/NemiGame --project templates/fps_arena --connect udp://127.0.0.1:27100
+<build>/engine/actor/nemi_actor_tests examples/actor/arena
+<build>/nemi_headless --project templates/fps_arena --seed 3 --verify-restore-at 1 --verify-restore-ticks 20
 ```
 
 Клиенту и серверу нужны одинаковые контент и протокол. Текущая версия сохранений FPS — 9
@@ -76,7 +76,7 @@
 WebSocket использует свой надёжный транспорт. Промышленная аутентификация, подбор матчей, допуск,
 переподключение, античит и проверка ёмкости в WAN остаются отдельной работой.
 Снимки передаются как дельты относительно самого нового снимка, подтверждённого клиентом (его `viewTick` во вводе),
-через пакет [snapshot-delta](../skills/network/aiverse-snapshot-delta/SKILL.md) (протокол 5);
+через пакет [snapshot-delta](../skills/network/nemi-snapshot-delta/SKILL.md) (протокол 5);
 `Server::snapshotStats()` сообщает пакеты, байты и эквивалент полного снимка. Тест со 100 клиентами по петле не доказывает промышленную ёмкость уровня PUBG.
 
 Поддержка больших миров использует разреженную статическую AABB-коллизию, относительные начала координат рендера и
@@ -128,7 +128,7 @@ GL Mesa); стену зоны и баннер на экране ещё не см
 
 ## Типизированный транспорт (по выбору)
 
-`actor.vehicleTypes` (требует `mechanics.enabled`) содержит определения [vehicle-controllers](../skills/gameplay/aiverse-vehicle-controllers/SKILL.md)
+`actor.vehicleTypes` (требует `mechanics.enabled`) содержит определения [vehicle-controllers](../skills/gameplay/nemi-vehicle-controllers/SKILL.md)
 (формат `examples/libraries/genre/vehicles-sports/vehicles.json`: колёсный / гусеничный / на воздушной подушке / летающий
 контроллер, зоны повреждений, места). Транспорт карты с `"type": id` (и необязательным `"yaw"` в оборотах) едет с этим
 контроллером: вперёд / назад водителя становятся газом / тормозом (задний ход при остановке), вправо — руль, Jump —
@@ -151,7 +151,7 @@ GL Mesa); стену зоны и баннер на экране ещё не см
 
 ## Генерируемые здания (по выбору)
 
-`buildings` карты перечисляет дома [building-gen](../skills/world/aiverse-building-gen/SKILL.md):
+`buildings` карты перечисляет дома [building-gen](../skills/world/nemi-building-gen/SKILL.md):
 `{"pos":[x,y,z],"yaw":0..3,"seed":n,"building":{"width":12,"depth":10,"floors":2,...},"loot":[item types]}`.
 При настройке каждый превращается в статические боксы коллизии (идентификаторы от `kBuildingColliderBase`; перекрытия, стены с дверью и
 окнами, перегородка, лестница с поворотными маршами, крыша) с размерами под мотор FPS (радиус, рост, высота ступени), а его добыча
@@ -161,7 +161,7 @@ GL Mesa); стену зоны и баннер на экране ещё не см
 
 ## Боты из библиотеки (по выбору)
 
-`actor.bots` содержит настройки [bots-combatant](../skills/ai/aiverse-bots-combatant/SKILL.md) (`{"preset":"normal","sightRange":120}`).
+`actor.bots` содержит настройки [bots-combatant](../skills/ai/nemi-bots-combatant/SKILL.md) (`{"preset":"normal","sightRange":120}`).
 Игроки карты с `"bot": true` тогда запускают этот контроллер внутри авторитетного тика вместо эталонного
 резервного бота: восприятие, реакция, ограниченное прицеливание, перезарядка, отступление и зона королевской битвы (объявленный круг).
 Поверх него модуль добавляет цели: нужная добыча в пределах 25 м (недостающее оружие, лучшее снаряжение, аптечки, патроны) и
@@ -180,7 +180,7 @@ Interact в зоне досягаемости, Heal при ранении вне
 
 ## Снаряжение (по выбору)
 
-`actor.gear` (требует `mechanics.enabled`) — каталог [gear-tiers](../skills/gameplay/aiverse-gear-tiers/SKILL.md):
+`actor.gear` (требует `mechanics.enabled`) — каталог [gear-tiers](../skills/gameplay/nemi-gear-tiers/SKILL.md):
 предметы с `id` 1..55, `slot`, `tier`, `durability`, `reduction` / `wear` (в тысячных), `zones` (1 = попадания в голову,
 2 = все остальные попадания) и `capacity` (дополнительные стопки инвентаря, всего до 24). Тип добычи `200 + id` — предмет снаряжения
 (`loot` карты, `actor.crate`); Interact надевает его, а заменённый предмет ложится на его место на земле со своей
@@ -209,7 +209,7 @@ Interact в зоне досягаемости, Heal при ранении вне
 предсказывает режимы тем же мотором и сверяет их вместе с остальной позой. Сохранения (версия 10) дописывают
 состояние персонажей только при блоке; контрольная сумма включает его только при блоке. Этот хост пока не
 сообщает уступы, лестницы, стены для лазания, воду и односторонние коллайдеры (в формате карты нет для них меток),
-поэтому эти режимы здесь не срабатывают. Тесты: `aiverse_actor_tests` (`locomotionModes`: рывок, бег по стене, крюк,
+поэтому эти режимы здесь не срабатывают. Тесты: `nemi_actor_tests` (`locomotionModes`: рывок, бег по стене, крюк,
 сохранение посреди рывка, предсказание на клиенте).
 
 ## Ближний бой (по выбору)
@@ -422,7 +422,7 @@ MotionWeave теперь сохраняет нормализованную фа�
 
 Эталонный клиент FPS отображает и анимированные модели, и обычные
 меши сцены (резервные кубы-акторы, отладочные формы коллайдеров, боксы мира)
-в общий **независимый от жанра** `aiverse::View`.
+в общий **независимый от жанра** `nemi::View`.
 Рендерер по-прежнему получает те же мировые преобразования, цвет и
 флаги отрисовки: `View::submitOne` для ModelDraw и
 `View::submitMesh` для простых пакетов Mesh. Ядро View никогда не читает

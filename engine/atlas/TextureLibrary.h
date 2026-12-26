@@ -24,7 +24,7 @@
 #include "engine/atlas/AtlasFormat.h"
 #include "engine/gfx/Gfx.h"
 
-namespace aiverse::atlas {
+namespace nemi::atlas {
 
 struct TextureRef {
     gfx::TextureHandle texture;
@@ -79,4 +79,4 @@ private:
     std::map<std::string, bool, std::less<>> missing_;
 };
 
-} // namespace aiverse::atlas
+} // namespace nemi::atlas

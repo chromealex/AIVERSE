@@ -3,7 +3,7 @@
 #include "engine/game/Raid.h"
 #include "engine/game/DirectControl.h"
 
-#include "UnitTestsRaid.h"   // helpers shared with other aiverse_tests units
+#include "UnitTestsRaid.h"   // helpers shared with other nemi_tests units
 
 TEST(raid_sample_bot_extracts_and_receipt) {
     auto sim = raidSample("salvage.json", 3);

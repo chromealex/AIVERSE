@@ -8,7 +8,7 @@
       "owner": "shadergraph",
       "kind": "authoring",
       "source": "docs/shader-graph.md",
-      "skill": "aiverse-shader-graph",
+      "skill": "nemi-shader-graph",
       "mcp_candidates": [
         "shader_graph_catalog",
         "shader_graph_set",
@@ -25,7 +25,7 @@
       "owner": "prisma",
       "kind": "authoring",
       "source": "docs/shader-graph.md",
-      "skill": "aiverse-shader-graph",
+      "skill": "nemi-shader-graph",
       "mcp_candidates": [
         "shader_graph_catalog",
         "shader_graph_set",
@@ -42,7 +42,7 @@
       "owner": "spectrafx",
       "kind": "authoring",
       "source": "docs/shader-graph.md",
-      "skill": "aiverse-shader-graph",
+      "skill": "nemi-shader-graph",
       "mcp_candidates": [
         "shader_graph_catalog",
         "shader_graph_set",
@@ -59,7 +59,7 @@
       "owner": "spectrafx",
       "kind": "authoring",
       "source": "docs/spectrafx.md",
-      "skill": "aiverse-spectrafx",
+      "skill": "nemi-spectrafx",
       "mcp_candidates": [
         "fx_graph_list",
         "fx_graph_set"
@@ -74,7 +74,7 @@
       "owner": "spectrafx",
       "kind": "authoring",
       "source": "docs/spectrafx.md",
-      "skill": "aiverse-spectrafx",
+      "skill": "nemi-spectrafx",
       "mcp_candidates": [
         "fx_function_list",
         "fx_function_get"
@@ -89,7 +89,7 @@
       "owner": "motionweave",
       "kind": "authoring",
       "source": "engine/animation/MotionWeave.h",
-      "skill": "aiverse-motionweave",
+      "skill": "nemi-motionweave",
       "mcp_candidates": [
         "animation_graph_list",
         "animation_graph_get",
@@ -107,7 +107,7 @@
       "owner": "render",
       "kind": "authoring",
       "source": "docs/modeling.md",
-      "skill": "aiverse-modeling",
+      "skill": "nemi-modeling",
       "mcp_candidates": [
         "modeling_graph_set",
         "modeling_graph_publish",
@@ -122,8 +122,8 @@
       "title": "Behavior policies / transitions",
       "owner": "gameplay",
       "kind": "algorithm",
-      "source": "libraries/include/aiverselib/Behavior.h",
-      "skill": "aiverse-behavior",
+      "source": "libraries/include/nemilib/Behavior.h",
+      "skill": "nemi-behavior",
       "mcp_candidates": [],
       "studio_candidates": []
     },
@@ -133,7 +133,7 @@
       "owner": "navigation",
       "kind": "algorithm",
       "source": "engine/bots/NavMesh.h",
-      "skill": "aiverse-navmesh",
+      "skill": "nemi-navmesh",
       "mcp_candidates": [],
       "studio_candidates": []
     },
@@ -143,7 +143,7 @@
       "owner": "gameplay",
       "kind": "data",
       "source": "engine/mechanics/Narrative.h",
-      "skill": "aiverse-narrative-graphs",
+      "skill": "nemi-narrative-graphs",
       "mcp_candidates": [],
       "studio_candidates": []
     },
@@ -152,8 +152,8 @@
       "title": "Run progression graph",
       "owner": "gameplay",
       "kind": "data",
-      "source": "libraries/include/aiverselib/strategy/RunGraph.h",
-      "skill": "aiverse-run-graph",
+      "source": "libraries/include/nemilib/strategy/RunGraph.h",
+      "skill": "nemi-run-graph",
       "mcp_candidates": [],
       "studio_candidates": []
     },
@@ -163,7 +163,7 @@
       "owner": "gameplay",
       "kind": "data",
       "source": "engine/strategy/ZoneGraph.h",
-      "skill": "aiverse-zone-graph",
+      "skill": "nemi-zone-graph",
       "mcp_candidates": [],
       "studio_candidates": []
     },
@@ -173,7 +173,7 @@
       "owner": "world",
       "kind": "data",
       "source": "engine/roads/RoadNet.cpp",
-      "skill": "aiverse-roads",
+      "skill": "nemi-roads",
       "mcp_candidates": [
         "road_network",
         "road_add",
@@ -190,7 +190,7 @@
       "owner": "prisma",
       "kind": "internal",
       "source": "engine/render/Prisma.h",
-      "skill": "aiverse-prisma",
+      "skill": "nemi-prisma",
       "mcp_candidates": [],
       "studio_candidates": []
     },
@@ -200,7 +200,7 @@
       "owner": "ecs",
       "kind": "algorithm",
       "source": "engine/core/Graphs.h",
-      "skill": "aiverse-graphs",
+      "skill": "nemi-graphs",
       "mcp_candidates": [],
       "studio_candidates": []
     },
@@ -209,8 +209,8 @@
       "title": "Production networks",
       "owner": "gameplay",
       "kind": "data",
-      "source": "libraries/include/aiverselib/strategy/Production.h",
-      "skill": "aiverse-production-networks",
+      "source": "libraries/include/nemilib/strategy/Production.h",
+      "skill": "nemi-production-networks",
       "mcp_candidates": [],
       "studio_candidates": []
     },
@@ -219,8 +219,8 @@
       "title": "Utility networks",
       "owner": "gameplay",
       "kind": "data",
-      "source": "libraries/include/aiverselib/mechanics/UtilityNetworks.h",
-      "skill": "aiverse-utility-networks",
+      "source": "libraries/include/nemilib/mechanics/UtilityNetworks.h",
+      "skill": "nemi-utility-networks",
       "mcp_candidates": [],
       "studio_candidates": []
     },
@@ -230,7 +230,7 @@
       "owner": "world",
       "kind": "investigate",
       "source": "engine/toolkit/BuildingGen.h",
-      "skill": "aiverse-building-gen",
+      "skill": "nemi-building-gen",
       "mcp_candidates": [],
       "studio_candidates": []
     },
@@ -240,7 +240,7 @@
       "owner": "render",
       "kind": "authoring",
       "source": "engine/render/graph/TextureGraph.h",
-      "skill": "aiverse-macro",
+      "skill": "nemi-macro",
       "mcp_candidates": [
         "texture_graph_catalog",
         "texture_graph_templates",

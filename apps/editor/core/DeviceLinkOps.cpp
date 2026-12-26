@@ -1,6 +1,6 @@
 #include "DeviceLinkOps.h"
 
-#include "aiverselib/devices/DeviceLink.h"
+#include "nemilib/devices/DeviceLink.h"
 
 #include <filesystem>
 #include <fstream>
@@ -8,9 +8,9 @@
 #include <stdexcept>
 
 namespace fs = std::filesystem;
-namespace dl = aiverse::lib::devices;
+namespace dl = nemi::lib::devices;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 // Profiles from the request ("profiles": [...]) plus, optionally, the engine's shipped folder.
 dl::ProfileSet profiles(const Workspace& ws, const Json& params) {
@@ -93,4 +93,4 @@ void registerDeviceLinkOps(Workspace& ws) {
             }
         }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

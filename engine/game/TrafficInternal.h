@@ -2,7 +2,7 @@
 #pragma once
 #include "Traffic.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 TrafficData& trafficDataOf(const World& w);         // the game's traffic data (an empty one without traffic)
 TrafficScratch& trafficScratchOf(const World& w);
@@ -76,4 +76,4 @@ void trTrips(Simulation& sim, GameCore& m, TrafficStore& st);
 void trUpdateLights(Simulation& sim, TrafficStore& st);
 bool trWalkTo(Simulation& sim, GameCore& m, TrafficPerson& p, int goalCell);
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -338,7 +338,7 @@ void GameCore::setupWorld(Simulation& sim, const Json& map) {
         const std::string where = "map world body '" + b.id + "' nereid";
         if (!b.hasSurface()) throw std::runtime_error(where + ": a star has no sea");
         if (!nereid) {
-            namespace nw = aiverse::lib::nereid;
+            namespace nw = nemi::lib::nereid;
             nw::registerNereidWaterPersistence(sim);
             nw::registerNereidBuoyancyPersistence(sim);
             nw::registerNereidSphereWaterPersistence(sim);
@@ -640,4 +640,4 @@ void GameCore::hashWorld(Simulation& sim, Hasher& h) {
     w.each<Transit>([&](Entity e, Transit& t) { h.u64(e.packed()); h.i32(t.from); h.i32(t.to); h.u32(t.depart); h.u32(t.arrive); h.v3(t.arrival); });
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

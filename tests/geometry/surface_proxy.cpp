@@ -5,9 +5,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform { bool readContentFile(const std::string&,std::string&){return false;} }
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform { bool readContentFile(const std::string&,std::string&){return false;} }
 int checks=0;
 void check(bool v,const char* msg){++checks;if(!v)throw std::runtime_error(msg);}
 template<class F>void rejects(F f){bool caught=false;try{f();}catch(const std::exception&){caught=true;}check(caught,"expected rejection");}
@@ -82,7 +82,7 @@ int main(int argc,char** argv){try{
         check(textured.model->images[0].rgba[i]<128&&textured.model->images[0].rgba[i]>30,"linear texture modulation");sampled=true;break;}
     check(sampled,"textured surface exists");source.model->images.clear();source.model->materials[0].baseTex=-1;
     namespace fs=std::filesystem;
-    const auto root=fs::canonical(fs::temp_directory_path())/("aiverse-surface-proxy-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));fs::create_directories(root);
+    const auto root=fs::canonical(fs::temp_directory_path())/("nemi-surface-proxy-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));fs::create_directories(root);
     const auto projectRules=Json::parse(R"({"actor":{},"types":{"wall":{"view":{"model":"wall.glb","scale":2,"geometry":{"occlusion":true}}}}})");
     {std::ofstream f(root/"game.json");f<<R"({"module":"actor","rules":"rules.json"})";}
     {std::ofstream f(root/"rules.json");f<<projectRules.dump()<<'\n';}

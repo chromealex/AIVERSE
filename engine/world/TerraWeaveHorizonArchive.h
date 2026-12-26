@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 namespace horizon_archive_detail {
 
 inline constexpr uint32_t kMagic=0x38485754u; // "TWH8" in little endian
@@ -352,4 +352,4 @@ inline HorizonBake decodeHorizonArchive(
     return b;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

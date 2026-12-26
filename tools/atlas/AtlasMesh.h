@@ -12,10 +12,10 @@
 
 #include "engine/atlas/AtlasFormat.h"
 
-namespace aiverse::atlas {
+namespace nemi::atlas {
 
 std::vector<float> buildMesh(const Image& img, int maxVertices = 8, float minSaving = 0.12f);
 
 double polygonArea(const std::vector<float>& poly);   // absolute, in pixels^2
 
-} // namespace aiverse::atlas
+} // namespace nemi::atlas

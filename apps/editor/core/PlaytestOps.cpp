@@ -15,7 +15,7 @@
 #include "engine/game/PlaytestHost.h"
 #include "engine/playtest/Playtest.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 namespace fs = std::filesystem;
@@ -195,7 +195,7 @@ void registerPlaytestOps(Workspace& ws) {
         "95% interval and an imbalance flag, match length. Also proves whether a player can get stuck on the map (section "
         "'softlock', see map_softlock_check). Writes report.html / report.md / summary.json, frames and "
         "replays into the project-relative folder 'out' (default playtest/latest); game data is not changed. Hard crashes "
-        "and hangs of the process are caught by tools/playtest/playtest.py over aiverse_headless instead.",
+        "and hangs of the process are caught by tools/playtest/playtest.py over nemi_headless instead.",
         Json::parse(R"({"type":"object","properties":{"runs":{"type":"integer","description":"1..32, default 4"},"seed":{"type":"integer"},
             "seconds":{"type":"number","description":"game-time limit per match, default 900"},"difficulty":{"type":"integer","description":"0 easy, 1 normal, 2 hard"},
             "stuckSeconds":{"type":"number","description":"default 30"},"deadEndSeconds":{"type":"number","description":"default 180"},
@@ -212,4 +212,4 @@ void registerPlaytestOps(Workspace& ws) {
         [&ws](const Json& p) { return report(ws, p); }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

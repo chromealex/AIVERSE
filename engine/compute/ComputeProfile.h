@@ -1,4 +1,4 @@
-// AIVERSE compute profiler: where each catalogued compute algorithm ran (CPU reference or GPU twin) and what it
+// Nemi compute profiler: where each catalogued compute algorithm ran (CPU reference or GPU twin) and what it
 // cost, per frame, for a bounded capture window. Read by Studio (Compute Profiler panel), MCP and the CPU/GPU
 // execution policy.
 //
@@ -18,7 +18,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::compute {
+namespace nemi::compute {
 
 enum class ComputePath : uint8_t { Cpu, Gpu };
 
@@ -286,4 +286,4 @@ private:
     uint64_t tag_ = 0;
 };
 
-}  // namespace aiverse::compute
+}  // namespace nemi::compute

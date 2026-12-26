@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridTemporal.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridAtrousParams {uint32_t counts[4];float settings[4];};
 inline constexpr char hybridAtrousBody[]=R"S(
  if(i>=counts.x*counts.y)return;
@@ -46,7 +46,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridAtrousBody+"}";
 }
 inline std::string hybridAtrousMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4

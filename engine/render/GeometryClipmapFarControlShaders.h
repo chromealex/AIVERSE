@@ -4,7 +4,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "engine/render/GeometryClipmapVirtualShaders.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 inline constexpr const char* kTerrainFarControlGLSL=R"GLSL(
 layout(std140) uniform U4 {
     ivec4 u_farWindows[24];
@@ -30,7 +30,7 @@ uint terrainControlReadFar(highp sampler2D nearMap,highp sampler2D farMap,
     return outsideWord;
 }
 )GLSL";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kTerrainFarControlMSL="";
 #else
 inline constexpr const char* kTerrainFarControlMSL=R"MSL(
@@ -85,4 +85,4 @@ inline GeometryClipmapPbrShaderSource geometryClipmapFarControlShaderSource(
 #endif
     return s;
 }
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

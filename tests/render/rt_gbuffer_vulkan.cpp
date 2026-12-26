@@ -22,7 +22,7 @@
 #include <memory>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 int failures = 0;
@@ -108,7 +108,7 @@ void texel(const Frame& f, int x, int y, float v[4]) {
 }
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     std::string err;
     auto dev = gfx::createVulkanDevice(gfx::VulkanWindow{}, &err);
     if (!dev) { std::printf("rt_gbuffer_vulkan: skipped (%s)\n", err.c_str()); return 0; }

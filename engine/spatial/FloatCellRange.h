@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Closed floating-point AABB -> signed cell range. Double precision floor
 // preserves negative coordinates and exact cell-boundary inclusion. The
@@ -57,4 +57,4 @@ bool clampedNormalizedFloatCellRange(const std::array<double,N>& lower,
     first=nextFirst;last=nextLast;return true;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

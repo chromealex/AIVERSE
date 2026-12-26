@@ -4,13 +4,13 @@
 
 #include "VividEnemyTypes.h"
 #include "engine/render/Renderer3D.h"
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct VividWoundOverlayRenderer final {
     static constexpr float kNormalMinLen = 1e-4f;
@@ -178,4 +178,4 @@ struct VividWoundOverlayRenderer final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

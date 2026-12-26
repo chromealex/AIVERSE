@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 using spatial::GpuKernelSet;
 using spatial::gpuBuffersDistinct;
 using spatial::gpuKernelSource;
@@ -594,4 +594,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

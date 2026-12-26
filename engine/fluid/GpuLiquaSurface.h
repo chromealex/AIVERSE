@@ -1,7 +1,7 @@
 #pragma once
 #include "GpuLiquaMesh.h"
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 // Pad by the maximum support (2 radii) so the outer sample ring is dry.
 // Keep the lattice stationary as the particles move inside the tank.
@@ -107,4 +107,4 @@ public:
         return true;
     }
 };
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

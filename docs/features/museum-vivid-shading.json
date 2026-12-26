@@ -18,7 +18,7 @@
     "engine/render/Model.h",
     "engine/render/ModelShaders.h",
     "engine/render/Renderer3DModels.cpp",
-    "skills/editor/aiverse-human-creator/SKILL.md",
+    "skills/editor/nemi-human-creator/SKILL.md",
     "tests/vivid/human_appearance.cpp",
     "tests/vivid/human_hair_fringe.cpp",
     "tools/renderbench/museum_rooms/range__vivid.py",
@@ -60,9 +60,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-human-creator documents the new look keys, fringes, mouth occlusion and alive idle.",
+      "note": "nemi-human-creator documents the new look keys, fringes, mouth occlusion and alive idle.",
       "evidence": [
-        "skills/editor/aiverse-human-creator/SKILL.md"
+        "skills/editor/nemi-human-creator/SKILL.md"
       ]
     },
     "mcp": {
@@ -154,7 +154,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-human-creator"
+      "nemi-human-creator"
     ],
     "mcp_tools": [
       "human_look_schema"

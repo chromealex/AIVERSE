@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 
 // Broad-phase overlap pairs by sort-and-sweep on one axis. The sorted order
 // persists between updates, so with temporal coherence the re-sort is an
@@ -84,4 +84,4 @@ private:
     Stats stats_{};
 };
 
-} // namespace aiverse::lib::algorithms
+} // namespace nemi::lib::algorithms

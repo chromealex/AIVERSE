@@ -20,7 +20,7 @@
 #include "Protocol.h"
 #include "Rollback.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 // Describe a map of a local game folder for the lobby/queue (reads the map's player slots and
 // hashes rules + map exactly like replays do).
@@ -203,4 +203,4 @@ private:
     uint64_t suspendedAt_ = 0;
 };
 
-} // namespace aiverse::net
+} // namespace nemi::net

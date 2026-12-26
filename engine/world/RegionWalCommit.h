@@ -1,7 +1,7 @@
 #pragma once
 #include "RegionWalWriter.h"
 #include "RegionWalTransaction.h"
-namespace aiverse::world {
+namespace nemi::world {
 // Exclusive authoritative host barrier. On any failure abandon tx;
 // an I/O error may mean the frame reached disk: stop the host and recover.
 inline RegionWalWrite commitRegionWal(RegionEntityLedger::Transaction& tx,RegionWalWriter& writer) {

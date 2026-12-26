@@ -17,7 +17,7 @@ float in both numeric modes, and GPU twins are checked against the CPU reference
 | G2 | Projection (EWA) + depth keys, CPU reference and GPU twin; sort via `GpuRadixSort` | done (Vulkan, GLES parity; Metal fixture passed) |
 | G3 | Splat draw in `Renderer3D::drawCustom` (GPU path + CPU path for devices without compute, e.g. WebGL2) | done (Vulkan, GLES pixels; Renderer3D frame on Vulkan; Metal fixture passed) |
 | G4 | Chunks (256 splats, Morton order, importance inside), chunk frustum culling and LOD in the projection twin, `.aspl` format, `splatconv` | native loose-file streaming implemented (Vulkan, GLES and Metal projection tested) |
-| G5 | `SplatScene` component, map document, game client draw, MCP `splat_*`, Studio **Scans** window, skill `aiverse-splats`, demo `demos/splat-scene` | done (Linux client frame on Vulkan; Studio Scans captured in WKWebView on Mac) |
+| G5 | `SplatScene` component, map document, game client draw, MCP `splat_*`, Studio **Scans** window, skill `nemi-splats`, demo `demos/splat-scene` | done (Linux client frame on Vulkan; Studio Scans captured in WKWebView on Mac) |
 | G6 | Depth from alpha, proxy surface (height grid + mesh, GPU twin), light probe from a scan (L1 SH, GPU twin), MCP `splat_proxy` / `splat_light`; mesh shadows on scans still open | G6e aligns exported static meshes to selected map placements. Depth, proxy, light done (Vulkan, GLES; Metal fixture passed) |
 | G6f | Edit placement, scale, LOD bias and visibility of a placed scan through Studio Inspector | native fields implemented. Verify with StudioSessionTests --splats and the garden demo |
 | G6g | Check the nine scan controls, history and persistence in the native Mac WebView | verified on an isolated garden copy |
@@ -27,7 +27,7 @@ float in both numeric modes, and GPU twins are checked against the CPU reference
 
 ## Data model
 
-`engine/render/splat/SplatCloud.h` (target `aiverse_splat`). One structure-of-arrays cloud in
+`engine/render/splat/SplatCloud.h` (target `nemi_splat`). One structure-of-arrays cloud in
 engine space (right-handed, +Y up, -Z forward, metres; "RUB"):
 
 | Array | Per splat | Meaning |
@@ -50,7 +50,7 @@ reference loader).
 
 ```cpp
 #include "engine/render/splat/SplatImport.h"
-using namespace aiverse::render::splat;
+using namespace nemi::render::splat;
 SplatImportResult r = importSplats("room.spz", bytes);   // std::span<const uint8_t>
 if (!r.ok) log(r.error);
 const SplatCloud& cloud = r.cloud;                      // engine space, invalid splats removed
@@ -179,7 +179,7 @@ relative 1e-4 / 1e-5, conic within 1e-3. On lavapipe and llvmpipe the results ar
 
 ```cpp
 #include "engine/render/splat/SplatRenderer3D.h"
-using namespace aiverse::render::splat;
+using namespace nemi::render::splat;
 SplatRenderer splats;           splats.init(device);
 SplatDrawInstance room;         splats.upload(room, importResult.cloud);
 // every frame, after renderer.beginScene(...) and before renderer.render(...):
@@ -195,7 +195,7 @@ evaluated per fragment from the pixel offset, `alpha = min(0.99, opacity * exp(p
 under 1/255 discarded, premultiplied "over" blending, depth test on (meshes occlude the scan), no
 depth write. The quad centre goes through the frame's own projection matrix, so TAA jitter and lens
 shift follow the scene. Colour: SH output is display-referred; the HDR pass decodes it from sRGB
-(`AIVERSE_HDR`), the LDR pass writes it as is. Orthographic views are refused (later stage).
+(`NEMI_HDR`), the LDR pass writes it as is. Orthographic views are refused (later stage).
 The CPU copy of the records is dropped on the GPU path unless `upload(..., keepCpuCopy = true)`.
 Known limits until G4/G6: every splat is drawn as an instance (culled ones are degenerate), the scan
 writes no depth (meshes behind a scan are not hidden by it), no shadows on or from scans.
@@ -281,7 +281,7 @@ existing one by id/index; other components are kept; undo and activity feed as f
 
 Demo: `demos/splat-scene` (a synthetic 40 000-splat garden from `tools/splat/make_demo_scan.py`, converted with
 `splatconv --max-sh 0`, 543 KB, with a soldier standing in it). Run:
-`AiverseGame --project demos/splat-scene --map 0`.
+`NemiGame --project demos/splat-scene --map 0`.
 
 ### Edit a placed scan in Studio (G6f)
 
@@ -336,7 +336,7 @@ stacked floors. Use a collision asset authored separately for those.
 
 Load the same saved bytes for both consumers. The host supplies the
 generation bounds, cell size and agent dimensions in `nav::GenConfig cfg`.
-Use `engine/nav/StaticMeshScene.h` and, with optional AIVERSE::physics,
+Use `engine/nav/StaticMeshScene.h` and, with optional NEMI::physics,
 `engine/physics/Scene.h`.
 
 ```cpp
@@ -419,15 +419,15 @@ on the scan remain open. Static proxy loading remains a host decision.
 
 ## Timing the garden on Metal
 
-Use the Mac test configuration with `-DAIVERSE_SPATIUM_METAL_GPU_TESTS=ON`.
+Use the Mac test configuration with `-DNEMI_SPATIUM_METAL_GPU_TESTS=ON`.
 From the repository root, point `BUILD_ROOT` to the configured build directory.
 
 ```sh
-cmake --build "$BUILD_ROOT" --target aiverse_splat_gpu_metal
+cmake --build "$BUILD_ROOT" --target nemi_splat_gpu_metal
 mkdir -p "$BUILD_ROOT/captures"
-AIVERSE_SPLAT_GARDEN=demos/splat-scene/scans/garden.aspl \
-AIVERSE_SPLAT_CAPTURE="$BUILD_ROOT/captures" \
-"$BUILD_ROOT/aiverse_splat_gpu_metal"
+NEMI_SPLAT_GARDEN=demos/splat-scene/scans/garden.aspl \
+NEMI_SPLAT_CAPTURE="$BUILD_ROOT/captures" \
+"$BUILD_ROOT/nemi_splat_gpu_metal"
 ```
 
 The optional garden workload renders just the scan from a fixed camera at
@@ -470,7 +470,7 @@ with the GPU path, the CPU path and with a depth plane in front, against `raster
 (lavapipe and llvmpipe: PSNR 46.7 dB, max byte difference 11, no pixel off by more than 32).
 `splat_gpu_vulkan` also renders the scan through `Renderer3D` with an unlit box in front, in the
 LDR and the HDR (PRISMA) pass, and checks that the box occludes the scan and the scan keeps its
-colours around it. `AIVERSE_SPLAT_CAPTURE=<dir>` writes the frames as PNG.
+colours around it. `NEMI_SPLAT_CAPTURE=<dir>` writes the frames as PNG.
 G4 adds: projection parity in four views (inside, outside, sideways with chunks behind the camera,
 far away with LOD) for the plain layout, the chunked layout with culling only and with LOD; LOD image
 quality near and far against all splats; the scan rendered from an `.aspl` round trip (46.7 dB against
@@ -491,6 +491,6 @@ info, convert, preview as base64 and file, place new and on an existing object k
 saved map, refusals).
 
 ```sh
-ninja -C "$BUILD_ROOT" aiverse_splat_import_tests aiverse_splat_project_tests aiverse_splat_gpu_vulkan
-"$BUILD_ROOT/aiverse_splat_import_tests" && "$BUILD_ROOT/aiverse_splat_project_tests" && "$BUILD_ROOT/aiverse_splat_gpu_vulkan"
+ninja -C "$BUILD_ROOT" nemi_splat_import_tests nemi_splat_project_tests nemi_splat_gpu_vulkan
+"$BUILD_ROOT/nemi_splat_import_tests" && "$BUILD_ROOT/nemi_splat_project_tests" && "$BUILD_ROOT/nemi_splat_gpu_vulkan"
 ```

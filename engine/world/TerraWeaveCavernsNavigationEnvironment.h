@@ -15,7 +15,7 @@
 #include <utility>
 #include <stdexcept>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveEnvironmentCostSettings {
     int32_t physisCellCm=100;
     int64_t physisOriginXcm=0,physisOriginZcm=0;
@@ -89,4 +89,4 @@ inline CaveNavigationCallbacks makeCaveEnvironmentCallbacks(
     };
     return cb;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

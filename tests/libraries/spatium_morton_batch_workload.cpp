@@ -1,7 +1,7 @@
 #include "engine/spatial/MortonBatchWorkload.h"
 #include <cstdlib>
 #include <limits>
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     const float vp[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};

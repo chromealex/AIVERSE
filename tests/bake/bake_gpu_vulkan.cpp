@@ -2,8 +2,8 @@
 #include "engine/gfx/vulkan/Vulkan.h"
 int main() {
     std::string error;
-    auto d=aiverse::gfx::createVulkanDevice(aiverse::gfx::VulkanWindow{},&error);
+    auto d=nemi::gfx::createVulkanDevice(nemi::gfx::VulkanWindow{},&error);
     if(!d){std::cout<<"SKIP Vulkan unavailable: "<<error<<'\n';return 77;}
     
-    return aiverse::computegpu::test::runLightBake(*d);
+    return nemi::computegpu::test::runLightBake(*d);
 }

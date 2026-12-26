@@ -14,7 +14,7 @@
 #include <functional>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 struct BridgeNereidBinding {
     uint64_t bridgeId = 0;
@@ -45,9 +45,9 @@ inline Vec3 bridgePointToWorld(float x, float y, float z, float L, float W, Vec3
 //  - Every floating pontoon receives WaterProbeComponent + WaterContactComponent +
 //    WaterBuoyancyComponent + WaterVelocityInputComponent + WaterForceComponent.
 inline BridgeNereidBinding attachBridgeToNereid(
-    World& world, Entity waterBody, const aiverse::lib::systems::GeneratedBridge& bridge,
+    World& world, Entity waterBody, const nemi::lib::systems::GeneratedBridge& bridge,
     Vec3 worldOrigin, uint64_t bridgeId, uint32_t yaw = 0) {
-    using namespace aiverse::lib::nereid;
+    using namespace nemi::lib::nereid;
     BridgeNereidBinding binding;
     binding.bridgeId = bridgeId ? bridgeId : 1ull;
     if (!bridge) return binding;
@@ -111,7 +111,7 @@ inline void detachBridgeFromNereid(World& world, BridgeNereidBinding& binding) {
 // Queries live NEREID water and TerraWeave terrain elevation along [bankA, bankB]
 // to construct a physically grounded BridgeSpec ready for generateBridge().
 struct RiverBridgePlacement {
-    aiverse::lib::systems::BridgeSpec spec;
+    nemi::lib::systems::BridgeSpec spec;
     Vec3 worldOrigin{};
     Entity waterBody = kNullEntity;
     float riverbedMinY = 0.f;
@@ -121,11 +121,11 @@ struct RiverBridgePlacement {
 
 inline RiverBridgePlacement buildBridgeSpecFromWaterAndTerrain(
     const World& world, Vec3 bankA, Vec3 bankB,
-    aiverse::lib::systems::BridgeScheme scheme,
-    aiverse::lib::systems::BridgeMaterialSystem material,
+    nemi::lib::systems::BridgeScheme scheme,
+    nemi::lib::systems::BridgeMaterialSystem material,
     float widthM, float clearanceAboveWaterM,
     const std::function<float(float, float)>& terrainHeightAt) {
-    using namespace aiverse::lib::nereid;
+    using namespace nemi::lib::nereid;
     RiverBridgePlacement out;
     const float ax = float(bankA.x.toDouble()), az = float(bankA.z.toDouble());
     const float bx = float(bankB.x.toDouble()), bz = float(bankB.z.toDouble());
@@ -170,7 +170,7 @@ inline RiverBridgePlacement buildBridgeSpecFromWaterAndTerrain(
 }
 
 // Updates a movable drawbridge edge in a RoadNetwork and returns whether vehicles may cross.
-inline bool setRoadDrawbridgeOpen(aiverse::roads::RoadNetwork& net, int32_t edgeId, Real openFraction) {
+inline bool setRoadDrawbridgeOpen(nemi::roads::RoadNetwork& net, int32_t edgeId, Real openFraction) {
     const int idx = net.edgeIndex(edgeId);
     if (idx < 0) return false;
     auto& br = net.edges[size_t(idx)].bridge;
@@ -178,4 +178,4 @@ inline bool setRoadDrawbridgeOpen(aiverse::roads::RoadNetwork& net, int32_t edge
     return br.passable();
 }
 
-} // namespace aiverse::building
+} // namespace nemi::building

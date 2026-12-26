@@ -39,7 +39,7 @@
   "genres.editor.saved": "Сохранено",
   "genres.editor.rules": "Правила",
   "genres.editor.map": "Карта",
-  "genres.editor.missing": "Сначала соберите aiverse_genre_client.",
+  "genres.editor.missing": "Сначала соберите nemi_genre_client.",
   "genres.editor.running": "Игра запущена в отдельном окне.",
   "genres.editor.invalid": "Проверьте данные проекта; подробности в консоли."
 }

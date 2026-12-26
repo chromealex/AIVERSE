@@ -1,5 +1,5 @@
 // Cloud build of the open game on GitHub Actions in the game's own repository (docs/cloud-build.md):
-// the build runs on that repository's minutes or its own runners; AIVERSE runs no servers.
+// the build runs on that repository's minutes or its own runners; Nemi runs no servers.
 // Native API over tools/cloudbuild/cloud_build.py (GitHub CLI + git), shared by MCP and the Studio Build panel:
 //   cloud_build_check / setup / push / start / runs / status / cancel / download / secrets / secret_set /
 //   android_keystore / login / install_gh
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 // cloud_build.py --json <args> (blocking); its "result" or std::runtime_error with its "error".
 Json cloudBuildTool(const std::string& engineDir, const std::vector<std::string>& args);
@@ -17,4 +17,4 @@ Json cloudBuildTool(const std::string& engineDir, const std::vector<std::string>
 std::string cloudBuildPlatforms(const Json& value);
 void registerCloudBuildOps(Workspace& ws);
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

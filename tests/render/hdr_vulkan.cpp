@@ -5,12 +5,12 @@
 #include "HdrScene.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 #include <cstdio>
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     std::string error;
-    auto dev=aiverse::gfx::createVulkanDevice(aiverse::gfx::VulkanWindow{},&error);
+    auto dev=nemi::gfx::createVulkanDevice(nemi::gfx::VulkanWindow{},&error);
     if(!dev){std::printf("HDR Vulkan: skipped (%s)\n",error.c_str());return 77;}
     std::printf("HDR Vulkan device: %s\n",dev->info().name.c_str());
-    aiverse::test::HdrScene scene;scene.init(*dev);
+    nemi::test::HdrScene scene;scene.init(*dev);
     for(int i=0;i<400&&!scene.captured&&!scene.failed;++i)scene.draw(*dev,960,640);
     if(!scene.captured&&!scene.failed)std::fprintf(stderr,"HDR Vulkan: FAIL no capture (%s)\n",dev->lastError().c_str());
     scene.shutdown(*dev);
@@ -18,5 +18,5 @@ int aiverseMain(int, char**) {
 }
 #ifdef __ANDROID__
 // PlatformAndroid enters through android_main; a pushed test binary needs main.
-int main(int argc,char** argv){return aiverseMain(argc,argv);}
+int main(int argc,char** argv){return nemiMain(argc,argv);}
 #endif

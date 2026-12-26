@@ -25,8 +25,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 int g_checks = 0, g_failures = 0;
@@ -75,7 +75,7 @@ bool compileGlsl(const char* label, const std::string& src, int version, EProfil
 }
 } // namespace
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     // ---------------------------------------------------------------- presets (data catalog)
     {
         const auto names = subsurfacePresetNames();
@@ -243,9 +243,9 @@ int aiverseMain(int argc, char** argv) {
         check(subsurface::injectMsl(m), "MSL injection anchors");
         check(g.find("human skin") != std::string::npos && g.find("transmitted * scatter * 0.12") == std::string::npos,
               "GLSL: skin branch kept, its scattering moved to the block");
-        check(m.find("transmitted * scatter * 0.12") == std::string::npos && m.find("aiverseSssLocal(sss, lu, tex9") != std::string::npos,
+        check(m.find("transmitted * scatter * 0.12") == std::string::npos && m.find("nemiSssLocal(sss, lu, tex9") != std::string::npos,
               "MSL: same structure (text check, Metal compiler not available here)");
-        for (const char* name : {"aiverseSssThrough", "aiverseSssLobe", "aiverseSssLocal", "aiverseSssSunScatter", "AiverseSss", "sss_color", "sss_thickness", "sss_transmission"})
+        for (const char* name : {"nemiSssThrough", "nemiSssLobe", "nemiSssLocal", "nemiSssSunScatter", "NemiSss", "sss_color", "sss_thickness", "sss_transmission"})
             check(g.find(name) != std::string::npos && m.find(name) != std::string::npos, std::string("GLSL/MSL twins define ") + name);
         std::string again = g;
         check(!subsurface::injectGlsl(again), "injection is not applied twice");
@@ -253,14 +253,14 @@ int aiverseMain(int argc, char** argv) {
         glslang::InitializeProcess();
         const std::vector<std::string> permutations = {
             "", "#define NORMALMAP 1\n", "#define ALPHAMASK 1\n", "#define MATERIAL_PALETTE 1\n",
-            "#define PROBES 1\n#define AIVERSE_GIQ 2\n", "#define LIGHTMAP 1\n#define AIVERSE_GIQ 1\n",
-            "#define AIVERSE_MODEL_ENVIRONMENT 1\n", "#define SKINNED 1\n", "#define MORPH 1\n",
+            "#define PROBES 1\n#define NEMI_GIQ 2\n", "#define LIGHTMAP 1\n#define NEMI_GIQ 1\n",
+            "#define NEMI_MODEL_ENVIRONMENT 1\n", "#define SKINNED 1\n", "#define MORPH 1\n",
             "#define DYNAMIC_GI 1\n#define DYNAMIC_GI_TEXTURE tex13\n#define DYNAMIC_GI_SLOT 13\n#define DYNAMIC_GI_BUFFER 7\n#define DYNAMIC_GI_UNIFORM U6\n",
             "#define NORMALMAP 1\n#define ALPHAMASK 1\n#define LODFADE 1\n"};
         int compiled = 0;
         for (int q = 0; q <= 2; ++q)
             for (const auto& extra : permutations) {
-                const std::string defs = "#define AIVERSE_INST 1\n#define AIVERSE_Q " + std::to_string(q) + "\n" + extra;
+                const std::string defs = "#define NEMI_INST 1\n#define NEMI_Q " + std::to_string(q) + "\n" + extra;
                 std::string body = defs + shaders::kModelFS;
                 const bool injected = subsurface::injectGlsl(body);
                 check(injected, "inject Q" + std::to_string(q) + " " + extra);

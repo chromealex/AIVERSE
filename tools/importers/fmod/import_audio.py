@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Game audio "FMOD" banks -> AIVERSE audio.json (sounds, music playlists, event cues) + an event map.
+"""Game audio "FMOD" banks -> Nemi audio.json (sounds, music playlists, event cues) + an event map.
 
 Games built on UI.Windows do not ship FMOD Studio banks: their "FMOD" is the UI.Windows audio
 system (FMODChannels / FMODEventReference ScriptableObjects): a bank of groups -> items (key, clips,
@@ -11,7 +11,7 @@ volume events, haptics). This importer reads them from the Unity project:
         [--channels MW2Data/Resources/FMODChannels.asset] [--no-copy] [--json]
 
 Writes into the game folder:
-  audio/<path under Assets>       the clip files (WAV / OGG / MP3 as they are; aiversebuild compresses)
+  audio/<path under Assets>       the clip files (WAV / OGG / MP3 as they are; nemibuild compresses)
   audio.json                      sounds (SFX items), music playlists (Music items), events (engine cues);
                                   merged into an existing file (other keys kept, imported names replaced)
   audio_events.json               the event map: FMODEventReference guid / name -> {play, volume, haptic},

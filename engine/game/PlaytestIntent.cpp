@@ -5,7 +5,7 @@
 #include <algorithm>
 #include "GameCore.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 void registerPlaytestIntent(Simulation& sim, GameCore& core) {
     (void)core;
@@ -57,4 +57,4 @@ void registerPlaytestIntent(Simulation& sim, GameCore& core) {
     });
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

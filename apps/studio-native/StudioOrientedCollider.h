@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Match the document Transform convention: absolute dimensions and yaw in degrees.
 // Preserve unedited map numbers, including precision beyond the Inspector display.
 inline void editOrientedCollider(Json& box,const Json& values) {

@@ -1,4 +1,4 @@
-// AIVERSE XR stage X8b: the AR device probe on a recorded session (tracking report, one anchor on the first plane
+// Nemi XR stage X8b: the AR device probe on a recorded session (tracking report, one anchor on the first plane
 // the camera looks at, summary lines) and its report when there is no backend.
 #include "engine/xr/ArNativeBackend.h"
 #include "engine/xr/ArProbe.h"
@@ -8,7 +8,7 @@
 #include <iostream>
 #include <vector>
 
-namespace ax = aiverse::xr;
+namespace ax = nemi::xr;
 #define CHECK(x) do { if (!(x)) { std::cerr << "AR probe failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 static bool has(const std::vector<std::string>& log, const std::string& s) {
     for (const auto& l : log) if (l.find(s) != std::string::npos) return true;

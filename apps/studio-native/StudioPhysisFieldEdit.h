@@ -1,7 +1,7 @@
 #pragma once
 #include "apps/editor/PhysisLiveEdit.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 class StudioPhysisFieldEdit {
     editor::physis_live::FieldEditSession edit_;
@@ -35,4 +35,4 @@ public:
     }
 };
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

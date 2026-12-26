@@ -22,7 +22,7 @@
 #include <unistd.h>
 #endif
 
-using namespace aiverse;
+using namespace nemi;
 namespace fs = std::filesystem;
 namespace json = plugins::json;
 
@@ -46,7 +46,7 @@ struct FakeServer {
 };
 
 fs::path freshDir(const char* name) {
-    fs::path d = fs::temp_directory_path() / (std::string("aiverse-telemetry-test-") + name + "-" + std::to_string(::rand()));
+    fs::path d = fs::temp_directory_path() / (std::string("nemi-telemetry-test-") + name + "-" + std::to_string(::rand()));
     fs::remove_all(d);
     fs::create_directories(d);
     return d;
@@ -54,7 +54,7 @@ fs::path freshDir(const char* name) {
 
 telemetry::Config localConfig() {
     telemetry::Config c = telemetry::Config::parse(R"({"endpoint":"http://127.0.0.1:8791/v1/report","key":"k1","intervalSec":30})");
-    AIVERSE_TEST_CHECK(c.enabled());
+    NEMI_TEST_CHECK(c.enabled());
     return c;
 }
 
@@ -68,65 +68,65 @@ void histogram() {
     telemetry::FrameHistogram h;
     for (int i = 0; i < 90; ++i) h.add(16.6);
     for (int i = 0; i < 10; ++i) h.add(40.0);
-    AIVERSE_TEST_CHECK(h.count == 100);
-    AIVERSE_TEST_CHECK(std::abs(h.percentile(0.5) - 16.75) < 1e-9);   // bucket upper edge, 0.25 ms buckets
-    AIVERSE_TEST_CHECK(std::abs(h.percentile(0.95) - 40.0) < 0.26);
-    AIVERSE_TEST_CHECK(h.over33 == 10 && h.over50 == 0);
+    NEMI_TEST_CHECK(h.count == 100);
+    NEMI_TEST_CHECK(std::abs(h.percentile(0.5) - 16.75) < 1e-9);   // bucket upper edge, 0.25 ms buckets
+    NEMI_TEST_CHECK(std::abs(h.percentile(0.95) - 40.0) < 0.26);
+    NEMI_TEST_CHECK(h.over33 == 10 && h.over50 == 0);
     h.add(120.0); h.add(900.0);
-    AIVERSE_TEST_CHECK(h.over50 == 2 && h.maxMs == 900.0);
-    AIVERSE_TEST_CHECK(h.percentile(1.0) == 900.0);
+    NEMI_TEST_CHECK(h.over50 == 2 && h.maxMs == 900.0);
+    NEMI_TEST_CHECK(h.percentile(1.0) == 900.0);
     h.add(-1); h.add(std::nan(""));
-    AIVERSE_TEST_CHECK(h.count == 102);
+    NEMI_TEST_CHECK(h.count == 102);
 }
 
 void scrub() {
     using telemetry::scrubPaths;
-    AIVERSE_TEST_CHECK(scrubPaths("open failed: /data/user/0/org.game/files/save.bin") == "open failed: save.bin");
-    AIVERSE_TEST_CHECK(scrubPaths("C:\\Users\\someone\\AppData\\game.dll crashed") == "game.dll crashed");
-    AIVERSE_TEST_CHECK(scrubPaths("see ~/Library/Logs/x.log") == "see x.log");
-    AIVERSE_TEST_CHECK(scrubPaths("file:///var/mobile/Containers/a.json") == "a.json");
-    AIVERSE_TEST_CHECK(scrubPaths("\\\\server\\share\\dir\\f.txt") == "f.txt");
-    AIVERSE_TEST_CHECK(scrubPaths("path=/home/u/x") == "path=x");
-    AIVERSE_TEST_CHECK(scrubPaths("speed 40 km/h, 1/2 done, a / b") == "speed 40 km/h, 1/2 done, a / b");
-    AIVERSE_TEST_CHECK(scrubPaths("libgame.so+0x1a2b _ZN7aiverse4mainEv") == "libgame.so+0x1a2b _ZN7aiverse4mainEv");
-    AIVERSE_TEST_CHECK(!telemetry::hasPath("libgame.so+0x10"));
-    AIVERSE_TEST_CHECK(telemetry::hasPath("at /Users/me/x.cpp:10"));
+    NEMI_TEST_CHECK(scrubPaths("open failed: /data/user/0/org.game/files/save.bin") == "open failed: save.bin");
+    NEMI_TEST_CHECK(scrubPaths("C:\\Users\\someone\\AppData\\game.dll crashed") == "game.dll crashed");
+    NEMI_TEST_CHECK(scrubPaths("see ~/Library/Logs/x.log") == "see x.log");
+    NEMI_TEST_CHECK(scrubPaths("file:///var/mobile/Containers/a.json") == "a.json");
+    NEMI_TEST_CHECK(scrubPaths("\\\\server\\share\\dir\\f.txt") == "f.txt");
+    NEMI_TEST_CHECK(scrubPaths("path=/home/u/x") == "path=x");
+    NEMI_TEST_CHECK(scrubPaths("speed 40 km/h, 1/2 done, a / b") == "speed 40 km/h, 1/2 done, a / b");
+    NEMI_TEST_CHECK(scrubPaths("libgame.so+0x1a2b _ZN7nemi4mainEv") == "libgame.so+0x1a2b _ZN7nemi4mainEv");
+    NEMI_TEST_CHECK(!telemetry::hasPath("libgame.so+0x10"));
+    NEMI_TEST_CHECK(telemetry::hasPath("at /Users/me/x.cpp:10"));
 }
 
 void config() {
     using telemetry::Config;
-    AIVERSE_TEST_CHECK(Config::endpointAllowed("https://t.example.com/v1/report"));
-    AIVERSE_TEST_CHECK(Config::endpointAllowed("http://localhost:8791/v1/report"));
-    AIVERSE_TEST_CHECK(Config::endpointAllowed("http://127.0.0.1/v1/report"));
-    AIVERSE_TEST_CHECK(!Config::endpointAllowed("http://t.example.com/v1/report"));        // plain http off localhost
-    AIVERSE_TEST_CHECK(!Config::endpointAllowed("http://localhost.evil.com/v1/report"));
-    AIVERSE_TEST_CHECK(!Config::endpointAllowed("ftp://x"));
-    AIVERSE_TEST_CHECK(!Config::parse(R"({"endpoint":"http://example.com/r"})").enabled());
-    AIVERSE_TEST_CHECK(Config::parse(R"({"endpoint":"https://e/r","intervalSec":5})").intervalSec == 30);   // clamped
-    AIVERSE_TEST_CHECK(!Config::parse("{}").enabled());
+    NEMI_TEST_CHECK(Config::endpointAllowed("https://t.example.com/v1/report"));
+    NEMI_TEST_CHECK(Config::endpointAllowed("http://localhost:8791/v1/report"));
+    NEMI_TEST_CHECK(Config::endpointAllowed("http://127.0.0.1/v1/report"));
+    NEMI_TEST_CHECK(!Config::endpointAllowed("http://t.example.com/v1/report"));        // plain http off localhost
+    NEMI_TEST_CHECK(!Config::endpointAllowed("http://localhost.evil.com/v1/report"));
+    NEMI_TEST_CHECK(!Config::endpointAllowed("ftp://x"));
+    NEMI_TEST_CHECK(!Config::parse(R"({"endpoint":"http://example.com/r"})").enabled());
+    NEMI_TEST_CHECK(Config::parse(R"({"endpoint":"https://e/r","intervalSec":5})").intervalSec == 30);   // clamped
+    NEMI_TEST_CHECK(!Config::parse("{}").enabled());
 }
 
 void consentGate() {
     const fs::path dir = freshDir("consent");
     telemetry::resetForTests();
     telemetry::setStorageDir(dir.string());
-    AIVERSE_TEST_CHECK(!telemetry::optedIn() && !telemetry::asked());
+    NEMI_TEST_CHECK(!telemetry::optedIn() && !telemetry::asked());
     FakeServer server;
     telemetry::Session s(localConfig(), {"org.test", "1.0", "", "b1"}, device(), server.sender());
-    AIVERSE_TEST_CHECK(!s.active());
+    NEMI_TEST_CHECK(!s.active());
     for (int i = 0; i < 100; ++i) s.frame(16.6);
     for (double t = 0; t < 100; t += 0.5) s.update(t, [] { return telemetry::VitalsSample{100, 1000, telemetry::Thermal::Nominal}; });
     s.flush(100);
-    AIVERSE_TEST_CHECK(server.bodies.empty());          // nothing sent without consent
-    AIVERSE_TEST_CHECK(s.queuedFiles().empty());         // and nothing stored
-    AIVERSE_TEST_CHECK(s.status().current.frames.count == 0);
+    NEMI_TEST_CHECK(server.bodies.empty());          // nothing sent without consent
+    NEMI_TEST_CHECK(s.queuedFiles().empty());         // and nothing stored
+    NEMI_TEST_CHECK(s.status().current.frames.count == 0);
     telemetry::setOptIn(false);
-    AIVERSE_TEST_CHECK(telemetry::asked() && !telemetry::optedIn());
+    NEMI_TEST_CHECK(telemetry::asked() && !telemetry::optedIn());
     telemetry::setOptIn(true);
     telemetry::resetForTests();                         // a new launch reads the stored answer
     telemetry::setStorageDir(dir.string());
-    AIVERSE_TEST_CHECK(telemetry::asked() && telemetry::optedIn());
-    AIVERSE_TEST_CHECK(s.active());
+    NEMI_TEST_CHECK(telemetry::asked() && telemetry::optedIn());
+    NEMI_TEST_CHECK(s.active());
     fs::remove_all(dir);
 }
 
@@ -138,64 +138,64 @@ void reportsAndQueue() {
     FakeServer server;
     server.reply = 0;   // offline
     telemetry::Session s(localConfig(), {"org.test", "1.2", "4.1.0", "abc123"}, device(), server.sender());
-    AIVERSE_TEST_CHECK(s.active());
+    NEMI_TEST_CHECK(s.active());
     double t = 0;
     auto vitals = [&] { return telemetry::VitalsSample{512.0 + t, 900, t > 20 ? telemetry::Thermal::Serious : telemetry::Thermal::Nominal}; };
     for (; t < 31; t += 1.0 / 60.0) { s.frame(1000.0 / 60.0); s.update(t, vitals); }
-    AIVERSE_TEST_CHECK(server.bodies.size() >= 1);            // the 30 s interval closed and a send was tried
-    AIVERSE_TEST_CHECK(s.queuedFiles().size() == 1);           // ...failed, kept on disk
+    NEMI_TEST_CHECK(server.bodies.size() >= 1);            // the 30 s interval closed and a send was tried
+    NEMI_TEST_CHECK(s.queuedFiles().size() == 1);           // ...failed, kept on disk
     json::Value r = json::parseOr(server.bodies.front());
-    AIVERSE_TEST_CHECK(r["schema"].i64() == 1 && r["kind"].str() == "interval");
-    AIVERSE_TEST_CHECK(r["game"].str() == "org.test" && r["version"].str() == "1.2" && r["build"].str() == "abc123");
-    AIVERSE_TEST_CHECK(r["device"]["model"].str() == "SM-A055F" && r["device"]["ramMiB"].i64() == 4096);
-    AIVERSE_TEST_CHECK(r["session"].str() == s.id() && s.id().size() == 16);
-    AIVERSE_TEST_CHECK(std::abs(r["frames"]["p50Ms"].num() - 1000.0 / 60.0) < 0.26);
-    AIVERSE_TEST_CHECK(r["frames"]["count"].i64() > 1700);
-    AIVERSE_TEST_CHECK(r["memory"]["known"].boolean() && r["memory"]["peakMiB"].num() >= 540);
-    AIVERSE_TEST_CHECK(r["thermal"]["known"].boolean() && r["thermal"]["worst"].str() == "serious");
-    AIVERSE_TEST_CHECK(r["throttled"].boolean() && r["throttleSec"].num() >= 8);
+    NEMI_TEST_CHECK(r["schema"].i64() == 1 && r["kind"].str() == "interval");
+    NEMI_TEST_CHECK(r["game"].str() == "org.test" && r["version"].str() == "1.2" && r["build"].str() == "abc123");
+    NEMI_TEST_CHECK(r["device"]["model"].str() == "SM-A055F" && r["device"]["ramMiB"].i64() == 4096);
+    NEMI_TEST_CHECK(r["session"].str() == s.id() && s.id().size() == 16);
+    NEMI_TEST_CHECK(std::abs(r["frames"]["p50Ms"].num() - 1000.0 / 60.0) < 0.26);
+    NEMI_TEST_CHECK(r["frames"]["count"].i64() > 1700);
+    NEMI_TEST_CHECK(r["memory"]["known"].boolean() && r["memory"]["peakMiB"].num() >= 540);
+    NEMI_TEST_CHECK(r["thermal"]["known"].boolean() && r["thermal"]["worst"].str() == "serious");
+    NEMI_TEST_CHECK(r["throttled"].boolean() && r["throttleSec"].num() >= 8);
     bool key = false;
-    for (auto& [k, v] : server.headers.front()) key |= k == "X-Aiverse-Telemetry-Key" && v == "k1";
-    AIVERSE_TEST_CHECK(key);
-    AIVERSE_TEST_CHECK(s.throttledNow() && s.thermal() == telemetry::Thermal::Serious);
+    for (auto& [k, v] : server.headers.front()) key |= k == "X-Nemi-Telemetry-Key" && v == "k1";
+    NEMI_TEST_CHECK(key);
+    NEMI_TEST_CHECK(s.throttledNow() && s.thermal() == telemetry::Thermal::Serious);
 
     // back online: the retry (after back-off) delivers the queued report
     server.reply = 200;
     const size_t before = server.bodies.size();
     for (double u = t; u < t + 20; u += 0.5) s.update(u, vitals);
-    AIVERSE_TEST_CHECK(server.bodies.size() > before);
-    AIVERSE_TEST_CHECK(s.queuedFiles().empty());
-    AIVERSE_TEST_CHECK(s.status().sentReports == 1);
+    NEMI_TEST_CHECK(server.bodies.size() > before);
+    NEMI_TEST_CHECK(s.queuedFiles().empty());
+    NEMI_TEST_CHECK(s.status().sentReports == 1);
 
     // crash of the previous run: own report, paths scrubbed, signature stable
     telemetry::CrashRecord c;
     telemetry::parseCrashFile("aiverse-crash 1\nsession 00000000deadbeef\ntype signal\nname SIGSEGV\nmessage bad /home/x/y.txt\n"
                               "uptime 12.5\nframe libgame.so+0x1234 _ZN4game4tickEv\nframe libc.so.6+0x29d90\n", c);
-    AIVERSE_TEST_CHECK(c.type == "signal" && c.frames.size() == 2 && c.message == "bad y.txt" && c.uptimeSec == 12.5);
+    NEMI_TEST_CHECK(c.type == "signal" && c.frames.size() == 2 && c.message == "bad y.txt" && c.uptimeSec == 12.5);
     s.addCrash(c);
     s.flush(t + 21);
     json::Value cr = json::parseOr(server.bodies.back());
-    AIVERSE_TEST_CHECK(cr["kind"].str() == "crash" && cr["session"].str() == "00000000deadbeef");
-    AIVERSE_TEST_CHECK(cr["crash"]["frames"].arr.size() == 2 && cr["crash"]["name"].str() == "SIGSEGV");
-    AIVERSE_TEST_CHECK(telemetry::crashSignature(c) == "380c46fe185a03ca");   // same vector in tests/telemetry_server_test.py
+    NEMI_TEST_CHECK(cr["kind"].str() == "crash" && cr["session"].str() == "00000000deadbeef");
+    NEMI_TEST_CHECK(cr["crash"]["frames"].arr.size() == 2 && cr["crash"]["name"].str() == "SIGSEGV");
+    NEMI_TEST_CHECK(telemetry::crashSignature(c) == "380c46fe185a03ca");   // same vector in tests/telemetry_server_test.py
 
     // a 4xx rejection is dropped, never retried forever
     server.reply = 400;
     s.addCrash(c);
     s.flush(t + 22);
     for (int i = 1; i <= 6; ++i) s.update(t + 22 + 0.1 * i, vitals);   // one request in flight at a time
-    AIVERSE_TEST_CHECK(s.queuedFiles().empty());
+    NEMI_TEST_CHECK(s.queuedFiles().empty());
 
     // offline for long: the queue keeps at most maxQueueFiles, oldest dropped
     server.reply = 0;
     for (int i = 0; i < 40; ++i) s.addCrash(c);
-    AIVERSE_TEST_CHECK(s.queuedFiles().size() <= 32);
+    NEMI_TEST_CHECK(s.queuedFiles().size() <= 32);
 
     // withdrawing consent deletes everything queued and the pending crash file
     std::ofstream(dir / telemetry::kCrashFileName) << "aiverse-crash 1\n";
     telemetry::setOptIn(false);
-    AIVERSE_TEST_CHECK(s.queuedFiles().empty() && !fs::exists(dir / telemetry::kCrashFileName));
-    AIVERSE_TEST_CHECK(!s.active());
+    NEMI_TEST_CHECK(s.queuedFiles().empty() && !fs::exists(dir / telemetry::kCrashFileName));
+    NEMI_TEST_CHECK(!s.active());
     fs::remove_all(dir);
 }
 
@@ -203,15 +203,15 @@ void noAllocFramePath() {
     // FrameHistogram is a fixed array: 10^6 frames, constant size
     telemetry::FrameHistogram h;
     for (int i = 0; i < 1000000; ++i) h.add(double(i % 400) * 0.1);
-    AIVERSE_TEST_CHECK(h.count == 1000000 && sizeof(h) < 2000);
+    NEMI_TEST_CHECK(h.count == 1000000 && sizeof(h) < 2000);
 }
 
 void vitals() {
     const auto m = platform::memoryVitals();
     const auto d = platform::deviceDescription();
 #if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
-    AIVERSE_TEST_CHECK(m.rssMiB > 0);
-    AIVERSE_TEST_CHECK(d.cpuCores > 0 && d.ramMiB > 0);
+    NEMI_TEST_CHECK(m.rssMiB > 0);
+    NEMI_TEST_CHECK(d.cpuCores > 0 && d.ramMiB > 0);
 #endif
     std::cout << "vitals: rss " << m.rssMiB << " MiB, available " << m.availMiB << " MiB, cores " << d.cpuCores << ", ram " << d.ramMiB
               << " MiB, thermal " << int(platform::thermalState()) << "\n";
@@ -220,15 +220,15 @@ void vitals() {
 void crashRecordHelper() {
     const fs::path dir = freshDir("crashfile");
     const std::string file = (dir / telemetry::kCrashFileName).string();
-    AIVERSE_TEST_CHECK(platform::writeCrashRecordForTests(file, "0123456789abcdef", "terminate", "uncaught exception", "boom at /tmp/x/y.cpp"));
+    NEMI_TEST_CHECK(platform::writeCrashRecordForTests(file, "0123456789abcdef", "terminate", "uncaught exception", "boom at /tmp/x/y.cpp"));
     std::string text;
-    AIVERSE_TEST_CHECK(platform::takePendingCrash(file, text));
-    AIVERSE_TEST_CHECK(!fs::exists(file));
+    NEMI_TEST_CHECK(platform::takePendingCrash(file, text));
+    NEMI_TEST_CHECK(!fs::exists(file));
     telemetry::CrashRecord c;
-    AIVERSE_TEST_CHECK(telemetry::parseCrashFile(text, c));
-    AIVERSE_TEST_CHECK(c.session == "0123456789abcdef" && c.type == "terminate" && c.message == "boom at y.cpp");
-    AIVERSE_TEST_CHECK(!c.frames.empty());
-    for (const auto& f : c.frames) AIVERSE_TEST_CHECK(!telemetry::hasPath(f));
+    NEMI_TEST_CHECK(telemetry::parseCrashFile(text, c));
+    NEMI_TEST_CHECK(c.session == "0123456789abcdef" && c.type == "terminate" && c.message == "boom at y.cpp");
+    NEMI_TEST_CHECK(!c.frames.empty());
+    for (const auto& f : c.frames) NEMI_TEST_CHECK(!telemetry::hasPath(f));
     fs::remove_all(dir);
 }
 
@@ -244,19 +244,19 @@ void realCrashInChild() {
         // reports and exits: start from the default action, so the child dies from SIGSEGV with or without them.
         std::signal(SIGSEGV, SIG_DFL);
         platform::installCrashCapture(file, "feedfacecafebeef");
-        crashHere(reinterpret_cast<volatile int*>(std::getenv("AIVERSE_NEVER_SET_THIS")));
+        crashHere(reinterpret_cast<volatile int*>(std::getenv("NEMI_NEVER_SET_THIS")));
         _exit(0);
     }
     int status = 0;
     waitpid(pid, &status, 0);
-    AIVERSE_TEST_CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV);   // the process still dies as before
+    NEMI_TEST_CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV);   // the process still dies as before
     std::string text;
-    AIVERSE_TEST_CHECK(platform::takePendingCrash(file, text));
+    NEMI_TEST_CHECK(platform::takePendingCrash(file, text));
     telemetry::CrashRecord c;
-    AIVERSE_TEST_CHECK(telemetry::parseCrashFile(text, c));
-    AIVERSE_TEST_CHECK(c.type == "signal" && c.name == "SIGSEGV" && c.session == "feedfacecafebeef");
-    AIVERSE_TEST_CHECK(c.frames.size() >= 2);
-    for (const auto& f : c.frames) AIVERSE_TEST_CHECK(!telemetry::hasPath(f) && f.find('+') != std::string::npos);
+    NEMI_TEST_CHECK(telemetry::parseCrashFile(text, c));
+    NEMI_TEST_CHECK(c.type == "signal" && c.name == "SIGSEGV" && c.session == "feedfacecafebeef");
+    NEMI_TEST_CHECK(c.frames.size() >= 2);
+    for (const auto& f : c.frames) NEMI_TEST_CHECK(!telemetry::hasPath(f) && f.find('+') != std::string::npos);
     std::cout << "captured crash, " << c.frames.size() << " frames, top: " << c.frames.front() << "\n";
 
     // uncaught exception -> terminate record (then SIGABRT, which must not overwrite it)
@@ -266,10 +266,10 @@ void realCrashInChild() {
         [](const char* m) noexcept { std::rethrow_exception(std::make_exception_ptr(std::runtime_error(m))); }("level data missing");   // escapes noexcept: std::terminate
     }
     waitpid(pid2, &status, 0);
-    AIVERSE_TEST_CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
-    AIVERSE_TEST_CHECK(platform::takePendingCrash(file, text));
-    AIVERSE_TEST_CHECK(telemetry::parseCrashFile(text, c));
-    AIVERSE_TEST_CHECK(c.type == "terminate" && c.message == "level data missing");
+    NEMI_TEST_CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+    NEMI_TEST_CHECK(platform::takePendingCrash(file, text));
+    NEMI_TEST_CHECK(telemetry::parseCrashFile(text, c));
+    NEMI_TEST_CHECK(c.type == "terminate" && c.message == "level data missing");
     fs::remove_all(dir);
 }
 #endif

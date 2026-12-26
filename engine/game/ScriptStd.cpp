@@ -8,7 +8,7 @@
 #include <algorithm>
 #include "Internal.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace script;
 using namespace detail;
 
@@ -890,4 +890,4 @@ void openStdApi(Vm& vm) {
 }
 
 } // namespace script
-} // namespace aiverse::game
+} // namespace nemi::game

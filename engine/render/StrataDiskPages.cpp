@@ -23,7 +23,7 @@
 #include <thread>
 #include <utility>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 using Key=std::pair<uint32_t,uint32_t>;
 constexpr char kMagic[8]={'S','T','R','I','D','X','0','3'};
@@ -287,7 +287,7 @@ bool decodeCompact(const uint8_t* raw,uint32_t n,uint32_t m,const Grid& grid,Mes
     return true;
 }
 bool compactCompressionAvailable() {
-#if AIVERSE_STRATA_ZSTD_WRITE
+#if NEMI_STRATA_ZSTD_WRITE
     return true;
 #else
     return false;
@@ -295,7 +295,7 @@ bool compactCompressionAvailable() {
 }
 // Stored page: one method byte, then the planes as they are or zstd'd.
 void packCompact(const std::vector<uint8_t>& raw,std::vector<uint8_t>& out) {
-#if AIVERSE_STRATA_ZSTD_WRITE
+#if NEMI_STRATA_ZSTD_WRITE
     out.resize(1+ZSTD_compressBound(raw.size()));
     const size_t got=ZSTD_compress(out.data()+1,out.size()-1,raw.data(),raw.size(),9);
     if(!ZSTD_isError(got) && got<raw.size()){
@@ -1042,4 +1042,4 @@ bool SceneStaging::writeDiskArchives(
     }
     return success;
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

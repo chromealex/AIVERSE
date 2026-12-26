@@ -7,7 +7,7 @@
 #include <functional>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GeometryClipmapLumaSceneCaster {
     GiGpuBvhTri triangle{};
     // Only the replaceable ground-heightfield owner may carry this tile
@@ -24,4 +24,4 @@ struct GeometryClipmapLumaSceneCasters {
 struct GeometryClipmapMaskedPlan;
 using GeometryClipmapLumaCasterSource=std::function<bool(const GeometryClipmapMaskedPlan&,
         GeometryClipmapRenderOriginCm,std::vector<GeometryClipmapLumaSceneCaster>&,size_t)>;
-} // namespace aiverse::render
+} // namespace nemi::render

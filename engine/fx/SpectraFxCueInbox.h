@@ -15,7 +15,7 @@
 #include "SpectraFxCuePriority.h"
 #include <vector>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 class SpectraFxCueInbox {
 public:
@@ -198,4 +198,4 @@ private:
     Stats stats_{};
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

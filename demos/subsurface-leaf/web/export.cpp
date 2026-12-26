@@ -6,14 +6,14 @@
 #include <iostream>
 
 int main(int argc, char** argv) {
-    using namespace aiverse::render;
+    using namespace nemi::render;
     if (argc != 3) return 1;
     Subsurface material;
-    if (!applySubsurfaceJson(material, aiverse::Json::parseFile(argv[1]))) return 1;
+    if (!applySubsurfaceJson(material, nemi::Json::parseFile(argv[1]))) return 1;
     const auto rows = gpuPackSubsurface(material, 1);
     std::ofstream out(argv[2]);
-    out << "#version 300 es\nprecision highp float;\n" << AIVERSE_GLSL_SUBSURFACE_CORE
-        << "\nconst AiverseSss sss = AiverseSss(" << std::fixed << std::setprecision(9);
+    out << "#version 300 es\nprecision highp float;\n" << NEMI_GLSL_SUBSURFACE_CORE
+        << "\nconst NemiSss sss = NemiSss(" << std::fixed << std::setprecision(9);
     for (int i = 0; i < 5; ++i) {
         const auto& row = rows.v[i];
         if (i) out << ",";
@@ -37,12 +37,12 @@ void main(){
     vec3 L=vec3(sin(angle),0.0,cos(angle)), V=vec3(0,0,1);
     vec3 sun=vec3(1.0,.95,.85)*2.8;
     float ndv=max(dot(n,V),0.0001),ndl=max(dot(n,L),0.0),backNdl=max(-dot(n,L),0.0),sh=1.0;
-    float thin=enabled?aiverseSssThin(sss,0.0):0.0;
+    float thin=enabled?nemiSssThin(sss,0.0):0.0;
     float sss_thickness=texture(thicknessMap,uv).r;
     vec4 m_sss4=sss.c4,m_sss2=sss.c2;
     vec3 direct=sun*ndl;
 )GLSL" << subsurface::kGlslDirectNew << R"GLSL(
-    vec3 scatter=enabled?aiverseSssSunScatter(sss,n,L,ndl,sh,aiverseSssBack(sss,n,L),vec3(1),sss_through):vec3(0);
+    vec3 scatter=enabled?nemiSssSunScatter(sss,n,L,ndl,sh,nemiSssBack(sss,n,L),vec3(1),sss_through):vec3(0);
     vec3 col=pow(leaf.rgb,vec3(2.2))*(vec3(.16)+direct+sun*sss.c0.rgb*scatter);
     fragColor=vec4(pow(clamp(col,0.0,1.0),vec3(1.0/2.2)),1);
 }

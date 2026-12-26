@@ -1,7 +1,7 @@
 #include "engine/spatial/MortonMeasuredRoute.h"
 #include <cstdlib>
 #include <limits>
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 static void check(bool v){if(!v)std::abort();}
 int main(){
     MortonMeasuredRoute policy;

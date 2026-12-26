@@ -11,7 +11,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 struct IndexResidency::IncrementalStorage {
     struct Range {
         uint32_t first = 0; // uint32 INDEX offset in the fixed GPU arena
@@ -572,4 +572,4 @@ void IndexResidency::shutdownIncremental(gfx::Device& device) {
     vertexBuffer_ = {};
     incremental_.reset();
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

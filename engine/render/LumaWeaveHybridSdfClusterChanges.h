@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSdfClusterCut.h"
 #include "LumaWeaveHybridSdfGeometryChanges.h"
 #include <unordered_map>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfClusterChanges {
  struct Entry {uint64_t revision;SdfDirtyRegion bounds;double error;};
  std::unordered_map<uint64_t,Entry> current_;

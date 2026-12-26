@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 inline physics::BodyDesc makeTerrainBox3DBody(
         const TerrainPatch& patch,uint32_t userData=0) {
@@ -157,4 +157,4 @@ private:
     std::map<world::Cell,Entry> bodies_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

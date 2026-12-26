@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::ecs_experiment {
+namespace nemi::ecs_experiment {
 
 // A prepared query carries type-level membership and resolves current pools on execution.
 // Its iteration order equals World::each<A,B>(), including after structural changes.
@@ -281,4 +281,4 @@ public:
     }
     size_t pageCount() const {return pages_.size();}
 };
-} // namespace aiverse::ecs_experiment
+} // namespace nemi::ecs_experiment

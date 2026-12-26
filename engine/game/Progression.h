@@ -20,9 +20,9 @@
 #include "../core/ECS.h"
 #include "../core/Fixed.h"
 
-namespace aiverse { class Simulation; class Hasher; class Archive; struct Command; }
+namespace nemi { class Simulation; class Hasher; class Archive; struct Command; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 struct Projectile;
@@ -106,4 +106,4 @@ bool progressionClose(Simulation& sim, uint8_t player);
 bool progressionAtCircle(Simulation& sim, GameCore& m, uint8_t player);   // the hero stands in a summon circle of its team
 Entity progressionSpawnSlot(Simulation& sim, GameCore& m, uint8_t player, int slot, Vec3 at, bool nearHero);   // a deck slot's unit as an ally
 
-} // namespace aiverse::game
+} // namespace nemi::game

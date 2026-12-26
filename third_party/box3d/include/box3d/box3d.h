@@ -905,7 +905,7 @@ B3_API b3ShapeId b3CreateTransformedHullShape( b3BodyId bodyId, const b3ShapeDef
 											   b3Transform transform, b3Vec3 scale );
 
 /// Create a mesh hull shape and attach it to a body. The shape definition is fully cloned but the
-/// mesh is not. Contacts are not created until the next time step. AIVERSE dynamic
+/// mesh is not. Contacts are not created until the next time step. Nemi dynamic
 /// meshes require explicit mass data. Both meshes must opt into mesh pair contacts.
 /// @warning this holds reference to the input mesh data which must remain valid for the lifetime of
 /// this shape
@@ -1079,7 +1079,7 @@ B3_API void b3Shape_SetHull( b3ShapeId shapeId, const b3HullData* hull );
 /// @see b3Body_ApplyMassFromShapes
 B3_API void b3Shape_SetMesh( b3ShapeId shapeId, const b3MeshData* meshData, b3Vec3 scale );
 
-/// AIVERSE extension. Enable discrete mesh-mesh contacts between consenting shapes.
+/// Nemi extension. Enable discrete mesh-mesh contacts between consenting shapes.
 B3_API void b3Shape_EnableMeshPairs( b3ShapeId shapeId, bool enabled );
 
 /// Check both mesh flags and the native broad-phase filters before a sweep.

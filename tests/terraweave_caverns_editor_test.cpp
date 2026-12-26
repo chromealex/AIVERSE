@@ -2,9 +2,9 @@
 #include "engine/world/TerraWeaveCavernsArchive.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::editor;
-using namespace aiverse::terraweave::caverns;
+using namespace nemi;
+using namespace nemi::editor;
+using namespace nemi::terraweave::caverns;
 static void check(bool value,const char* what){if(!value)throw std::runtime_error(what);}
 static Json paint(const char* mode,int64_t x=0,int64_t y=-1000,int64_t z=0,int64_t radius=400){
     Json p=Json::object();

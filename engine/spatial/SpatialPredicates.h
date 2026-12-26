@@ -5,7 +5,7 @@
 #include <cstddef>
 #include "engine/core/simd/StrictFp.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Keep existing exact side-plane behavior distinct from the conservative
 // presentation query margin. Both use the same support-point convention.
@@ -33,11 +33,11 @@ inline bool viewPlaneRejects(const std::array<float,4>& plane,
 // Strict IEEE evaluation (no FMA contraction): the batch SIMD path in
 // SpatialSimd.h reproduces this expression lane by lane, bit for bit.
 template<PlaneBoundary Boundary,std::size_t N>
-AIVERSE_SIMD_NO_CONTRACT
+NEMI_SIMD_NO_CONTRACT
 inline bool planeRejectsAabb(const std::array<float,4>& plane,
                             const std::array<float,N>& lo,
                             const std::array<float,N>& hi) noexcept {
-    AIVERSE_SIMD_STRICT_FP
+    NEMI_SIMD_STRICT_FP
     const auto [qx,qy,qz]=planeSupportPoint(plane,lo,hi);
     if constexpr(Boundary==PlaneBoundary::Exact) {
         return plane[0]*qx+plane[1]*qy+plane[2]*qz+plane[3]<0.f;
@@ -49,11 +49,11 @@ inline bool planeRejectsAabb(const std::array<float,4>& plane,
 }
 
 // No FMA contraction either (clang contracts by default on arm64), so arm64 and x86 agree.
-AIVERSE_SIMD_NO_CONTRACT
+NEMI_SIMD_NO_CONTRACT
 inline bool planeRejectsSphere(const std::array<float,4>& plane,
                               const std::array<float,3>& center,
                               float radius,float normalLength) noexcept {
-    AIVERSE_SIMD_STRICT_FP
+    NEMI_SIMD_STRICT_FP
     return plane[0]*center[0]+plane[1]*center[1]+plane[2]*center[2]+plane[3]<
            -radius*normalLength;
 }
@@ -154,4 +154,4 @@ inline bool evenOddContains(const Points& points,double x,double y) noexcept {
     return inside;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

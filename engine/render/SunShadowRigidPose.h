@@ -6,7 +6,7 @@
 #include "SunShadowProjection.h"
 #include <span>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline bool sunVsmRigidPoseBounds(const Model& model,const mat4& world,
         std::span<const mat4> pose,SunVsmWorldBounds& out){
     if(model.nodes.empty()||model.nodes.size()>65536||
@@ -55,4 +55,4 @@ inline bool sunVsmPoseInsideEnvelope(const SunVsmWorldBounds& pose,const SunVsmW
         pose.lo.x>=envelope.lo.x&&pose.lo.y>=envelope.lo.y&&pose.lo.z>=envelope.lo.z&&
         pose.hi.x<=envelope.hi.x&&pose.hi.y<=envelope.hi.y&&pose.hi.z<=envelope.hi.z;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

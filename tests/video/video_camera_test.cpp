@@ -1,9 +1,9 @@
 // REEL stage V3: CameraCapture (engine/video/CameraCapture.h) - mode choice, the Motion-JPEG Huffman fix-up for
 // UVC webcams, the file camera (real-time playback, newest-frame semantics, loop), backend routing and errors.
 // Real devices are listed when present (V4L2 here; AVFoundation / Camera2 on their platforms) but not required.
-//   aiverse_video_camera_test            unit checks
-//   aiverse_video_camera_test --list     prints the cameras of this machine as JSON lines
-//   aiverse_video_camera_test --grab <device> <seconds>   opens a camera and reports frames, size and first pixels
+//   nemi_video_camera_test            unit checks
+//   nemi_video_camera_test --list     prints the cameras of this machine as JSON lines
+//   nemi_video_camera_test --grab <device> <seconds>   opens a camera and reports frames, size and first pixels
 #include "engine/video/CameraCapture.h"
 #include "engine/video/Mp4.h"
 
@@ -14,7 +14,7 @@
 #include <string>
 #include <thread>
 
-using namespace aiverse::video;
+using namespace nemi::video;
 
 namespace {
 int failures = 0;
@@ -145,7 +145,7 @@ void testRouting() {
     bool hasFile = false;
     for (const auto& b : cameraBackends()) hasFile |= b.name == "file";
     CHECK(hasFile && cameraBackends().back().name == "file");
-#if defined(AIVERSE_CAMERA_V4L2)
+#if defined(NEMI_CAMERA_V4L2)
     CHECK(!cam.open({.device = "v4l2:/dev/null"}, &e) && !e.empty());
 #endif
     for (const auto& d : listCameras()) CHECK(d.id.find(':') != std::string::npos && !d.modes.empty());

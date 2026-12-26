@@ -1,7 +1,7 @@
 #pragma once
 #include "StaticDiffuseField.h"
 #include "ProbeTransport.h"
-namespace aiverse::render {
+namespace nemi::render {
 // Offline transport for a fixed sun direction and uniform hemispherical sky.
 // Runtime color/intensity changes only modify uniforms; geometry/direction changes need a rebake.
 inline StaticDiffuseField makeDiffuseVolume(const StaticShadowGeometry& geometry,float3 lo,float3 hi,float spacing) {

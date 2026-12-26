@@ -11,7 +11,7 @@
 #include <optional>
 #include <set>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline std::optional<std::filesystem::path> studioForestTexturePath(
         const std::filesystem::path& root,const std::string& name){
     namespace fs=std::filesystem;
@@ -72,4 +72,4 @@ inline terraweave::BotanicalTextureReader studioForestTextureReader(const std::s
         const auto afterStamp=fs::last_write_time(*file,ec);return !ec&&afterStamp==stamp;
     };
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -4,7 +4,7 @@
 #pragma once
 #include "PhysisForces.h"
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct NatureFieldSample {
     Vec3 position{};               // caller's world coordinates (Fixed metres)
@@ -49,4 +49,4 @@ inline bool sampleNatureField(const World& world, Vec3 position,
     return true;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

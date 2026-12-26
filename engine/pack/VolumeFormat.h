@@ -3,7 +3,7 @@
 #include <bit>
 #include <stdexcept>
 
-namespace aiverse::volume::detail {
+namespace nemi::volume::detail {
 inline constexpr auto manifest="volume/index.bin";
 inline void index(Archive& archive,Layout& layout) {
     uint32_t magic=0x314c4f56, version=1, edge=blockEdge;
@@ -22,4 +22,4 @@ inline size_t position(Size s,uint32_t x,uint32_t y,uint32_t z) {
     if (x>=s.x || y>=s.y || z>=s.z) throw std::out_of_range("Voxel outside volume");
     return (size_t(z)*s.y+y)*s.x+x;
 }
-} // namespace aiverse::volume::detail
+} // namespace nemi::volume::detail

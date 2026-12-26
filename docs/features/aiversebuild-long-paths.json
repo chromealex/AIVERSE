@@ -3,8 +3,8 @@
   "id": "aiversebuild-long-paths",
   "owner": "build",
   "changed_paths": [
-    "tools/aiversebuild/ShellPath.h",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/ShellPath.h",
+    "tools/nemibuild/main.cpp",
     "tests/tests_world.cpp"
   ],
   "traits": {
@@ -16,7 +16,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "aiversebuild removes the old Gradle project with removeTree (tools/aiversebuild/ShellPath.h): with MSVC (the released Windows aiversebuild) it passes the absolute path in the \\\\?\\ form, so remove_all is not limited to 260 characters. Before, a second Android build into the same --out stopped with 'remove_all: The directory is not empty' because the old project's app/build/intermediates holds paths of 260 characters and more. MinGW keeps the plain path and the 260 character limit (the long form failed there in CI).",
+      "note": "nemibuild removes the old Gradle project with removeTree (tools/nemibuild/ShellPath.h): with MSVC (the released Windows nemibuild) it passes the absolute path in the \\\\?\\ form, so remove_all is not limited to 260 characters. Before, a second Android build into the same --out stopped with 'remove_all: The directory is not empty' because the old project's app/build/intermediates holds paths of 260 characters and more. MinGW keeps the plain path and the 260 character limit (the long form failed there in CI).",
       "evidence": [
         "docs/agent-handoffs/aiversebuild-long-paths-initial.md"
       ]
@@ -96,7 +96,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "New aiverse_tests case aiversebuild_remove_tree_long_paths; results in the handoff.",
+      "note": "New nemi_tests case nemibuild_remove_tree_long_paths; results in the handoff.",
       "evidence": [
         "docs/agent-handoffs/aiversebuild-long-paths-initial.md"
       ]

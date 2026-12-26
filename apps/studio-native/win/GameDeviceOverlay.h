@@ -2,7 +2,7 @@
 #include "apps/studio-native/StudioDeviceMask.h"
 #include <windows.h>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class GameDeviceOverlay {
 public:
     // This child follows the Game surface when it moves between docked and floating windows.
@@ -54,4 +54,4 @@ private:
     UINT dpi_=0;
     Json device_;
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

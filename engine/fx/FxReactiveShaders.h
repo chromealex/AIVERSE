@@ -4,8 +4,8 @@
 // PRISMA Stage 31. Extra presentation-only reactive coverage draw from the
 // particle renderer's already uploaded vertex/index buffers. Never re-runs
 // particle simulation and never writes the original scene depth.
-namespace aiverse::fx::reactive_shaders {
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kVS,
+namespace nemi::fx::reactive_shaders {
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kVS,
     R"(
 layout(location=0) in vec3 a_pos;
 layout(location=1) in vec2 a_uv;
@@ -19,7 +19,7 @@ void main() {
     v_alpha = a_color.a;
 }
 )");
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kFS,
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kFS,
     R"(
 layout(std140) uniform U0 { mat4 viewProj; vec4 params; };
 uniform sampler2D tex0;  // particle source alpha
@@ -35,7 +35,7 @@ void main() {
     o_color = vec4(coverage,0.0,0.0,1.0);
 }
 )");
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kMSL = "";
 #else
 inline constexpr const char* kMSL = R"(
@@ -73,4 +73,4 @@ fragment float4 fs_main(VOut in [[stage_in]],
 }
 )";
 #endif
-} // namespace aiverse::fx::reactive_shaders
+} // namespace nemi::fx::reactive_shaders

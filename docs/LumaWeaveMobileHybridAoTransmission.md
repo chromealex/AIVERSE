@@ -41,7 +41,7 @@ Standalone C++20 reference compiled and executed from exact Git blobs copied to 
 This fixture validates the source ABI and independent scalar interval reference, including traversal reorder, opaque termination of raw transmission, ambiguity, invalid material flags and the 32-layer cap. It does NOT execute GLSL/MSL or the engine traversal. Recording-RHI regressions were added for blend material admission, exact capture identity, mixed opaque/mask/fractional BLAS, SourceOrder/Morton/instanced publication, budgets, cached downgrade refusal, temporal revision, weighted resolve mode and resource lifetime. They have not been executed in this session.
 
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_lumaweave_hybrid_ao_transmission_math_test aiverse_lumaweave_hybrid_ao_gpu_layout_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_lumaweave_hybrid_ao_transmission_math_test nemi_lumaweave_hybrid_ao_gpu_layout_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^lumaweave_hybrid_ao_(transmission_math|gpu_layout)$'
 ```
 

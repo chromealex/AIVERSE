@@ -1,13 +1,13 @@
 // Transactional cross-genre inventory in ECS (RTS store + FPS backpack).
 #include "tests/ecs_library_access_check.h"
-#include <aiverselib/mechanics/EcsInventorySystems.h>
+#include <nemilib/mechanics/EcsInventorySystems.h>
 #include <cstdint>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 static void require(bool ok,const char* msg){if(!ok)throw std::runtime_error(msg);}
 struct RtsStoreTag {};
 struct ActorBagTag {};
@@ -70,7 +70,7 @@ template<class Tag>uint64_t exercise(bool cow) {
     if(cow)sim.world().enableCowSnapshots(true);
     SimSnapshot initial;sim.saveState(initial);
     auto run=[&] {
-        aiverse::test::auditedLibraryStep(sim);
+        nemi::test::auditedLibraryStep(sim);
         const auto& w=sim.world();
         const auto* from=w.tryGetConst<lg::InventoryComponent>(host->stock);
         const auto* to=w.tryGetConst<lg::InventoryComponent>(host->target);

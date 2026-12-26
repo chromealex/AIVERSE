@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace detail;
 
@@ -769,7 +769,7 @@ void ioGridFields(Simulation& sim, Archive& a) {
     GridFieldStore* st = gridFieldStore(sim);
     if (!st) return;
     uint32_t nf = uint32_t(st->fields.size());
-    aiverse::io(a, nf);
+    nemi::io(a, nf);
     if (!a.writing() && nf != st->fields.size()) { a.fail(); return; }
     for (size_t fi = 0; fi < st->fields.size() && a.ok(); ++fi) {
         auto& f = st->fields[fi];
@@ -787,7 +787,7 @@ void ioGridFields(Simulation& sim, Archive& a) {
     }
     uint32_t nc = a.count(st->crossings.size(), 14);
     if (!a.writing()) st->crossings.assign(nc, {});
-    for (auto& c : st->crossings) { aiverse::io(a, c.hook); aiverse::io(a, c.layer); aiverse::io(a, c.cell); aiverse::io(a, c.value); }
+    for (auto& c : st->crossings) { nemi::io(a, c.hook); nemi::io(a, c.layer); nemi::io(a, c.cell); nemi::io(a, c.value); }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

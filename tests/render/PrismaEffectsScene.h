@@ -1,8 +1,8 @@
 // PRISMA Depth of Field / Motion Blur GPU acceptance on the real backend.
-// AIVERSE_PRISMA_EFFECT_TEST=dof|motion. Uses the default HDR scene geometry.
+// NEMI_PRISMA_EFFECT_TEST=dof|motion. Uses the default HDR scene geometry.
 // Sharpness = mean squared horizontal luminance step of the captured frame
 // (a blur keeps the summed |step| of an edge but spreads it, so the squares drop).
-// Each phase frame is also written as <AIVERSE_HDR_CAPTURE>.<test><phase>.ppm.
+// Each phase frame is also written as <NEMI_HDR_CAPTURE>.<test><phase>.ppm.
 //   dof:    0 no effect, 1 focus on the scene (stays sharp), 2 focus near the
 //           camera (the scene blurs).
 //   motion: 0 still camera, no effect; 1 camera turning, no effect; 2 same turn
@@ -10,7 +10,7 @@
 #pragma once
 #include <cmath>
 #include <cstring>
-namespace aiverse::test {
+namespace nemi::test {
 struct PrismaEffectsState {
     int phase=0;
     double sharp[4]={};
@@ -72,9 +72,9 @@ inline void drawPrismaNewEffect(HdrScene& s, gfx::Device& d, int w, int h, const
             s.post.setShockwaves(s.post.viewId(), {{{0, 0.5f, -1}, 3.0f, 1.0f, 1.0f}});
         if (fx.type == PrismaType::AutoExposure) {
 #ifdef _WIN32
-            _putenv_s("AIVERSE_PRISMA_AUTO_EXPOSURE", st.phase == 1 ? "1" : "0");
+            _putenv_s("NEMI_PRISMA_AUTO_EXPOSURE", st.phase == 1 ? "1" : "0");
 #else
-            ::setenv("AIVERSE_PRISMA_AUTO_EXPOSURE", st.phase == 1 ? "1" : "0", 1);
+            ::setenv("NEMI_PRISMA_AUTO_EXPOSURE", st.phase == 1 ? "1" : "0", 1);
 #endif
         }
     }

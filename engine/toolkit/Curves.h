@@ -3,7 +3,7 @@
 #include <limits>
 #include <optional>
 #include <span>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 struct CurvePoint {std::int64_t x=0,y=0;};
 enum class CurveMode {Step,Linear};
 // Nonnegative integer curves; outside the domain clamps to endpoints. Linear rounding is toward the left value.

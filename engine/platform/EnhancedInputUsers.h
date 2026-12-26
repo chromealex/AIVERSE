@@ -1,4 +1,4 @@
-// Multi-local-player presentation routing for AIVerse InputFlow.
+// Multi-local-player presentation routing for Nemi InputFlow.
 // Each local player owns an independent InputFlow and input lifecycles.
 // One platform event or gamepad sample is delivered only to its assigned owner.
 // No games, simulation state, network command or ECS dependencies.
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 class InputFlowUsers {
 public:
@@ -127,11 +127,11 @@ public:
     // this cannot accidentally broadcast every controller to every player.
     void pollGamepads() {
         using namespace lib::gameplay::inputflow;
-        ::aiverse::platform::pollGamepads();
+        ::nemi::platform::pollGamepads();
         for(const auto& [pad,owner]:gamepadOwner_) {
             auto user=users_.find(owner);
             if(user==users_.end())continue;
-            const auto& state=::aiverse::platform::gamepad(pad);
+            const auto& state=::nemi::platform::gamepad(pad);
             auto& input=user->second->input;
             for(int button=0;button<int(PadButton::Count);++button)
                 input.setControl({Device::GamepadButton,button,0},
@@ -188,4 +188,4 @@ private:
 
 // Source compatibility for callers using the original local-user routing type.
 using EnhancedInputUsers = InputFlowUsers;
-} // namespace aiverse::platform
+} // namespace nemi::platform

@@ -10,7 +10,7 @@
 #include <map>
 #include <utility>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 constexpr int64_t snowRefinementWorldLimitCm=100000000;
 struct SnowRefinementConfig {
     uint32_t factor=1; // disabled by default; 2..8 nested subdivisions
@@ -98,4 +98,4 @@ inline bool markSnowRefinementRect(SnowRefinementPlan& plan,int64_t minX,int64_t
     }
     return true;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

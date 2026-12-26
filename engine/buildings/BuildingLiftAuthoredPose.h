@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <system_error>
 
-namespace aiverse::building {
+namespace nemi::building {
 struct BuildingLiftAuthoredNodePose {
     std::string id;
     std::array<double,3> translationM{};
@@ -208,4 +208,4 @@ private:
     std::vector<int64_t> floors_;
     std::vector<Node> nodes_;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

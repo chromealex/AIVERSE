@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::world::terrain_brush {
+namespace nemi::world::terrain_brush {
 
 enum class Op : uint8_t { Raise, Lower, Smooth, Flatten, Noise, Set, Erode, Stamp };
 
@@ -270,4 +270,4 @@ inline void grow(Rect& acc, const Rect& r) {
     acc.i1 = std::max(acc.i1, r.i1); acc.j1 = std::max(acc.j1, r.j1);
 }
 
-} // namespace aiverse::world::terrain_brush
+} // namespace nemi::world::terrain_brush

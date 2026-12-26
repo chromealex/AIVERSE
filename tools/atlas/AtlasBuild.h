@@ -1,5 +1,5 @@
 // Build step: replaces small 2D images in a pack by texture atlas pages + a manifest
-// (host tools only: aiversebuild, assetpipe, tests). Configuration: the optional "atlas" block of
+// (host tools only: nemibuild, assetpipe, tests). Configuration: the optional "atlas" block of
 // game.json (docs/game-format.md, "Texture atlases"). Output is reproducible.
 //
 // Grouping (what may share a page) — an image joins group key
@@ -24,9 +24,9 @@
 #include "engine/data/Json.h"
 #include "tools/atlas/AtlasPacker.h"
 
-namespace aiverse::pack { class PackWriter; struct WriteStats; }
+namespace nemi::pack { class PackWriter; struct WriteStats; }
 
-namespace aiverse::atlas {
+namespace nemi::atlas {
 
 struct FileProps {
     std::string group;            // "" = not a candidate
@@ -42,7 +42,7 @@ struct FileProps {
 
 struct AtlasConfig {
     bool enabled = true;
-    std::string profile;          // aiversebuild target (web, android, ios, macos, windows, linux) or custom
+    std::string profile;          // nemibuild target (web, android, ios, macos, windows, linux) or custom
     PackSettings pack;            // maxPage from the profile, padding, extrude, pow2
     bool trim = true;
     int maxTextureSize = 0;       // 0 = maxPage / 4
@@ -100,7 +100,7 @@ struct AtlasOutput {
 
 bool buildAtlas(const std::vector<SourceImage>& images, const AtlasConfig& cfg, AtlasOutput& out, std::string* error = nullptr);
 
-// aiversebuild/assetpipe: atlases the writer's image inputs in place (removes consumed files, adds
+// nemibuild/assetpipe: atlases the writer's image inputs in place (removes consumed files, adds
 // pages + manifest). No-op when disabled or nothing qualifies.
 bool applyAtlas(pack::PackWriter& w, const AtlasConfig& cfg, AtlasStats& stats, std::string* error = nullptr);
 // After PackWriter::write: fills storedBytes from the pack statistics.
@@ -112,4 +112,4 @@ void collectSheets(const Json& j, std::map<std::string, std::pair<int, int>>& ou
 void scanSheets(const pack::PackWriter& w, AtlasConfig& cfg);   // over the writer's .json inputs
 std::string encodePng(const Image& img);
 
-} // namespace aiverse::atlas
+} // namespace nemi::atlas

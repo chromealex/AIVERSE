@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstddef>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Stateless screen-size crossfade: reversible, stable for moving instances and
 // independent editor views. No persistent pointer-keyed per-instance history.
 struct ModelLodBlend {
@@ -41,4 +41,4 @@ ModelLodBlend selectModelLod(int base, const Levels& levels, float pixels, float
     }
     return result;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

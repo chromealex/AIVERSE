@@ -1,12 +1,12 @@
-# Egyptian Trouble in AIVERSE WebGL2
+# Egyptian Trouble in Nemi WebGL2
 
-Open index.html through an HTTP server. Drag the level to orbit its authored intermission target and scroll to zoom. The diffuse textures and baked lightmaps buttons independently switch each layer. AIVERSE CatalogView opens the original Quake III IBSP v46 map in WebAssembly and draws through Renderer3D. All map and image requests stay inside the served folder.
+Open index.html through an HTTP server. Drag the level to orbit its authored intermission target and scroll to zoom. The diffuse textures and baked lightmaps buttons independently switch each layer. Nemi CatalogView opens the original Quake III IBSP v46 map in WebAssembly and draws through Renderer3D. All map and image requests stay inside the served folder.
 
 Build CatalogView with Emscripten and generate the site using the unmodified PK3 from [Debian openarena-oacmp1 3-17](https://deb.debian.org/debian/pool/main/o/openarena-oacmp1/). Build products belong outside the repository.
 
 ```sh
-emcmake cmake -S . -B "$WEB_BUILD" -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_CATALOGVIEW=ON -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_LEGACY_MODELS=ON
-cmake --build "$WEB_BUILD" --target aiverse_catalogview
+emcmake cmake -S . -B "$WEB_BUILD" -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_CATALOGVIEW=ON -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_LEGACY_MODELS=ON
+cmake --build "$WEB_BUILD" --target nemi_catalogview
 python3 demos/quake3-bsp/package.py "$PK3" "$WEB_BUILD" "$SITE"
 python3 -m http.server 8080 --bind 127.0.0.1 --directory "$SITE"
 ```

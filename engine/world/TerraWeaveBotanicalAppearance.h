@@ -3,7 +3,7 @@
 #pragma once
 #include "engine/world/TerraWeaveTreePresets.h"
 #include "engine/world/TerraWeaveArborMesh.h"
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 inline ArborMeshSettings botanicalArborMeshSettings(const TreePreset& preset) {
     ArborMeshSettings mesh;
     mesh.radialSegments=8;mesh.doubleSidedLeaves=false;
@@ -20,4 +20,4 @@ inline ArborMeshSettings botanicalArborMeshSettings(const TreePreset& preset) {
     // treeCanopyAtAge and treeProfileAtAge explicitly before mesh creation.
     return mesh;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

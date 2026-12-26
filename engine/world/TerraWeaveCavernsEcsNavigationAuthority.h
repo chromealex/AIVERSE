@@ -6,7 +6,7 @@
 #include "engine/world/TerraWeaveCavernsNavigationEnvironment.h"
 #include "engine/world/TerraWeaveCavernsPathRouter.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 // Capture once at the deterministic system boundary. The supplied residency
 // policy must be an immutable deterministic gameplay region, never camera
 // demand, native GPU completion, or a mutable asynchronous reader.
@@ -36,4 +36,4 @@ inline CaveResidencyCheck fixedCaveGameplayRegion(PointCm min,PointCm max) {
                hi.x<=max.x&&hi.y<=max.y&&hi.z<=max.z;
     };
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

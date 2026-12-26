@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 struct HitscanIntentComponent {
     Vec3 origin{}, delta{};
@@ -113,4 +113,4 @@ void addHitscanResolutionSystem(Simulation& sim,std::string name,
         });
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

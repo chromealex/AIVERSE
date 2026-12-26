@@ -7,7 +7,7 @@
 #include "engine/render/TerrainControlMacroGrains.h"
 #include <cassert>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct TerrainMacroReliefPoolStats {
     size_t residentBytes=0;
     uint64_t uploads=0,reused=0,deferred=0,failed=0;
@@ -210,4 +210,4 @@ inline GeometryClipmapDisplacementLease prepareTerrainMacroAssetDisplacement(
     return prepareGeometryClipmapDisplacement(plan,observerId,material,
         assets->displacement,settings,assets->residual);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

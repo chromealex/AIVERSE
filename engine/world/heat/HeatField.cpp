@@ -3,7 +3,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::heat {
+namespace nemi::heat {
 using simd::SimdBackend;
 namespace {
 constexpr HeatMaterial kMaterials[]{
@@ -44,7 +44,7 @@ void exchangeScalar(const uint8_t* m, const int32_t* t, const int32_t* g, const 
     for (int x = 0; x < n; ++x) cellExchange(m[x], t + x, g + x, next, e[x]);
 }
 
-#define AIVERSE_KERNELS "engine/world/heat/HeatKernels.inl"
+#define NEMI_KERNELS "engine/world/heat/HeatKernels.inl"
 #include "engine/core/simd/Int32Kernels.inl"
 
 int32_t rounded(double v, int32_t low, int32_t high) { return int32_t(std::clamp(std::llround(v), (long long)low, (long long)high)); }
@@ -60,13 +60,13 @@ void heatTemperatures(std::span<const uint8_t> matter, std::span<const int32_t> 
                       std::span<const int32_t> airT, std::span<const int32_t> airG, std::span<int32_t> temperature, std::span<int32_t> flow, SimdBackend backend) {
     auto run = temperaturesScalar;
     switch (simd::simdResolve(backend)) {
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
     case SimdBackend::Sse2: run = sse2::temperatures; break;
 #endif
-#if defined(AIVERSE_SIMD_AVX2)
+#if defined(NEMI_SIMD_AVX2)
     case SimdBackend::Avx2: run = avx2::temperatures; break;
 #endif
-#if defined(AIVERSE_SIMD_NEON) || defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_NEON) || defined(NEMI_SIMD_WASM128)
     case SimdBackend::Neon: case SimdBackend::Wasm128: run = wide::temperatures; break;
 #endif
     default: break;
@@ -81,13 +81,13 @@ void heatExchange(std::span<const uint8_t> matter, std::array<int, 3> n, std::sp
                   std::span<int32_t> energy, SimdBackend backend) {
     auto run = exchangeScalar;
     switch (simd::simdResolve(backend)) {
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
     case SimdBackend::Sse2: run = sse2::exchange; break;
 #endif
-#if defined(AIVERSE_SIMD_AVX2)
+#if defined(NEMI_SIMD_AVX2)
     case SimdBackend::Avx2: run = avx2::exchange; break;
 #endif
-#if defined(AIVERSE_SIMD_NEON) || defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_NEON) || defined(NEMI_SIMD_WASM128)
     case SimdBackend::Neon: case SimdBackend::Wasm128: run = wide::exchange; break;
 #endif
     default: break;
@@ -301,4 +301,4 @@ HeatReport HeatField::settle() {
 }
 HeatReport HeatField::step(SimdBackend backend) { conduct(backend); return settle(); }
 
-} // namespace aiverse::heat
+} // namespace nemi::heat

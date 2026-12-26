@@ -7,7 +7,7 @@
 #include "engine/toolkit/voxel/VoxelTypes.h"
 #include "engine/core/Random.h"
 #include <algorithm>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 inline std::uint32_t voxelHash(std::uint64_t seed,std::int64_t x,std::int64_t y,std::int64_t z,std::uint64_t salt=0){
     std::uint64_t h=seed^(salt*0x9E3779B97F4A7C15ull);
     for(auto v:{static_cast<std::uint64_t>(x),static_cast<std::uint64_t>(y),static_cast<std::uint64_t>(z)}){h^=v+0x9E3779B97F4A7C15ull+(h<<6)+(h>>2);h*=0xBF58476D1CE4E5B9ull;h^=h>>31;}

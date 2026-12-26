@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 TrafficData& trafficDataOf(const World& w) {
     static TrafficData kNone;   // no traffic: queries see an empty city (never written)
@@ -32,7 +32,7 @@ const TrafficData* trafficData(const World& w) {
     return c && c->data ? c->data.get() : nullptr;
 }
 
-using namespace aiverse::roads;   // spline roads (engine/roads)
+using namespace nemi::roads;   // spline roads (engine/roads)
 bool trafficProjectReturnCar(Simulation& sim, GameCore& m, TrafficStore& st, int id, Entity car) {
     auto& c=st.citizens[size_t(id)];c.state=kCitizenToHome;c.via=0;c.line=-1;c.stopA=c.stopB=-1;
     if(!trStartTrip(sim, m, st, id, car))return false;
@@ -2210,4 +2210,4 @@ bool trafficProjectOnShift(const TrafficData& T, const TrafficCitizen& c, int mi
 void trafficProjectHome(Simulation& sim, GameCore& m, TrafficStore& st, int id) { trDepart(sim, m, st, id, kCitizenToHome); }
 int trDestOf(const TrafficCitizen& c) { return c.via && c.school >= 0 ? c.school : c.state == kCitizenToWork ? c.work : c.home; }   // where this stretch ends
 
-} // namespace aiverse::game
+} // namespace nemi::game

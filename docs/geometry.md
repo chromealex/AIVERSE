@@ -102,11 +102,11 @@ This is CPU occlusion, not Hi-Z GPU occlusion; it is intentionally conservative 
 
 ## Verification
 
-`aiverse_tests geometry_` covers source triangle coverage, cluster boundary preservation,
+`nemi_tests geometry_` covers source triangle coverage, cluster boundary preservation,
 coarse reduction, projection scaling, both depth conventions, holes, backfaces, camera reset,
 near-plane fallback, rendered culling, disabled/dissolved/masked occluders, and HLOD near/far switch.
-`aiverse_geometry_preview [off]` renders a real-backend static HLOD fixture. Use
-`AIVERSE_SCREENSHOT=/tmp/geometry.ppm AIVERSE_EXIT_AFTER_FRAMES=5` for an image comparison.
+`nemi_geometry_preview [off]` renders a real-backend static HLOD fixture. Use
+`NEMI_SCREENSHOT=/tmp/geometry.ppm NEMI_EXIT_AFTER_FRAMES=5` for an image comparison.
 
 ### Verified reference fixtures (macOS / Metal)
 
@@ -175,10 +175,10 @@ selected model, so their approximation also needs review. The proxy never become
 Groups containing explicit proxies keep their children instead of applying automatic parent
 HLOD; other groups still use existing HLOD. No changes to gameplay entities or fog visibility.
 
-`aiverse_surface_proxy_tests [output-dir]` checks baking, hole coverage, normal variation,
+`nemi_surface_proxy_tests [output-dir]` checks baking, hole coverage, normal variation,
 material/texture GLB roundtrip, budgets, unsupported assets and Workspace bake/binding.
-`aiverse_surface_proxy_preview [plane|box|hole] [yaw-radians]` compares source (left) and
-proxy (right) through the real renderer. Use AIVERSE_SCREENSHOT/AIVERSE_EXIT_AFTER_FRAMES.
+`nemi_surface_proxy_preview [plane|box|hole] [yaw-radians]` compares source (left) and
+proxy (right) through the real renderer. Use NEMI_SCREENSHOT/NEMI_EXIT_AFTER_FRAMES.
 
 Regenerate a proxy after changing source geometry or materials; there is no automatic source
 invalidation/cache. Use a new target name and explicitly replace the LOD/scene binding after

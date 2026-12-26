@@ -14,9 +14,9 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-namespace lm = aiverse::lib::mechanics;
-namespace g = aiverse::game;
+using namespace nemi;
+namespace lm = nemi::lib::mechanics;
+namespace g = nemi::game;
 
 static int checks = 0;
 static void check(bool yes, const std::string& what) { ++checks; if (!yes) throw std::runtime_error(what); }
@@ -188,8 +188,8 @@ static void gridHostScene() {
           near(so->vehicleBody.roll, mid.roll, 1e-6f), "pose interpolated between ticks");
 }
 
-// aiverse_runtime (renderer, platform) supplies main() and calls aiverseMain, like tests/unit_authored_pose_test.cpp.
-int aiverseMain(int, char**) {
+// nemi_runtime (renderer, platform) supplies main() and calls nemiMain, like tests/unit_authored_pose_test.cpp.
+int nemiMain(int, char**) {
     try {
         helperPose();
         gridHostScene();

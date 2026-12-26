@@ -5,7 +5,7 @@
 
 #include "SofArenaLevel.h"
 #include "engine/render/AnimationContacts.h"
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct SpiderLegBinding {
     int legIndex = 0;
@@ -256,4 +256,4 @@ inline std::vector<SpiderLegBinding> discoverSpiderLegBindings(
     return legs;
 }
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

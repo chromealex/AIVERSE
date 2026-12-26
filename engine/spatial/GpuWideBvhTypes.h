@@ -1,7 +1,7 @@
 #pragma once
 #include "GpuGridTypes.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 inline constexpr uint32_t kWideRootLeafBudget=64;
 inline constexpr uint32_t kWideRootNodeBudget=127;
@@ -81,4 +81,4 @@ inline bool wideNodeVisible(const GpuWideNode& n,const GpuQueryParams& p) {
     return gridBlockVisible({n.bounds,{0,0,n.info[3],0}},p);
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

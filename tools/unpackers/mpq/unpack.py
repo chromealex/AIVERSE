@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""MPQ reader for AIVERSE's unpacker protocol 1 (Warcraft III maps and classic MPQs).
+"""MPQ reader for Nemi's unpacker protocol 1 (Warcraft III maps and classic MPQs).
 
-Requires the MIT-licensed StormLib shared library. Set AIVERSE_STORMLIB to the
+Requires the MIT-licensed StormLib shared library. Set NEMI_STORMLIB to the
 absolute path, or install libstorm in a standard loader path. No game assets are
 bundled. File discovery uses (listfile), known WC3 map filenames and war3map.imp;
 unnamed files in protected MPQs cannot be enumerated without their names.
@@ -14,7 +14,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'lib'))
-from aiverseunpack import Entry, run  # noqa: E402
+from nemiunpack import Entry, run  # noqa: E402
 
 MAX_FILE = 512 * 1024 * 1024
 MAX_ENTRIES = 100000
@@ -52,7 +52,7 @@ def probe(path):
 
 
 def _library():
-    names = [os.environ.get('AIVERSE_STORMLIB'), ctypes.util.find_library('storm'),
+    names = [os.environ.get('NEMI_STORMLIB'), ctypes.util.find_library('storm'),
              'libstorm.dylib', 'libstorm.so', 'libstorm.so.0', 'StormLib.dll',
              '/opt/homebrew/lib/libstorm.dylib', '/usr/local/lib/libstorm.dylib']
     errs = []
@@ -77,7 +77,7 @@ def _library():
         except (OSError, AttributeError) as ex:
             errs.append(str(ex))
     raise RuntimeError('StormLib shared library not found. Install StormLib (MIT) or set '
-                       'AIVERSE_STORMLIB=/absolute/path/to/libstorm.dylib '
+                       'NEMI_STORMLIB=/absolute/path/to/libstorm.dylib '
                        '(Linux: libstorm.so; Windows: StormLib.dll). ' + '; '.join(errs[:2]))
 
 

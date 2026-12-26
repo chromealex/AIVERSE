@@ -5,7 +5,7 @@
 #include <cstdio>
 
 int main() {
-    using namespace aiverse;
+    using namespace nemi;
     using platform::Key;
     bench::MacroFlyCamera flight;
     render::Camera preset;

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::audio {
+namespace nemi::audio {
 namespace {
 
 uint64_t fnv(uint64_t h, const void* data, size_t n) {
@@ -565,4 +565,4 @@ std::vector<SpeechCaption> SpeechPlayer::captions() const {
     return out;
 }
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

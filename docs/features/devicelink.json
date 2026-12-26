@@ -14,12 +14,12 @@
     "libraries/devices/profiles/minew-gateway-json.json",
     "libraries/devices/profiles/ruuvi-gateway-http.json",
     "libraries/devices/profiles/ruuvi-rawv2.json",
-    "libraries/include/aiverselib/devices/DeviceLink.h",
-    "libraries/include/aiverselib/devices/Frames.h",
-    "libraries/include/aiverselib/devices/Profiles.h",
-    "libraries/include/aiverselib/devices/Zones.h",
+    "libraries/include/nemilib/devices/DeviceLink.h",
+    "libraries/include/nemilib/devices/Frames.h",
+    "libraries/include/nemilib/devices/Profiles.h",
+    "libraries/include/nemilib/devices/Zones.h",
     "skills/catalog.json",
-    "skills/core/aiverse-devicelink/SKILL.md",
+    "skills/core/nemi-devicelink/SKILL.md",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/devicelink_tests.cpp"
   ],
@@ -34,36 +34,36 @@
       "status": "not_run",
       "note": "Stage 1 source: frames (iBeacon, Eddystone UID/TLM, BTHome v2, GATT heart rate), JSON frame/envelope profiles, ZoneTracker. Linux unit tests pass; Mac CTest not run.",
       "evidence": [
-        "libraries/include/aiverselib/devices/DeviceLink.h"
+        "libraries/include/nemilib/devices/DeviceLink.h"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Header-only aiverselib package; no I/O, clock or global state; transport and authority stay with the consuming project; no competing decoder exists in the engine (searched for BLE/iBeacon/MQTT).",
+      "note": "Header-only nemilib package; no I/O, clock or global state; transport and authority stay with the consuming project; no competing decoder exists in the engine (searched for BLE/iBeacon/MQTT).",
       "evidence": [
-        "libraries/include/aiverselib/devices/DeviceLink.h",
-        "skills/core/aiverse-devicelink/SKILL.md"
+        "libraries/include/nemilib/devices/DeviceLink.h",
+        "skills/core/nemi-devicelink/SKILL.md"
       ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Public C++ API in aiverse::lib::devices (ProfileSet, Reading, ZoneTracker). Native project consumption (Hospital SDK) pending.",
+      "note": "Public C++ API in nemi::lib::devices (ProfileSet, Reading, ZoneTracker). Native project consumption (Hospital SDK) pending.",
       "evidence": [
-        "libraries/include/aiverselib/devices/DeviceLink.h"
+        "libraries/include/nemilib/devices/DeviceLink.h"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "skills/core/aiverse-devicelink registered; tools/skills/catalog.py check and tools/libraries/catalog.py check passed on Linux.",
+      "note": "skills/core/nemi-devicelink registered; tools/skills/catalog.py check and tools/libraries/catalog.py check passed on Linux.",
       "evidence": [
-        "skills/core/aiverse-devicelink/SKILL.md",
+        "skills/core/nemi-devicelink/SKILL.md",
         "skills/catalog.json",
         "libraries/catalog.json"
       ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "devicelink_profile_check and devicelink_decode registered in Workspace (apps/editor/core/DeviceLinkOps.cpp); syntax-checked only, aiversemcp audit not run.",
+      "note": "devicelink_profile_check and devicelink_decode registered in Workspace (apps/editor/core/DeviceLinkOps.cpp); syntax-checked only, nemimcp audit not run.",
       "evidence": [
         "apps/editor/core/DeviceLinkOps.cpp"
       ]
@@ -147,7 +147,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-devicelink"
+      "nemi-devicelink"
     ],
     "mcp_tools": [
       "devicelink_profile_check",

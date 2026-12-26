@@ -15,7 +15,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "The web host sets the touch state before init from navigator.maxTouchPoints and the coarse primary pointer. Hardware shadow compare stays off on WebGL unless AIVERSE_HW_SHADOW=1.",
+      "note": "The web host sets the touch state before init from navigator.maxTouchPoints and the coarse primary pointer. Hardware shadow compare stays off on WebGL unless NEMI_HW_SHADOW=1.",
       "evidence": [
         "docs/agent-handoffs/web-touch-at-start-initial.md"
       ]

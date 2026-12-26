@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 import sys
-"""Generate an original articulated spider and a runnable AIVERSE climbing showcase."""
+"""Generate an original articulated spider and a runnable Nemi climbing showcase."""
 import json, math, re, shutil, struct, sys
 from pathlib import Path
 root=Path(__file__).resolve().parents[2]
@@ -45,7 +45,7 @@ for i in range(8):
                   {'name':f'knee{i}','translation':a,'children':[foot],'mesh':segment(b,.028,1)},
                   {'name':f'foot{i}','translation':b,'mesh':segment([0,.035,0],.045,1)}])
     legs.append({'hip':f'hip{i}','knee':f'knee{i}','foot':f'foot{i}','home':[side*.8,-.5,z*1.2],'pole':[side*.6,.3,z*1.2]})
-gltf={'asset':{'version':'2.0','generator':'AIVERSE procedural spider example'},'scene':0,'scenes':[{'nodes':[0]}],'nodes':nodes,'meshes':meshes,
+gltf={'asset':{'version':'2.0','generator':'Nemi procedural spider example'},'scene':0,'scenes':[{'nodes':[0]}],'nodes':nodes,'meshes':meshes,
       'materials':[{'pbrMetallicRoughness':{'baseColorFactor':[.12,.16,.22,1],'metallicFactor':.3,'roughnessFactor':.6}},{'pbrMetallicRoughness':{'baseColorFactor':[1,.45,.06,1],'metallicFactor':.1,'roughnessFactor':.7}}],
       'buffers':[{'uri':'spider.bin','byteLength':len(blob)}],'bufferViews':views,'accessors':accessors}
 (out/'models/spider.gltf').write_text(json.dumps(gltf));(out/'models/spider.bin').write_bytes(blob)

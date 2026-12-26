@@ -22,7 +22,7 @@ export function activate(studio) {
 
 export function mountSlot(slot, element, studio) {
   const label = document.createElement('span');
-  label.style.cssText = 'font-size:11px;color:var(--aiverse-muted);line-height:20px;padding:0 6px';
+  label.style.cssText = 'font-size:11px;color:var(--nemi-muted);line-height:20px;padding:0 6px';
   label.textContent = studio.locale() === 'ru' ? 'Привет из плагина' : 'Hello from a plugin';
   element.appendChild(label);
 }

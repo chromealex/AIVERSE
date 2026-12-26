@@ -6,7 +6,7 @@
 #include "../../core/NumericMode.h"
 #include "../../data/Json.h"
 
-namespace aiverse::net::lockstep {
+namespace nemi::net::lockstep {
 
 enum class MultiplayerMode : uint8_t { None, Lockstep, Authoritative };
 
@@ -48,4 +48,4 @@ inline ProjectMultiplayer checkProjectMultiplayer(const Json& game) {
     return r;
 }
 
-} // namespace aiverse::net::lockstep
+} // namespace nemi::net::lockstep

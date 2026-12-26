@@ -25,7 +25,7 @@ const sourceText = (s: Pending['source']) => typeof s === 'string' ? s : Object.
 
 function agentTask(lang: string, scope: Scope): string {
   const scopeArg = scope === 'engine' ? ', "scope": "engine"' : '';
-  return `Translate the AIVERSE ${scope === 'engine' ? 'engine' : 'game'} strings into ${lang}.\n` +
+  return `Translate the Nemi ${scope === 'engine' ? 'engine' : 'game'} strings into ${lang}.\n` +
     `1. MCP i18n_pending {"lang": "${lang}", "limit": 80${scopeArg}} returns the strings and the rules.\n` +
     `2. Translate them yourself (short UI text, keep {placeholders}, all plural forms listed).\n` +
     `3. MCP i18n_apply {"lang": "${lang}", "translations": {key: text}${scopeArg}}; fix refused answers and resend.\n` +

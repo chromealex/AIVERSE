@@ -7,7 +7,7 @@
 // fifth tick (those batches are solved on the CPU). A batch whose readback is still in flight at the next tick is
 // solved on the CPU too: the share applied from the GPU depends on the GPU's speed.
 // Every tick's checksum (deterministic build) or the walkers' positions (float build) must match the reference.
-// Logs "[orca-web] ..." and publishes Module.aiverseOrcaWeb = {ok, ticks, batches, submitted, gpu, cpu, firstDiff}.
+// Logs "[orca-web] ..." and publishes Module.nemiOrcaWeb = {ok, ticks, batches, submitted, gpu, cpu, firstDiff}.
 // Run: node tools/webgpu/record_misses.mjs --dir $WEB --corpus $C --page webgpu-orca.html --play 1
 //      --until 'orca-web\] (OK|FAIL)' --show 'orca-web'
 #include "engine/platform/Platform.h"
@@ -28,7 +28,7 @@
 #include <vector>
 #include <emscripten.h>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 std::string query(const char* key) {
@@ -123,7 +123,7 @@ void finish() {
     std::snprintf(json, sizeof json, "{\"ok\":%s,\"ticks\":%u,\"batches\":%llu,\"submitted\":%llu,\"gpu\":%llu,\"cpu\":%llu,\"firstDiff\":%d,\"maxError\":%g}",
                   ok ? "true" : "false", g.tick, (unsigned long long)st.batches, (unsigned long long)st.submitted,
                   (unsigned long long)st.gpuApplied, (unsigned long long)st.cpuSolved, diff, worst);
-    EM_ASM({ Module.aiverseOrcaWeb = JSON.parse(UTF8ToString($0)); }, json);
+    EM_ASM({ Module.nemiOrcaWeb = JSON.parse(UTF8ToString($0)); }, json);
     core().setAsyncCompute(nullptr);
     core().setCompute({}, nullptr);
 }
@@ -151,12 +151,12 @@ void frame(gfx::Device& d) {
 }
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     g.gaps = query("gaps") == "1";
     if (const std::string n = query("per"); !n.empty()) kPerSide = std::max(1, std::atoi(n.c_str()));
     if (const std::string e = query("every"); !e.empty()) g.every = uint32_t(std::max(1, std::atoi(e.c_str())));
     platform::AppConfig c;
-    c.title = "AIVERSE pipelined ORCA on WebGPU";
+    c.title = "Nemi pipelined ORCA on WebGPU";
     c.width = 320; c.height = 200;
     platform::AppCallbacks cb;
     cb.frame = [](gfx::Device& d, double) { frame(d); };

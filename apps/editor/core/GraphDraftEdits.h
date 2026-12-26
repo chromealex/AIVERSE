@@ -2,12 +2,12 @@
 #pragma once
 #include "AnimationDocument.h"
 #include "GraphPropertySchema.h"
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::editor::graph_draft {
+namespace nemi::editor::graph_draft {
 inline void require(bool ok,const char* why){if(!ok)throw std::invalid_argument(why);}
 inline Json& entry(Json& doc,const std::string& collection,const std::string& id){
     auto* rows=doc.find(collection);
@@ -105,4 +105,4 @@ inline Json actions(const Json& p){
     require(p["edit"].isObject(),"edit or edits required");
     Json list=Json::array();list.push(p["edit"]);return list;
 }
-} // namespace aiverse::editor::graph_draft
+} // namespace nemi::editor::graph_draft

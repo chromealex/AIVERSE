@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Only trusted, paused local-host calls may invoke this adapter. Never expose
 // it to player commands, network peers or arbitrary component memory writes.
 class StudioRuntimeEdit {

@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <queue>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 constexpr uint32_t kInf = FlowField::kInf;
@@ -283,4 +283,4 @@ int64_t MapGrid::astarCellCost(int s, int g, uint8_t layer, std::vector<int>* ce
     return cost;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

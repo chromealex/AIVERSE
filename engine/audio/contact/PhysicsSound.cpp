@@ -8,7 +8,7 @@
 #include <map>
 #include <tuple>
 
-namespace aiverse::audio::contact {
+namespace nemi::audio::contact {
 using physics::BodyHandle;
 using physics::kNoBody;
 namespace {
@@ -252,4 +252,4 @@ void PhysicsSound::stop() {
 const std::vector<PhysicsSound::Played>& PhysicsSound::played() const { return impl_->played; }
 const PhysicsSound::Stats& PhysicsSound::stats() const { return impl_->stats; }
 
-} // namespace aiverse::audio::contact
+} // namespace nemi::audio::contact

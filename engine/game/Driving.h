@@ -23,9 +23,9 @@
 #include "../vehicles/Vehicles.h"
 #include "../vehicles/VehicleRace.h"
 
-namespace aiverse { class Simulation; class Hasher; class Archive; struct Command; }
+namespace nemi { class Simulation; class Hasher; class Archive; struct Command; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // A walker waiting at the kerb for vehicles (PedestrianVehicles.inc; kept only in games with traffic, which
 // registers it).
@@ -34,7 +34,7 @@ struct CrossingWait {
     uint8_t reason = 0;
     bool peeked = false;
     uint32_t clearUntil = 0, peekUntil = 0;
-    friend void io(Archive& a, CrossingWait& c) { using aiverse::io; io(a, c.reason); io(a, c.peeked); io(a, c.clearUntil); io(a, c.peekUntil); }
+    friend void io(Archive& a, CrossingWait& c) { using nemi::io; io(a, c.reason); io(a, c.peeked); io(a, c.clearUntil); io(a, c.peekUntil); }
 };
 
 class GameCore;
@@ -97,4 +97,4 @@ bool drivingRacing(Simulation& sim);
 lib::mechanics::RaceView drivingRaceView(Simulation& sim, uint8_t player);
 bool drivingIsDriving(Simulation& sim, Entity hero);
 
-} // namespace aiverse::game
+} // namespace nemi::game

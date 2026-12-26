@@ -30,7 +30,7 @@
 #include "compute_gpu_voice_fixture.h"
 #include "compute_gpu_liqua_fixture.h"
 #include "compute_gpu_gi_fixture.h"
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 inline int run(gfx::Device& d, int argc, char** argv){
     try{
         if (argc != 1) {
@@ -78,4 +78,4 @@ inline int run(gfx::Device& d, int argc, char** argv){
     std::cout<<"COMPUTE GPU twins PASS\n";
     return 0;
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

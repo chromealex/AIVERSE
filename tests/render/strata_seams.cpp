@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::render::strata;
+using namespace nemi::render::strata;
 
 static void exactContourAndTjunctions() {
     // A square with a central vertex; removing interior vertex 4 is safe

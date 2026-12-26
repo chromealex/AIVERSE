@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace aiverse::render {
+namespace nemi::render {
 enum class AlphaMode : uint8_t { Opaque, Mask, Blend, Additive, AdditiveUnweighted };
 inline bool alphaBlended(AlphaMode mode) {
     return mode==AlphaMode::Blend || mode==AlphaMode::Additive || mode==AlphaMode::AdditiveUnweighted;
@@ -23,4 +23,4 @@ inline bool parseMaterialBlend(std::string_view name,AlphaMode& mode) {
     else return false;
     return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

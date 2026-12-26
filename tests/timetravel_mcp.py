@@ -1,4 +1,4 @@
-"""timetravel_* operations (time-travel debugger, docs/time-travel.md) through the standalone MCP server (aiversemcp) on
+"""timetravel_* operations (time-travel debugger, docs/time-travel.md) through the standalone MCP server (nemimcp) on
 a copied game: open a recorded replay, seek forward and back (checksums match the recording at its checkpoints), read
 the state with component labels and values, list inputs, find the first divergent tick against a copy of the replay
 with one lost input (and the component that differs), write and compare a checksum trace, run the snapshot and save
@@ -70,7 +70,7 @@ def drop_one_input(src, dst, min_tick=100):
     return dropped[2]
 
 
-templates = os.environ.get("AIVERSE_TEMPLATES_DIR") or str(Path.home() / ".aiverse/packages/templates")
+templates = os.environ.get("NEMI_TEMPLATES_DIR") or str(Path.home() / ".nemi/packages/templates")
 with tempfile.TemporaryDirectory() as tmp:
     project = Path(tmp) / "game"
     shutil.copytree(Path(templates) / "skirmish", project)

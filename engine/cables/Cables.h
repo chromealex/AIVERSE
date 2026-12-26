@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::cables {
+namespace nemi::cables {
 using render::float2;
 using render::float3;
 // Presentation-only authoring parameters, in metres. Each consecutive pair is a span.
@@ -28,4 +28,4 @@ struct Mesh {
 // Stable parabolic sag, not a physical catenary or a rope simulation.
 // Throws invalid_argument for malformed/oversized input. No renderer/GPU dependency.
 Mesh build(const Options &, const std::atomic<bool> *cancel = nullptr);
-} // namespace aiverse::cables
+} // namespace nemi::cables

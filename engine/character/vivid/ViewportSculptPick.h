@@ -7,7 +7,7 @@
 #include <limits>
 #include <span>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct SculptPick {
     std::uint32_t vertex=0;
     render::float3 worldPosition{};
@@ -73,4 +73,4 @@ inline SculptPick pickSculptVertex(
     }
     return best;
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveDdgiRays.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class DdgiBudgetGovernor {
  uint64_t minimum_,maximum_,current_;
  double ema_{};uint32_t cool_{};

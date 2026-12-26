@@ -8,7 +8,7 @@
 #include <vector>
 
 int main() {
-    using namespace aiverse::render;
+    using namespace nemi::render;
     AsyncResourceRetirementQueue<std::unique_ptr<Model>> queue;
     auto first=std::make_unique<Model>();
     first->vb={1};first->ib={2};
@@ -24,18 +24,18 @@ int main() {
     auto second=std::make_unique<Model>();
     second->images.push_back(borrowed); // same lease; NOT model-owned
     const uint64_t firstBytes=estimateModelResident(*first).knownBytes();
-    AIVERSE_TEST_CHECK(firstBytes==8*sizeof(ModelVertex)+12*sizeof(uint32_t)+16*16*4);
-    AIVERSE_TEST_CHECK(estimateModelResident(*second).knownBytes()==0);
+    NEMI_TEST_CHECK(firstBytes==8*sizeof(ModelVertex)+12*sizeof(uint32_t)+16*16*4);
+    NEMI_TEST_CHECK(estimateModelResident(*second).knownBytes()==0);
     queue.enqueue(std::move(first));
     queue.enqueue(std::move(second));
     const uint64_t known=queue.estimatedPendingBytes(
         [](const std::unique_ptr<Model>& m)->uint64_t {
             return m?estimateModelResident(*m).knownBytes():0;
         });
-    AIVERSE_TEST_CHECK(known==firstBytes);
-    AIVERSE_TEST_CHECK(queue.pending()==2);
+    NEMI_TEST_CHECK(known==firstBytes);
+    NEMI_TEST_CHECK(queue.pending()==2);
     const auto before=queue.stats();
-    AIVERSE_TEST_CHECK(before.highWatermark==2);
-    AIVERSE_TEST_CHECK(!queue.saturated(3));
-    AIVERSE_TEST_CHECK(queue.saturated(2));
+    NEMI_TEST_CHECK(before.highWatermark==2);
+    NEMI_TEST_CHECK(!queue.saturated(3));
+    NEMI_TEST_CHECK(queue.saturated(2));
 }

@@ -49,7 +49,7 @@
 #include <set>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 
@@ -1045,4 +1045,4 @@ std::unique_ptr<Model> loadMdl(const std::string& path, const std::string& bytes
     return Builder(path, read, warnings, x).build();
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

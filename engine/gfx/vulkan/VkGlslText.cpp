@@ -8,7 +8,7 @@
 #include <cctype>
 #include <cstring>
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 namespace {
 
 bool identChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
@@ -111,7 +111,7 @@ std::string bindResources(const std::string& src, uint32_t* shadowSlots) {
     return out;
 }
 
-// void main() -> void aiverse_user_main(); a new main() calls it and remaps clip z.
+// void main() -> void nemi_user_main(); a new main() calls it and remaps clip z.
 std::string wrapVertexMain(const std::string& s) {
     for (size_t p = s.find("main"); p != std::string::npos; p = s.find("main", p + 4)) {
         if ((p > 0 && identChar(s[p - 1])) || (p + 4 < s.size() && identChar(s[p + 4]))) continue;
@@ -120,8 +120,8 @@ std::string wrapVertexMain(const std::string& s) {
         if (v < 4 || s.compare(v - 4, 4, "void") != 0) continue;
         if (skipSpace(s, p + 4) >= s.size() || s[skipSpace(s, p + 4)] != '(') continue;
         std::string out = s;
-        out.replace(p, 4, "aiverse_user_main");
-        out += "\nvoid main() {\n    aiverse_user_main();\n    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n}\n";
+        out.replace(p, 4, "nemi_user_main");
+        out += "\nvoid main() {\n    nemi_user_main();\n    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n}\n";
         return out;
     }
     return s;
@@ -153,10 +153,10 @@ std::string scaleUByte4Inputs(const std::string& body, uint32_t locations) {
         const std::string name = identAt(s, r);
         size_t end = skipSpace(s, r + name.size());
         if (name.empty() || end >= s.size() || s[end] != ';') continue;
-        const std::string tag = "AIVERSE_UB4_SCALE_" + std::to_string(loc);
+        const std::string tag = "NEMI_UB4_SCALE_" + std::to_string(loc);
         const std::string decl = "layout(location = " + std::to_string(loc) + ") in vec4 " + name +
-            "_aiverse_unorm;\nvec4 " + name + ";\n#define " + tag + " " + name + " = " + name +
-            "_aiverse_unorm * 255.0;\n";
+            "_nemi_unorm;\nvec4 " + name + ";\n#define " + tag + " " + name + " = " + name +
+            "_nemi_unorm * 255.0;\n";
         s.replace(p, end + 1 - p, decl);
         p += decl.size() - 6;
         if (scale.find(tag) == std::string::npos)
@@ -169,8 +169,8 @@ std::string scaleUByte4Inputs(const std::string& body, uint32_t locations) {
         while (v > 0 && std::isspace(static_cast<unsigned char>(s[v - 1]))) --v;
         if (v < 4 || s.compare(v - 4, 4, "void") != 0) continue;
         if (skipSpace(s, p + 4) >= s.size() || s[skipSpace(s, p + 4)] != '(') continue;
-        s.replace(p, 4, "aiverse_ub4_main");
-        s += "\nvoid main() {\n" + scale + "    aiverse_ub4_main();\n}\n";
+        s.replace(p, 4, "nemi_ub4_main");
+        s += "\nvoid main() {\n" + scale + "    nemi_ub4_main();\n}\n";
         break;
     }
     return s;
@@ -182,7 +182,7 @@ std::string translateGlsl(const std::string& body, bool vertex, bool linearTarge
     replaceWord(s, "gl_InstanceID", "gl_InstanceIndex");
     s = bindResources(s, shadowSlots);
     if (vertex) s = wrapVertexMain(s);
-    return "#version 450\n#define AIVERSE_VULKAN 1\n" + colorShaderPrefix(false, linearTarget) + s;
+    return "#version 450\n#define NEMI_VULKAN 1\n" + colorShaderPrefix(false, linearTarget) + s;
 }
 
 uint64_t glslTextHash(const std::string& glsl) {
@@ -191,4 +191,4 @@ uint64_t glslTextHash(const std::string& glsl) {
     return h;
 }
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

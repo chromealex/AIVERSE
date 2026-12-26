@@ -7,7 +7,7 @@
 #include <memory>
 #include <optional>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class OpaqueAoGeometry {
@@ -42,4 +42,4 @@ private:
     bool automaticAoCaptureAllowed_{};
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

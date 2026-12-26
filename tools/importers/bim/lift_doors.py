@@ -3,7 +3,7 @@ import math
 
 
 def assemble_doors(doc, cabin, shaft, kernel):
-    if doc.get('schema') != 1 or doc.get('format') != 'aiverse-lift-doors-fixture' or doc.get('synthetic') is not True or doc.get('completeDoors') is not True:
+    if doc.get('schema') != 1 or doc.get('format') != 'nemi-lift-doors-fixture' or doc.get('synthetic') is not True or doc.get('completeDoors') is not True:
         raise ValueError('complete explicitly synthetic door fixture required')
     source=doc['lift'];out=cabin.assemble_cabin(source,shaft,kernel)
     s,c=source['shaft'],source['cabin'];eps=shaft.EPS

@@ -1,5 +1,5 @@
 // DeviceLink: standard frames, data-driven vendor profiles, gateway envelopes and deterministic zones.
-#include <aiverselib/devices/DeviceLink.h>
+#include <nemilib/devices/DeviceLink.h>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -7,8 +7,8 @@
 #include <tuple>
 
 #define CHECK(...) do { if (!(__VA_ARGS__)) { std::cerr << "DeviceLink check failed at line " << __LINE__ << ": " << #__VA_ARGS__ << '\n'; std::abort(); } } while (false)
-using namespace aiverse;
-using namespace aiverse::lib::devices;
+using namespace nemi;
+using namespace nemi::lib::devices;
 
 static Bytes hexBytes(const char *s) { auto b = fromHex(s); CHECK(b.has_value()); return *b; }
 static int64_t valueOf(const std::vector<Value> &v, Kind k) {

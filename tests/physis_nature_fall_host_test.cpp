@@ -8,9 +8,9 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-namespace pn = aiverse::physis;
-namespace host = aiverse::world;
+using namespace nemi;
+namespace pn = nemi::physis;
+namespace host = nemi::world;
 
 static void require(bool ok, const char* why) {
     if (!ok) throw std::runtime_error(why);

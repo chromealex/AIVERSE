@@ -2,10 +2,10 @@
 // Share the existing bounded interval state machine and ALR2 height decoder.
 #pragma once
 #include "MacroBoundedReliefSearchShaders.h"
-#define AIVERSE_GLSL_GI_BVH_TERRAIN_PREFIX \
+#define NEMI_GLSL_GI_BVH_TERRAIN_PREFIX \
     "#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)\n" \
-    AIVERSE_GLSL_MACRO_BOUNDED_RELIEF_SEARCH
-#define AIVERSE_GLSL_GI_BVH_TERRAIN_BODY R"GLSL(
+    NEMI_GLSL_MACRO_BOUNDED_RELIEF_SEARCH
+#define NEMI_GLSL_GI_BVH_TERRAIN_BODY R"GLSL(
 // ALR3 terrain wire offsets are defined by LumaTerrainReliefWire.h.
 struct LumaTerrainHeader {
     uint control,side,spacing,used,slots,phases,flags,detail;
@@ -396,5 +396,5 @@ float lumaTerrainDistance(uint triangle,
 }
 #endif
 )GLSL"
-#define AIVERSE_GLSL_GI_BVH_TERRAIN \
-    AIVERSE_GLSL_GI_BVH_TERRAIN_PREFIX AIVERSE_GLSL_GI_BVH_TERRAIN_BODY
+#define NEMI_GLSL_GI_BVH_TERRAIN \
+    NEMI_GLSL_GI_BVH_TERRAIN_PREFIX NEMI_GLSL_GI_BVH_TERRAIN_BODY

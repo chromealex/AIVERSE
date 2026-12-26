@@ -1,4 +1,4 @@
-# AIVERSE museum — walkable engine demo
+# Nemi museum — walkable engine demo
 
 A round concrete atrium open to the sky through an oculus. A spiral ramp with a glass railing
 climbs 2.5 turns (11.25 m) along the wall; one themed hall branches off it every half turn, and a
@@ -35,11 +35,11 @@ geometry (degenerate and coplanar overlapping surfaces, walk steps/headroom, ocu
 ## Walk
 
 Double-click `run.command` (macOS, Metal). The first run configures a build with
-`-DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON`, builds `aiverse_renderbench` and
-`aiverse_terraweave_vegetation`, exports the tree and grass, opens the museum and streams the STRATA hierarchy as you approach it. Use `stills` for screenshots or
+`-DNEMI_BUILD_RENDERBENCH=ON -DNEMI_ENABLE_PHYSICS=ON`, builds `nemi_renderbench` and
+`nemi_terraweave_vegetation`, exports the tree and grass, opens the museum and streams the STRATA hierarchy as you approach it. Use `stills` for screenshots or
 `prepare` to warm the caches before a presentation.
 
-Loading: the window opens on the engine loading screen from its first frame — the AIVERSE logo on a
+Loading: the window opens on the engine loading screen from its first frame — the Nemi logo on a
 dark background, the title, the stage of the real loading work (scene, exhibits, shadows, lighting,
 light grid, halls, textures, then streaming the halls, the VIVID characters and the shaders) and a thin
 progress bar that follows it. Heavy steps run on worker threads or a slice per frame, so the window keeps
@@ -47,7 +47,7 @@ presenting; the last step renders the hall behind the screen until no shader is 
 the logo fades out over 0.8 s into the first walking frames. It is the engine's shared screen
 (`engine/splash`, `splash::Boot`, the same as packaged games; `apps/renderbench/BenchSplash.h`):
 `scene.json` `walk.splash` changes or replaces it (game.json `"splash"` format, `false` = none),
-`walk.title` sets the subtitle. `--splash full|loading|off` (or `AIVERSE_SPLASH`) overrides; `--capture`
+`walk.title` sets the subtitle. `--splash full|loading|off` (or `NEMI_SPLASH`) overrides; `--capture`
 and the walk autopilot only wait for loading, and stills, tours, sequences and video never show it.
 `--splash-frames DIR` saves the frames of the screen and its fade (PPM, <= 960 px wide).
 
@@ -91,8 +91,8 @@ falling to 33×33 at 105 projected pixels. Both interactive presets keep
 MACRO 3 grains and the curved, translucent grass mesh with mapped normals
 and MACRO 1 pigment. They skip blade height tracing and omit unused
 generation buffers. Offline video keeps full blade relief and a 129×129 bed with raised aggregates. Set
-`AIVERSE_MUSEUM_MACRO=full` to compare it during a walk. For a faster run use
-`AIVERSE_MUSEUM_MACRO=performance bash demos/museum/run.command walk`.
+`NEMI_MUSEUM_MACRO=full` to compare it during a walk. For a faster run use
+`NEMI_MUSEUM_MACRO=performance bash demos/museum/run.command walk`.
 In both walk presets the highest grass mesh is limited to nearby patches
 (0.4 m from patch bounds). Shadows can use a separate mesh tier. The
 12M rigid hero triangle budget also applies to other eligible models.
@@ -131,7 +131,7 @@ stay on the plates and the backstop, sparks and dust fly, the scoreboard over th
 score, hits, shots and rounds left.
 
 - Logic: shared ECS library `engine/mechanics/EcsReactiveTargets.h` (`ecs-reactive-targets`, skill
-  `aiverse-ecs-reactive-targets`) over the shared hitscan resolution, ammo/reload and cadence
+  `nemi-ecs-reactive-targets`) over the shared hitscan resolution, ammo/reload and cadence
   components, in a 60 Hz `Simulation`; host `apps/renderbench/WalkRange.h` (one `WalkHost::interact`
   hook). Shots fire only with the pistol in hand inside the firing zone: the rest of the museum stays
   a walk. Walls and the backstop stop shots through the Box3D walk collision.
@@ -157,7 +157,7 @@ sketchfab.com.
   glass and wear decals (`detail.gltf`), plaza and hills (`landscape.gltf`),
   STRATA sculptures (`strata/*.gltf` + `strata.json`), signs (text in Inter from `third_party/fonts`),
   PBR textures with wear, the renderbench recipe, a camera tour, the TerraWeave ground snapshot.
-- `run.command` exports `aiverse_terraweave_vegetation --catalog botanical` (oak scaled 0.58 to fit
+- `run.command` exports `nemi_terraweave_vegetation --catalog botanical` (oak scaled 0.58 to fit
   inside the ramp, nine meadow grass patches) and puts them into `scene.json`.
 - renderbench gained `--walk` (`apps/renderbench/WalkHost.h`): the engine's kinematic capsule
   `physics::stepCharacter` on a static Box3D mesh of the opaque architecture plus
@@ -171,7 +171,7 @@ sketchfab.com.
   `engine/render/ReflectionProbes.h`): box = the room, captured 2.5 m inside the door at 1.8 m a few
   frames after load and again after a time-of-day change. Where SSR misses (looking down at a
   floor: its reflected rays leave the top of the screen) glossy floors and metals reflect the box-
-  projected hall instead of the sky hemisphere. `AIVERSE_REFLECTION_PROBES=0` switches them off.
+  projected hall instead of the sky hemisphere. `NEMI_REFLECTION_PROBES=0` switches them off.
   `run.command` regenerates the scene when the generator is newer than `scene/scene.json`.
 - Lighting: point lights in the static light grid with baked cube shadows (≤ 32 lights) instead of
   Luma. Luma's screen-space light buffer is capped at 32–64 k pixels (1/8 of 1080p), which looked
@@ -199,7 +199,7 @@ G shows a beacon above every door (grey unloaded, amber loading, green resident,
 per-hall state and megabytes in the window title, and prints a table to the terminal. The run
 report (`walk` / `walktest` JSON) has `streaming`: per-hall state, loads, load times, resident
 and peak bytes, frames in which a non-resident hall was inside the view frustum (walking must
-be 0), and every event. `AIVERSE_STREAMING=off` loads everything at start (A/B).
+be 0), and every event. `NEMI_STREAMING=off` loads everything at start (A/B).
 
 Not streamed: the architecture (`museum.gltf`, incl. hall props such as plinths and the Cornell
 box): it is the collision mesh and the input of the baked point shadows, light grid and dynamic GI.
@@ -207,12 +207,12 @@ box): it is the collision mesh and the input of the baked point shadows, light g
 ## Windows test build
 
 `.github/workflows/museum-windows.yml` (push to `museum/windows-*` or run it by hand) produces the
-artifact `AIVERSE-Museum-win64`: `aiverse_renderbench.exe` (MSVC, x64, MSVC runtime DLLs next to it),
+artifact `Nemi-Museum-win64`: `nemi_renderbench.exe` (MSVC, x64, MSVC runtime DLLs next to it),
 the generated scene with the TerraWeave tree and grass, offline autoLOD chains and the STRATA cook,
 `Run Museum.bat` (walk), `Video Tour.bat` (camera tour) and a README. The scene is generated on an
 ubuntu runner (CPU only); the exe and the STRATA cook are built on windows-2022
 (`tools/renderbench/museum_package.py` assembles the folder). On Windows renderbench starts on Vulkan
-(`--gfx gl|vulkan`, `AIVERSE_GFX` wins) and falls back to OpenGL when there is no Vulkan driver; the
+(`--gfx gl|vulkan`, `NEMI_GFX` wins) and falls back to OpenGL when there is no Vulkan driver; the
 log line `[renderbench] graphics backend: ...` names the device. Third-party content (MetaHumans,
 CMU mocap, Sketchfab weapons) is never fetched there: the procedural fallbacks are used.
 
@@ -241,16 +241,16 @@ walked from the spawn around the sign and planter, up the ramp and into hall 2 (
 
 ### iPhone (Metal)
 
-Use a portable generated scene with a relative walk font, audio, models and a cooked STRATA gallery. The `museum-scene` artifact from the museum Windows workflow contains the portable scene before STRATA cooking. Run the host tool `aiverse_strata_cook --project <scene-directory> --scene strata.json` before bundling it.
+Use a portable generated scene with a relative walk font, audio, models and a cooked STRATA gallery. The `museum-scene` artifact from the museum Windows workflow contains the portable scene before STRATA cooking. Run the host tool `nemi_strata_cook --project <scene-directory> --scene strata.json` before bundling it.
 
 Configure the repository on a Mac with Xcode. Set `SCENE` to the prepared content directory, `BUILD` to a directory on BUILD_VOLUME and `TEAM` to the signing team for your device.
 
 ```sh
 cmake -S . -B "$BUILD" -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
-  -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_CLIENT=OFF \
-  -DAIVERSE_CONTENT_DIR="$SCENE" -DAIVERSE_GAME_EXECUTABLE=Museum -DAIVERSE_GAME_NAME=Museum \
-  -DAIVERSE_GAME_ID=com.aiverse.museum -DAIVERSE_APPLE_TEAM_ID="$TEAM"
-xcodebuild -project "$BUILD/AIVERSE.xcodeproj" -target aiverse_renderbench -configuration Release \
+  -DNEMI_BUILD_RENDERBENCH=ON -DNEMI_ENABLE_PHYSICS=ON -DNEMI_BUILD_CLIENT=OFF \
+  -DNEMI_CONTENT_DIR="$SCENE" -DNEMI_GAME_EXECUTABLE=Museum -DNEMI_GAME_NAME=Museum \
+  -DNEMI_GAME_ID=com.aiverse.museum -DNEMI_APPLE_TEAM_ID="$TEAM"
+xcodebuild -project "$BUILD/NEMI.xcodeproj" -target nemi_renderbench -configuration Release \
   -sdk iphoneos -allowProvisioningUpdates
 xcrun devicectl device install app --device "$DEVICE" "$BUILD/Release-iphoneos/Museum.app"
 xcrun devicectl device process launch --device "$DEVICE" com.aiverse.museum
@@ -258,7 +258,7 @@ xcrun devicectl device process launch --device "$DEVICE" com.aiverse.museum
 
 Hold and drag on the left to walk. Drag on the right to look around. The Graphics bar switches shadows, material shading and post-processing between Low, Medium and High during the walk. The iPhone remembers the selected tier. Tap Morning, Day, Evening or Night on the second row to change the sunlight and sky during the walk.
 
-The mobile scene uses the authored procedural figures, a smaller terrain and GI budget, and delays exterior GPU uploads while inside. It draws at one quarter of the screen’s native pixel dimensions. High enables temporal resolve, ambient occlusion and screen-space reflections. High also enables bloom. The daytime sun reaches the atrium tree through the roof opening. For a device frame trace, set AIVERSE_FRAME_TRACE to a filename and retrieve it from the application’s tmp directory.
+The mobile scene uses the authored procedural figures, a smaller terrain and GI budget, and delays exterior GPU uploads while inside. It draws at one quarter of the screen’s native pixel dimensions. High enables temporal resolve, ambient occlusion and screen-space reflections. High also enables bloom. The daytime sun reaches the atrium tree through the roof opening. For a device frame trace, set NEMI_FRAME_TRACE to a filename and retrieve it from the application’s tmp directory.
 
 ### Museum surface detail
 
@@ -316,7 +316,7 @@ The walk's tree life stages continue to use the imported oak materials.
 
 For a browser build, stage the complete portable scene with
 `python3 demos/museum/prepare_web.py <scene> <output> --assetpipe <host-assetpipe> --chunks <player-dir>/museum-chunks`, then configure
-the Emscripten renderbench with physics and that output as AIVERSE_CONTENT_DIR.
+the Emscripten renderbench with physics and that output as NEMI_CONTENT_DIR.
 Serve the player with Cross-Origin-Opener-Policy set to same-origin and
 Cross-Origin-Embedder-Policy set to require-corp for the worker threads.
 

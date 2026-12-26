@@ -1,4 +1,4 @@
-"""Assemble the AIVERSE WebGL2 catalog viewer and original OpenArena sample into a static site."""
+"""Assemble the Nemi WebGL2 catalog viewer and original OpenArena sample into a static site."""
 import argparse
 import hashlib
 import json
@@ -38,7 +38,7 @@ def main():
     shutil.copy2(HERE / 'README.md', args.site / 'README.md')
     shutil.copy2(REPO / 'LICENSE', args.site / 'ENGINE-LICENSE')
     shutil.copy2(args.viewer_build / 'notices/THIRD_PARTY_NOTICES.txt', args.site)
-    (args.site / 'index.html').write_text('<!doctype html><meta charset="utf-8"><title>Egyptian Trouble · AIVERSE</title>'
+    (args.site / 'index.html').write_text('<!doctype html><meta charset="utf-8"><title>Egyptian Trouble · Nemi</title>'
         '<meta http-equiv="refresh" content="0; url=viewer.html?src=./egyptian-trouble">'
         '<a href="viewer.html?src=./egyptian-trouble">Open Egyptian Trouble</a>\n')
     print(args.site.resolve())

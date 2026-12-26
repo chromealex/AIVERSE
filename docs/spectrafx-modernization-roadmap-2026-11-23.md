@@ -25,7 +25,7 @@ Agent handoff: `docs/agent-handoffs/spectrafx-studio-stage18-native-gpu-frame-ca
 ## 2026-11-23 — SpectraFX Studio Stages 15–17 (features only; tests postponed)
 
 Added production-native preview-authoring controls to the independent
-FX viewport and existing `aiversemcp` `fx_graph_preview` tool:
+FX viewport and existing `nemimcp` `fx_graph_preview` tool:
 
 - **Stage 15**: `playback {speed:0.25|0.5|1|2|4,loop:boolean}`
   uses whole fixed 1/60s simulation ticks, bounded quarter-tick
@@ -55,7 +55,7 @@ has been observed for Stages 15–17. Do not describe the source
 implementation as hardware-verified. Prior 2/2 Mac CTest PASS belongs
 to an older Scene-only preview.
 
-# AIVERSE SpectraFX modernization — implementation plan (2026-11-23)
+# Nemi SpectraFX modernization — implementation plan (2026-11-23)
 
 ## 2026-11-23 — Stage 13: independent Scene and FX GPU swapchains
 
@@ -68,7 +68,7 @@ Both map Scene and FX are framed on the **same render-owner thread**
 using separate swapchains and can be displayed simultaneously.
 `studio.viewportRect {id:"fx"}` places ONLY the FX surface. The
 browser never draws fake particles or receives GPU handles.
-`studio.spectraPreview` and `aiversemcp fx_graph_preview` remain
+`studio.spectraPreview` and `nemimcp fx_graph_preview` remain
 the shared playback/camera/parameter control surface, but target
 `fxPreview_` rather than the authored Scene. No native map brush,
 selection, asset drop, keyboard deletion or ECS mutation is permitted
@@ -89,7 +89,7 @@ Status: **planned multi-stage program, NOT fully implemented**. This document is
 
 ## Baseline confirmed in `main` at `87ba5b1439267bea86c570489e8869b3f7641a0e`
 
-- Universal VFX `engine/fx`, `aiverse::spectra` and `fx::SpectraFxSceneHost`; version 1 and version 2 graphs; bounded GPU VM subset and shared CPU world.
+- Universal VFX `engine/fx`, `nemi::spectra` and `fx::SpectraFxSceneHost`; version 1 and version 2 graphs; bounded GPU VM subset and shared CPU world.
 - Metal GPU particle path, CPU twin parity report from 2026-11-22; cue queue/scene host, pooled emitters, GPU budget governor and LOD; entity effects declared in game/map data.
 - `SpectraGraphWindow` is native/editor-specific and cannot be assumed to be ported to the ongoing `feature/studio-html5` editor. Existing graph-v2 and module interfaces should be reused rather than forked.
 - SpectraFX owns particle simulation and scene HDR effects. PRISMA owns bloom/postprocess. LENS owns cameras. PHYSIS owns weather/wind. TerraWeave owns terrain. NEREID owns water. Box3D owns physics. MotionWeave owns animation/poses. No genre-specific copies.
@@ -195,7 +195,7 @@ authored map camera and blocking all Scene entity edits. The real
 native GPU render passes. Scene and FX share one surface; concurrent
 independent rendering is NOT supported in this initial stage.
 
-`fx_graph_preview` is now in the existing `aiversemcp` tools/list,
+`fx_graph_preview` is now in the existing `nemimcp` tools/list,
 sharing a render-thread callback with `studio.spectraPreview`.
 Supports status/load/play/pause/step/seek/restart/parameter/stop plus
 cameraReset/cameraOrbit/cameraZoom. `load` accepts safe graphName,
@@ -241,7 +241,7 @@ Handoffs:
 4. Visual presentation is allowed to be nondeterministic, but never writes to authoritative ECS, server simulation, rollback checksums, or network ownership.
 5. Quality/LOD may defer or suppress only explicitly cosmetic Play; all Stop/Kill and entity removal cleanup always run. Never weaken visibility checks in order to render hidden opponents' events.
 6. Use shared graph and GPU capability/feature contracts. Do not add genre-specific FPS/RTS particle engines, duplicate PRISMA stages, or clone NEREID/PHYSIS/TerraWeave simulation.
-7. Every implementation stage must have a **separate** `docs/agent-handoffs/` file describing changed files, APIs, branch and commit SHA, actual tests/results (including skipped tests), limitations and an unambiguous next step. Update `docs/agents/spectrafx.md`, `skills/visuals/aiverse-spectrafx/SKILL.md` and this matrix when behavior changes.
+7. Every implementation stage must have a **separate** `docs/agent-handoffs/` file describing changed files, APIs, branch and commit SHA, actual tests/results (including skipped tests), limitations and an unambiguous next step. Update `docs/agents/spectrafx.md`, `skills/visuals/nemi-spectrafx/SKILL.md` and this matrix when behavior changes.
 8. Preserve existing versioned assets and source aliases; migration must be explicit, lossless or diagnostic.
 9. Do not merge to `main` while native acceptance is missing or another agent's branch has unreconciled changes.
 
@@ -381,7 +381,7 @@ Add bounded reusable triangle-mesh signed distance baking in engine/bake; exact-
 
 ## Stage 142 — static mesh SDF baking (source; QA deferred)
 
-`engine/bake/MeshDistanceGrid.h` adds reusable offline bounded indexed-triangle distance baking, double precision closest-triangle distance and nonzero solid-angle winding sign. Exact seam weld and closed directed-edge checks reject open/inconsistent/nonmanifold edges and degenerate faces; no self-intersection or nonmanifold-vertex certification. Auto cubic bounds pad one cell around largest extent, 4..16 nodes per axis, max 8192 triangles and 16 Mi sample-triangle pairs. `engine/fx/SpectraSdfBaker.h` reuses existing model bind-pose mesh extraction, accepts affine transform, produces current staticSdf JSON. Native `aiverse_sdf_bake MODEL DIMENSION OUT.json` tool; paste output into CollisionModule staticSdf. No new GPU ABI, runtime mesh scanning, high-resolution texture atlas or Studio/MCP baking button. Regression source only, no build/tests run.
+`engine/bake/MeshDistanceGrid.h` adds reusable offline bounded indexed-triangle distance baking, double precision closest-triangle distance and nonzero solid-angle winding sign. Exact seam weld and closed directed-edge checks reject open/inconsistent/nonmanifold edges and degenerate faces; no self-intersection or nonmanifold-vertex certification. Auto cubic bounds pad one cell around largest extent, 4..16 nodes per axis, max 8192 triangles and 16 Mi sample-triangle pairs. `engine/fx/SpectraSdfBaker.h` reuses existing model bind-pose mesh extraction, accepts affine transform, produces current staticSdf JSON. Native `nemi_sdf_bake MODEL DIMENSION OUT.json` tool; paste output into CollisionModule staticSdf. No new GPU ABI, runtime mesh scanning, high-resolution texture atlas or Studio/MCP baking button. Regression source only, no build/tests run.
 
 ## Stage 143 — editor mesh SDF bake (in progress)
 

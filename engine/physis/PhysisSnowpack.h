@@ -7,7 +7,7 @@
 #include "../core/Fixed.h"
 #include <cstdint>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct SnowpackConfig {
     uint32_t tickRate=60;
@@ -153,4 +153,4 @@ inline void applySnowTransfer(SnowColumn& donor,SnowColumn& receiver,SnowTransfe
     donor.swe-=t.swe;receiver.swe+=t.swe;
     donor.depth-=t.depth;receiver.depth+=t.depth;
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

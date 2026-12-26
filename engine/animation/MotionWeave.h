@@ -1,6 +1,6 @@
-// MotionWeave — AIVERSE's modular animation system.
+// MotionWeave — Nemi's modular animation system.
 // Public, stable entry point for native game modules. Core animation types
-// remain in aiverse::lib::animation for backwards compatibility.
+// remain in nemi::lib::animation for backwards compatibility.
 // MotionWeave's presentation World is separate from the authoritative
 // Simulation::world(), which must remain deterministic.
 #pragma once
@@ -8,11 +8,11 @@
 #include "MotionWeaveScheduler.h"
 #include "engine/render/WalkCycleGenerator.h"
 
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 
 // Canonical branded entry for the shared ECS animation scheduler.
 // Further capabilities (Retarget, Montage, IK, Ragdoll, Motion Warping,
-// GPU Crowd) are optional modules under <aiverselib/animation/...>.
+// GPU Crowd) are optional modules under <nemilib/animation/...>.
 struct MotionWeave {
     static void update(World& presentation,float dt) {
         stepAnimationPresentation(presentation,dt);
@@ -25,12 +25,12 @@ struct MotionWeave {
     }
 };
 
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation
 
-namespace aiverse {
+namespace nemi {
 // New preferred namespace. Existing lib::animation code remains source-compatible.
-namespace motionweave = ::aiverse::lib::animation;
+namespace motionweave = ::nemi::lib::animation;
 }
-namespace aiverse::lib {
+namespace nemi::lib {
 namespace motionweave = animation;
 }

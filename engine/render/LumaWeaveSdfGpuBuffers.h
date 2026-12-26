@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveSdfGpuPageTable.h"
 #include "../gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfGpuBuffers {
  struct Version { gfx::BufferHandle handle{}; uint64_t fence{}; bool unknown{},busy{}; };
  gfx::Device* device_{};

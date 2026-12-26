@@ -68,7 +68,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC compile of the aiverse_studio sources recorded in the handoff; the failure path was not run. MinGW not built locally; macOS and Linux do not compile this file.",
+      "note": "Windows MSVC compile of the nemi_studio sources recorded in the handoff; the failure path was not run. MinGW not built locally; macOS and Linux do not compile this file.",
       "evidence": [
         "docs/agent-handoffs/studio-win-webview-controller-hresult-initial.md"
       ]

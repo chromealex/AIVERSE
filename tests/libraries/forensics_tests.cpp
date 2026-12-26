@@ -1,8 +1,8 @@
-#include "aiverselib/world/SocietyForensics.h"
+#include "nemilib/world/SocietyForensics.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::society;
+using namespace nemi;
+using namespace nemi::society;
 
 static void check(bool result,const char* why) {
     if(!result)throw std::runtime_error(why);

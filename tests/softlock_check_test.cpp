@@ -9,7 +9,7 @@
 #include "AlwaysCheck.h"
 #include "engine/playtest/SoftlockCheck.h"
 
-using namespace aiverse::playtest;
+using namespace nemi::playtest;
 using When = SoftlockAction::When;
 
 namespace {
@@ -17,7 +17,7 @@ namespace {
 struct Board {
     int w = 0, h = 0;
     std::string cells;
-    explicit Board(std::vector<std::string> rows) : w(int(rows[0].size())), h(int(rows.size())) { for (auto& r : rows) { AIVERSE_TEST_CHECK(int(r.size()) == w); cells += r; } }
+    explicit Board(std::vector<std::string> rows) : w(int(rows[0].size())), h(int(rows.size())) { for (auto& r : rows) { NEMI_TEST_CHECK(int(r.size()) == w); cells += r; } }
     std::vector<int> find(char c) const { std::vector<int> v; for (size_t i = 0; i < cells.size(); ++i) if (cells[i] == c) v.push_back(int(i)); return v; }
     SoftlockMap map() const {
         SoftlockMap m;
@@ -93,7 +93,7 @@ struct Naive {
             if (std::get<1>(s)) continue;
             const auto add = [&](S t) {
                 auto [it, fresh] = ids.emplace(t, int(all.size()));
-                if (fresh) { all.push_back(t); back.emplace_back(); AIVERSE_TEST_CHECK(all.size() < 400000); }
+                if (fresh) { all.push_back(t); back.emplace_back(); NEMI_TEST_CHECK(all.size() < 400000); }
                 back[size_t(it->second)].push_back(int(cur));
             };
             const int c = std::get<0>(s);
@@ -148,15 +148,15 @@ void known() {
         for (bool reduce : {true, false}) {
             SoftlockOptions o; o.reduce = reduce;
             auto r = checkSoftlock(m, o);
-            AIVERSE_TEST_CHECK(r.status == SoftlockStatus::Stuck && r.findings.size() == 1);
-            AIVERSE_TEST_CHECK(r.findings[0].way.size() == 2 && r.findings[0].way.back().kind == SoftlockMove::Kind::Link && r.findings[0].missed == std::vector<int>{1});
-            AIVERSE_TEST_CHECK(r.solution.size() == 4 && r.neverUsed.empty());   // start, key, chute, exit
+            NEMI_TEST_CHECK(r.status == SoftlockStatus::Stuck && r.findings.size() == 1);
+            NEMI_TEST_CHECK(r.findings[0].way.size() == 2 && r.findings[0].way.back().kind == SoftlockMove::Kind::Link && r.findings[0].missed == std::vector<int>{1});
+            NEMI_TEST_CHECK(r.solution.size() == 4 && r.neverUsed.empty());   // start, key, chute, exit
         }
         m.links.push_back({"stairs", b.find('D'), b.find('S')[0], {}});
-        AIVERSE_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Safe);
+        NEMI_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Safe);
         // stairs that need the key do not help whoever forgot it
         m.links.back().needs = {{0, SoftlockCmp::Ge, 1}};
-        AIVERSE_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Stuck);
+        NEMI_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Stuck);
     }
     {   // small keys: two doors, one key each, the second key behind the first door only
         Board b({"##########", "#S.K.A.G##", "#.######.#", "#.B....#.#", "##########"});
@@ -168,11 +168,11 @@ void known() {
         auto exit = act("exit", b.find('G')); exit.goal = true;
         m.actions = {key, door("open A", 0, b.find('A')[0] - 1), door("open B", 1, b.find('B')[0] - 1), exit};
         auto r = checkSoftlock(m);
-        AIVERSE_TEST_CHECK(r.status == SoftlockStatus::Stuck && r.findings.size() == 1 && r.findings[0].way.back().index == 2);   // the key wasted on door B
-        AIVERSE_TEST_CHECK(r.findings[0].closedGates == std::vector<int>{0});
+        NEMI_TEST_CHECK(r.status == SoftlockStatus::Stuck && r.findings.size() == 1 && r.findings[0].way.back().index == 2);   // the key wasted on door B
+        NEMI_TEST_CHECK(r.findings[0].closedGates == std::vector<int>{0});
         auto second = act("second key", {b.find('B')[0] + 1}); second.once = true; second.effects = {{0, true, 1}};
         m.actions.push_back(second);
-        AIVERSE_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Safe);
+        NEMI_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Safe);
     }
     {   // a door that shuts behind the player, and the same with a lever inside
         Board b({"########", "#S.D.T.#", "########"});
@@ -181,15 +181,15 @@ void known() {
         auto trap = act("trap", b.find('T'), When::Enter); trap.closes = {0};
         m.actions = {trap};
         auto r = checkSoftlock(m);
-        AIVERSE_TEST_CHECK(r.returnOnly && r.status == SoftlockStatus::Stuck && r.findings[0].way.back().kind == SoftlockMove::Kind::Enter && r.findings[0].closedGates == std::vector<int>{0});
+        NEMI_TEST_CHECK(r.returnOnly && r.status == SoftlockStatus::Stuck && r.findings[0].way.back().kind == SoftlockMove::Kind::Enter && r.findings[0].closedGates == std::vector<int>{0});
         auto lever = act("lever", {b.find('T')[0] + 1}); lever.opens = {0};
         m.actions.push_back(lever);
-        AIVERSE_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Stuck);   // walking back out over the trap shuts the door again
+        NEMI_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Stuck);   // walking back out over the trap shuts the door again
         m.actions[1].cells = {b.find('T')[0] - 1};
-        AIVERSE_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Safe);
+        NEMI_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Safe);
         m.actions[1].possible = false;   // the puzzle on the lever has no solution
         r = checkSoftlock(m);
-        AIVERSE_TEST_CHECK(r.status == SoftlockStatus::Stuck && r.impossible == std::vector<int>{1});
+        NEMI_TEST_CHECK(r.status == SoftlockStatus::Stuck && r.impossible == std::vector<int>{1});
     }
     {   // an unreachable goal, a rising counter that opens the way, defeat is not a dead end
         Board b({"###########", "#S.A.B.D.G#", "###########"});
@@ -202,15 +202,15 @@ void known() {
         auto exit = act("exit", b.find('G'), When::Enter); exit.goal = true;
         m.actions = {one, two, open, exit};
         auto r = checkSoftlock(m);
-        AIVERSE_TEST_CHECK(r.status == SoftlockStatus::Safe && r.neverUsed.empty());
+        NEMI_TEST_CHECK(r.status == SoftlockStatus::Safe && r.neverUsed.empty());
         m.actions[2].rise.value = 3;
         r = checkSoftlock(m);
-        AIVERSE_TEST_CHECK(r.status == SoftlockStatus::NoGoal && r.findings.size() == 1 && r.findings[0].closedGates == std::vector<int>{0});
-        AIVERSE_TEST_CHECK((r.neverUsed == std::vector<int>{2, 3}));
+        NEMI_TEST_CHECK(r.status == SoftlockStatus::NoGoal && r.findings.size() == 1 && r.findings[0].closedGates == std::vector<int>{0});
+        NEMI_TEST_CHECK((r.neverUsed == std::vector<int>{2, 3}));
         m.actions[2].rise.value = 2;
         auto lava = act("lava", {b.find('D')[0] + 1}, When::Enter); lava.lose = true; lava.needs = {{0, SoftlockCmp::Ge, 5}};
         m.actions.push_back(lava);
-        AIVERSE_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Safe);
+        NEMI_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Safe);
     }
     {   // 24 independent pickups: hopeless without the reduction, a handful of states with it
         Board b({"##############################", "#S........................G..#", "##############################"});
@@ -224,11 +224,11 @@ void known() {
         for (int i = 0; i < 24; ++i) exit.needs.push_back({i, SoftlockCmp::Ge, 1});
         m.actions.push_back(exit);
         auto r = checkSoftlock(m);
-        AIVERSE_TEST_CHECK(r.status == SoftlockStatus::Safe && r.states < 40);
+        NEMI_TEST_CHECK(r.status == SoftlockStatus::Safe && r.states < 40);
         SoftlockOptions o; o.reduce = false; o.budget = 5000;
-        AIVERSE_TEST_CHECK(checkSoftlock(m, o).status == SoftlockStatus::BudgetExceeded);
+        NEMI_TEST_CHECK(checkSoftlock(m, o).status == SoftlockStatus::BudgetExceeded);
         m.starts.clear();
-        AIVERSE_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Invalid);
+        NEMI_TEST_CHECK(checkSoftlock(m).status == SoftlockStatus::Invalid);
     }
 }
 
@@ -284,14 +284,14 @@ void randomMaps(uint64_t firstSeed, uint64_t lastSeed) {
             for (auto& v : m.vars) std::printf("  variable starts at %d%s\n", int(v.initial), v.floorZero ? ", never below 0" : "");
             if (!c.findings.empty()) { std::printf("  way:"); for (auto& x : c.findings[0].way) std::printf(" (%d %d at %d)", int(x.kind), x.index, x.cell); std::puts(""); }
             std::fflush(stdout);
-            AIVERSE_TEST_CHECK(false);
+            NEMI_TEST_CHECK(false);
         }
-        AIVERSE_TEST_CHECK(a.states <= c.states);
+        NEMI_TEST_CHECK(a.states <= c.states);
         with += a.states; without += c.states;
         ++seen[int(truth)];
-        for (auto& f : a.findings) { AIVERSE_TEST_CHECK(!f.way.empty() && f.way.front().kind == SoftlockMove::Kind::Start && !f.area.empty()); }
+        for (auto& f : a.findings) { NEMI_TEST_CHECK(!f.way.empty() && f.way.front().kind == SoftlockMove::Kind::Start && !f.area.empty()); }
     }
-    AIVERSE_TEST_CHECK(lastSeed - firstSeed < 10000 || (seen[0] > 300 && seen[1] > 300 && seen[2] > 300));
+    NEMI_TEST_CHECK(lastSeed - firstSeed < 10000 || (seen[0] > 300 && seen[1] > 300 && seen[2] > 300));
     std::printf("random maps: safe %d, stuck %d, no goal %d; states %zu with the reduction, %zu without\n", seen[0], seen[1], seen[2], with, without);
 }
 } // namespace

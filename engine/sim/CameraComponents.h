@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <array>
 
-namespace aiverse {
+namespace nemi {
 
 enum class CameraProjection : uint8_t { Perspective, Orthographic };
 
@@ -57,4 +57,4 @@ struct CameraDependenciesComponent {
     constexpr bool operator==(const CameraDependenciesComponent&) const = default;
 };
 
-} // namespace aiverse
+} // namespace nemi

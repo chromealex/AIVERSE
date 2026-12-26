@@ -2,7 +2,7 @@
   "version": 1,
   "entries": [
     {
-      "name": "AIVERSE (MIT)",
+      "name": "Nemi (MIT)",
       "path": "LICENSE"
     },
     {
@@ -164,7 +164,7 @@
       "path": "third_party/miniaudio/miniaudio.h",
       "offset": 4105858,
       "length": 2603,
-      "sha256": "4fc604a2472ab472f15bb7c265925cbf471bfefceecb790f185669d703a46a92"
+      "sha256": "e3052af127d85c95bba92a2b4302a13008605689064fe49878c164eb487f7edb"
     },
     {
       "name": "rmlui/Source/Debugger/FontSource.h (embedded notice)",

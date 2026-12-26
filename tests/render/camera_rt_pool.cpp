@@ -4,7 +4,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <vector>
-using namespace aiverse;
+using namespace nemi;
 static void check(bool value,const char* message) {
     if(!value)throw std::runtime_error(message);
 }
@@ -130,5 +130,5 @@ int main() {
     check(pool.releaseExcept({8})==1 && pool.activeTargets()==1 && pool.find(8),
           "releaseExcept retires stale keys only");
     pool.shutdownAfterGpuIdle();
-    std::cout<<"AIVERSE LENS RT pool CPU contract passed\\n";
+    std::cout<<"Nemi LENS RT pool CPU contract passed\\n";
 }

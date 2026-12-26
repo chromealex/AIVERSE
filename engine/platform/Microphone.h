@@ -10,10 +10,10 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::platform::microphone {
+namespace nemi::platform::microphone {
 
 enum class Permission : uint8_t { Unknown, Asking, Granted, Denied };
-inline const char* permissionName(Permission p) {   // header-only: no link-order dependency on aiverse_runtime
+inline const char* permissionName(Permission p) {   // header-only: no link-order dependency on nemi_runtime
     switch (p) {
     case Permission::Unknown: return "unknown";
     case Permission::Asking: return "asking";
@@ -26,4 +26,4 @@ inline const char* permissionName(Permission p) {   // header-only: no link-orde
 Permission permission();
 void request();
 
-} // namespace aiverse::platform::microphone
+} // namespace nemi::platform::microphone

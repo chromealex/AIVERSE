@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveAuthorityResource {
     uint32_t version=1;
     std::string recipeId;
@@ -265,4 +265,4 @@ inline CaveAuthorityChange applyAuthorizedCaveStampCommand(
     if(change.changed)world.setResource<CaveAuthorityResource>(std::move(next));
     return change;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

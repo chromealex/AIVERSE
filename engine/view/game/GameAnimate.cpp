@@ -15,7 +15,7 @@
 #include <cstring>
 #include <iterator>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -271,8 +271,8 @@ void GameView::animate(EntityAnim& st, const SceneObject& o, float dt, const Map
     // Keep hit/spawn/death event clocks advancing for the normal colour path.
     static const bool staticFastPath = [] {
         // On by default (owner run, 14,772 objects: ~13,956 fast-path objects/frame);
-        // AIVERSE_RTS_STATIC_ANIMATE_FAST=0 restores the full path.
-        const char* flag = std::getenv("AIVERSE_RTS_STATIC_ANIMATE_FAST");
+        // NEMI_RTS_STATIC_ANIMATE_FAST=0 restores the full path.
+        const char* flag = std::getenv("NEMI_RTS_STATIC_ANIMATE_FAST");
         return !(flag && std::strcmp(flag, "0") == 0);
     }();
     if (staticFastPath && ch.model &&
@@ -393,7 +393,7 @@ void GameView::animate(EntityAnim& st, const SceneObject& o, float dt, const Map
     if(st.genericViewPose && genericView_) {
         const Entity presentation=genericView_->presentationEntity(st.genericViewId);
         const auto* evaluated=genericView_->presentation().tryGetConst<
-            ::aiverse::lib::animation::AnimationPoseComponent>(presentation);
+            ::nemi::lib::animation::AnimationPoseComponent>(presentation);
         if(evaluated && evaluated->valid && evaluated->local.size()==m.nodes.size()) {
             st.pose=evaluated->local;
             st.world=evaluated->matrices;
@@ -629,9 +629,9 @@ void GameView::animate(EntityAnim& st, const SceneObject& o, float dt, const Map
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game
 
-namespace aiverse::game {
+namespace nemi::game {
 // LivePatch entity look (Stage 40): GameView.h.
 bool GameView::setEntityLook(uint64_t entity, uint16_t entityType, const std::optional<EntityLook>& look) {
     if (!look) { bindings_.erase<EntityLook>(entity); bindings_.erase<EntityMaterials>(entity); return true; }
@@ -667,4 +667,4 @@ void GameView::applyEntityLooks(GameScene& scene) const {
         }
     }
 }
-} // namespace aiverse::game
+} // namespace nemi::game

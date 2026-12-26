@@ -14,7 +14,7 @@
 #include <string>
 #include <tuple>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr Real kPickupCoordLimit=Real::fromInt(100000);
 inline constexpr std::size_t kPickupMaxOrbs=65536,kPickupMaxCollectors=64,kPickupMaxSpawns=65536;
 inline constexpr int64_t kPickupMaxValue=1000000000000;

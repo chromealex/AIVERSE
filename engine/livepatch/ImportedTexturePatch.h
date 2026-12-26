@@ -3,7 +3,7 @@
 #include "engine/render/graph/TextureGraph.h"
 #include <cstring>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 inline constexpr std::string_view ImportedTextureMagic="LPIMG1\n";
 inline constexpr std::size_t MaxImportedTextureBytes=8u*1024u*1024u;
 inline constexpr std::size_t MaxImportedTexturePixels=4u*1024u*1024u;
@@ -63,4 +63,4 @@ inline std::optional<ImportedTextureSet> parseImportedTexture(
         return out;
     }catch(...){return {};}
 }
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

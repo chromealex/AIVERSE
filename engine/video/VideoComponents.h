@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 struct VideoSource {
     std::string path;             // content-relative path of the .mp4 / .mov
@@ -81,4 +81,4 @@ inline void registerVideoComponents(PersistentEcsRegistry& registry, World& worl
     registry.registerComponent<VideoFullscreen>(world, kVideoFullscreenSchema, 1);
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

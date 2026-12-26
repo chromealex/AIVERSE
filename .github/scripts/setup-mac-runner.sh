@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs (or removes) the own macOS GitHub Actions runner for AIVERSE CI on an Apple Silicon Mac.
+# Installs (or removes) the own macOS GitHub Actions runner for Nemi CI on an Apple Silicon Mac.
 #
 #   RUNNER_TOKEN=<token> .github/scripts/setup-mac-runner.sh            install and start
 #   RUNNER_TOKEN=<token> .github/scripts/setup-mac-runner.sh --remove   stop, unregister, uninstall
@@ -12,7 +12,7 @@
 # storage, under AIVERSE-builds/actions-runner; its _work directory keeps the Xcode build tree between
 # runs. It is named aiverse-mac, carries the label aiverse-mac and runs as a launchd agent of the
 # current user (starts at login, one job at a time). ci.yml sends only push/workflow_dispatch macOS
-# jobs to it, never pull requests, and only after the repository variable AIVERSE_MAC_RUNNER is 1.
+# jobs to it, never pull requests, and only after the repository variable NEMI_MAC_RUNNER is 1.
 set -euo pipefail
 
 REPO_URL="https://github.com/chromealex/AIVERSE"
@@ -28,7 +28,7 @@ die() { echo "setup-mac-runner: $*" >&2; exit 1; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../tools/env/build_volume.sh
 source "$here/../../tools/env/build_volume.sh"
-volume="$(aiverse_build_volume)" || die "build volume not found: set BUILD_VOLUME or ~/.config/aiverse/build-volume"
+volume="$(nemi_build_volume)" || die "build volume not found: set BUILD_VOLUME or ~/.config/aiverse/build-volume"
 [[ -d "$volume" && -w "$volume" ]] || die "build volume is not a writable directory"
 dir="$volume/AIVERSE-builds/actions-runner"
 
@@ -38,7 +38,7 @@ if [[ "${1:-}" == "--remove" ]]; then
     ./svc.sh stop || true
     ./svc.sh uninstall || true
     ./config.sh remove --token "$RUNNER_TOKEN"
-    echo "Runner removed. Set the repository variable AIVERSE_MAC_RUNNER to 0 so macOS jobs go back to hosted runners."
+    echo "Runner removed. Set the repository variable NEMI_MAC_RUNNER to 0 so macOS jobs go back to hosted runners."
     exit 0
 fi
 
@@ -86,6 +86,6 @@ rm -f "$archive"
 cat <<EOF
 Runner $NAME $version is installed on the build volume and running as a launchd agent.
 Next: repository Settings > Secrets and variables > Actions > Variables > New repository variable
-      AIVERSE_MAC_RUNNER = 1
+      NEMI_MAC_RUNNER = 1
 Keep the Mac awake with the build volume mounted (the agent starts at login). Remove with --remove.
 EOF

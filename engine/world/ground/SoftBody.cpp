@@ -5,7 +5,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::ground {
+namespace nemi::ground {
 namespace {
 constexpr SoftMaterial kSoft[]{
     //         density stiff  damping yield creep friction colour
@@ -188,4 +188,4 @@ uint64_t SoftBody::checksum() const {
     return h;
 }
 
-} // namespace aiverse::ground
+} // namespace nemi::ground

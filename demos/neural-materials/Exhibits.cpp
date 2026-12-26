@@ -7,7 +7,7 @@
 #include <numbers>
 #include <stdexcept>
 
-namespace aiverse::neuraldemo {
+namespace nemi::neuraldemo {
 namespace {
 std::string read(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
@@ -102,4 +102,4 @@ std::vector<render::Material> dressed(const Exhibits& e, int surface, int varian
     all[0] = e.model->materials[size_t(surface * kVariants + variant)];
     return all;
 }
-} // namespace aiverse::neuraldemo
+} // namespace nemi::neuraldemo

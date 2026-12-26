@@ -16,10 +16,10 @@
 #include <charconv>
 #include <fstream>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs=std::filesystem;
-namespace wd=aiverse::world;
+namespace wd=nemi::world;
 constexpr size_t budget=64u*1024u*1024u;
 using Uuid=std::array<uint8_t,16>;
 using Control=WorldOperatorJobs::Control;
@@ -103,7 +103,7 @@ struct Offline {
         const auto id=p.getStr("world");const auto world=uuid(id);worldId=id;
         const auto& project=ws.project;
         if(!project.rules.has("regionOwnership"))throw std::runtime_error("project has no region ownership capability");
-        const auto reader=aiverse::platform::makeContentReader(ws.root);
+        const auto reader=nemi::platform::makeContentReader(ws.root);
         std::string identity="aiverse.actor.portable.v1:"+std::to_string(net::authority::contentId(project.rules,project.map));
         if(project.map["world"].getBool("async")){
             auto assets=wd::WorldAssets::parse(project.map["world"]);std::string error;

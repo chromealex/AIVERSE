@@ -1,7 +1,7 @@
 #pragma once
 #include "WebShaderSource.h"
-namespace aiverse::render::localfog {
-AIVERSE_WEB_SHADER_SOURCE(helpers,
+namespace nemi::render::localfog {
+NEMI_WEB_SHADER_SOURCE(helpers,
     R"(
 // Periodic integer lattice hash: CPU/GPU share the same cosmetic noise contract.
 float fogHash(vec3 p){
@@ -67,7 +67,7 @@ vec2 fogHit(vec3 origin,vec3 dir,vec4 c,vec4 x,vec4 y,vec4 z,float cap){
     return vec2(lo,hi);
 }
 )");
-AIVERSE_WEB_SHADER_SOURCE(body,
+NEMI_WEB_SHADER_SOURCE(body,
     R"(
 vec2 uv=UV(s);vec4 background=COLOR(uv);float depth=DEPTH(uv);
 vec4 nearH=invVP*vec4(s*2.0-1.0,1.0-px.w,1),farH=invVP*vec4(s*2.0-1.0,min(depth,.99999)*px.w+1.0-px.w,1);

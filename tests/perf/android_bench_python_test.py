@@ -32,9 +32,9 @@ def run(bash, tmp, python_body):
     stub(bin_dir, "py", "exit 9009\n")  # hide a real Windows launcher
     stub(bin_dir, "python", python_body)
     env = dict(os.environ)
-    for name in ("PYTHON", "AIVERSE_TEMPLATES_DIR", "ANDROID_SERIAL"):
+    for name in ("PYTHON", "NEMI_TEMPLATES_DIR", "ANDROID_SERIAL"):
         env.pop(name, None)
-    env["AIVERSE_BENCH_ROOT"] = str(ROOT)  # run the script in place, not a temp copy
+    env["NEMI_BENCH_ROOT"] = str(ROOT)  # run the script in place, not a temp copy
     # Default project + full build: the script must fetch templates and stop at the missing game.json.
     cmd = [bash, "-c", 'PATH="$PWD/bin:$PATH" exec bash "$0" --out out', SCRIPT.as_posix()]
     p = subprocess.run(cmd, cwd=tmp, env=env, capture_output=True, text=True, timeout=60)

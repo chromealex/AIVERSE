@@ -1,4 +1,4 @@
-// AIVERSE additive scene collision IDs without aliasing live SpatialWorld
+// Nemi additive scene collision IDs without aliasing live SpatialWorld
 // collider IDs. Reuses the existing world::CollisionStream and its async,
 // hashed chunk reader; adds only a deterministic namespace reservation layer.
 //
@@ -19,7 +19,7 @@
 #include <string_view>
 #include <utility>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 class SceneCollisionNamespaces {
 private:
@@ -141,4 +141,4 @@ private:
     bool sealed_=false;
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

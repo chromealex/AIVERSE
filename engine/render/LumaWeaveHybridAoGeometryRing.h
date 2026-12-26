@@ -3,7 +3,7 @@
 #include <array>
 #include <memory>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Immutable CPU packet supplied by a renderer/world geometry producer.
 // sourceId identifies the geometry domain (world and coverage); advance the
 // certificate geometryRevision for any change of triangles, origin, topology,

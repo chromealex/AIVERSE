@@ -3,7 +3,7 @@
 #include <iostream>
 #include <limits>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 static void check(bool ok) {
     if(!ok){std::cerr<<"SPATIUM quantized BVH parity failure\n";std::exit(1);}
 }

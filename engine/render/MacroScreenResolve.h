@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <span>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 constexpr uint32_t maxPixelResolveSamples=16;
 constexpr uint32_t pixelResolveComplete=1u;
@@ -135,4 +135,4 @@ inline bool resolveScreenPixelAt(const ScreenGrid& grid,uint64_t pixel,
     return resolveScreenPixel(samples,out);
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -3,7 +3,7 @@
 #include "engine/mechanics/world/PersistentEntityReferences.h"
 #include "engine/data/Json.h"
 
-namespace aiverse::world {
+namespace nemi::world {
 // Shared read-only projection for operator tools. Never use JSON numbers for
 // 64-bit identity/revision values (JavaScript cannot represent them exactly).
 inline Json worldCounter(uint64_t n){return Json::string(std::to_string(n));}

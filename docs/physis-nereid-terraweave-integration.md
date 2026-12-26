@@ -6,9 +6,9 @@ Status: **shared ownership contract + opt-in merged-source checkpoint** (2026-11
 
 | Capability | Code owner / working branch | Authoritative state and public entry | Must not implement |
 |---|---|---|---|
-| PHYSIS (nature/climate) | **PHYSIS agent**, `feature/physis-nature-simulation`, draft PR #25 | `engine/physis/`; `aiverse::physis::install`, `environmentAt`, `forEachPresentationCell`; ECS atmosphere, precipitation, surface snow/wetness/ice, fire/quake events | Water-body/query/buoyancy/river/ocean geometry, shoreline geometry, terrain mesh, VFX/render backend |
-| NEREID (water) | **Water agent**, merged in `main` at `d71c6d47` and synced into PHYSIS at `7c617d7f`; historical work branch `feature/nereid-water-core` / PR #23 | `libraries/include/aiverselib/water/Nereid*.h`; `aiverse::lib::nereid::WaterBodyComponent`, `WaterContactComponent`, `WaterSample`, `sampleWater`, `registerNativeWaterPipeline` | Reimplement climate/PHYSIS, terrain/foliage generation, genre-specific water forks |
-| TerraWeave (land/biome/foliage) | **Terra agent**, `feature/terraweave` | `engine/world/TerraWeave*.h`; `aiverse::terraweave::generateChunk`, `heightAtCm`, `scatter`, flora/arbor adapters | Implement a new climate simulation or water solver; maintain a duplicate mutable water/atmosphere world state |
+| PHYSIS (nature/climate) | **PHYSIS agent**, `feature/physis-nature-simulation`, draft PR #25 | `engine/physis/`; `nemi::physis::install`, `environmentAt`, `forEachPresentationCell`; ECS atmosphere, precipitation, surface snow/wetness/ice, fire/quake events | Water-body/query/buoyancy/river/ocean geometry, shoreline geometry, terrain mesh, VFX/render backend |
+| NEREID (water) | **Water agent**, merged in `main` at `d71c6d47` and synced into PHYSIS at `7c617d7f`; historical work branch `feature/nereid-water-core` / PR #23 | `libraries/include/nemilib/water/Nereid*.h`; `nemi::lib::nereid::WaterBodyComponent`, `WaterContactComponent`, `WaterSample`, `sampleWater`, `registerNativeWaterPipeline` | Reimplement climate/PHYSIS, terrain/foliage generation, genre-specific water forks |
+| TerraWeave (land/biome/foliage) | **Terra agent**, `feature/terraweave` | `engine/world/TerraWeave*.h`; `nemi::terraweave::generateChunk`, `heightAtCm`, `scatter`, flora/arbor adapters | Implement a new climate simulation or water solver; maintain a duplicate mutable water/atmosphere world state |
 | Composition / host adapter | **Integration owner (assigned when merging)**, separate integration branch or PR | Optional adapters consuming PHYSIS and NEREID and presenting to Terra; host `Simulation` system ordering, persistence, replay/rollback, cross-module tests | Add bidirectional includes to foundational PHYSIS/NEREID/Terra core or silently migrate legacy RTS |
 | VFX/render | **Render/FX agent** (separate) | FX/render presentation consuming immutable snapshots | Advance climate/water/terrain authority or persist GPU handles in ECS |
 
@@ -40,7 +40,7 @@ These are **subsystem roles, not claims about which human is assigned**. When ag
 1. TerraWeave generates/loads terrain chunks and immutable baseline biome/height. Its existing `scatter` remains pure and deterministic.
 2. **Host-owned adapter**, not TerraWeave core, samples Terra height/biome and optionally configures PHYSIS `Cell::elevation`, `ClimateZone` and `SurfaceMaterial` before/at deterministic tick barriers.
 3. PHYSIS advances exactly **once** per authoritative tick and publishes weather, wetness, snow, ice and hazard read-only snapshots (`environmentAt` / `forEachPresentationCell`).
-4. NEREID maintains/query samples of its own ECS water bodies via `aiverse::lib::nereid::sampleWater` or its registered pipeline. **Water agent owns any precipitation-to-water-volume conversion** and water dynamics. Current PHYSIS `rain` is normalized intensity, NOT water depth in metres or flow in cubic metres; do not directly add it to `surfaceY`. Conversion needs calibrated units/timestep and a versioned deterministic policy.
+4. NEREID maintains/query samples of its own ECS water bodies via `nemi::lib::nereid::sampleWater` or its registered pipeline. **Water agent owns any precipitation-to-water-volume conversion** and water dynamics. Current PHYSIS `rain` is normalized intensity, NOT water depth in metres or flow in cubic metres; do not directly add it to `surfaceY`. Conversion needs calibrated units/timestep and a versioned deterministic policy.
 5. Terra's **optional** render/scene adapter uses both: water body/shore masks, shoreline/waterline from NEREID; wetness/snow/ice and wind from PHYSIS; terrain collision/slope/mesh and foliage from TerraWeave. Composition must be read-only to authoritative water/weather; dirty-chunk invalidation occurs only on meaningful data/version changes.
 6. Physics, AI/nav, audio and VFX consume the same canonical snapshots; they may return explicit gameplay events at next tick boundaries, not mutate unrelated authoritative systems during their internal update.
 7. Legacy RTS views remain opt-in and visually unchanged until dedicated conversion and regression tests pass.
@@ -162,7 +162,7 @@ See `docs/agent-handoffs/physis-stage79-nature-stress-2026-11-19.md`.
 
 ### Stage 81 — Stage78/79 confirmed native macOS CTest 2/2 PASS (2026-11-19)
 
-The user supplied the complete AIVERSE Build Monitor JSON and native
+The user supplied the complete Nemi Build Monitor JSON and native
 `ctest.log` from `build/physis-nereid-validation`,
 report `20261119-181448-67558`, on source commit
 `4d9c1adb94f88c7aefef58e3320afda9297e0b48`:
@@ -174,7 +174,7 @@ Native CTest:
 - `physis_nature_stress` (#124) PASS 1.01s.
 - 100% PASS 2/2, 0 failed; CTest wall time 1.02s.
 This supersedes Stage80's note that the named test results were
-not yet available. **It does not establish full AIVERSE suite or
+not yet available. **It does not establish full Nemi suite or
 TerraWeave/Box3D physical falling integration.**
 No code change; documentation checkpoint only.
 Handoff: `docs/agent-handoffs/physis-stage81-nature-tests-green-2026-11-19.md`.

@@ -20,7 +20,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Components of the cook key. `signature` covers all of them (and is the
 // same value format version 1 stored), the others say which input differs.
@@ -77,4 +77,4 @@ inline bool decodeCookedAsset(const std::string& bytes, uint64_t signature, Mode
 bool writeCookedAsset(const std::string& path, const ModelAsset& asset,
                       const CookKey& key, float buildMs = 0, std::string* error = nullptr);
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

@@ -4,7 +4,7 @@
 #include "engine/world/TerraWeaveWorldHeightSource.h"
 #include "engine/world/TerraWeaveSphere.h"
 #include <memory>
-namespace aiverse::world {
+namespace nemi::world {
 struct SpectraPlanetTerrain {
     render::float3 center{};
     double baseRadiusMeters=80;

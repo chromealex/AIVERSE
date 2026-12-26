@@ -2,7 +2,7 @@
 #include "engine/sim/SystemAccess.h"
 #include <box3d/box3d.h>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 struct Collider { b3ShapeId shape{}; };
 struct Joint { Entity a{},b{}; };
 struct Box3DBackend {
@@ -10,4 +10,4 @@ struct Box3DBackend {
     uint64_t tick=0;
     int tickRate=60,substeps=4;
 };
-} // namespace aiverse::physics
+} // namespace nemi::physics

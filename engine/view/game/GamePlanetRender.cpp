@@ -26,7 +26,7 @@
 #include "engine/render/RtScene.h"
 #include <limits>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -192,7 +192,7 @@ std::vector<terraweave::caverns::CavePlanetSurfaceSlot> PlanetRenderer::captureC
         for(int z=c.y0;z<z1;z+=step)zs.push_back(z);zs.push_back(z1);
         std::vector<Vec3> points;std::vector<uint32_t> indices;
         for(int z:zs)for(int x:xs){const auto p=s.gridPos(c.face,x,z);points.push_back({fixed(p.x),fixed(p.y),fixed(p.z)});}
-        ::aiverse::view::appendQuadGridIndices(indices,int(xs.size()),int(zs.size()));
+        ::nemi::view::appendQuadGridIndices(indices,int(xs.size()),int(zs.size()));
         cave::CavePlanetSurfaceSlot slot;slot.key=key;
         for(size_t i=0;i<indices.size();i+=3){
             world::Triangle t{points[indices[i]],points[indices[i+1]],points[indices[i+2]]};
@@ -663,11 +663,11 @@ void PlanetRenderer::buildChunk(gfx::Device& dev, const PlanetBody& pb, Body& b,
     auto vi = [&](int i, int j) { return uint32_t(j * nx + i); };
     // The same grid diagonal as the planar heightfield. The per-face
     // outward-facing correction immediately below remains unchanged.
-    ::aiverse::view::appendQuadGridIndices(idx,nx,ny);
+    ::nemi::view::appendQuadGridIndices(idx,nx,ny);
     // fix winding once from the first triangle against the outward direction
     if (idx.size() >= 3) {
         const float3 p0 = v[idx[0]].pos, p1 = v[idx[1]].pos, p2 = v[idx[2]].pos;
-        if (::aiverse::view::orientTriangleTo(p0,p1,p2,c.dir).flip)
+        if (::nemi::view::orientTriangleTo(p0,p1,p2,c.dir).flip)
             for(size_t k=0;k+2<idx.size();k+=3)
                 std::swap(idx[k+1],idx[k+2]);
     }
@@ -808,7 +808,7 @@ int PlanetRenderer::detailScaleFor(const PlanetBody& pb) const {
     int want = pb.detailScale > 0 ? pb.detailScale : !pb.detail.empty() ? pb.detailK : look_.detailScale;
     want = std::clamp(want, 1, 16);
     bool low = false;
-    if (const char* e = std::getenv("AIVERSE_TERRAIN")) low = std::string(e) == "low";
+    if (const char* e = std::getenv("NEMI_TERRAIN")) low = std::string(e) == "low";
     else if (dev_) low = Renderer3D::defaultMaterialQualityFor(*dev_, platform::isTouchDevice()) == MaterialQuality::Low;
     if (low) want = std::min(want, 2);
     // budget: samples of one body (CPU ~32 B each + one atlas texel); the atlas side stays under the texture limit
@@ -841,7 +841,7 @@ void PlanetRenderer::setupDetail(const PlanetBody& pb, Body& b) {
         b.detailTex = dev_->createTexture(td);
     }
     stats_.buildMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    if (std::getenv("AIVERSE_TERRAIN_STATS"))
+    if (std::getenv("NEMI_TERRAIN_STATS"))
         std::fprintf(stderr, "[terrain] planet '%s' detail k=%d (%s) samples=%zu atlas %dx%d in %.0f ms\n", pb.id.c_str(), k,
                      pb.detail.empty() ? "synthesised" : pb.detailK == k ? "explicit" : "explicit, resampled",
                      size_t(6) * size_t(G + 1) * size_t(G + 1), b.atlasW, b.atlasH,
@@ -953,7 +953,7 @@ void PlanetRenderer::setVision(int body, const std::vector<uint8_t>* field, cons
 
 int PlanetRenderer::tierFor(const Renderer3D& r) const {
     if (!look_.materials()) return 0;
-    if (const char* e = std::getenv("AIVERSE_TERRAIN")) { std::string v = e; return v == "low" ? 0 : 1; }
+    if (const char* e = std::getenv("NEMI_TERRAIN")) { std::string v = e; return v == "low" ? 0 : 1; }
     auto tier = [](MaterialQuality q) { return q == MaterialQuality::Low ? 0 : 1; };
     static const int deviceTier = dev_ ? tier(Renderer3D::defaultMaterialQualityFor(*dev_, platform::isTouchDevice())) : 1;
     return std::min(tier(r.materialQuality()), deviceTier);
@@ -1126,7 +1126,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
     r.lighting.fogDensity = 0;   // distance fog would grey out the planet from orbit; the shader has its own haze
     if (star >= 0) r.lighting.sunColor = lerp(r.lighting.sunColor, world_.bodies[size_t(star)].color, 0.35f);
     // Shared side-plane frustum normalized for body/chunk sphere radii.
-    const auto frustum=::aiverse::view::SideFrustum::fromViewProjection(
+    const auto frustum=::nemi::view::SideFrustum::fromViewProjection(
         r.viewProj(),true);
     const mat4 rot = [&] { mat4 m = fr.matrix(); m.at(0, 3) = m.at(1, 3) = m.at(2, 3) = 0; return m; }();
     const float pxScale = float(std::max(r.sceneHeight(), 1)) / (2.0f * std::tan(r.camera().fovY * 0.5f));
@@ -1186,15 +1186,15 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
         // eye in body-local coordinates (rotation of the frame)
         const float3 eyeL = fr.dirToWorld(eye - C);
         const float occR = pb.radius + std::min(b.surf->minHeight(), 0.0f) - 1.0f;
-        const auto horizon=::aiverse::view::SphericalHorizon::fromLocalCamera(
+        const auto horizon=::nemi::view::SphericalHorizon::fromLocalCamera(
             eyeL,occR);
         // CDLOD selection: leaf range lodRange, doubling per level. SPATIUM
         // owns the depth-first walk (face roots 0..5, last pushed first;
         // children pushed 0..3); the planet keeps its chunk tree and tests.
         static constexpr std::array<int,6> faceRoots{0,1,2,3,4,5};
-        ::aiverse::spatial::refineQuadtreeDepthFirst<int>(faceRoots,
+        ::nemi::spatial::refineQuadtreeDepthFirst<int>(faceRoots,
             [&](const int& ci,std::size_t,std::array<int,4>& children) {
-            using ::aiverse::spatial::QuadRefine;
+            using ::nemi::spatial::QuadRefine;
             Chunk& c = b.chunks[size_t(ci)];
             // Generic View geometry bounds now own spherical horizon math;
             // the planet module still owns its own local frame and LOD tree.
@@ -1496,7 +1496,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
         }
     }
     stats_.buildMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    static const bool printStats = std::getenv("AIVERSE_TERRAIN_STATS") != nullptr;
+    static const bool printStats = std::getenv("NEMI_TERRAIN_STATS") != nullptr;
     if (printStats) {
         static int frames = 0;
         static auto last = std::chrono::steady_clock::now();
@@ -1510,4 +1510,4 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -3,7 +3,7 @@
 #include <array>
 #include <optional>
 
-namespace aiverse::lib::mechanics::umbra {
+namespace nemi::lib::mechanics::umbra {
 
 // Positions in metres in one local simulation frame. Authored selections,
 // light eligibility and transforms are resolved before projection.
@@ -51,4 +51,4 @@ template<class S> std::optional<BasicContour<S>> project(const BasicProjection<S
     return checkedContour<S>({vertex(p.caster[0]),vertex(p.caster[1]),vertex(p.caster[2])});
 }
 
-} // namespace aiverse::lib::mechanics::umbra
+} // namespace nemi::lib::mechanics::umbra

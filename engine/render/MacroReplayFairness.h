@@ -8,7 +8,7 @@
 #include <atomic>
 #include <cstdint>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 constexpr uint32_t maxReplayFairViews=32;
 
@@ -100,4 +100,4 @@ private:
     std::array<uint64_t,stableTileScratchJobsPerSubmission> reserved_{};
 };
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

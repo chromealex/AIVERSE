@@ -16,7 +16,7 @@
 #endif
 #include "engine/gameplay/Input.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 constexpr float kPi = 3.14159265358979f;
@@ -574,4 +574,4 @@ ViewDrawBatch DirectControls::drawLock(float x, float y, float r, float time) {
     return b;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -1,7 +1,7 @@
 #include "GeometryScene.h"
 #include <cmath>
 #include <set>
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 void number(const Json& j,const char* key,double low,double high){if(j.has(key)&&(!j[key].isNumber()||!std::isfinite(j[key].toDouble())||j[key].toDouble()<low||j[key].toDouble()>high))throw std::runtime_error(std::string("geometry scene: invalid ")+key);}
 void path(const std::string& s){if(s.empty()||s.front()=='/'||s.find(':')!=std::string::npos||s.find('\\')!=std::string::npos||s.find("..")!=std::string::npos)throw std::runtime_error("geometry scene: model must be a relative content path");}

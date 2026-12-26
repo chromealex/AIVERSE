@@ -17,7 +17,7 @@
 #include <span>
 #include <tuple>
 #include <utility>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr int64_t kPerkMilli=1000,kPerkMaxValue=1000000000000,kPerkMaxMul=1000000,kPerkMaxWeight=1000000,kPerkMaxXp=1000000000000;
 inline constexpr std::size_t kPerkMaxDefs=4096,kPerkMaxEffects=32,kPerkMaxPlayers=64,kPerkMaxOccurrences=4096,kPerkMaxLevels=1000,kPerkMaxChoices=8,kPerkMaxPool=65536;
 

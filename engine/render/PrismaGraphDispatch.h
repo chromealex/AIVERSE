@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 template <typename Handle>
 struct PrismaGraphBindings {
@@ -104,4 +104,4 @@ PrismaGraphDispatchResult dispatchPrismaGraph(
     return result;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

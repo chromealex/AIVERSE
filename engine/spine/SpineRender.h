@@ -16,9 +16,9 @@
 #include "../gfx/Gfx.h"
 #include "SpineSkeleton.h"
 
-namespace aiverse::render { class TextureCache; }
+namespace nemi::render { class TextureCache; }
 
-namespace aiverse::spine {
+namespace nemi::spine {
 
 class SpineRenderer {
 public:
@@ -73,4 +73,4 @@ void drawSkeleton(gfx::Device& dev, SpineRenderer& r, render::TextureCache& text
 // flipY: draw upside down (GL render targets shown by the UI).
 void fitMatrix(const float bounds[4], int width, int height, float pad, bool flipY, float out[16]);
 
-} // namespace aiverse::spine
+} // namespace nemi::spine

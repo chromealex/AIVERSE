@@ -4,7 +4,7 @@ A set of models made in the modeling library (`docs/modeling.md`) becomes one **
 catalog [AIVERSE-PACKAGES](https://github.com/chromealex/AIVERSE-PACKAGES): a content package of category
 `models` in the catalog's own format (schema 2, `docs/manifest.md` there; the same layout as the official
 `models/terraweave-rocks`). Nothing here defines a second package format. Other projects install the pack with
-`aiverse_pkg.py add <id>`, Studio's Catalog or the MCP operation `package_add`.
+`nemi_pkg.py add <id>`, Studio's Catalog or the MCP operation `package_add`.
 
 ## What a pack contains
 
@@ -27,7 +27,7 @@ LOD: a document without its own `lod` chain gets the pack's chain (default two l
 0.2 at 100 px; `"lod": false` exports single meshes). The source documents in `files/source/` stay as authored.
 
 Previews: Studio renders every model with the engine (`modeling_preview`) and passes the frames to the export, so
-the catalog shows real engine frames. Headless calls (aiversemcp, CLI, tests) without frames get an offline
+the catalog shows real engine frames. Headless calls (nemimcp, CLI, tests) without frames get an offline
 thumbnail of the exported model (`renderThumbnail`, flat-lit z-buffer, framed like the editor preview);
 `catalog.json` `previewSource` says which (`engine`, `cpu` or `mixed`).
 
@@ -54,7 +54,7 @@ Rules checked before anything is written (the same as the catalog's `tools/catal
 letters, digits or `-`; version and `minEngine` `MAJOR.MINOR.PATCH`; title and summary required, summaries up to
 240 characters in every language; translations only for `ru`, `zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`;
 licence one of MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, Zlib, CC0-1.0, CC-BY-4.0, OFL-1.1; `mount` relative
-inside the project; 1..256 models, each existing in `models/source/`. `"AIVERSE"` as an author and the `official`
+inside the project; 1..256 models, each existing in `models/source/`. `"Nemi"` as an author and the `official`
 flag are reserved for the catalog owner.
 
 ## MCP operations
@@ -98,7 +98,7 @@ pushed.
 
 ## Native API
 
-`<aiverselib/modeling/AssetPack.h>` (link `AIVERSE::lib_modeling`): `assetPackSpec`, `buildAssetPack(spec, inputs)`
+`<nemilib/modeling/AssetPack.h>` (link `NEMI::lib_modeling`): `assetPackSpec`, `buildAssetPack(spec, inputs)`
 → `{manifest, catalog, files, report}`, `renderThumbnail`, `encodeJpeg`, `contentHash`. The library writes no
 files; the editor operation writes the returned list.
 

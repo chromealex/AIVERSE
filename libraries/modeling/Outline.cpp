@@ -1,10 +1,10 @@
 // Modeling library: 3D text and logos — outlines from fonts, SVG and point lists, triangulated and extruded with a
-// chamfer or round bevel. See <aiverselib/modeling/Outline.h> for the pipeline and the GPU twin split.
+// chamfer or round bevel. See <nemilib/modeling/Outline.h> for the pipeline and the GPU twin split.
 //
 // GPU-TWIN: exempt — glyph decoding, SVG parsing, curve flattening, nesting and ear clipping are sequential parsing
 // and polygon work over a few hundred points per region, run once per authoring edit (catalog
 // modeling.outline_triangulate). The bevel ring vertices are twinned (outlineRingVertex, GpuOutline.h).
-#include <aiverselib/modeling/Outline.h>
+#include <nemilib/modeling/Outline.h>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -35,7 +35,7 @@ extern const unsigned long kModelingFontInterRegularSize;
 extern const unsigned char kModelingFontInterSemiBold[];
 extern const unsigned long kModelingFontInterSemiBoldSize;
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 using render::float2;
 using render::float3;
 namespace {
@@ -1349,4 +1349,4 @@ void setModelingProjectRoot(const std::string& directory) {
     gProjectRoot = directory;
 }
 
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

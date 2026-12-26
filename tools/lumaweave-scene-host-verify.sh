@@ -6,7 +6,7 @@ platform="$(uname -s)"
 case "$platform" in
   Darwin)
     . "$root/tools/env/build_volume.sh"
-    volume="$(aiverse_build_volume || true)"
+    volume="$(nemi_build_volume || true)"
     if [[ $# -eq 0 ]]; then
       [[ -n "$volume" && -d "$volume/AIVERSE-builds" ]] || {
         echo "Mount the build volume (BUILD_VOLUME) or supply an explicit build directory" >&2; exit 2;
@@ -18,7 +18,7 @@ case "$platform" in
   *) echo "Use a macOS Metal or Linux EGL host" >&2; exit 2 ;;
 esac
 build="${1:-$build_default}"
-jobs="${AIVERSE_JOBS:-4}"
+jobs="${NEMI_JOBS:-4}"
 mkdir -p "$build"
 build="$(cd "$build" && pwd -P)"
 run="$(mktemp -d "$build/evidence.XXXXXX")"
@@ -84,15 +84,15 @@ if [[ "$(git -C "$root" rev-parse HEAD)" != "$head" ||
   exit 2
 fi
 
-targets=(aiverse_gfx_header_include_guard_test aiverse_client
-  aiverse_hybrid_ao_scene_policy_test
-  aiverse_lumaweave_hybrid_ao_geometry_cooker_test
-  aiverse_lumaweave_hybrid_ao_gpu_layout_test
-  aiverse_lumaweave_hybrid_ao_alpha_registry_test
-  aiverse_lumaweave_hybrid_ao_transmission_math_test
-  aiverse_lumaweave_hybrid_ao_spatial_mips_test
-  aiverse_gles_compute_source_test
-  aiverse_lighting_lumaweave_exact_test)
+targets=(nemi_gfx_header_include_guard_test nemi_client
+  nemi_hybrid_ao_scene_policy_test
+  nemi_lumaweave_hybrid_ao_geometry_cooker_test
+  nemi_lumaweave_hybrid_ao_gpu_layout_test
+  nemi_lumaweave_hybrid_ao_alpha_registry_test
+  nemi_lumaweave_hybrid_ao_transmission_math_test
+  nemi_lumaweave_hybrid_ao_spatial_mips_test
+  nemi_gles_compute_source_test
+  nemi_lighting_lumaweave_exact_test)
 tests=(gfx_header_include_guard hybrid_ao_scene_policy lumaweave_hybrid_ao_geometry_cooker
   lumaweave_hybrid_ao_gpu_layout lumaweave_hybrid_ao_alpha_registry
   lumaweave_hybrid_ao_transmission_math lumaweave_hybrid_ao_spatial_mips
@@ -100,22 +100,22 @@ tests=(gfx_header_include_guard hybrid_ao_scene_policy lumaweave_hybrid_ao_geome
 studio=OFF
 if [[ "$platform" == Darwin ]]; then
   studio=ON
-  targets+=(aiverse_studio aiverse_studio_render_lighting_tests
-    aiverse_studio_metal_lighting_tests aiverse_client_controls_frame aiverse_client_hybrid_ao_frame)
+  targets+=(nemi_studio nemi_studio_render_lighting_tests
+    nemi_studio_metal_lighting_tests nemi_client_controls_frame nemi_client_hybrid_ao_frame)
   tests+=(studio_render_lighting studio_metal_lighting client_controls_frame client_hybrid_ao_frame)
 else
-  targets+=(aiverse_lumaweave_gles_compute_test aiverse_lumaweave_gles_pbr_test)
+  targets+=(nemi_lumaweave_gles_compute_test nemi_lumaweave_gles_pbr_test)
   tests+=(lumaweave_gles_compute lumaweave_gles_pbr)
 fi
 
 cmake -S "$root" -B "$build/native" -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_BUILD_TOOLS=ON \
-  -DAIVERSE_BUILD_STUDIO_HTML5="$studio" \
-  -DAIVERSE_STUDIO_WEB_DIST="$run/web-dist" 2>&1 | tee "$run/configure.log"
+  -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_CLIENT=ON -DNEMI_BUILD_TOOLS=ON \
+  -DNEMI_BUILD_STUDIO_HTML5="$studio" \
+  -DNEMI_STUDIO_WEB_DIST="$run/web-dist" 2>&1 | tee "$run/configure.log"
 # Compile the actual shared hybrid owner/registry/composite CPU fixture
 # before the large client and Studio translation units.
-cmake --build "$build/native" --config Release --target aiverse_gfx_header_include_guard_test \
-  aiverse_lumaweave_hybrid_ao_gpu_layout_test \
+cmake --build "$build/native" --config Release --target nemi_gfx_header_include_guard_test \
+  nemi_lumaweave_hybrid_ao_gpu_layout_test \
   --parallel "$jobs" 2>&1 | tee "$run/early-regression-build.log"
 ctest --test-dir "$build/native" -C Release --no-tests=error \
   --output-on-failure -R '^(gfx_header_include_guard|lumaweave_hybrid_ao_gpu_layout)$' \
@@ -149,7 +149,7 @@ print(f"Required CTest cases passed: {len(expected)}/{len(expected)}")
 PY
 if [[ "$platform" == Darwin ]]; then
   grep -Fq '[hybrid-ao-metal-pipeline] 23/23 compiled' "$run/ctest.log"
-  if [[ "${AIVERSE_REQUIRE_NATIVE_AO:-1}" == 1 ]]; then
+  if [[ "${NEMI_REQUIRE_NATIVE_AO:-1}" == 1 ]]; then
     grep -Fq '[hybrid-ao-native-metal-pipeline] 8/8 compiled' "$run/ctest.log"
     grep -Fq '[hybrid-ao-native-metal] shared geometry, evidence, counters, stale fence, invalid indices PASS' "$run/ctest.log"
   else

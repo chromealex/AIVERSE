@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 std::vector<MorphRoute> namedMorphRoutes(const render::Model& model) {
     std::vector<MorphRoute> routes;
@@ -83,4 +83,4 @@ bool MorphBinding::apply(const FaceFrame& frame, render::Pose& pose, float influ
     return true;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

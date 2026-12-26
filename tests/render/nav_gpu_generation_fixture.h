@@ -6,7 +6,7 @@
 // NAV stage 2b GPU twin: navigation-mesh generation (raster, filters, open spans, connections, erosion,
 // regions, contours) must equal NavMeshBuilder's field word for word: a full build for three agent
 // radii, then a dynamic obstacle, its move and a geometry edit rebuilt in the same windows on the GPU.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 inline void compareGenField(const GenField& cpu, const std::vector<uint32_t>& gpu, const std::string& what, const gfx::Device& d) {
     const auto& L = cpu.L;
@@ -62,4 +62,4 @@ inline void runGeneration(gfx::Device& d) {
     std::cout << "NAV GPU navmesh generation parity PASS (3 agent radii + " << updates << " tiled rebuilds, " << spans << " open spans, "
               << contours << " contours, " << words << " words, " << batches << " region batches)\n";
 }
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

@@ -17,7 +17,7 @@
 #include <stdexcept>
 #include <system_error>
 namespace fs=std::filesystem;
-namespace aiverse::studio {
+namespace nemi::studio {
 namespace {
 void validateSegment(const std::string& s) {
     if(s.empty()||s=="."||s==".."||s.size()>150||s.front()=='.'||
@@ -3276,4 +3276,4 @@ void studioApplyHistoryBatch(const fs::path& project,const std::vector<StudioBat
     // A cleanup failure after durable commit must not be reported as rollback.
     try{retireBatch(folder);}catch(...){}
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

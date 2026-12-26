@@ -3,10 +3,10 @@
 // The GI BVH is defined once by GiGpuBvhMetalShader.h, not here.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
-#define AIVERSE_MSL_LUMAWEAVE_COMMON ""
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#define NEMI_MSL_LUMAWEAVE_COMMON ""
 #else
-#define AIVERSE_MSL_LUMAWEAVE_COMMON \
+#define NEMI_MSL_LUMAWEAVE_COMMON \
     "\n" \
     "struct LumaLight {\n" \
     "    float4 positionRadius, colorIntensity, directionCone, settings;\n" \

@@ -2,7 +2,7 @@
 // These are complete GLSL450 sources for BufferPushConstants layout.
 #pragma once
 
-namespace aiverse::render {
+namespace nemi::render {
 #if defined(__EMSCRIPTEN__)
 inline constexpr const char* kGiGpuClusterCasterScanGlsl = "";
 #else
@@ -143,4 +143,4 @@ void main(){
 }
 )GLSL";
 #endif
-} // namespace aiverse::render
+} // namespace nemi::render

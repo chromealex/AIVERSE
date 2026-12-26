@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 struct BuildingNavSourceOptions {
     Real cell=Real::fromRatio(1,2);
@@ -176,4 +176,4 @@ private:
     std::vector<std::vector<nav::Span>> columns_;
 };
 
-} // namespace aiverse::building
+} // namespace nemi::building

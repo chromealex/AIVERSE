@@ -10,7 +10,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace detail;
 namespace detail { void changeUnitType(GameCore& m, Simulation& sim, Entity e, uint16_t type); }   // Effects.cpp
@@ -723,4 +723,4 @@ bool ioModesState(GameCore& m, Simulation& sim, Archive& a) {
     return a.ok();
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

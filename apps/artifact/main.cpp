@@ -1,4 +1,4 @@
-// AIVERSE in one web page: the engine draws, simulates, listens and plays; the page brings the rules of the arena.
+// Nemi in one web page: the engine draws, simulates, listens and plays; the page brings the rules of the arena.
 // The page talks to the functions below through player.js. See README.md.
 #include "World.h"
 #include "demos/shared/ShapeView.h"
@@ -10,8 +10,8 @@
 #include <emscripten.h>
 #include <emscripten/html5.h>
 
-using namespace aiverse;
-using namespace aiverse::artifact;
+using namespace nemi;
+using namespace nemi::artifact;
 namespace flow = lib::gameplay::inputflow;
 namespace {
 demo::Stage stage;
@@ -401,7 +401,7 @@ API void aiv_sound_stop(uint32_t id) { sound.stop(id, .1f); }
 API void aiv_music(const char* name, float volume) { if (*name) { sound.setMusicGain(volume); sound.playMusic(name); } else sound.stopMusic(); }
 API void aiv_mute(int on) { sound.setMuted(on); }
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     stage.ownView = true; stage.prepare = prepare;
-    return demo::run(stage, "AIVERSE", {init, frame, {}, event}, argc, argv);
+    return demo::run(stage, "Nemi", {init, frame, {}, event}, argc, argv);
 }

@@ -5,9 +5,9 @@
 #include <span>
 #include <string>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
-// GPU twin of the convex queries in aiverselib algorithms (SPATIUM stage 45):
+// GPU twin of the convex queries in nemilib algorithms (SPATIUM stage 45):
 // one thread per pair of convex point sets runs GJK distance (convexDistance)
 // and, for intersecting pairs, EPA penetration (convexPenetration) in float.
 //   status 1 Separated:    distance, witnessA, witnessB
@@ -199,7 +199,7 @@ inline std::string source(bool metal){
 } // namespace gpu_convex_detail
 
 // CPU reference in this result layout: gpuConvexReference in
-// aiverselib/algorithms/GpuConvexReference.h (engine/ never includes libraries/).
+// nemilib/algorithms/GpuConvexReference.h (engine/ never includes libraries/).
 class GpuConvexQuery {
     GpuKernelSet set_;
 public:
@@ -220,4 +220,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

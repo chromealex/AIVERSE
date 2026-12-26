@@ -15,7 +15,7 @@
 #include <cmath>
 #include <span>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Borrowed exact rigid draw selections. No pose/deformation is inferred.
 // Null preserves the stricter static base-model/STRATA contract.
 struct LumaRigidCasterDrawInputs {
@@ -235,4 +235,4 @@ inline bool appendLumaRigidModelCasters(const Model& model,const mat4& world,
             return std::span<const uint32_t>(model.indices).subspan(prim.firstIndex,prim.indexCount);
         },out,limit,fallbackTile);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

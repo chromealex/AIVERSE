@@ -8,7 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 std::string quote(const std::string& value) {
     if (value.find_first_of("\r\n") != std::string::npos) throw std::runtime_error("newline in command argument");
@@ -24,13 +24,13 @@ std::string quote(const std::string& value) {
 } // namespace
 
 Json runPackageTool(const std::string& engineDir, const std::vector<std::string>& args) {
-    return runPythonJsonTool(engineDir, "tools/pkg/aiverse_pkg.py", args);
+    return runPythonJsonTool(engineDir, "tools/pkg/nemi_pkg.py", args);
 }
 
 Json runPythonJsonTool(const std::string& engineDir, const std::string& relativeScript, const std::vector<std::string>& args) {
     const auto script = std::filesystem::path(engineDir) / relativeScript;
     if (!std::filesystem::exists(script)) throw std::runtime_error(relativeScript + " not found in the engine directory");
-    const char* python = std::getenv("AIVERSE_PYTHON");
+    const char* python = std::getenv("NEMI_PYTHON");
 #if defined(_WIN32)
     if (!python) python = "python";
 #else
@@ -45,7 +45,7 @@ Json runPythonJsonTool(const std::string& engineDir, const std::string& relative
     {
         std::random_device rd;
         const auto dir = std::filesystem::temp_directory_path(ec);
-        if (!ec) errFile = dir / ("aiverse-python-" + std::to_string(rd()) + "-" + std::to_string(rd()) + ".err");
+        if (!ec) errFile = dir / ("nemi-python-" + std::to_string(rd()) + "-" + std::to_string(rd()) + ".err");
     }
     std::string errTarget;
     try { if (!errFile.empty()) errTarget = quote(errFile.string()); } catch (const std::exception&) { errFile.clear(); }
@@ -56,7 +56,7 @@ Json runPythonJsonTool(const std::string& engineDir, const std::string& relative
     cmd += " 2>" + (errTarget.empty() ? std::string("/dev/null") : errTarget);
     FILE* pipe = popen(cmd.c_str(), "r");
 #endif
-    if (!pipe) throw std::runtime_error("cannot launch Python (set AIVERSE_PYTHON)");
+    if (!pipe) throw std::runtime_error("cannot launch Python (set NEMI_PYTHON)");
     std::string output;
     char buffer[4096];
     while (size_t n = std::fread(buffer, 1, sizeof buffer, pipe)) output.append(buffer, n);
@@ -98,4 +98,4 @@ Json runPythonJsonTool(const std::string& engineDir, const std::string& relative
     return r["result"];
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

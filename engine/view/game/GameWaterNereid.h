@@ -26,7 +26,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Explicit flat-map presentation. Grid flags continue to own traversal.
 // Exclude unrelated map components and any editor-only water previews.
@@ -151,4 +151,4 @@ inline std::optional<Json> legacyWaterToNereidManifest(
     return root;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

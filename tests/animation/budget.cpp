@@ -2,9 +2,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-using namespace aiverse;
-using namespace aiverse::lib::animation;
-namespace aiverse::platform {bool readContentFile(const std::string&,std::string&){return false;}}
+using namespace nemi;
+using namespace nemi::lib::animation;
+namespace nemi::platform {bool readContentFile(const std::string&,std::string&){return false;}}
 static void check(bool v,const char* message){
     if(!v){std::fprintf(stderr,"animation budget: %s\n",message);std::exit(1);}
 }

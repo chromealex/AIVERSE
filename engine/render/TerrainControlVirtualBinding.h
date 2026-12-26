@@ -8,7 +8,7 @@
 #include <functional>
 #include <memory>
 
-namespace aiverse::render {
+namespace nemi::render {
 enum class TerrainControlTextureMode:uint8_t {Direct,Auto,Virtual};
 enum class TerrainControlVirtualChannel:uint8_t {BaseAo,NormalRoughness,Height};
 
@@ -241,4 +241,4 @@ inline std::optional<TerrainControlVirtualUniforms> terrainControlFeedbackUnifor
     u.feedbackScale={s.derivativeScaleX,s.derivativeScaleY,0,0};
     return u;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

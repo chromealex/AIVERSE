@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace aiverse::render::nereidsea {
+namespace nemi::render::nereidsea {
 
 /// Waves of one band, the highest first. Lengths are in turns: a wave stands at kx*east + ky*north - pace*seconds + phase.
 struct WaveList {
@@ -25,8 +25,8 @@ struct WaveList {
 struct WaveSum {double east=0,north=0,up=0;};               // sideways way and height
 
 /// Sine of x turns, |x| below 2^31, to a thousandth: there are thousands of waves to sum.
-AIVERSE_SIMD_NO_CONTRACT inline double turnSine(double x) {
-    AIVERSE_SIMD_STRICT_FP
+NEMI_SIMD_NO_CONTRACT inline double turnSine(double x) {
+    NEMI_SIMD_STRICT_FP
     x=x-double(std::int32_t(x));
     if(x>.5)x=x-1;
     if(x<-.5)x=x+1;
@@ -35,8 +35,8 @@ AIVERSE_SIMD_NO_CONTRACT inline double turnSine(double x) {
 }
 
 namespace height_detail {
-AIVERSE_SIMD_NO_CONTRACT inline WaveSum scalar(const WaveList& w,std::size_t count,double e,double n,double t) {
-    AIVERSE_SIMD_STRICT_FP
+NEMI_SIMD_NO_CONTRACT inline WaveSum scalar(const WaveList& w,std::size_t count,double e,double n,double t) {
+    NEMI_SIMD_STRICT_FP
     double E[4]{},N[4]{},U[4]{};
     for(std::size_t i=0;i<count;++i) {
         const std::size_t l=i&3;
@@ -46,8 +46,8 @@ AIVERSE_SIMD_NO_CONTRACT inline WaveSum scalar(const WaveList& w,std::size_t cou
     }
     return {(E[0]+E[1])+(E[2]+E[3]),(N[0]+N[1])+(N[2]+N[3]),(U[0]+U[1])+(U[2]+U[3])};
 }
-#if defined(AIVERSE_SIMD_AVX2)
-AIVERSE_SIMD_TARGET_AVX2 inline __m256d sine4(__m256d x) {
+#if defined(NEMI_SIMD_AVX2)
+NEMI_SIMD_TARGET_AVX2 inline __m256d sine4(__m256d x) {
     const __m256d sign=_mm256_set1_pd(-0.0),one=_mm256_set1_pd(1),half=_mm256_set1_pd(.5);
     x=_mm256_sub_pd(x,_mm256_cvtepi32_pd(_mm256_cvttpd_epi32(x)));
     x=_mm256_sub_pd(x,_mm256_and_pd(_mm256_cmp_pd(x,half,_CMP_GT_OQ),one));
@@ -56,7 +56,7 @@ AIVERSE_SIMD_TARGET_AVX2 inline __m256d sine4(__m256d x) {
     const __m256d y=_mm256_sub_pd(_mm256_mul_pd(_mm256_set1_pd(8),x),_mm256_mul_pd(_mm256_mul_pd(_mm256_set1_pd(16),x),a));
     return _mm256_mul_pd(y,_mm256_add_pd(_mm256_set1_pd(.775),_mm256_mul_pd(_mm256_set1_pd(.225),_mm256_andnot_pd(sign,y))));
 }
-AIVERSE_SIMD_TARGET_AVX2 inline WaveSum avx2(const WaveList& w,std::size_t count,double e,double n,double t) {
+NEMI_SIMD_TARGET_AVX2 inline WaveSum avx2(const WaveList& w,std::size_t count,double e,double n,double t) {
     const __m256d e4=_mm256_set1_pd(e),n4=_mm256_set1_pd(n),t4=_mm256_set1_pd(t),quarter=_mm256_set1_pd(.25);
     __m256d E=_mm256_setzero_pd(),N=E,U=E;
     for(std::size_t i=0;i<count;i+=4) {
@@ -69,9 +69,9 @@ AIVERSE_SIMD_TARGET_AVX2 inline WaveSum avx2(const WaveList& w,std::size_t count
     return {(a[0]+a[1])+(a[2]+a[3]),(b[0]+b[1])+(b[2]+b[3]),(c[0]+c[1])+(c[2]+c[3])};
 }
 #endif
-#if defined(AIVERSE_SIMD_NEON)
-AIVERSE_SIMD_NO_CONTRACT inline float64x2_t sine2(float64x2_t x) {
-    AIVERSE_SIMD_STRICT_FP
+#if defined(NEMI_SIMD_NEON)
+NEMI_SIMD_NO_CONTRACT inline float64x2_t sine2(float64x2_t x) {
+    NEMI_SIMD_STRICT_FP
     const float64x2_t one=vdupq_n_f64(1);
     const auto when=[&](uint64x2_t m){return vreinterpretq_f64_u64(vandq_u64(m,vreinterpretq_u64_f64(one)));};
     x=vsubq_f64(x,vcvtq_f64_s64(vcvtq_s64_f64(x)));
@@ -80,8 +80,8 @@ AIVERSE_SIMD_NO_CONTRACT inline float64x2_t sine2(float64x2_t x) {
     const float64x2_t y=vsubq_f64(vmulq_f64(vdupq_n_f64(8),x),vmulq_f64(vmulq_f64(vdupq_n_f64(16),x),vabsq_f64(x)));
     return vmulq_f64(y,vaddq_f64(vdupq_n_f64(.775),vmulq_f64(vdupq_n_f64(.225),vabsq_f64(y))));
 }
-AIVERSE_SIMD_NO_CONTRACT inline WaveSum neon(const WaveList& w,std::size_t count,double e,double n,double t) {
-    AIVERSE_SIMD_STRICT_FP
+NEMI_SIMD_NO_CONTRACT inline WaveSum neon(const WaveList& w,std::size_t count,double e,double n,double t) {
+    NEMI_SIMD_STRICT_FP
     const float64x2_t e2=vdupq_n_f64(e),n2=vdupq_n_f64(n),t2=vdupq_n_f64(t),quarter=vdupq_n_f64(.25);
     float64x2_t E[2]={vdupq_n_f64(0),vdupq_n_f64(0)},N[2]={E[0],E[0]},U[2]={E[0],E[0]};
     for(std::size_t i=0;i<count;i+=4)for(int l=0;l<2;++l) {
@@ -101,13 +101,13 @@ AIVERSE_SIMD_NO_CONTRACT inline WaveSum neon(const WaveList& w,std::size_t count
 inline WaveSum sumWaves(const WaveList& w,std::size_t count,double east,double north,double seconds,
                         simd::SimdBackend backend=simd::SimdBackend::Auto) {
     [[maybe_unused]] const auto use=simd::simdResolve(backend);
-#if defined(AIVERSE_SIMD_AVX2)
+#if defined(NEMI_SIMD_AVX2)
     if(use==simd::SimdBackend::Avx2)return height_detail::avx2(w,count,east,north,seconds);
 #endif
-#if defined(AIVERSE_SIMD_NEON)
+#if defined(NEMI_SIMD_NEON)
     if(use==simd::SimdBackend::Neon)return height_detail::neon(w,count,east,north,seconds);
 #endif
     return height_detail::scalar(w,count,east,north,seconds);
 }
 
-} // namespace aiverse::render::nereidsea
+} // namespace nemi::render::nereidsea

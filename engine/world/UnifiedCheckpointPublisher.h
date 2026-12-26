@@ -1,6 +1,6 @@
 #pragma once
 #include "UnifiedCheckpointSections.h"
-namespace aiverse::world {
+namespace nemi::world {
 class UnifiedCheckpointPublisher {
 public:
     static bool identity(const RegionCheckpointManifest& m,std::vector<uint8_t>& out){

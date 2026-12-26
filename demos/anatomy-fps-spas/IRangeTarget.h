@@ -7,12 +7,12 @@
 #include "SpasArmoryTypes.h"
 #include "VividEnemyTypes.h"
 #include "engine/render/Renderer3D.h"
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 enum class RangeTargetKind : int {
     HumanoidVivid = 0,
@@ -120,4 +120,4 @@ public:
     virtual void shutdownGpu(gfx::Device& device) = 0;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

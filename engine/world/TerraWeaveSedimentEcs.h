@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 inline void registerNereidSedimentEcsPersistence(Simulation& sim){
     sim.registerPersistentComponent<
@@ -173,4 +173,4 @@ inline void addNereidSedimentTransportSystem(
         });
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

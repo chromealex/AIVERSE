@@ -62,7 +62,7 @@ Run changes during simulation setup or a simulation tick. Pass a full shape when
 To edit one point, copy the current immutable shape, change it and publish the copy.
 
 ```cpp
-using namespace aiverse;
+using namespace nemi;
 game::DeformationShape next;
 if (auto* current = world.tryGetConst<game::ObjectDeformation>(entity); current && current->shape)
     next = *current->shape;
@@ -179,7 +179,7 @@ replacement and leave the last valid mesh in place. Check `DeformationMeshes::er
 after a tick. The mesh is a surface, not a closed volume unless the asset is closed.
 
 The Studio launchers and project-native Studio build enable physics. The package builder
-detects the `box3dMesh` key. For manual builds set `AIVERSE_ENABLE_PHYSICS=ON`.
+detects the `box3dMesh` key. For manual builds set `NEMI_ENABLE_PHYSICS=ON`.
 Only single-authority GameCore hosts use this floating-point scene. Lockstep peers,
 replay and builds without physics retain GameCore's radial collision rules. Movement,
 GameCore projectile programs, navigation and 3D selection still use their own queries.
@@ -187,7 +187,7 @@ Use the Box3D scene for triangle hits and rigid-body contacts.
 
 ### Native integration
 
-Link `aiverse_deformed_mesh` and include `engine/view/game/DeformationMesh.h`.
+Link `nemi_deformed_mesh` and include `engine/view/game/DeformationMesh.h`.
 The offline client already installs the adapter. Custom hosts call
 `game::installDeformationMeshes(sim, read, scene)` once after GameCore setup with
 `singleAuthorityPhysics` set. Pass an existing shared physics scene and step it
@@ -432,9 +432,9 @@ deformed-mesh system runs. Declare write access to DeformationMotion.
 The next synchronization applies the override without rebuilding the mesh.
 
 ```cpp
-if (auto* motion = world.tryGet<aiverse::game::DeformationMotion>(entity)) {
+if (auto* motion = world.tryGet<nemi::game::DeformationMotion>(entity)) {
     motion->setMeshImpactLimit(8); // false for invalid values, previous value retained
-    motion->setMeshImpactPolicy(aiverse::physics::MeshImpactPolicy::Stop);
+    motion->setMeshImpactPolicy(nemi::physics::MeshImpactPolicy::Stop);
     // Reset independently with clearMeshImpactLimit() and clearMeshImpactPolicy().
 }
 ```

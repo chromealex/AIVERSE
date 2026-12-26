@@ -2,7 +2,7 @@
 #include "engine/world/TerraWeaveStreaming.h"
 #include "apps/editor/TerraWeaveForestTiles.h"
 #include "engine/world/TerraWeaveTreeColliders.h"
-#ifdef AIVERSE_TERRAWEAVE_TEST_WITH_PHYSICS
+#ifdef NEMI_TERRAWEAVE_TEST_WITH_PHYSICS
 #include "engine/world/TerraWeaveTreeCollidersBox3D.h"
 #endif
 #include <algorithm>
@@ -12,8 +12,8 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::terraweave;
+using namespace nemi;
+using namespace nemi::terraweave;
 
 namespace {
 template<class F> bool throws(F f){try{f();}catch(const std::exception&){return true;}return false;}
@@ -195,7 +195,7 @@ void trunkColliders(){
     assert(after.size()+1==trunks.size());
     assert(std::none_of(after.begin(),after.end(),[&](const auto& t){return t.tree==removed;}));
 
-#ifdef AIVERSE_TERRAWEAVE_TEST_WITH_PHYSICS
+#ifdef NEMI_TERRAWEAVE_TEST_WITH_PHYSICS
     const auto body=makeTreeTrunkBox3DBody(trunks.front(),7);
     assert(body.shape==physics::ShapeKind::Capsule && body.motion==physics::Motion::Static);
     assert(body.radius>0 && body.halfHeight>0 && body.userData==7);

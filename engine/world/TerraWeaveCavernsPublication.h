@@ -9,7 +9,7 @@
 #include <optional>
 #include <stdexcept>
 #include <vector>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 enum class CavePublishPart:uint8_t {
     Renderer=1, SpatialWorld=2, Box3D=4, Navigation=8, Strata=16
 };
@@ -115,4 +115,4 @@ private:
         return &it->second;
     }
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <memory>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 enum class SpatialParityStatus : uint8_t {
     None, Pending, Matched, Mismatch, Refused, Expired
@@ -79,4 +79,4 @@ struct SpatialParityReadbacks {
     bool legacyReady=false,filteredReady=false;
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

@@ -3,7 +3,7 @@
 // granular::Field plus the *existing* TerraWeave EarthworksLayer.
 // No duplicate terrain height authority and no genre-specific game module.
 #pragma once
-#include "aiverselib/world/GranularEcs.h"
+#include "nemilib/world/GranularEcs.h"
 #include "engine/world/TerraWeaveEarthworks.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/physics/Scene.h"
@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 
 struct GranularSurfaceSettings {
     // The canonical granular grid is projected onto X/Z. Positive row is
@@ -353,4 +353,4 @@ private:
     std::map<GranularPatchKey,Entry> resident_;
 };
 
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

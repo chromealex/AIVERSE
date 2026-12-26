@@ -10,5 +10,5 @@ Simulation and stepProjectile against a SpatialWorld floor. The gate shows the s
 `View.cpp` shows that state with the engine's renderer. The plate comparison and dispatch are single-object control operations,
 exempt from GPU/SIMD twins.
 
-The logic test is `aiverse_transmute_demo_test` (CTest `transmute_demo`). `aiverse_transmute_native` saves frames of a scripted run:
-`aiverse_transmute_native PREFIX 0=1 wait:20 shot:open`. Build, check and publish the page: `demos/shared/README.md`.
+The logic test is `nemi_transmute_demo_test` (CTest `transmute_demo`). `nemi_transmute_native` saves frames of a scripted run:
+`nemi_transmute_native PREFIX 0=1 wait:20 shot:open`. Build, check and publish the page: `demos/shared/README.md`.

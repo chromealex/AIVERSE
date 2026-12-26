@@ -1,5 +1,5 @@
 // Dedicated game server: lobby, matchmaking and the input relay for network matches.
-//   aiverse_server [--config server.json] [--udp-port N] [--ws-port N] [--replays DIR] [--ratings FILE] [--quiet]
+//   nemi_server [--config server.json] [--udp-port N] [--ws-port N] [--replays DIR] [--ratings FILE] [--quiet]
 // Battle server mode (hosted matches from an orchestrator, docs/battle-net.md):
 //   [--battle-port N --server-key-file F] [--control-port N --control-key-file F] [--max-matches N]
 //   [--public-address host:port] [--hosted-only] [--loopback]
@@ -24,7 +24,7 @@
 #include <vector>
 #include "engine/game/GameCore.h"
 
-using namespace aiverse;
+using namespace nemi;
 
 static std::atomic<bool> g_stop{false};
 
@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
         else if (k == "--loopback") loopback = true;
         else if (k == "--control-loopback") controlLoopback = true;
         else {
-            std::printf("usage: aiverse_server [--config server.json] [--udp-port N] [--ws-port N] [--replays DIR] [--ratings FILE] [--quiet]\n"
+            std::printf("usage: nemi_server [--config server.json] [--udp-port N] [--ws-port N] [--replays DIR] [--ratings FILE] [--quiet]\n"
                         "       extensions: --extension name[=config.json]  (repeatable)\n"
                         "       battle mode: --battle-port N --server-key-file F [--control-port N --control-key-file F]\n"
                         "                    [--max-matches N] [--public-address host:port] [--hosted-only] [--loopback] [--control-loopback]\n");
@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
         std::string hex;
         f >> hex;
         auto k = net::keyFromHex(hex);
-        if (!k) { std::fprintf(stderr, "error: %s does not hold a 64-digit hex key (aiverse_battle keygen)\n", path.c_str()); return false; }
+        if (!k) { std::fprintf(stderr, "error: %s does not hold a 64-digit hex key (nemi_battle keygen)\n", path.c_str()); return false; }
         key = *k;
         return true;
     };

@@ -7,7 +7,7 @@
 #include <memory>
 #include <unordered_map>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class PersistentSceneStaging {
@@ -36,4 +36,4 @@ private:
     bool persistentSceneEnabled_ = false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

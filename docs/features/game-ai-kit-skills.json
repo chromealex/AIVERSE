@@ -15,12 +15,12 @@
     "CMakeLists.txt",
     "skills/catalog.json",
     "tools/skills/catalog.py",
-    "skills/workflow/aiverse-qa-pass/SKILL.md",
-    "skills/verification/aiverse-feature-critic/SKILL.md",
-    "skills/workflow/aiverse-economy-model/SKILL.md",
-    "skills/workflow/aiverse-store-kit/SKILL.md",
-    "skills/workflow/aiverse-unit-balance/SKILL.md",
-    "skills/verification/aiverse-visual-qa/SKILL.md",
+    "skills/workflow/nemi-qa-pass/SKILL.md",
+    "skills/verification/nemi-feature-critic/SKILL.md",
+    "skills/workflow/nemi-economy-model/SKILL.md",
+    "skills/workflow/nemi-store-kit/SKILL.md",
+    "skills/workflow/nemi-unit-balance/SKILL.md",
+    "skills/verification/nemi-visual-qa/SKILL.md",
     "tools/balance/economy_model.py",
     "tools/balance/test_economy_model.py",
     "examples/balance/tier_ladder_model.py",
@@ -44,7 +44,7 @@
       "status": "pass",
       "note": "Four new skills, two extended skills, two tools with tests and one example model.",
       "evidence": [
-        "skills/workflow/aiverse-qa-pass/SKILL.md",
+        "skills/workflow/nemi-qa-pass/SKILL.md",
         "tools/balance/economy_model.py",
         "tools/store/composite.py"
       ]
@@ -53,7 +53,7 @@
       "status": "pass",
       "note": "Workflow recipes over existing MCP play, capture, lint and build tools; tools live under tools/ outside the engine and libraries; no genre split.",
       "evidence": [
-        "skills/verification/aiverse-feature-critic/SKILL.md"
+        "skills/verification/nemi-feature-critic/SKILL.md"
       ]
     },
     "native_api": {
@@ -65,8 +65,8 @@
       "status": "pass",
       "note": "Registered workflow recipes with English and Russian aliases.",
       "evidence": [
-        "skills/workflow/aiverse-economy-model/SKILL.md",
-        "skills/workflow/aiverse-store-kit/SKILL.md"
+        "skills/workflow/nemi-economy-model/SKILL.md",
+        "skills/workflow/nemi-store-kit/SKILL.md"
       ]
     },
     "mcp": {
@@ -141,7 +141,7 @@
       "status": "pass",
       "note": "Each tool documented by its skill and module docstring.",
       "evidence": [
-        "skills/workflow/aiverse-economy-model/SKILL.md"
+        "skills/workflow/nemi-economy-model/SKILL.md"
       ]
     },
     "publishing": {
@@ -152,12 +152,12 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-qa-pass",
-      "aiverse-feature-critic",
-      "aiverse-economy-model",
-      "aiverse-store-kit",
-      "aiverse-unit-balance",
-      "aiverse-visual-qa"
+      "nemi-qa-pass",
+      "nemi-feature-critic",
+      "nemi-economy-model",
+      "nemi-store-kit",
+      "nemi-unit-balance",
+      "nemi-visual-qa"
     ],
     "mcp_tools": [],
     "studio_panels": [],

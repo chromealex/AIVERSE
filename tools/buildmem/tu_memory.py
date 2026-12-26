@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Per-translation-unit compiler memory and time for AIVERSE builds.
+"""Per-translation-unit compiler memory and time for Nemi builds.
 
 Subcommands (Python 3.8+, macOS / Linux):
 
@@ -8,7 +8,7 @@ Subcommands (Python 3.8+, macOS / Linux):
       object file, peak resident memory (bytes), wall and CPU seconds to FILE. Exit code
       and output are the compiler's. Configure with, for example:
         -DCMAKE_CXX_COMPILER_LAUNCHER="python3;<repo>/tools/buildmem/tu_memory.py;launch;--log;<file>;--"
-      (same for CMAKE_C/OBJC/OBJCXX_COMPILER_LAUNCHER). AIVERSE_COMPILER_CACHE is then skipped.
+      (same for CMAKE_C/OBJC/OBJCXX_COMPILER_LAUNCHER). NEMI_COMPILER_CACHE is then skipped.
 
   report LOG [--top N] [--root DIR]
       Top N translation units by peak memory, totals and the distribution.

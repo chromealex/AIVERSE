@@ -3,7 +3,7 @@
 #include "engine/world/TerraWeaveCavernsShaftMesh.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 int main(){
     for(int cap:{1,100,199,200,201,399,400,401,1000,15000}){
         const auto lattice=caveChartPreviewLattice(cap);

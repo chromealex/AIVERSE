@@ -7,7 +7,7 @@
 #include "engine/mechanics/Narrative.h"
 #include "engine/core/Archive.h"
 #include "engine/core/NativeBytes.h"
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline void io(Archive& a,MotionState& s){a(s.velocity,s.lastTick,s.lastGround,s.jumpTick,s.jumps,s.initialized,s.hasGround,s.buffered);}
 inline void io(Archive& a,MeleeState& s){a(s.attack,s.queued,s.started,s.queuedAt,s.lastTick,s.initialized,s.hitTargets);}
 inline void io(Archive& a,RecoilState& s){a(s.yaw,s.pitch);}

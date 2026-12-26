@@ -9,14 +9,14 @@ ROOT = Path(__file__).resolve().parents[2]
 class StudioBuildConfigTests(unittest.TestCase):
     def test_objective_cpp_enabled_by_root_before_targets(self):
         cmake=(ROOT/"CMakeLists.txt").read_text(encoding="utf-8")
-        option='option(AIVERSE_BUILD_STUDIO_HTML5 '
+        option='option(NEMI_BUILD_STUDIO_HTML5 '
         self.assertEqual(cmake.count(option),1)
         language=cmake.index("enable_language(OBJCXX)",cmake.index(option))
         self.assertLess(cmake.index(option),language)
-        self.assertLess(language,cmake.index("add_library(aiverse_engine STATIC"))
+        self.assertLess(language,cmake.index("add_library(nemi_engine STATIC"))
         native=(ROOT/"apps/studio-native/CMakeLists.txt").read_text(encoding="utf-8")
         self.assertNotIn("enable_language(OBJCXX)",native)
-        self.assertIn("add_executable(aiverse_studio MACOSX_BUNDLE",native)
+        self.assertIn("add_executable(nemi_studio MACOSX_BUNDLE",native)
 
     def test_mac_build_script_has_valid_shell_syntax(self):
         bash=shutil.which("bash")

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Records the graphics programs a web build needs on WebGPU (docs/webgpu.md). The WebGPU backend lists every
-// program missing from its WGSL pack in Module.aiverseWgslMisses (final Vulkan GLSL of both stages, keyed like
+// program missing from its WGSL pack in Module.nemiWgslMisses (final Vulkan GLSL of both stages, keyed like
 // the pack); this script opens the page with ?gfx=webgpu&wgslrecord=1 (record mode: no WebGL2 switch on a miss) in headless Chromium, waits, and writes the misses into
 // a shader corpus (<fnv>.vert.glsl, <fnv>.frag.glsl, <vfnv>-<ffnv>.pair), the input of wgsl_corpus.py.
 //
@@ -20,7 +20,7 @@
 // --play 1: open the page as a player would (no record mode): a missing pack or a pack miss must end on WebGL2;
 // the last line then names the backend the page settled on ("settled: webgpu" / "settled: webgl2").
 //
-// Loop: record -> wgsl_corpus.py --glsl-tool -> wgsl_pack.py -> relink with AIVERSE_WEBGPU_PACK -> record again,
+// Loop: record -> wgsl_corpus.py --glsl-tool -> wgsl_pack.py -> relink with NEMI_WEBGPU_PACK -> record again,
 // until no misses remain for the scenes you care about.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -62,7 +62,7 @@ const server = http.createServer((req, res) => {
 await new Promise(r => server.once('listening', r));
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
-const software = process.env.AIVERSE_WEBGPU_SWIFTSHADER === '1';
+const software = process.env.NEMI_WEBGPU_SWIFTSHADER === '1';
 const browser = await chromium.launch({ channel: args.channel, args: chromeFlags(process.platform, args.chrome, software) });
 // --mobile 1: a phone (portrait 412x915, DPR 2.625, touch, coarse pointer): the game picks its mobile/touch tier
 // and portrait layout, whose programs a desktop run never compiles (A05s pack misses, W7 follow-up).
@@ -87,7 +87,7 @@ function remember(m) {
     else if (key(m?.v) && key(m.f) && typeof m.vs === 'string' && typeof m.fs === 'string')
         seen.set(m.v + '-' + m.f, { v: m.v, f: m.f, vs: m.vs, fs: m.fs });
 }
-if (!args.play) await tab.exposeFunction('aiverseRecordWgslMiss', remember);
+if (!args.play) await tab.exposeFunction('nemiRecordWgslMiss', remember);
 const logs = [];
 tab.on('console', m => logs.push(m.text()));
 tab.on('pageerror', e => logs.push('pageerror: ' + e.message + (args.verbose ? '\n' + e.stack : '')));
@@ -99,7 +99,7 @@ const until = args.until ? new RegExp(args.until) : null;
 while (Date.now() < deadline) {
     await new Promise(r => setTimeout(r, until ? 1000 : 5000));
     const got = await Promise.race([
-        tab.evaluate(() => (window.Module && Module.aiverseWgslMisses) || []).catch(() => null),
+        tab.evaluate(() => (window.Module && Module.nemiWgslMisses) || []).catch(() => null),
         new Promise(r => setTimeout(() => r(null), 15000))]);
     if (got === null) { ++unanswered; continue; }
     for (const m of got) remember(m);

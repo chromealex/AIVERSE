@@ -10,7 +10,7 @@
 #include <functional>
 #include <set>
 
-namespace aiverse::building {
+namespace nemi::building {
 struct BuildingFurnitureSceneState {
     uint64_t fingerprint=0;
     std::map<int64_t,int64_t> owners; // deterministic slot ordinal -> packed actor
@@ -147,4 +147,4 @@ private:
     uint64_t sceneId_=0,fingerprint_=0;
     std::vector<BuildingFurnitureWorldSocket> sockets_;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

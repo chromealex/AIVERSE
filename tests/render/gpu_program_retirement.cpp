@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 struct Device final : gfx::Device {
     gfx::DeviceInfo desc{};
@@ -33,12 +33,12 @@ struct Device final : gfx::Device {
     void destroyTexture(gfx::TextureHandle) override{}
     gfx::ShaderHandle createShader(const gfx::ShaderDesc&) override{return {next++};}
     void destroyShader(gfx::ShaderHandle h) override {
-        AIVERSE_TEST_CHECK(h.valid());
+        NEMI_TEST_CHECK(h.valid());
         destroyed.push_back('S');
     }
     gfx::PipelineHandle createPipeline(const gfx::PipelineDesc&) override{return {next++};}
     void destroyPipeline(gfx::PipelineHandle h) override {
-        AIVERSE_TEST_CHECK(h.valid());
+        NEMI_TEST_CHECK(h.valid());
         destroyed.push_back('P');
     }
     void beginFrame(int,int) override{}
@@ -68,36 +68,36 @@ int main() {
     render::GpuProgramRetirement owner(device,epoch.lease());
 
     owner.retire(makeBatch(device));
-    AIVERSE_TEST_CHECK(owner.pendingBatches()==1);
-    AIVERSE_TEST_CHECK(device.destroyed.empty());
-    AIVERSE_TEST_CHECK(!owner.collect()); // submits its own marker
-    AIVERSE_TEST_CHECK(!owner.collect()); // still Pending
-    AIVERSE_TEST_CHECK(device.destroyed.empty());
+    NEMI_TEST_CHECK(owner.pendingBatches()==1);
+    NEMI_TEST_CHECK(device.destroyed.empty());
+    NEMI_TEST_CHECK(!owner.collect()); // submits its own marker
+    NEMI_TEST_CHECK(!owner.collect()); // still Pending
+    NEMI_TEST_CHECK(device.destroyed.empty());
     device.failed=true;
-    AIVERSE_TEST_CHECK(!owner.collect()); // Failed marker != completed work
-    AIVERSE_TEST_CHECK(!owner.drain()); // waitForResourceIdle cannot prove completion
-    AIVERSE_TEST_CHECK(device.destroyed.empty());
+    NEMI_TEST_CHECK(!owner.collect()); // Failed marker != completed work
+    NEMI_TEST_CHECK(!owner.drain()); // waitForResourceIdle cannot prove completion
+    NEMI_TEST_CHECK(device.destroyed.empty());
     device.idle=true;
-    AIVERSE_TEST_CHECK(owner.drain());
-    AIVERSE_TEST_CHECK(owner.pendingBatches()==0);
-    AIVERSE_TEST_CHECK(device.destroyed==std::vector<char>({'P','S'}));
+    NEMI_TEST_CHECK(owner.drain());
+    NEMI_TEST_CHECK(owner.pendingBatches()==0);
+    NEMI_TEST_CHECK(device.destroyed==std::vector<char>({'P','S'}));
 
     // A backend without a retirement token must explicitly wait for idle.
     device.failed=false;
     device.idle=false;
     device.token=0;
     owner.retire(makeBatch(device));
-    AIVERSE_TEST_CHECK(!owner.collect());
-    AIVERSE_TEST_CHECK(device.destroyed.size()==2);
+    NEMI_TEST_CHECK(!owner.collect());
+    NEMI_TEST_CHECK(device.destroyed.size()==2);
     device.idle=true;
-    AIVERSE_TEST_CHECK(owner.collect());
-    AIVERSE_TEST_CHECK(device.destroyed==std::vector<char>({'P','S','P','S'}));
-    AIVERSE_TEST_CHECK(owner.enqueueFailures()==0 && owner.orphanBatches()==0);
+    NEMI_TEST_CHECK(owner.collect());
+    NEMI_TEST_CHECK(device.destroyed==std::vector<char>({'P','S','P','S'}));
+    NEMI_TEST_CHECK(owner.enqueueFailures()==0 && owner.orphanBatches()==0);
 
     epoch.retire();
     bool rejected=false;
     try {
         render::GpuProgramRetirement stale(device,epoch.lease());
     }catch(const std::logic_error&){rejected=true;}
-    AIVERSE_TEST_CHECK(rejected);
+    NEMI_TEST_CHECK(rejected);
 }

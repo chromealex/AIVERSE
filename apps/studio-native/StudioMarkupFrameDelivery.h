@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Receipt for delivery to one trusted native view, not proof of human attention.
 class StudioMarkupFrameDelivery {
 public:
@@ -22,4 +22,4 @@ private:
     std::string lease_;
     markup::FrameKey frame_{};
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -22,7 +22,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // Packed key vertex (32 bytes instead of the 60-byte ModelVertex): exact
 // position, uv and tint; normal and tangent as signed 8-bit directions.
@@ -206,4 +206,4 @@ struct ArborLifeResident {
     }
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

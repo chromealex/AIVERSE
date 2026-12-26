@@ -6,7 +6,7 @@
 #include <iostream>
 #include <random>
 
-using namespace aiverse::lib::algorithms;
+using namespace nemi::lib::algorithms;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM incremental visibility failure: "<<what<<"\n";std::exit(1);}}
 using Box=SpatialGrid<3,uint32_t>::Bounds;
 using Row=BvhEntry<3,uint32_t>;

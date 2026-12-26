@@ -2,7 +2,7 @@
 #include "engine/render/PhysicalSkyShaders.h"
 #include <emscripten/emscripten.h>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 
 extern "C" EMSCRIPTEN_KEEPALIVE const char* night_source() {
     return physicalsky::helpers;

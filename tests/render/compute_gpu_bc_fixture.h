@@ -2,9 +2,9 @@
 #include "compute_gpu_common.h"
 #include "engine/render/TextureBcGpu.h"
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace bc {
-using namespace aiverse::render::bc_encode;
+using namespace nemi::render::bc_encode;
 inline std::vector<uint8_t> image(int w,int h,uint64_t seed,bool opaque){
     Rng r(seed);std::vector<uint8_t> px(size_t(w)*h*4);
     const int style=int(r.next()%3);
@@ -21,7 +21,7 @@ inline std::vector<uint8_t> image(int w,int h,uint64_t seed,bool opaque){
 } // namespace bc
 
 inline void runBc(gfx::Device& d){
-    using namespace aiverse::render::bc_encode;
+    using namespace nemi::render::bc_encode;
     if(!GpuBcEncoder::supported(d)){std::cout<<"COMPUTE GPU BC SKIP\n";return;}
     GpuBcEncoder enc;require(enc.initialize(d),"compile BC kernels",d);
     size_t blocks=0;
@@ -61,4 +61,4 @@ inline void runBc(gfx::Device& d){
     enc.shutdown(d);
     std::cout<<"COMPUTE GPU BC encoder parity PASS\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

@@ -5,11 +5,11 @@
 #include "StudioPlugin.h"
 #include "engine/fx/SpectraParticleVolumeTexture.h"
 #include "engine/render/BspVisibility.h"
-#include <aiverselib/modeling/Modeling.h>
-#include <aiverselib/modeling/SculptDocument.h>
-#include <aiverselib/modeling/Inspector.h>
-#include <aiverselib/modeling/Joints.h>
-#include <aiverselib/modeling/Outline.h>
+#include <nemilib/modeling/Modeling.h>
+#include <nemilib/modeling/SculptDocument.h>
+#include <nemilib/modeling/Inspector.h>
+#include <nemilib/modeling/Joints.h>
+#include <nemilib/modeling/Outline.h>
 #include "engine/destruction/Preview.h"
 #include <filesystem>
 #include <fstream>
@@ -23,7 +23,7 @@
 #endif
 #include <windows.h>
 #endif
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 using modeling::require;
@@ -1118,4 +1118,4 @@ void registerModelingOps(Workspace &ws) {
                        },
                        true});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

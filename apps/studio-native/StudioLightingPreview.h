@@ -5,7 +5,7 @@
 #include "engine/render/LightmapUv.h"
 #include "engine/bake/LightmapData.h"
 #include <set>
-namespace aiverse::studio {
+namespace nemi::studio {
 // modelFromParts emits the ground as the first mesh and node 1 after its root.
 inline void studioTerrainLightmapUv(render::Model& model,const bake::LightmapData::Terrain& terrain) {
     if(terrain.page<0 || terrain.extent[0]<=0 || terrain.extent[1]<=0 || model.meshes.empty())return;

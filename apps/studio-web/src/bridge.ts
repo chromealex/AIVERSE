@@ -6,9 +6,9 @@ interface NativeReply { id?: number; result?: unknown; error?: string; event?: s
 type NativeHandler = { postMessage: (message: NativeRequest) => void };
 declare global {
   interface Window {
-    __aiverseLinux?: NativeHandler;
-    webkit?: { messageHandlers?: { aiverse?: NativeHandler } };
-    __aiverseReceive?: (message: NativeReply) => void;
+    __nemiLinux?: NativeHandler;
+    webkit?: { messageHandlers?: { nemi?: NativeHandler } };
+    __nemiReceive?: (message: NativeReply) => void;
   }
 }
 
@@ -26,7 +26,7 @@ const requestRange = window.crypto?.getRandomValues(new Uint32Array(1))[0] ??
 // Native dialog replies also round-trip IDs through the engine's Q48.16 JSON reader.
 let nextId = (requestRange % 0x4000000) * 0x100000 + 1;
 
-window.__aiverseReceive = (message: NativeReply) => {
+window.__nemiReceive = (message: NativeReply) => {
   if (message && typeof message.event === 'string') {
     if (STICKY.has(message.event)) sticky.set(message.event, { payload: message.payload, at: Date.now() });
     listeners.forEach(listener => listener(message.event!, message.payload));
@@ -41,7 +41,7 @@ window.__aiverseReceive = (message: NativeReply) => {
   else call.resolve(message.result);
 };
 
-const nativeHandler = () => window.__aiverseLinux ?? window.webkit?.messageHandlers?.aiverse;
+const nativeHandler = () => window.__nemiLinux ?? window.webkit?.messageHandlers?.nemi;
 export const nativeConnected = (): boolean => !!nativeHandler();
 /** Native window chrome actions (no reply): drag the window from the title bar, zoom on double-click. */
 export function nativeWindowAction(action: 'studio.windowDrag' | 'studio.windowZoom' | 'studio.windowMinimize' | 'studio.windowClose'): void {

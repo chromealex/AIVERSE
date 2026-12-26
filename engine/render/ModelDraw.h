@@ -9,7 +9,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace strata { class GpuClusterCulling; }
 struct NodePose;
 
@@ -175,7 +175,7 @@ struct ModelDraw {
     // Stable per-instance identity ONLY for certified CPU STRATA receiver replay.
     // Does not enable ordinary motion, static packet or persistent GPU scene caches.
     uint64_t macroReceiverPersistentId = 0;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     // Explicit ECS identity for debug ownership; never infer from cache/attachment IDs.
     std::optional<std::uint64_t> markupEntity{};
     std::optional<std::uint32_t> markupAuthoredToken{};
@@ -249,4 +249,4 @@ enum DrawFlags : uint32_t {
     kDrawNoSnowCoat = 2048,
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 // Presentation multipliers only. No particle, instance, emitter clock,
 // collision, or definition mutation. Values are absolute multipliers.
 struct LiveFxAppearance {
@@ -63,4 +63,4 @@ private:
     inline static std::atomic<std::uint64_t> serial_{0};
 
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

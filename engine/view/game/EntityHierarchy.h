@@ -5,7 +5,7 @@
 #include "../SceneHistory.h"
 #include <cstdint>
 #include <set>
-namespace aiverse::game {
+namespace nemi::game {
 struct EntityParent { uint64_t parent=0; render::float3 offset{}; float yaw=0; };
 struct EntityHierarchy {
  view::SceneRows<EntityParent, true> parents;

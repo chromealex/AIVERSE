@@ -7,7 +7,7 @@
 #include <functional>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 class LocalVsmVisibilityProvider final : public ShadowVisibilityProvider {
 public:
     using Fetch=std::function<bool(const LocalShadowRasterBank::Binding&,const LocalShadowTap&,float&)>;
@@ -34,4 +34,4 @@ private:
     Fetch fetch_;
     float bias_=0;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

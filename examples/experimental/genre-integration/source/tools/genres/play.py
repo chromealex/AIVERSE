@@ -20,10 +20,10 @@ def main():
     entry=next(item for item in catalog if item['genre']==args.genre)
     build=args.build.resolve();project=(ROOT/entry['project']).resolve();module=entry['module']
     if module=='rts':
-        candidates=['AiverseGame.app/Contents/MacOS/AiverseGame','AiverseGame','AiverseGame.exe','Release/AiverseGame.exe']
-        flags=['--map','0'];environment={'AIVERSE_CONTENT':'{staged-content}','AIVERSE_SPLASH':'off'};target='aiverse_client'
+        candidates=['NemiGame.app/Contents/MacOS/NemiGame','NemiGame','NemiGame.exe','Release/NemiGame.exe']
+        flags=['--map','0'];environment={'NEMI_CONTENT':'{staged-content}','NEMI_SPLASH':'off'};target='nemi_client'
     else:
-        name='aiverse_fps_client' if module=='fps' else 'aiverse_genre_client'
+        name='nemi_fps_client' if module=='fps' else 'nemi_genre_client'
         folder='fps' if module=='fps' else 'genres'
         candidates=[f'modules/{folder}/{name}',f'modules/{folder}/{name}.exe',f'modules/{folder}/Release/{name}.exe',name,name+'.exe']
         flags=['--project',str(project)];environment={};target=name
@@ -38,7 +38,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='genre-'+args.genre+'-',dir=temporary) as tmp:
             content=Path(tmp)/'content';shutil.copytree(project,content)
             shutil.copytree(ROOT/'engine/assets',content/'engine',dirs_exist_ok=True)
-            environment['AIVERSE_CONTENT']=str(content)
+            environment['NEMI_CONTENT']=str(content)
             return subprocess.run(command,cwd=ROOT,env=dict(os.environ,**environment)).returncode
     return subprocess.run(command,cwd=ROOT,env=dict(os.environ,**environment)).returncode
 if __name__=='__main__':raise SystemExit(main())

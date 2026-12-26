@@ -4,7 +4,7 @@
 #include "engine/core/Fixed.h"
 #include <stdexcept>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct ShoreCover {
     uint32_t sandPermille=0,wetPermille=0;
 };
@@ -20,4 +20,4 @@ inline ShoreCover shoreCover(Real outsideDistance,Real heightAboveWater,Real ban
     return {uint32_t((fxClamp(sand,0_fx,1_fx)*1000_fx).floorInt()),
             uint32_t((fxClamp(wet,0_fx,1_fx)*1000_fx).floorInt())};
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

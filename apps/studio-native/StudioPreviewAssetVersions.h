@@ -4,7 +4,7 @@
 #include <string>
 #include <system_error>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Metadata generations of actual project asset reads, including absent
 // optional dependencies. Owner-thread only; no recursive project scan.
 // This detects ordinary edits, deletion and creation, not same-size edits

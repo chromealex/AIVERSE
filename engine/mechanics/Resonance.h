@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/core/Fixed.h"
 
-namespace aiverse::lib::mechanics::resonance {
+namespace nemi::lib::mechanics::resonance {
 
 template<class S> struct BasicDrive {
     S frequencyHz{};
@@ -68,4 +68,4 @@ template<class S> S transmit(const BasicLink<S>& link) {
     return share * link.retention * link.integrity;
 }
 
-} // namespace aiverse::lib::mechanics::resonance
+} // namespace nemi::lib::mechanics::resonance

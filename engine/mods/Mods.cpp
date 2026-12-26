@@ -10,7 +10,7 @@
 #include "engine/pack/Pack.h"
 #include "engine/pack/Sha256.h"
 
-namespace aiverse::mods {
+namespace nemi::mods {
 
 namespace {
 namespace fs = std::filesystem;
@@ -708,4 +708,4 @@ ModSet resolve(const Policy& policy, const std::vector<std::string>& folders, co
     return set;
 }
 
-} // namespace aiverse::mods
+} // namespace nemi::mods

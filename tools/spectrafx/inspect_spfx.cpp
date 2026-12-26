@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace fs=std::filesystem;
-namespace spectra=aiverse::spectra;
+namespace spectra=nemi::spectra;
 
 static void usage() {
     std::cerr<<"usage: inspect_spfx [--json] [--report <safe.json>] "

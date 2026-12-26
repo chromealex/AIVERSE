@@ -31,7 +31,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 class BuildingWorldRuntime : public std::enable_shared_from_this<BuildingWorldRuntime> {
 public:
@@ -2164,4 +2164,4 @@ private:
     std::shared_ptr<BuildingGraphMonitor> moduleMonitor_; // "building.modules" diagnostic channel
 };
 
-} // namespace aiverse::building
+} // namespace nemi::building

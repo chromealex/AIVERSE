@@ -4,7 +4,7 @@
 #include "engine/mechanics/world/PersistentEntityReferences.h"
 #include <set>
 
-namespace aiverse::vehicles {
+namespace nemi::vehicles {
 // Resource codec for the shared race adapter. Racer IDs within the mechanics
 // session are ordinal IDs; only RaceState::racers stores runtime Entity handles.
 inline bool ioDurableRaceState(Archive& a,RaceState& s,const World& w){

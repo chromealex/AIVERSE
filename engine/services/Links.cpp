@@ -6,7 +6,7 @@
 #include <chrono>
 #include <map>
 
-namespace aiverse::links {
+namespace nemi::links {
 namespace {
 namespace json = plugins::json;
 using Clock = std::chrono::steady_clock;
@@ -157,4 +157,4 @@ void reset() {
     s = State{};
 }
 
-} // namespace aiverse::links
+} // namespace nemi::links

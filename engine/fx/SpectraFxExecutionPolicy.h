@@ -7,7 +7,7 @@
 #include "../gfx/Gfx.h"
 #include "FxEffect.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 enum class SpectraFxExecutionBackend : uint8_t { Cpu, Gpu };
 enum class SpectraFxExecutionPreference : uint8_t { Cpu, Auto, Gpu };
@@ -116,4 +116,4 @@ inline SpectraFxBackendDecision chooseSpectraFxBackend(
             depthSort?"Metal GPU-sorted alpha eligible":"GPU billboard backend eligible"};
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

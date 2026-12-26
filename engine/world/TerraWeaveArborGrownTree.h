@@ -4,7 +4,7 @@
 #include "engine/world/TerraWeaveArbor.h"
 #include "engine/world/TerraWeaveArborForms.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // The thick branches as a TreeSkeleton: colliders, wind rigs and harvest keep working on grown trees.
 inline TreeSkeleton growthSkeleton(const ArborGrowth& g, uint32_t speciesId, std::vector<int32_t>* chainOwner = nullptr, size_t maximum = 220) {
@@ -71,4 +71,4 @@ inline TreeSkeleton generateGrownTree(const TreeProfile& p, uint64_t seed, TreeL
     return growthSkeleton(growArbor(grownForm(p, seed), seed), p.speciesId, nullptr, lod == TreeLOD::High ? 220 : lod == TreeLOD::Medium ? 80 : 24);
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

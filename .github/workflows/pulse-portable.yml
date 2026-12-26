@@ -103,9 +103,9 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build
           emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF \
-            -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_WEB_PRE_JS="$PWD/tests/pulse/web-pre.js"
-          cmake --build build/web --target aiverse_client --parallel 4
+            -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_TESTS=OFF \
+            -DNEMI_BUILD_HEADLESS=OFF -DNEMI_WEB_PRE_JS="$PWD/tests/pulse/web-pre.js"
+          cmake --build build/web --target nemi_client --parallel 4
       - name: Read and analyze cold and repeat Chromium captures
         run: |
           npm install --no-save playwright@1.48.2
@@ -125,22 +125,22 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev libvulkan-dev mesa-vulkan-drivers libgl1-mesa-dri
           cmake -S . -B build/pulse-linux -G Ninja -DCMAKE_BUILD_TYPE=Debug \
-            -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_PULSE_GPU_TESTS=ON \
-            -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF \
-            -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF \
-            -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF \
-            -DAIVERSE_VULKAN=ON -DAIVERSE_SPIRV_OPT=OFF
-          cmake --build build/pulse-linux --parallel 4 --target aiverse_pulse_gl_device aiverse_pulse_vulkan_device
+            -DNEMI_BUILD_TESTS=ON -DNEMI_PULSE_GPU_TESTS=ON \
+            -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_EDITOR=OFF \
+            -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_SERVER=OFF \
+            -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_STUDIO_HTML5=OFF \
+            -DNEMI_VULKAN=ON -DNEMI_SPIRV_OPT=OFF
+          cmake --build build/pulse-linux --parallel 4 --target nemi_pulse_gl_device nemi_pulse_vulkan_device
       - name: Verify render readback, timing coverage and serial association
         working-directory: build/pulse-linux
         env:
           EGL_PLATFORM: surfaceless
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
-          AIVERSE_GLES_GPU_TIMING: "1"
+          NEMI_GLES_GPU_TIMING: "1"
         run: |
           set -euo pipefail
           icd=(/usr/share/vulkan/icd.d/lvp_icd*.json)
           test -f "${icd[0]}"
-          ./aiverse_pulse_gl_device --require-software
-          VK_ICD_FILENAMES="${icd[0]}" ./aiverse_pulse_vulkan_device --require-software
+          ./nemi_pulse_gl_device --require-software
+          VK_ICD_FILENAMES="${icd[0]}" ./nemi_pulse_vulkan_device --require-software

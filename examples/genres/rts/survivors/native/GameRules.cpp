@@ -11,8 +11,8 @@
 #include <vector>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::game;
+using namespace nemi;
+using namespace nemi::game;
 
 int findType(const GameCore& game, const std::string& id, bool required) {
     const int t = game.rules().findType(id);
@@ -92,4 +92,4 @@ struct ArenaRules {
 };
 } // namespace
 
-std::unique_ptr<aiverse::game::NativeModule> createSurvivorsRules() { return NativeSystem::ported<ArenaRules>(); }
+std::unique_ptr<nemi::game::NativeModule> createSurvivorsRules() { return NativeSystem::ported<ArenaRules>(); }

@@ -1,8 +1,8 @@
 # Shared native game host
 
-`apps/client/HostedClient.h` exposes `aiverse::client::HostedClient` through the
-`aiverse_hosted_client` CMake target. The legacy editor name
-`aiverse::editor::ClientHost` remains a source-compatible alias. Both editor
+`apps/client/HostedClient.h` exposes `nemi::client::HostedClient` through the
+`nemi_hosted_client` CMake target. The legacy editor name
+`nemi::editor::ClientHost` remains a source-compatible alias. Both editor
 shells must use this runtime instead of implementing another simulation or
 game client. This is the existing GameClient host extracted from the legacy
 editor, not a new gameplay implementation.

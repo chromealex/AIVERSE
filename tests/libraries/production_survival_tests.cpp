@@ -1,11 +1,11 @@
 // settlement-production + survival-ecology + colony planner bot tests (own CTest: library_production_survival).
-#include <aiverselib/mechanics/Colony.h>
-#include <aiverselib/mechanics/SurvivalEcology.h>
-#include <aiverselib/bots/ColonyPlannerData.h>
+#include <nemilib/mechanics/Colony.h>
+#include <nemilib/mechanics/SurvivalEcology.h>
+#include <nemilib/bots/ColonyPlannerData.h>
 #include <iostream>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;using namespace aiverse::lib;using namespace aiverse::lib::mechanics;
+using namespace nemi;using namespace nemi::lib;using namespace nemi::lib::mechanics;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 namespace {
 template<class State> void roundtrip(const State& s){

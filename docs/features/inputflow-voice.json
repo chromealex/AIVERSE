@@ -12,7 +12,7 @@
     "engine/platform/input/EnhancedInputCore.h",
     "engine/platform/input/InputFlowCore.h",
     "engine/platform/input/VoiceInput.h",
-    "skills/ui/aiverse-input/SKILL.md",
+    "skills/ui/nemi-input/SKILL.md",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/inputflow_voice_tests.cpp"
   ],
@@ -47,9 +47,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-input skill documents Stage 66; tools/skills/catalog.py check passed.",
+      "note": "nemi-input skill documents Stage 66; tools/skills/catalog.py check passed.",
       "evidence": [
-        "skills/ui/aiverse-input/SKILL.md"
+        "skills/ui/nemi-input/SKILL.md"
       ]
     },
     "mcp": {
@@ -140,7 +140,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input"
+      "nemi-input"
     ],
     "mcp_tools": [],
     "studio_panels": [],

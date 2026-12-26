@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 class TextureRequestQueue {
 public:
     static constexpr size_t maxPending=8,maxPayloadBytes=512u*1024u,maxPendingBytes=2u*1024u*1024u;
@@ -43,4 +43,4 @@ private:
     size_t bytes_=0;
     uint64_t next_=0;
 };
-} // namespace aiverse::render::texture_graph::gpu
+} // namespace nemi::render::texture_graph::gpu

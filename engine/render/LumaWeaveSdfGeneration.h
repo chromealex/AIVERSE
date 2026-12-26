@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveSdfInvalidation.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfTriangle { SdfPosition a,b,c; };
 inline SdfPosition sdfSub(SdfPosition a,SdfPosition b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
 inline SdfPosition sdfScale(SdfPosition a,double s){return {a.x*s,a.y*s,a.z*s};}

@@ -13,7 +13,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-namespace aiverse::editor {
+namespace nemi::editor {
 inline void registerTerraWeaveCavernsOps(Workspace& ws) {
     const Json schema=Json::parse(R"({
       "properties":{
@@ -326,4 +326,4 @@ inline void registerTerraWeaveCavernsOps(Workspace& ws) {
             return result;
         }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

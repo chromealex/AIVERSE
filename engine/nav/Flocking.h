@@ -10,7 +10,7 @@
 #include "engine/core/Fixed.h"
 #include "engine/core/FixedMath.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 struct FlockConfig {
     Real neighbourRadius = Real::fromInt(8), separationRadius = Real::fromInt(3), separation = Real::fromInt(3), alignment = Real::fromInt(1),
@@ -56,4 +56,4 @@ inline std::vector<Vec3> flockSteerAll(const FlockConfig& c, std::span<const Flo
     return out;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

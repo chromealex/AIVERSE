@@ -17,7 +17,7 @@ The sample's internal descriptor says `Archtype`; the filename is Ada.
 Supply your separately obtained SDK checkout and licensed character file.
 The SDK has its own license; the current general MetaHuman license and the older
 Calibration repository license are distinct documents. Do not redistribute the
-SDK or sample with AIVERSE. No automatic download or license acceptance is built
+SDK or sample with Nemi. No automatic download or license acceptance is built
 into this tool. The pinned reader supports legacy DNA from UE 5.5 and earlier;
 UE 5.6+ DNA and arbitrary third-party DNA variants have NOT been verified.
 
@@ -27,8 +27,8 @@ cmake -S tools/vivid-dna-import -B "$BUILD/import-build" \
 cmake --build "$BUILD/import-build" -j 8
 "$BUILD/import-build/vivid_dna_decode" "$ASSET/Ada.dna" "$BUILD/Ada.json" 0
 python3 tools/vivid-dna-import/package.py "$BUILD/Ada.json" "$BUILD/ada-front"
-AIVERSE_VIVID_CREATOR_CAPTURE="$BUILD/ada-front.ppm" \
-  "$NATIVE/aiverse_vivid_creator" --smoke --still \
+NEMI_VIVID_CREATOR_CAPTURE="$BUILD/ada-front.ppm" \
+  "$NATIVE/nemi_vivid_creator" --smoke --still \
   --asset "$BUILD/ada-front/manifest.json"
 ```
 
@@ -104,8 +104,8 @@ scales/centers the model for Creator without rewriting skin inverse-bind matrice
 ```sh
 node tools/vivid-dna-import/prepare_full_character.cjs \
   "$TOOLING" "$BUILD/ada-source.glb" "$BUILD/ada-full" 0 "$BUILD/mh_materials.json"
-AIVERSE_VIVID_CREATOR_CAPTURE="$BUILD/ada-full.ppm" \
-  "$NATIVE/aiverse_vivid_creator" --smoke --still --asset "$BUILD/ada-full/manifest.json"
+NEMI_VIVID_CREATOR_CAPTURE="$BUILD/ada-full.ppm" \
+  "$NATIVE/nemi_vivid_creator" --smoke --still --asset "$BUILD/ada-full/manifest.json"
 ```
 
 Use yaw `-0.5` for the ¾ view. Destination must be new. `mh_materials.json` comes
@@ -157,7 +157,7 @@ This is deterministic material data conversion, not AI-generated character art.
 
 VIVID high/medium/low hair graphs now preserve sampled input alpha with setAlpha;
 previously procedural RGB also replaced alpha and could fill whole hair cards in
-colour/shadow passes. `aiverse_vivid_creator --smoke --still --portrait --asset ...`
+colour/shadow passes. `nemi_vivid_creator --smoke --still --portrait --asset ...`
 adds a close camera preset for this normalized full-character package. Default
 full-body framing is unchanged.
 

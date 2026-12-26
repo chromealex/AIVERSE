@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cmake -S . -B build/integration-full -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_BUILD_HDR_TESTS=ON 2>&1 | tee configure.log
+          cmake -S . -B build/integration-full -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=ON -DNEMI_BUILD_HDR_TESTS=ON 2>&1 | tee configure.log
       - name: Build every target
         shell: bash
         run: |

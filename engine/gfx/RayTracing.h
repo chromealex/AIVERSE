@@ -33,7 +33,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 // Vulkan VkAccelerationStructureInstanceKHR layout (64 bytes), filled on the CPU.
 struct PackedVkAccelInstance {
@@ -157,4 +157,4 @@ inline float accelTransformDeterminant(const float (&t)[12]) {
            t[2] * (t[4] * t[9] - t[5] * t[8]);
 }
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

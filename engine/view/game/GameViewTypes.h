@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render { struct Model; struct Material; }
+namespace nemi::render { struct Model; struct Material; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct GameViewAssetResidencyStats {
     size_t loadedTypes = 0, cachedModels = 0, gpuTextures = 0, decodedCpuBytes = 0;
@@ -43,4 +43,4 @@ struct GameViewGraphMaterialTargetInfo {
 
 using GameViewGraphImageRootProvider=std::function<bool(const render::Model&,std::vector<std::span<const render::Material>>&)>;
 
-}  // namespace aiverse::game
+}  // namespace nemi::game

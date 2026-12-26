@@ -1,4 +1,4 @@
-"""Manual Mac acceptance: two real AiverseGame processes and a regional relay failure."""
+"""Manual Mac acceptance: two real NemiGame processes and a regional relay failure."""
 import argparse
 import json
 import os
@@ -17,7 +17,7 @@ import workshop_recovery
 
 
 def run(build, out, stack, profile=None, seed=51000, max_seconds=None, min_tick=60, workshop=False, standard=False):
-    client = build / 'AiverseGame.app/Contents/MacOS/AiverseGame'
+    client = build / 'NemiGame.app/Contents/MacOS/NemiGame'
     game = out/'game'
     if workshop:
         level = workshop_recovery.prepare(ROOT, game)
@@ -64,7 +64,7 @@ end)
     keys = []
     for name in ('server', 'control'):
         path = out/(name+'.key')
-        path.write_bytes(subprocess.check_output([build/'aiverse_battle', 'keygen']))
+        path.write_bytes(subprocess.check_output([build/'nemi_battle', 'keygen']))
         path.chmod(0o600)
         stack.callback(path.unlink, missing_ok=True)
         keys.extend(['--'+name+'-key-file', path])
@@ -73,7 +73,7 @@ end)
         udp, tcp = free_port(socket.SOCK_DGRAM), free_port()
         public = udp
         if profile:
-            link = subprocess.Popen([build/'aiverse_online_tests', '--recovery-link', profile,
+            link = subprocess.Popen([build/'nemi_online_tests', '--recovery-link', profile,
                                      str(udp), str(seed + 100*i)], stdout=subprocess.PIPE, text=True)
             stack.enter_context(link)
             stack.callback(link.terminate)
@@ -83,7 +83,7 @@ end)
         node = dict(id=f'relay{i}', address=address, control=f'127.0.0.1:{tcp}',
                     region=('east', 'west')[i], recovery=True)
         nodes.append(node)
-        p = launch(node['id'], [build/'aiverse_server', '--loopback', '--udp-port', '0', '--ws-port', '0',
+        p = launch(node['id'], [build/'nemi_server', '--loopback', '--udp-port', '0', '--ws-port', '0',
                    '--hosted-only', '--battle-port', str(udp), '--public-address', address,
                    '--control-port', str(tcp), *keys])
         wait_port(tcp, p, node['id'])
@@ -100,7 +100,7 @@ end)
     db = out/'online.sqlite'
     online = launch('online', [sys.executable, '-B', ROOT/'tools/online/server.py', '--db', db,
                     'serve', *([] if standard else ['--fast-recovery']), '--config', config,
-                    '--port', str(port), '--battle-tool', build/'aiverse_battle', *keys])
+                    '--port', str(port), '--battle-tool', build/'nemi_battle', *keys])
     wait_port(port, online, 'Online')
     conn = stack.enter_context(closing(sqlite3.connect(f'{db.as_uri()}?mode=ro', uri=True)))
     players = []
@@ -108,7 +108,7 @@ end)
         save = out/name
         save.mkdir()
         players.append(launch(name, [client, '--project', game, '--size', '640x400'],
-                              AIVERSE_UI_SAVE_DIR=str(save), AIVERSE_BACKGROUND='1', AIVERSE_FRAME_TRACE='1'))
+                              NEMI_UI_SAVE_DIR=str(save), NEMI_BACKGROUND='1', NEMI_FRAME_TRACE='1'))
     print('started two graphical clients', flush=True)
     def frames(name):
         return (out/(name+'.log')).read_bytes().count(b'[mac-frame] avg/120')

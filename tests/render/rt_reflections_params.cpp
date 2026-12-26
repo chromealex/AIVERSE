@@ -20,8 +20,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 int g_errors = 0, g_checks = 0;
@@ -29,7 +29,7 @@ int g_errors = 0, g_checks = 0;
 bool has(const std::string& s, const char* what) { return s.find(what) != std::string::npos; }
 }
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     // ---- catalog
     const PrismaTypeDef* def = prismaType("rayTracedReflections");
     CHECK(def && def->type == PrismaType::RayTracedReflections && def->cost == PrismaCostClass::Heavy);
@@ -158,7 +158,7 @@ int aiverseMain(int, char**) {
     const std::string msl = rtReflectionKernelMsl(4096);
     CHECK(has(msl, "#include <metal_raytracing>") && has(msl, "kernel void cs_main(") &&
           has(msl, "intersection_query<triangle_data, instancing>") && has(msl, "[[buffer(11)]]") &&
-          has(msl, "constant AiverseTextureTable& table [[buffer(10)]]") && has(msl, "get_committed_user_instance_id"));
+          has(msl, "constant NemiTextureTable& table [[buffer(10)]]") && has(msl, "get_committed_user_instance_id"));
     CHECK(has(msl, "static float3 rtrPath(") && has(msl, "rtrShadeHitParts(") && has(rtReflectionKernelGlsl(64), "vec3 rtrPath("));
     std::printf("rt_reflections_params: %d checks, %d failures\n", g_checks, g_errors);
     return g_errors ? 1 : 0;

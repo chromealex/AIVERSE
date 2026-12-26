@@ -1,6 +1,6 @@
 #include "LiveOpsInternal.h"
 #include "Modules.h"
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 Json chains(Call &c) {
     auto action = c.req.action;
     const auto &a = c.args();
@@ -47,10 +47,10 @@ Json chains(Call &c) {
     c.self.set(c.id, current);
     return row({{"state", current}, {"offer", step["offer"]}});
 }
-} // namespace aiverse::meta::live
-namespace aiverse::meta {
+} // namespace nemi::meta::live
+namespace nemi::meta {
 void modules::chains(Modules &m) {
     m.features.insert("chains");
     m.live["chains"] = live::chains;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

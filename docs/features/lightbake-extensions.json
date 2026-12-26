@@ -166,11 +166,11 @@
     "site/ru/index.html",
     "site/zh-CN/devlog.html",
     "site/zh-CN/index.html",
-    "skills/visuals/aiverse-lighting/SKILL.md",
+    "skills/visuals/nemi-lighting/SKILL.md",
     "tests/bake/bake_tests.cpp",
     "tests/bake/metal_variants.mm",
     "tests/site_brandbook.py",
-    "tools/importers/unity_project/editor/AiverseLightmapExport.cs",
+    "tools/importers/unity_project/editor/NemiLightmapExport.cs",
     "tools/site/build.py",
     "tools/site/render.py",
     "tools/substance/README.md",
@@ -215,7 +215,7 @@
       "status": "pass",
       "note": "Updated the existing lighting skill with the bake and external export workflow.",
       "evidence": [
-        "skills/visuals/aiverse-lighting/SKILL.md"
+        "skills/visuals/nemi-lighting/SKILL.md"
       ]
     },
     "mcp": {
@@ -278,7 +278,7 @@
       "note": "No new runtime dependency. Optional exporter uses Unity editor APIs. Metal compiler test is Apple host only.",
       "evidence": [
         "CMakeLists.txt",
-        "tools/importers/unity_project/editor/AiverseLightmapExport.cs"
+        "tools/importers/unity_project/editor/NemiLightmapExport.cs"
       ]
     },
     "headless": {
@@ -336,7 +336,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lighting"
+      "nemi-lighting"
     ],
     "mcp_tools": [
       "lightbake_get",

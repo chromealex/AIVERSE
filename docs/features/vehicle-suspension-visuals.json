@@ -25,7 +25,7 @@
     "engine/view/game/GameView.cpp",
     "engine/view/game/GameView.h",
     "engine/view/game/GameViewDraw.cpp",
-    "skills/gameplay/aiverse-driving/SKILL.md",
+    "skills/gameplay/nemi-driving/SKILL.md",
     "tests/view/vehicle_body_capture.cpp",
     "tests/view/vehicle_body_presentation.cpp"
   ],
@@ -65,9 +65,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-driving skill documents the automatic body motion and the 'suspension' procedural.",
+      "note": "nemi-driving skill documents the automatic body motion and the 'suspension' procedural.",
       "evidence": [
-        "skills/gameplay/aiverse-driving/SKILL.md"
+        "skills/gameplay/nemi-driving/SKILL.md"
       ]
     },
     "mcp": {
@@ -128,7 +128,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Capture fixture aiverse_vehicle_body_capture ran on the Mac (deepest dive at tick 205: pitch -2.08 deg, roll -2.88 deg, FR wheel on a 12 cm kerb); JSON snippet in docs/driving.md.",
+      "note": "Capture fixture nemi_vehicle_body_capture ran on the Mac (deepest dive at tick 205: pitch -2.08 deg, roll -2.88 deg, FR wheel on a 12 cm kerb); JSON snippet in docs/driving.md.",
       "evidence": [
         "tests/view/vehicle_body_capture.cpp",
         "docs/driving.md",
@@ -138,7 +138,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac queue job 45 (tested db02aaf65, RESULT 0): vehicle_body_presentation, rts_authored_pose_test, view_genre_boundary 3/3; fps 1/1; aiverse_tests driving 131 and vehicle 9103 checks, 0 failed; aiverse_client (AiverseGame with apps/fps/client.cpp) builds.",
+      "note": "Mac queue job 45 (tested db02aaf65, RESULT 0): vehicle_body_presentation, rts_authored_pose_test, view_genre_boundary 3/3; fps 1/1; nemi_tests driving 131 and vehicle 9103 checks, 0 failed; nemi_client (NemiGame with apps/fps/client.cpp) builds.",
       "evidence": [
         "tests/view/vehicle_body_presentation.cpp",
         "docs/evidence/v1-visuals-mac-db02aaf65.json",
@@ -162,7 +162,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Real Metal captures of the fixture committed (three-quarter with a level reference car, side view). No site page / web demo and no AiverseGame project-map capture yet.",
+      "note": "Real Metal captures of the fixture committed (three-quarter with a level reference car, side view). No site page / web demo and no NemiGame project-map capture yet.",
       "evidence": [
         "docs/evidence/v1-visuals/v1-visuals-quarter.png",
         "docs/evidence/v1-visuals/v1-visuals-side.png"
@@ -171,7 +171,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-driving"
+      "nemi-driving"
     ],
     "mcp_tools": [],
     "studio_panels": [],

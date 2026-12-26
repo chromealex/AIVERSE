@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/render/TerraWeaveGrassRender.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 // GPU-TWIN: exempt — one cached prototype assembled with the existing
 // patch generator on upload. The spherical anchor is the centre of the patch.
 inline std::unique_ptr<render::Model> makePlanetGrassClump(){
@@ -23,4 +23,4 @@ inline render::float4 grassClumpTint(float foliage){
     const float v=std::clamp(foliage,0.f,1.f);
     return {1.f,.72f+.28f*v,.52f+.48f*v,1.f};
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

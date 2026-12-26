@@ -6,7 +6,7 @@
 #include <fstream>
 #include <iterator>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 

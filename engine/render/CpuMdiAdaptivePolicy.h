@@ -11,7 +11,7 @@
 #include <cstddef>
 #include <functional>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // A page is an allocation/lifetime scope, while VB/IB IDs distinguish
 // reuploads or arena rebinding on that same page. The renderer additionally
@@ -71,4 +71,4 @@ struct CpuMdiAdaptiveFeedback {
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

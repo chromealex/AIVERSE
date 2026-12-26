@@ -152,7 +152,7 @@ TEST(driving_autopilot_drives_a_car_nobody_sits_in) {
     Entity hero = game::directControlHeroOf(*sim, 1), car = firstOf(*sim, "sedan");
     run(*sim, 0.5);
     const Vec3 parked = tdPos(*sim, car);
-    aiverse::lib::mechanics::VehicleInput in;
+    nemi::lib::mechanics::VehicleInput in;
     in.throttle = Real::fromInt(1);
     CHECK(game::drivingSetAutopilot(*sim, car, in) && !game::drivingSetAutopilot(*sim, hero, in));
     in.throttle = Real::fromInt(5);
@@ -175,7 +175,7 @@ TEST(driving_autopilot_drives_a_car_nobody_sits_in) {
 }
 
 TEST(driving_decks_tunnel_through_a_wall_and_bridge_over_a_parked_car) {
-    aiverse::lib::mechanics::VehicleInput go;
+    nemi::lib::mechanics::VehicleInput go;
     go.throttle = Real::fromRatio(1, 2);
     // the map has a wall at x = 12; a tunnel crosses it
     const std::string cars = kDriveStart;
@@ -226,7 +226,7 @@ TEST(driving_decks_tunnel_through_a_wall_and_bridge_over_a_parked_car) {
     {
         auto s2 = makeSimJson(kDrivingRules, withDecks(cars, tunnel, true));
         Entity c2 = firstOf(*s2, "sedan");
-        aiverse::lib::mechanics::VehicleInput turn = go;
+        nemi::lib::mechanics::VehicleInput turn = go;
         turn.steer = Real::fromInt(1);
         game::drivingSetAutopilot(*s2, c2, go);
         for (int i = 0; i < 20 * 10; ++i) {

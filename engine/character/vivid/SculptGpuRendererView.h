@@ -9,7 +9,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 enum class SculptGpuRendererViewReason : std::uint8_t {
     EligibleCpuSnapshot,
@@ -159,4 +159,4 @@ inline SculptGpuRendererViewCheck validateSculptGpuRendererView(
     result.canRenderDiagnostic=true;
     return result;
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

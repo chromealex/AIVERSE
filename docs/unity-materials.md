@@ -3,20 +3,20 @@
 Part of the project importer ([engine-import.md](engine-import.md)); written for the Drone Fall
 (Unity 6000.3, URP, mobile) port. Code: `tools/importers/unity_materials`, fixture:
 `tests/data/unity_materials` (original synthetic data), tests: `test_materials.py` (CTest
-`unity_materials`) and `ktx2_astc6x6_and_packaging_writer` in `aiverse_tests`.
+`unity_materials`) and `ktx2_astc6x6_and_packaging_writer` in `nemi_tests`.
 
 ```sh
-python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/to/Imported   # full import
+python3 tools/importers/port/nemi_port.py /path/to/UnityProject --out /path/to/Imported   # full import
 python3 tools/importers/unity_materials/cli.py survey /path/to/UnityProject --out survey.json
 python3 tools/importers/unity_materials/cli.py graphs /path/to/UnityProject --out graphs.json
-build/<dir>/aiverse_graphcheck graphs.json        # engine Shader Graph compiler (GLSL + MSL statements, no GPU)
+build/<dir>/nemi_graphcheck graphs.json        # engine Shader Graph compiler (GLSL + MSL statements, no GPU)
 python3 tools/importers/unity_materials/cli.py material /path/to/UnityProject Assets/X.mat
 python3 tools/importers/unity_materials/cli.py dryrun /path/to/UnityProject --out DIR [--scenes]   # materials only, every prefab, low memory
 ```
 
 `dryrun` runs the material pipeline (slots, `materials.json`, repacked maps, `packaging.json`,
 `slots.json`, `port-materials.json`) over every prefab without the full importer's component
-capture; the full `aiverse_port` extract of a project of Drone Fall's size (4000 prefabs) needs
+capture; the full `nemi_port` extract of a project of Drone Fall's size (4000 prefabs) needs
 several GB of memory.
 
 ## What an import writes
@@ -118,9 +118,9 @@ repacked maps stay uncompressed. The plan becomes exact-path rules in `game.json
   {"match": "content/Assets/Tank/Tank_normal.png", "compress": "astc4x4", "colorSpace": "linear", "normalMap": true, "mipmaps": true}]}}}
 ```
 
-`aiversebuild` applies `compress` after resizing: each mip (2×2 box, alpha-weighted, gamma space)
-is encoded by ARM's `astcenc` (external tool, Apache-2.0, not vendored: `AIVERSE_ASTCENC`,
-`~/.aiverse/toolchains/astcenc/`, or PATH; `brew install astc-encoder` or the GitHub release)
+`nemibuild` applies `compress` after resizing: each mip (2×2 box, alpha-weighted, gamma space)
+is encoded by ARM's `astcenc` (external tool, Apache-2.0, not vendored: `NEMI_ASTCENC`,
+`~/.nemi/toolchains/astcenc/`, or PATH; `brew install astc-encoder` or the GitHub release)
 and wrapped into a KTX2 file (vkFormat ASTC 4x4 / 6x6 UNORM or SRGB, DFD, no supercompression —
 the pack's zstd compresses it) under the original name; the runtime detects KTX2 by content.
 Results are cached in `<out>/.temp/astc-cache`. Without the encoder the build warns once and keeps
@@ -145,12 +145,12 @@ texture missing — mobile targets only.
 Built and tested in the cloud container (Linux, gcc 13, branch `agent-unity-materials` after
 merging main; `-Wl,--allow-multiple-definition` for the known main zstd link issue):
 
-- `aiverse_tests`: 9363 checks, 0 failed, including `ktx2_astc6x6_and_packaging_writer` with
-  `AIVERSE_ASTCENC` set (real astcenc 5.7.1 encode → KTX2 → `parseKtx2`).
-- `test_materials.py` (15 tests, with `AIVERSE_GRAPHCHECK`), `port/test_port.py` (15),
-  `unity_vfx/test_import.py` (34): pass. The fixture output loads in `aiverse_headless`.
+- `nemi_tests`: 9363 checks, 0 failed, including `ktx2_astc6x6_and_packaging_writer` with
+  `NEMI_ASTCENC` set (real astcenc 5.7.1 encode → KTX2 → `parseKtx2`).
+- `test_materials.py` (15 tests, with `NEMI_GRAPHCHECK`), `port/test_port.py` (15),
+  `unity_vfx/test_import.py` (34): pass. The fixture output loads in `nemi_headless`.
 - `skirmish --seed 3`: Blue wins at 405 s, `mushrooms --seed 3`: Red wins at 92 s (simulation untouched).
-- `aiversebuild --target android --estimate` on the fixture import: colour + normal textures
+- `nemibuild --target android --estimate` on the fixture import: colour + normal textures
   packed as ASTC 4x4 KTX2 with mips (Android override), data maps left as PNG.
 - A real Drone Fall 2048² colour texture: KTX2 ASTC 6x6 with 12 mips = 2 498 128 bytes (Drone
   Fall's own Unity build: 2 497 712 for the same format and size); level 0 blocks decoded by
@@ -160,12 +160,12 @@ Drone Fall dry run (metadata, models, prefabs and the 44 packed-map sources stag
 container; output on the external drive `DroneFall/imports/materials`):
 
 - survey: 1838 materials (438 URP Lit, 415 URP Particles Unlit, 371 Shader Graph, 443 hand-written,
-  24 decals, ...); 89/89 Shader Graphs convert; `aiverse_graphcheck`: 178/178 graphs (material +
+  24 decals, ...); 89/89 Shader Graphs convert; `nemi_graphcheck`: 178/178 graphs (material +
   particle domain) compile to GLSL + MSL statements; 1022 textures planned (ASTC 6x6: 824 per
   target, 4x4: 79, uncompressed: 119).
 - `dryrun` over 3990 prefabs: 487 with models, 235 materials in `materials.json`, 16 repacked maps,
   2743 slot assignments exact, 92 ambiguous slots and 104 shared-FBX-material conflicts reported,
   132 renderers on meshes without readable FBX materials (one material for the model).
-- Not run: the full `aiverse_port` extract of the whole project (it keeps every component in
+- Not run: the full `nemi_port` extract of the whole project (it keeps every component in
   memory and was killed at ~6 GB in the shared container); no device / GPU check of materials,
   Metal / iOS / Android / web runtime of ASTC 6x6 is compiled-in but unverified.

@@ -26,7 +26,7 @@
 #include "engine/atlas/AtlasFormat.h"
 #include "engine/pack/ProtectedKey.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 // Protected builds (docs/protected-build.md, Stage 5): the encoded file and the decoded pixels are
@@ -229,4 +229,4 @@ TextureRef TextureCache::addGenerated(const std::string& name, int w, int h, con
     return r;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

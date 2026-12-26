@@ -1,5 +1,5 @@
-// V1 visuals capture fixture (real renderer; run with AIVERSE_SCREENSHOT and AIVERSE_EXIT_AFTER_FRAMES, on macOS also
-// AIVERSE_BACKGROUND=1). A suspended car brakes hard from speed while its front-right wheel climbs a kerb; the frame
+// V1 visuals capture fixture (real renderer; run with NEMI_SCREENSHOT and NEMI_EXIT_AFTER_FRAMES, on macOS also
+// NEMI_BACKGROUND=1). A suspended car brakes hard from speed while its front-right wheel climbs a kerb; the frame
 // shows the controller tick of the deepest dive with the body pose and wheel lifts from the shared presentation helper
 // (engine/view/VehicleBodyPresentation.h) exactly as the hosts draw them. A second car of the same type parked on flat
 // ground beside it is the level reference. Everything is computed from the authoritative controller state and its
@@ -12,8 +12,8 @@
 #include <cstdio>
 #include <string>
 #include <vector>
-using namespace aiverse;
-namespace lm = aiverse::lib::mechanics;
+using namespace nemi;
+namespace lm = nemi::lib::mechanics;
 
 namespace {
 // Unit box (0..1 on y, centred on x / z) with flat normals.
@@ -51,7 +51,7 @@ struct Car {
 };
 } // namespace
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     // "side" (argument 1): a level side view of the diving car only, for the pitch; default: three-quarter view of both cars
     const bool side = argc > 1 && std::string(argv[1]) == "side";
     // A soft road car (real controller parameters, no anti-roll bar): visible but physical dive and roll.
@@ -86,7 +86,7 @@ int aiverseMain(int argc, char** argv) {
     render::Renderer3D renderer; gfx::Device* device = nullptr;
     render::Model body = makeBox({0.85f, 0.18f, 0.15f, 1}), reference = makeBox({0.55f, 0.6f, 0.68f, 1}), wheel = makeBox({0.06f, 0.06f, 0.07f, 1}),
                   kerbBox = makeBox({0.92f, 0.92f, 0.88f, 1}), road = makeBox({0.28f, 0.29f, 0.31f, 1});
-    platform::AppConfig config; config.title = "AIVERSE vehicle body capture"; config.width = 1280; config.height = 720;
+    platform::AppConfig config; config.title = "Nemi vehicle body capture"; config.width = 1280; config.height = 720;
     platform::AppCallbacks cb;
     cb.init = [&](gfx::Device& dev) {
         device = &dev; renderer.init(dev); renderer.setShadowQuality(render::ShadowQuality::Medium);

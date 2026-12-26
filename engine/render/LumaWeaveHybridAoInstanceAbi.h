@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Instance leaf occupies a regular 48-byte BVH node. links.y is the sentinel,
 // links.x indexes this separate record and links.z is the object-local root.
 inline constexpr uint32_t kHybridAoInstanceLeaf=UINT32_MAX;

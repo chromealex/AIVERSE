@@ -109,7 +109,7 @@
     "docs/vivid.md",
     "engine/character/vivid/HumanHairFringe.h",
     "engine/render/ModelShaders.h",
-    "skills/editor/aiverse-human-creator/SKILL.md",
+    "skills/editor/nemi-human-creator/SKILL.md",
     "tests/vivid/REFERENCE.md",
     "tests/vivid/hair_geometry.py",
     "tests/vivid/hair_samples.py",
@@ -168,7 +168,7 @@
       "status": "pass",
       "note": "Actor roles and optional content workflow.",
       "evidence": [
-        "skills/editor/aiverse-human-creator/SKILL.md",
+        "skills/editor/nemi-human-creator/SKILL.md",
         "docs/evidence/vivid-hair-geometry-mac.log.txt"
       ]
     },
@@ -342,7 +342,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-human-creator"
+      "nemi-human-creator"
     ],
     "mcp_tools": [
       "human_look_schema",

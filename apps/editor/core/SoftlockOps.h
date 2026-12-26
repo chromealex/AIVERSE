@@ -3,7 +3,7 @@
 #include <filesystem>
 #include "engine/data/Json.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 class Workspace;
 // Writes softlock.json and one frame per finding under `folder` (project-relative name `folderName`) and returns the report
 // with the frames' project-relative paths. Never changes game data.

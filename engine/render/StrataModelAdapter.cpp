@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 constexpr float kWeights[15] = {
     0.5f, 0.5f, 0.5f,  // vertex normals
@@ -388,4 +388,4 @@ const ModelAsset* SceneStaging::find(const std::string& key) const {
     return found == assets_.end() ? nullptr : &found->second;
 }
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

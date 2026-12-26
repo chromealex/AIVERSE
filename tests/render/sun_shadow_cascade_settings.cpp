@@ -3,14 +3,14 @@
 #include <iostream>
 #include <stdexcept>
 
-using aiverse::Json;
-using aiverse::render::parseSunShadowCascadeSettings;
+using nemi::Json;
+using nemi::render::parseSunShadowCascadeSettings;
 static void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 int main() {
     try {
-        using namespace aiverse::render;
+        using namespace nemi::render;
         SunShadowFit fit{{-.12f,-.02f,-.12f},{.12f,.02f,.12f}};
         SunShadowFit aerial;
         const float3 light{1,.2f,.3f};
@@ -64,7 +64,7 @@ int main() {
             catch (const std::runtime_error&) { rejected = true; }
             require(rejected, invalid);
         }
-        using namespace aiverse::render;
+        using namespace nemi::render;
         const auto defaults=parseSunVsmSettings(Json{});
         require(!defaults.enabled()&&defaults.pageJobs==32,"VSM stays opt-in");
         const auto vsmProject=Json::parse(R"({"sunVsmMode":"split","sunVsmPageJobs":16})");

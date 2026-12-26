@@ -3,8 +3,8 @@
 // (StrataCooked.h), plus the index-page archives used for disk streaming.
 // At run time the scene loads these instead of building (strata.cooked).
 //
-//   aiverse_strata_cook --project <dir> --scene <scene.json> [--out <dir>]
-//   aiverse_strata_cook --project <dir> --scene <scene.json> --check
+//   nemi_strata_cook --project <dir> --scene <scene.json> [--out <dir>]
+//   nemi_strata_cook --project <dir> --scene <scene.json> --check
 //
 // --out defaults to <project>/<strata.cooked of the scene> (or strata-cooked).
 // Sources already cooked with the current key are kept (read, not rebuilt).
@@ -23,8 +23,8 @@
 #include <fstream>
 #include <set>
 #include <sstream>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace fs = std::filesystem;
 
 int main(int argc, char** argv) {
@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[a], "--out")) out = argv[++a];
     }
     if (project.empty() || scene.empty()) {
-        std::fprintf(stderr, "usage: aiverse_strata_cook --project <dir> --scene <scene.json> [--out <dir>]\n");
+        std::fprintf(stderr, "usage: nemi_strata_cook --project <dir> --scene <scene.json> [--out <dir>]\n");
         return 2;
     }
     const fs::path root(project);

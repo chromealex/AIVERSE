@@ -18,7 +18,7 @@
 #include "Server.h"
 #include "../../data/Json.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 struct BattleControlConfig {
     Key controlKey{};
@@ -28,7 +28,7 @@ struct BattleControlConfig {
     std::function<uint64_t()> clock = unixMs;
 };
 
-// JSON <-> engine structs (also used by the aiverse_battle tool). gameDirs resolves "map" given as a
+// JSON <-> engine structs (also used by the nemi_battle tool). gameDirs resolves "map" given as a
 // file name (describeMap); without it the map must be an object with file / dataHash / slotTeams.
 bool allocationFromJson(const Json& j, const std::map<std::string, std::string>& gameDirs, MatchAllocation& out, std::string& error);
 Json reportToJson(const MatchReport& r);
@@ -64,4 +64,4 @@ private:
     std::unique_ptr<Net> net_;
 };
 
-} // namespace aiverse::net
+} // namespace nemi::net

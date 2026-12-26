@@ -1,4 +1,4 @@
-// AIVERSE render: non-owning, game-independent resource owner aggregation.
+// Nemi render: non-owning, game-independent resource owner aggregation.
 // Count resource allocations once by owner, Model identity, and shared
 // geometry page identity across multiple native project hosts.
 //
@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class RenderResourceHealth : uint8_t {
     Ready, PendingGpuRetirement, RetirementFenceFailed, DeviceUnhealthy
@@ -305,4 +305,4 @@ private:
     uint64_t nextRegistration_=1,budgetBytes_=0,boundEpoch_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

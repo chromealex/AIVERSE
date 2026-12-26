@@ -14,7 +14,7 @@
 #include <vector>
 #include "engine/nav/BestFirstSearch.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 inline constexpr int kCellDx[8] = {1, -1, 0, 0, 1, 1, -1, -1};
 inline constexpr int kCellDy[8] = {0, 0, 1, -1, 1, -1, 1, -1};
@@ -165,4 +165,4 @@ CellStepTable bakeCellSteps(size_t nodes, Steps&& steps) {
     return t;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

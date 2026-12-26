@@ -6,7 +6,7 @@
 #include "engine/sim/CommonComponents.h"
 #include "engine/physis/PhysisGravity.h"
 
-namespace aiverse::morph {
+namespace nemi::morph {
 namespace gravity_detail {
 inline bool boundedPosition(Vec3 p){
     constexpr auto bound=Real::fromInt(1000000);
@@ -82,4 +82,4 @@ inline bool advanceWithPhysisGravity(World& world,const game::Surface* surface,u
         return physisNodeLoad(read,surface,e,n);
     });
 }
-} // namespace aiverse::morph
+} // namespace nemi::morph

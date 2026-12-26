@@ -1,16 +1,16 @@
 // Modeling library M9: curves (polyline rounding, Catmull-Rom, Bezier, circle, rect, resample) and the geometry they
 // drive (sweep with twist/scale/closed paths, loft, lathe with partial angle and caps). Surfaces are checked for
 // watertightness (welded edge use), outward orientation (positive enclosed volume) and analytic volumes.
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <cmath>
 #include <functional>
 #include <iostream>
 #include <map>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 static int checks = 0;
 static void check(bool b, const std::string &s) {
     ++checks;

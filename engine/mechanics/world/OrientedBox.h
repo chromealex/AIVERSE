@@ -5,7 +5,7 @@
 #include "SpatialWorld.h"
 #include "engine/core/FixedMath.h"
 #include <array>
-namespace aiverse::world {
+namespace nemi::world {
 inline std::array<Triangle,12> orientedBoxTriangles(Vec3 center,Vec3 half,Real yawTurns){
     auto c=fxCosTurns(yawTurns),s=fxSinTurns(yawTurns);
     auto corner=[&](int i){Real x=(i&1)?half.x:-half.x,y=(i&2)?half.y:-half.y,z=(i&4)?half.z:-half.z;return center+Vec3{x*c+z*s,y,z*c-x*s};};

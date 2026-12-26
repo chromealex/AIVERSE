@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 enum class CaveNavigationConsumer:uint8_t {
     AStar,HierarchicalAStar,FlowField,NavMesh,Hybrid,Custom
 };
@@ -182,4 +182,4 @@ private:
     std::vector<Event> pending_;
     uint64_t nextToken_=0;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

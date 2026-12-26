@@ -7,8 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::heat;
+using namespace nemi;
+using namespace nemi::heat;
 static int failed = 0;
 #define CHECK(x, ...) do { if (!(x)) { ++failed; std::printf("FAIL line %d: %s ", __LINE__, #x); std::printf(__VA_ARGS__); std::puts(""); } } while (0)
 

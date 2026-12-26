@@ -10,15 +10,15 @@
 #include "engine/nav/GraphRegionCache.h"
 #include "engine/nav/GraphSearch.h"
 #include "engine/nav/NavMesh.h"
-#include "libraries/include/aiverselib/bots/VolumeNav.h"
-#include "libraries/include/aiverselib/mechanics/TacticsLevels.h"
+#include "libraries/include/nemilib/bots/VolumeNav.h"
+#include "libraries/include/nemilib/mechanics/TacticsLevels.h"
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <vector>
 
-using namespace aiverse;
-namespace mech=aiverse::lib::mechanics;
+using namespace nemi;
+namespace mech=nemi::lib::mechanics;
 
 namespace {
 struct H {
@@ -204,9 +204,9 @@ int main(int argc,char** argv){
     int fails=0;
     for(int i=0;i<5;++i){
         if(print)std::printf("%s 0x%016llxull\n",names[i],(unsigned long long)got[i]);
-        if(aiverse::kDeterministicSimulation&&got[i]!=gold[i]){++fails;std::fprintf(stderr,"FAIL %s: 0x%016llx != pre-migration 0x%016llx\n",names[i],(unsigned long long)got[i],(unsigned long long)gold[i]);}
+        if(nemi::kDeterministicSimulation&&got[i]!=gold[i]){++fails;std::fprintf(stderr,"FAIL %s: 0x%016llx != pre-migration 0x%016llx\n",names[i],(unsigned long long)got[i],(unsigned long long)gold[i]);}
     }
     if(fails){std::printf("nav_path_migration: %d FAILURES\n",fails);return 1;}
-    std::printf(aiverse::kDeterministicSimulation?"nav_path_migration: all path searches equal the pre-migration code\n":"nav_path_migration: float build ran every search (goldens are deterministic-only)\n");
+    std::printf(nemi::kDeterministicSimulation?"nav_path_migration: all path searches equal the pre-migration code\n":"nav_path_migration: float build ran every search (goldens are deterministic-only)\n");
     return 0;
 }

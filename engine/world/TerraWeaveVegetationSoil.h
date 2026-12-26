@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct PlantEnvironment {
     uint64_t ageTicks=0;           // native game simulation ticks
@@ -288,4 +288,4 @@ inline GrassBladeAttributes sampleGrassBlade(const GrassPatch& patch,
                      (750u+jitter)/1000u)};
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

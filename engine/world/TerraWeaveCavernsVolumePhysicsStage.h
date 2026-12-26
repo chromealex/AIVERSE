@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveVolumePhysicsStage {
 public:
     // All operations must be on the physics owner thread between steps.
@@ -68,4 +68,4 @@ private:
     CaveBox3DShadow box_;
     uint64_t pendingRevision_=0;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

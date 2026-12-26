@@ -14,7 +14,7 @@ PACKAGE_VERSION = "1.0.0"
 def _pack_textures(root):
     if root is None:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pkg"))
-        from aiverse_pkg import cached_dir, package_dir
+        from nemi_pkg import cached_dir, package_dir
         root = cached_dir("vegetation-pbr", PACKAGE_VERSION)
         if not (root / "textures" / "oak_bark_basecolor.png").is_file():
             root = package_dir("vegetation-pbr", PACKAGE_VERSION)

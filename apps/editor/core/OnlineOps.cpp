@@ -14,11 +14,11 @@
 #include "engine/net/lockstep/ProjectMultiplayer.h"
 #include "engine/net/online/OnlineLua.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 namespace fs = std::filesystem;
-using namespace aiverse::net::lockstep;
+using namespace nemi::net::lockstep;
 
 fs::path inProject(const Workspace& ws, const std::string& relative) {
     if (ws.project.dir.empty()) throw std::runtime_error("open a project first");
@@ -289,7 +289,7 @@ void registerOnlineOps(Workspace& ws) {
         "queues [{id, mode lockstep|authoritative, teams, teamSize, board, managed (local pool, no external servers), servers [{address, control}], map {file, "
         "dataHash, slotTeams} or a map file name, ratingRange, botFillSec}], leaderboards [{id, update best|latest|sum, "
         "clientScores}], saves {slots, maxBytes}, parties {maxSize, publicRooms} (players who queue together on one team and share a voice "
-        "room), voice {relays [host:port of aiverse_voicerelay], ticketMinutes} (party voice; needs parties). Also writes the meta service definition with the boards "
+        "room), voice {relays [host:port of nemi_voicerelay], ticketMinutes} (party voice; needs parties). Also writes the meta service definition with the boards "
         "(serve --meta-config). Lockstep queues are refused unless the project's numeric mode is explicitly deterministic. "
         "dir: project-relative folder (default 'online'). Returns the files and the serve command.",
         Json::parse(R"({"type":"object","properties":{"queues":{"type":"array","items":{"type":"object"}},
@@ -385,10 +385,10 @@ void registerOnlineOps(Workspace& ws) {
                 if (!cfg.has("parties")) throw std::runtime_error("voice needs parties (party voice rooms)");
                 Json relays = Json::array();
                 for (const auto& r : p["voice"]["relays"].items()) {
-                    if (r.str().find(':') == std::string::npos) throw std::runtime_error("voice.relays: host:port of aiverse_voicerelay");
+                    if (r.str().find(':') == std::string::npos) throw std::runtime_error("voice.relays: host:port of nemi_voicerelay");
                     relays.push(Json::string(r.str()));
                 }
-                if (relays.size() == 0) throw std::runtime_error("voice.relays: one or more host:port of aiverse_voicerelay");
+                if (relays.size() == 0) throw std::runtime_error("voice.relays: one or more host:port of nemi_voicerelay");
                 const int64_t minutes = p["voice"].getInt("ticketMinutes", 240);
                 if (minutes < 1 || minutes > 1440) throw std::runtime_error("voice.ticketMinutes: 1..1440");
                 Json v = Json::object();
@@ -410,9 +410,9 @@ void registerOnlineOps(Workspace& ws) {
             r.set("config", Json::string(dir + "/online.json"));
             r.set("metaConfig", Json::string(dir + "/meta-service.json"));
             r.set("serve", Json::string("python3 tools/online/server.py --db online.sqlite serve --config " + dir + "/online.json --meta-binary "
-                                        "aiverse_meta_service --meta-config " + dir + "/meta-service.json --battle-tool aiverse_battle "
+                                        "nemi_meta_service --meta-config " + dir + "/meta-service.json --battle-tool nemi_battle "
                                         "--server-key-file server.key --control-key-file control.key" +
-                                        std::string(voice ? " --voice-tool aiverse_voicerelay --voice-key-file relay.key" : "")));
+                                        std::string(voice ? " --voice-tool nemi_voicerelay --voice-key-file relay.key" : "")));
             r.set("queues", Json::number(int64_t(cfg["queues"].size())));
             r.set("leaderboards", Json::number(int64_t(cfg["leaderboards"].size())));
             return r;
@@ -432,4 +432,4 @@ void registerOnlineOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <optional>
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 
 // GPU-TWIN: exempt - reliable I/O for one identified rooted plant.
 // Root data can arrive before the first ecology evaluation. A dead plant
@@ -89,4 +89,4 @@ private:
         return writer.ok() && bytes.size()<=4096 ? bytes : std::string{};
     }
 };
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

@@ -39,15 +39,15 @@ jobs:
           .github/scripts/drop-moved-cmake-tree.sh build/perf
           gen=()
           command -v ninja >/dev/null && gen=(-G Ninja)
-          cmake -S . -B build/perf "${gen[@]}" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON \
-            -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=OFF
-          cmake --build build/perf --target aiverse_renderbench --parallel 6
+          cmake -S . -B build/perf "${gen[@]}" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DNEMI_BUILD_RENDERBENCH=ON -DNEMI_ENABLE_PHYSICS=ON \
+            -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TESTS=OFF
+          cmake --build build/perf --target nemi_renderbench --parallel 6
       - name: Capture poses and compare
         env:
           UPDATE_BASELINE: ${{ inputs.update_baseline }}
         run: |
-          bin=$(find build/perf -name aiverse_renderbench -type f -perm -u+x | head -1)
-          [ -n "$bin" ] || { echo "::error::aiverse_renderbench not built"; exit 1; }
+          bin=$(find build/perf -name nemi_renderbench -type f -perm -u+x | head -1)
+          [ -n "$bin" ] || { echo "::error::nemi_renderbench not built"; exit 1; }
           # The baseline lives next to the runner's work tree on the build volume, outside the checkout.
           extra=()
           [ "$UPDATE_BASELINE" = "true" ] && extra=(--update-baseline)
@@ -76,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           source tools/env/build_volume.sh
-          volume=$(aiverse_build_volume)
+          volume=$(nemi_build_volume)
           test -n "$volume" && test -w "$volume"
           root="$volume/AIVERSE-builds/pulse-ci"
           baseline="$root/baseline"
@@ -88,13 +88,13 @@ jobs:
           out=$(mktemp -d "$root/run-XXXXXXXX")
           export TMPDIR="$out" CLANG_MODULE_CACHE_PATH="$root/modules"
           cmake -S . -B "$root/mac" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=OFF \
-            -DAIVERSE_BUILD_STUDIO_HTML5=OFF > "$out/configure.log" 2>&1
-          cmake --build "$root/mac" --target aiverse_client --parallel 6 > "$out/build.log" 2>&1
-          templates=$(sed -n 's/^AIVERSE_TEMPLATES_DIR:PATH=//p' "$root/mac/CMakeCache.txt")
+            -DNEMI_BUILD_CLIENT=ON -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TESTS=OFF \
+            -DNEMI_BUILD_STUDIO_HTML5=OFF > "$out/configure.log" 2>&1
+          cmake --build "$root/mac" --target nemi_client --parallel 6 > "$out/build.log" 2>&1
+          templates=$(sed -n 's/^NEMI_TEMPLATES_DIR:PATH=//p' "$root/mac/CMakeCache.txt")
           test -n "$templates"
           for run in current repeat; do
-            python3 -I -B tools/pulse/survey.py --client "$root/mac/AiverseGame.app/Contents/MacOS/AiverseGame" \
+            python3 -I -B tools/pulse/survey.py --client "$root/mac/NemiGame.app/Contents/MacOS/NemiGame" \
               --project "$templates/skirmish" --device mac-metal --bounds 9 9 44 40 --rows 4 \
               --out "$out/$run" > "$out/$run-summary.json"
           done

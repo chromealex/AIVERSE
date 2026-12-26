@@ -1,11 +1,11 @@
 # Lockstep multiplayer module
 
-Deterministic input lockstep for AIVERSE games: every machine runs the same simulation from the same confirmed
+Deterministic input lockstep for Nemi games: every machine runs the same simulation from the same confirmed
 inputs, the server compares checksums, and replays are just the input log. The module packages what the engine
 already had (rollback session, room server, replays, desync detection) behind one include and one CMake target,
 and adds the numeric-mode guard, desync diagnosis, client recording and replay seeking.
 
-Include `engine/net/lockstep/Lockstep.h`; link `AIVERSE::lockstep`. Skill: `skills/network/aiverse-lockstep`.
+Include `engine/net/lockstep/Lockstep.h`; link `NEMI::lockstep`. Skill: `skills/network/nemi-lockstep`.
 
 ## Connection timing
 
@@ -43,7 +43,7 @@ Owner rule (2026-12-12): fixed point is optional and only lockstep needs it (`do
 ```
 
 `checkProjectMultiplayer()` (`engine/net/lockstep/ProjectMultiplayer.h`) refuses `lockstep` unless
-`simulation.numericMode` is `"deterministic"` **explicitly**: the project default is float. `aiversebuild` stops
+`simulation.numericMode` is `"deterministic"` **explicitly**: the project default is float. `nemibuild` stops
 on that error; MCP `lockstep_project_set {mode, setDeterministic}` and the Studio Lockstep panel set both keys.
 
 ## Pieces
@@ -79,8 +79,8 @@ the same machine to the desync tick and saves `desync/tick<T>-slot<S>.rpl` and `
 Compare two machines' reports:
 
 ```sh
-aiverse_headless --desync-diff a.desync b.desync          # exit 0 same, 1 differ, 2 not comparable
-aiverse_headless --replay m.rpl --desync-report out.desync --at 4000 [--detail 1|2] [--with-state]
+nemi_headless --desync-diff a.desync b.desync          # exit 0 same, 1 differ, 2 not comparable
+nemi_headless --replay m.rpl --desync-report out.desync --at 4000 [--detail 1|2] [--with-state]
 ```
 
 MCP: `lockstep_desync_report`, `lockstep_desync_diff`, `lockstep_replay_verify`, `lockstep_project_get/set`.
@@ -88,7 +88,7 @@ The differing sections are listed in hashing order (`game.unit #<entity>` at det
 
 ## Replays and seeking
 
-- Server replays: `aiverse_server --replays DIR`; a desync replay has the `-desync` suffix.
+- Server replays: `nemi_server --replays DIR`; a desync replay has the `-desync` suffix.
 - Client recording: `lockstep::recordMatch(sim, session, source, checksumInterval)` stops at the newest checksum the
   client sent, so it never contains predicted ticks and verifies bit for bit.
 - Replay v3 records the numeric mode and `Replay::currentBuildId()`; deterministic replays play on any
@@ -121,6 +121,6 @@ the arbiter see the same commands. The server acknowledges them to the pauser; i
 
 - The in-client desync report replays the match from tick 0 synchronously, once, on the desync frame.
 - In-client playback of a network match from the replay slots is not wired; its `.rpl` verifies with
-  `aiverse_headless` and `lockstep_replay_verify`.
+  `nemi_headless` and `lockstep_replay_verify`.
 - In a float build (4.1.0, `docs/numeric-mode.md`) the lockstep suites are disabled and the refusal is tested through
   `lockstepSupported(NumericMode::Float)` and the `lockstep_mcp` check of the build's mode.

@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 class StudioSpectraPreview final {
 public:
@@ -805,4 +805,4 @@ private:
     std::string backend_,error_;
 };
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

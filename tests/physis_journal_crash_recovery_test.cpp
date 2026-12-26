@@ -16,8 +16,8 @@
 #include <vector>
 
 namespace fs=std::filesystem;
-namespace io=aiverse::physis::remote::posix_journal;
-using aiverse::physis::remote::JournalProcessLock;
+namespace io=nemi::physis::remote::posix_journal;
+using nemi::physis::remote::JournalProcessLock;
 static int failures=0;
 #define CHECK(x) do { if(!(x)) { std::printf("PHYSIS JOURNAL CRASH FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); ++failures; } } while(0)
 

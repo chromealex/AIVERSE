@@ -39,7 +39,7 @@ def require(ok, message):
 class Client:
     def __init__(self, db, token):
         env = os.environ.copy()
-        env["AIVERSE_BRIDGE_TOKEN"] = token
+        env["NEMI_BRIDGE_TOKEN"] = token
         self.proc = subprocess.Popen(
             [sys.executable, "-B", str(HERE / "server.py"), "--db", str(db), "serve"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,

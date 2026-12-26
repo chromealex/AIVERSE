@@ -5,8 +5,8 @@
 //
 //   node tests/web/webgpu_pack_abort.mjs --dir $WEB_BUILD [--query 'map=0&spectate'] [--hold 8] [--webgpu] [--channel chrome]
 //
-// $WEB_BUILD is a game web build that ships shaders.wgslpack next to index.html (CMake AIVERSE_WEBGPU_PACK or
-// aiversebuild with a recorded pack). The local server sends the first 64 KB of the pack at once and the rest only
+// $WEB_BUILD is a game web build that ships shaders.wgslpack next to index.html (CMake NEMI_WEBGPU_PACK or
+// nemibuild with a recorded pack). The local server sends the first 64 KB of the pack at once and the rest only
 // after --hold seconds, so the download is still running when the WebGPU request ends.
 //   default:   navigator.gpu.requestAdapter() resolves null. PASS when the page falls back to WebGL2 and the
 //              browser closes the pack connection before the response ends.

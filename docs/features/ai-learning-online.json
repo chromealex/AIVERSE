@@ -3,16 +3,16 @@
   "id": "ai-learning-online",
   "owner": "shared behavior / ECS",
   "changed_paths": [
-    "libraries/include/aiverselib/BehaviorLearning.h",
-    "libraries/include/aiverselib/BehaviorLearningEcs.h",
-    "libraries/include/aiverselib/BehaviorAdaptiveEcs.h",
-    "libraries/include/aiverselib/BehaviorDecisionEcs.h",
-    "libraries/include/aiverselib/BehaviorDiagnostics.h",
+    "libraries/include/nemilib/BehaviorLearning.h",
+    "libraries/include/nemilib/BehaviorLearningEcs.h",
+    "libraries/include/nemilib/BehaviorAdaptiveEcs.h",
+    "libraries/include/nemilib/BehaviorDecisionEcs.h",
+    "libraries/include/nemilib/BehaviorDiagnostics.h",
     "apps/studio-web/src/panels/AiLivingDiagnostics.tsx",
     "examples/native/universal_ai/native/WaypointModule.cpp",
     "examples/native/universal_ai/README.md",
     "libraries/catalog.json",
-    "skills/ai/aiverse-behavior/SKILL.md",
+    "skills/ai/nemi-behavior/SKILL.md",
     "docs/genre-mechanics-roadmap.md",
     "docs/features/ai-learning-online.json",
     "docs/agent-handoffs/ai-learning-online-stage1-20261205.md"
@@ -121,7 +121,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-behavior"
+      "nemi-behavior"
     ],
     "mcp_tools": [
       "ai_graph_validate",

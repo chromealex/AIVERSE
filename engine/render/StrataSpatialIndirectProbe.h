@@ -3,7 +3,7 @@
 #include <cstring>
 #include <span>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Test/acceptance entry only. Reuse the actual rigid pooled source and
 // original-primitive fallback contract. No production draw handle escapes.
@@ -66,4 +66,4 @@ inline bool validateSpatialIndirectBytes(std::span<const uint8_t> bytes,
     return true;
 }
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

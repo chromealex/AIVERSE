@@ -15,9 +15,9 @@
 #include "engine/net/Conn.h"
 #include "engine/sim/Simulation.h"
 
-namespace aiverse::game { class GameCore; }
+namespace nemi::game { class GameCore; }
 
-namespace aiverse::net::city {
+namespace nemi::net::city {
 constexpr uint32_t kProtocol = 7; // chain jumps include their source position and authored payload
 // What both sides must agree on: the unit types (their order is the wire's type id) and the map's players and
 // entities (their order is the entity ids at the start). Other rules may differ: the client does not simulate.

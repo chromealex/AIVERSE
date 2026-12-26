@@ -12,7 +12,7 @@
 #include <sstream>
 #include <vector>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 class ClientPulseRoute {
     using Json = plugins::json::Value;
@@ -192,4 +192,4 @@ public:
         else ++cursor_;
     }
 };
-} // namespace aiverse::client
+} // namespace nemi::client

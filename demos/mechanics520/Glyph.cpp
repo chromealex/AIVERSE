@@ -1,10 +1,10 @@
 #include "Lab.h"
-#include "aiverselib/systems/Glyph.h"
+#include "nemilib/systems/Glyph.h"
 #include <cmath>
 
 namespace lab {
 namespace rune_gate {
-using namespace aiverse::lib::systems;
+using namespace nemi::lib::systems;
 
 constexpr GlyphVocabulary words{1,{1,2}};
 constexpr GlyphPhrase phrase{1,2};

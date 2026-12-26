@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct PreviewDayLighting { float sun = 1, ambient = 1, clouds = 0, night = 0; };
 inline PreviewDayLighting studioPreviewDayLighting(double time, double nightLevel,
                                                   double clouds, double storm) {
@@ -22,4 +22,4 @@ inline PreviewDayLighting studioPreviewDayLighting(double time, double nightLeve
     value.night=float(1.0-daylight);
     return value;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

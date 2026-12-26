@@ -16,8 +16,8 @@
 #include <vector>
 #include "../render/Math3D.h"
 
-namespace aiverse { class Json; }
-namespace aiverse::bake {
+namespace nemi { class Json; }
+namespace nemi::bake {
 
 using render::float3;
 using render::mat4;
@@ -83,4 +83,4 @@ bool loadLightmapData(const std::string& folder, const ReadFn& read, LightmapDat
 // Only the header (hash, mode, counts): cheap check whether a rebake is needed.
 bool readLightmapHeader(const std::string& folder, const ReadFn& read, LightmapData& out, std::string& error, Json* index = nullptr);
 
-} // namespace aiverse::bake
+} // namespace nemi::bake

@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline bool extendNereidIndexRange(uint32_t first,uint32_t& count,
         uint32_t nextFirst,uint32_t nextCount,uint32_t capacity) {
     if(!count || !nextCount || first%3 || count%3 || nextFirst%3 || nextCount%3 ||
@@ -42,4 +42,4 @@ bool sameNereidRangeState(const Packet& a,const Packet& b) {
         !a.waterFlow.lifetime.owner_before(b.waterFlow.lifetime) &&
         !b.waterFlow.lifetime.owner_before(a.waterFlow.lifetime);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

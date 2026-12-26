@@ -7,8 +7,8 @@ out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 cxx="${CXX:-c++}"
 ext=so; [ "$(uname)" = Darwin ] && ext=dylib
-"$cxx" -std=c++20 -shared -fPIC -DAIVERSE_FAKE_DEPENDENT=0 "$root/tests/studio_plugins/fake_modules.cpp" -o "$out/base.$ext"
-"$cxx" -std=c++20 -shared -fPIC -DAIVERSE_FAKE_DEPENDENT=1 "$root/tests/studio_plugins/fake_modules.cpp" -o "$out/dependent.$ext"
+"$cxx" -std=c++20 -shared -fPIC -DNEMI_FAKE_DEPENDENT=0 "$root/tests/studio_plugins/fake_modules.cpp" -o "$out/base.$ext"
+"$cxx" -std=c++20 -shared -fPIC -DNEMI_FAKE_DEPENDENT=1 "$root/tests/studio_plugins/fake_modules.cpp" -o "$out/dependent.$ext"
 "$cxx" -std=c++20 ${CXXFLAGS:-} -I"$root" -I"$root/apps/editor/core" -I"$root/engine" -I"$root/libraries/include" \
   "$root/tests/studio_plugins/loader_test.cpp" "$root/apps/editor/core/StudioPlugin.cpp" "$root/engine/data/Json.cpp" \
   "$root/engine/pack/Sha256.cpp" "$root/engine/core/Fixed.cpp" "$root/tests/studio_plugins/standalone_stubs.cpp" \

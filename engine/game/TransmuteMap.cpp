@@ -4,7 +4,7 @@
 #include "engine/mechanics/EcsTransmuteHost.h"
 #include "engine/mechanics/TransmuteDocument.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 namespace tx = lib::mechanics::transmute;
 
@@ -64,4 +64,4 @@ void setupTransmuteMap(Simulation& sim, const Json& map) {
             world.add<tx::ActionBudget>(entity, tx::ActionBudget{config.credits, config.cost, config.maxDurationTicks});
     }
 }
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Exact integer grid traversal (Amanatides-Woo DDA) of the closed segment
 // from->to. Cell c covers the half-open real interval [c*span,(c+1)*span) on
@@ -69,4 +69,4 @@ bool visitSegmentCells(const std::array<int64_t,N>& from,const std::array<int64_
     }
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

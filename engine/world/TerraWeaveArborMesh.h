@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ArborVertex {
     float x = 0, y = 0, z = 0;
@@ -742,4 +742,4 @@ inline ArborMesh buildArborGrowthMesh(const ArborGrowthView& growth,ArborMeshSet
     return buildArborMeshImpl(*growth.reference,settings,-1,false,&growth);
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

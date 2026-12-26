@@ -19,7 +19,7 @@
     "engine/physis/PhysisStorm.h",
     "engine/physis/PhysisWeather.h",
     "engine/physis/PhysisWeatherAssets.h",
-    "skills/world/aiverse-physis/SKILL.md",
+    "skills/world/nemi-physis/SKILL.md",
     "tests/physis_authoring_test.cpp",
     "tests/physis_weather_test.cpp"
   ],
@@ -60,9 +60,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-physis has the section Weather and lightning; catalog check passes.",
+      "note": "nemi-physis has the section Weather and lightning; catalog check passes.",
       "evidence": [
-        "skills/world/aiverse-physis/SKILL.md"
+        "skills/world/nemi-physis/SKILL.md"
       ]
     },
     "mcp": {
@@ -162,7 +162,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-physis"
+      "nemi-physis"
     ],
     "mcp_tools": [
       "physis_get",

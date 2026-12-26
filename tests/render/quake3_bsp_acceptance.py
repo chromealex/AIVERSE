@@ -32,7 +32,7 @@ def inspect_mcp(binary, assets, work):
                 for i, (name, args) in enumerate(operations, 1)]
     done = subprocess.run([binary, '--no-editor', '--port', '0', '--engine', ROOT],
         input=''.join(json.dumps(r)+'\n' for r in requests), capture_output=True, text=True, timeout=90,
-        check=True, env=dict(os.environ, AIVERSE_TEMPLATES_DIR=str(work)))
+        check=True, env=dict(os.environ, NEMI_TEMPLATES_DIR=str(work)))
     reply = json.loads(json.loads(done.stdout.splitlines()[-1])['result']['content'][0]['text'])
     expected = dict(surfaces=3073, lightmappedSurfaces=3034, lightmapPages=12, visibilityClusters=237)
     if reply.get('bsp') != expected or reply.get('path') != 'maps/oacmpdm3.bsp':
@@ -72,9 +72,9 @@ def main():
     site = args.web_site.resolve()
     assets = site / 'egyptian-trouble'
     subprocess.run(['ctest','--test-dir',native,'-R','^quake3_bsp(_frame)?$','-V'],check=True,timeout=180,
-        env=dict(os.environ,AIVERSE_OPENARENA_BSP=str(assets/'maps/oacmpdm3.bsp')))
+        env=dict(os.environ,NEMI_OPENARENA_BSP=str(assets/'maps/oacmpdm3.bsp')))
     with tempfile.TemporaryDirectory(prefix='bsp-acceptance-') as tmp:
-        inspect_mcp(native/'aiversemcp', assets, Path(tmp))
+        inspect_mcp(native/'nemimcp', assets, Path(tmp))
         inspect_web(site, args.playwright_cli.resolve(), Path(tmp))
 
 

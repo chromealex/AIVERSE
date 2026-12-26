@@ -14,7 +14,7 @@
     "docs/renderbench-walk-web.md",
     "docs/render-benchmarks.md",
     "docs/agents/contracts/build-testing.md",
-    "skills/workflow/aiverse-release-build/SKILL.md",
+    "skills/workflow/nemi-release-build/SKILL.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/features/web-walk-iteration.json",
@@ -30,7 +30,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "CMake Emscripten version check (platform/web/emscripten-version.txt, platform/cmake/WebToolchain.cmake); web content as LINK_DEPENDS; renderbench web entry takes profile/start/tier/capture/capture-frames/freeze-time from the URL; recipe webProfile, walk.graphicsTier, autoExposureEnabled; [recipe] warnings and report ignoredSettings; walk --capture still after N frames and GI convergence, published to the page as window.aiverseCapture.",
+      "note": "CMake Emscripten version check (platform/web/emscripten-version.txt, platform/cmake/WebToolchain.cmake); web content as LINK_DEPENDS; renderbench web entry takes profile/start/tier/capture/capture-frames/freeze-time from the URL; recipe webProfile, walk.graphicsTier, autoExposureEnabled; [recipe] warnings and report ignoredSettings; walk --capture still after N frames and GI convergence, published to the page as window.nemiCapture.",
       "evidence": [
         "docs/agent-handoffs/web-walk-iteration-initial.md"
       ]
@@ -51,7 +51,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-release-build notes the single Emscripten version and the configure stop.",
+      "note": "nemi-release-build notes the single Emscripten version and the configure stop.",
       "evidence": [
         "docs/agent-handoffs/web-walk-iteration-initial.md"
       ]
@@ -116,7 +116,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "New CTest walk_start (tests/render/WalkStart.cpp) passes when compiled directly; web build of aiverse_renderbench (Emscripten 6.0.13) run in headless Chromium with SwiftShader: URL overrides, warnings, recipe tier/profile and two identical stills at one pose (see handoff). No test report file is recorded.",
+      "note": "New CTest walk_start (tests/render/WalkStart.cpp) passes when compiled directly; web build of nemi_renderbench (Emscripten 6.0.13) run in headless Chromium with SwiftShader: URL overrides, warnings, recipe tier/profile and two identical stills at one pose (see handoff). No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/web-walk-iteration-initial.md"
       ]
@@ -145,7 +145,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-release-build"
+      "nemi-release-build"
     ],
     "mcp_tools": [],
     "studio_panels": [],

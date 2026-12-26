@@ -11,7 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -59,7 +59,7 @@ void GameOverlays::initPrepared(const Rules& rules, OverlaySet prepared, const s
         else if (ent) screenEntityDefs_.push_back(uint16_t(i));
         else screenOtherDefs_.push_back(uint16_t(i));
     }
-    if (const char* q = std::getenv("AIVERSE_OVERLAYS")) {
+    if (const char* q = std::getenv("NEMI_OVERLAYS")) {
         std::string s = q;
         if (s == "low") setQuality(OverlayQuality::Low);
         else if (s == "medium") setQuality(OverlayQuality::Medium);
@@ -651,4 +651,4 @@ const std::string& GameOverlays::format(const OverlayDef& d, const Inst& in) {
     return text_;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

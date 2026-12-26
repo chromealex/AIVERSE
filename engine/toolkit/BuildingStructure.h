@@ -8,7 +8,7 @@
 // Presentation (float), deterministic per kind + style + seed. Front (gates) = -Z; origin = the footprint's
 // minimum corner on the ground; quarter-turn yaw as building-gen.
 #include "BuildingStyle.h"
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 // All zero preserves legacy style dimensions. Explicit dimensions are the final envelope,
 // including projecting components, props, foundations and gates in the mesh.
 struct StructureSize{float width=0,height=0,depth=0;};
@@ -326,13 +326,13 @@ inline void addRecessedWindow(Mesher& m,const ArchWall& w,int frameMat,int darkM
 }
 
 } // namespace buildingStyleDetail
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems
 
 #include "archon/buildings/StructuralPrimitives.h"
 #include "archon/buildings/BuildingSignageBuilder.h"
 #include "archon/buildings/CurvedFacadeBuilder.h"
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 // Raw constructive geometry: preserve absolute thickness/steps/props. The public
 // exact-envelope entry point below solves for body proportions by regeneration.
 inline StyledStructure dressStructureGeometry(const BuildingStyle& st,const std::string& kindId,uint64_t seed,Vec3 origin={},uint32_t yaw=0,StructureSize body={},BuildingGenerationOptions opts={}){

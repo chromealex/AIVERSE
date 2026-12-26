@@ -2,7 +2,7 @@
 #include "engine/meta/Service.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;using namespace aiverse::meta;
+using namespace nemi;using namespace nemi::meta;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(#x);}while(false)
 int main(){try{
  auto config=ServiceConfig::parse(Json::parse(R"({"economy":{"version":1,"assets":{"gold":{"cap":1000},"sword":{"cap":10}},"offers":{"sword":{"cost":{"gold":10},"reward":{"sword":1}}}},"extensions":{"initial":{"gold":100}}})"));

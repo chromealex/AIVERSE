@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::editor;
+using namespace nemi;
+using namespace nemi::editor;
 
 int main() {
     Workspace ws;

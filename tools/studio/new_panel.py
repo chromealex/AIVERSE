@@ -28,7 +28,7 @@ def _insert_record(source: str, name: str, key: str, value: str) -> str:
 
 def _atomic(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".aiverse-")
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".nemi-")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as output:
             output.write(content)
@@ -87,7 +87,7 @@ import {{
 }} from '../../ui';
 import './{component_name}.css';
 
-/** Generated with AIVERSE Studio UI v1. Never touch game/project files from React. */
+/** Generated with Nemi Studio UI v1. Never touch game/project files from React. */
 export default function {component_name}({{ snapshot }}: {{ snapshot: StudioSnapshot | null }}) {{
   const title = {title_js};
   const projectLoaded = Boolean(snapshot?.project.path);

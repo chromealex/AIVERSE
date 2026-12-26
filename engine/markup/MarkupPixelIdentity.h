@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 
 // A renderer-owned ID pass assigns dense tokens, not truncated ECS IDs.
 // 0 = proven non-ECS pixel, UINT32_MAX = unresolved coverage. The map is
@@ -56,4 +56,4 @@ inline bool validPixelOwnership(const PixelOwnership& m,FrameKey frame,
            (expected==PixelOwnerDomain::AuthoredScene&&(owner.world!=frame.epoch||!owner.entity||owner.entity>UINT32_MAX-1))) return false;
     return true;
 }
-} // namespace aiverse::markup
+} // namespace nemi::markup

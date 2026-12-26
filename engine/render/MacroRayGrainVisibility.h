@@ -5,7 +5,7 @@
 #include "MacroAnalytic.h"
 #include "GiGpuBvh.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 struct RayGrainProfile {
     GrainProfile grain{};
     float density=0.f;
@@ -80,4 +80,4 @@ inline float rayGrainDistance(const GiGpuBvhTri& t,const std::array<float2,3>& m
     const float next=baseHit-hit.rayCells*cell;
     return next>.001f&&next<=baseHit?next:baseHit;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -6,7 +6,7 @@
 #include <map>
 #include <string>
 #include <vector>
-namespace aiverse::building {
+namespace nemi::building {
 inline void io(Archive& a,BuildingLeafMotionCheckpoint& c){
     a(c.socketId,c.poseRevision,c.domains,c.targetOpen,c.moving);
     if(c.socketId.empty()||c.socketId.size()>128||(c.domains&~kBuildingGraphAll))a.fail();

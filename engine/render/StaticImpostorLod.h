@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct StaticImpostorSettings {
     float maxPixels = 20.f; // switch to cards below this projected size
@@ -267,4 +267,4 @@ inline bool appendStaticImpostorLod(Model& m, StaticImpostorSettings s = {},
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfClipTrace.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createSdfClipTracePipeline(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=sdfClipTraceMetal(),g=sdfClipTraceGLSL();gfx::ComputeDesc d{};

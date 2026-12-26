@@ -7,7 +7,7 @@
 // formationOffset / formationSlot / formationSlot3D and mapfPairConflict bit for bit.
 // Float numeric mode (Q16 kernels vs double CPU): flock accelerations and formation slots within 1e-3 (absolute plus
 // relative) for at least 99% of agents / slots; conflicts are on integer grid paths and stay exact.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 inline void runGroups(gfx::Device& d) {
     if (!GpuNavGroups::supported(d)) { std::cout << "NAV GPU groups SKIP\n"; return; }
@@ -31,7 +31,7 @@ inline void runGroups(gfx::Device& d) {
     for (size_t i = 0; i < agents.size(); ++i) gpuFlockAgent(agents[i], goals[i], pushes[i], aw);
     const auto ab = bf.upload(aw), ob = bf.make(agents.size() * 32);
     uint32_t capped = 0;
-    ::aiverse::test::TwinTally flockTally, slotTally;
+    ::nemi::test::TwinTally flockTally, slotTally;
     FlockConfig tight;
     tight.maxAccel = Real::fromRatio(3, 2); tight.separationRadius = Real::fromInt(5);
     for (const FlockConfig& cfgF : {fc, tight}) {
@@ -40,7 +40,7 @@ inline void runGroups(gfx::Device& d) {
         const auto fo = bf.read<std::array<uint32_t, 4>>(ob, agents.size() * 2);
         const auto ref = flockSteerAll(cfgF, agents, goals, pushes);
         for (size_t i = 0; i < agents.size(); ++i) {
-            if constexpr (!kDeterministicSimulation) flockTally.add(::aiverse::test::vecNear(gpuReadVec3(fo[2 * i], fo[2 * i + 1]), ref[i], 1e-3));
+            if constexpr (!kDeterministicSimulation) flockTally.add(::nemi::test::vecNear(gpuReadVec3(fo[2 * i], fo[2 * i + 1]), ref[i], 1e-3));
             else require(gpuReadVec3(fo[2 * i], fo[2 * i + 1]) == ref[i], "flock agent " + std::to_string(i), d);
             capped += ref[i].length() + Real::fromRatio(1, 100) >= cfgF.maxAccel;
         }
@@ -72,8 +72,8 @@ inline void runGroups(gfx::Device& d) {
         const Vec3 slot3 = formationSlot3D(q.leader, q.yawTurns, q.pitchTurns, off);
         const std::string at = "slot " + std::to_string(i);
         if constexpr (!kDeterministicSimulation) {
-            slotTally.add(::aiverse::test::vecNear(gpuReadVec3(so[6 * i], so[6 * i + 1]), off, 1e-3) && ::aiverse::test::vecNear(gpuReadVec3(so[6 * i + 2], so[6 * i + 3]), slot, 1e-3) &&
-                          ::aiverse::test::vecNear(gpuReadVec3(so[6 * i + 4], so[6 * i + 5]), slot3, 1e-3));
+            slotTally.add(::nemi::test::vecNear(gpuReadVec3(so[6 * i], so[6 * i + 1]), off, 1e-3) && ::nemi::test::vecNear(gpuReadVec3(so[6 * i + 2], so[6 * i + 3]), slot, 1e-3) &&
+                          ::nemi::test::vecNear(gpuReadVec3(so[6 * i + 4], so[6 * i + 5]), slot3, 1e-3));
             continue;
         }
         require(gpuReadVec3(so[6 * i], so[6 * i + 1]) == off, at + " offset", d);
@@ -133,4 +133,4 @@ inline void runGroups(gfx::Device& d) {
     g.shutdown(d);
 }
 
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

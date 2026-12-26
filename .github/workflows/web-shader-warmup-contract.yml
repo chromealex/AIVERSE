@@ -3,8 +3,8 @@ on:
   pull_request:
     paths:
       - 'platform/cmake/WebShaderWarmup.cmake'
-      - 'tools/aiversebuild/WebShaderWarmup.h'
-      - 'tools/aiversebuild/main.cpp'
+      - 'tools/nemibuild/WebShaderWarmup.h'
+      - 'tools/nemibuild/main.cpp'
       - 'apps/client/ClientLoading.cpp'
       - 'tests/build/web-shader-warmup/**'
       - '.github/workflows/web-shader-warmup-contract.yml'

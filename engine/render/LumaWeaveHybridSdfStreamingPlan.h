@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfRetain.h"
 #include "LumaWeaveHybridSdfRequests.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfStreamingPlan {
  std::vector<SdfRetainCopy> retained;
  std::vector<SdfRequest> missing;

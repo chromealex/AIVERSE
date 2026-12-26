@@ -8,8 +8,8 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::render::macro {
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kAppearanceGlsl,
+namespace nemi::render::macro {
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kAppearanceGlsl,
     R"GLSL(
 layout(std140) uniform U6 { vec4 macro_metric; vec4 macro_detail; uvec4 macro_keys; };
 bool macroFinite2(vec2 v){return !any(isnan(v))&&!any(isinf(v));}
@@ -271,7 +271,7 @@ float macroMicrofacetDirect(float legacyD,float legacyVis,float rough,float stre
 }
 )GLSL");
 // WebGL has no Metal backend; keep the source interface without its payload.
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kAppearanceMsl="";
 #else
 inline constexpr const char* kAppearanceMsl=R"MSL(
@@ -610,4 +610,4 @@ inline bool injectAppearanceGlsl(std::string& fs) {
     return injectAppearanceShaders(fs,unused,false);
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

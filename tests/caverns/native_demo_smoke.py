@@ -23,7 +23,7 @@ def main():
     env = os.environ.copy()
     # Prevent a global screenshot/auto-exit setting from ending a smoke run
     # before its actual arrival and teardown checks.
-    for name in ("AIVERSE_SCREENSHOT", "AIVERSE_EXIT_AFTER_FRAMES"):
+    for name in ("NEMI_SCREENSHOT", "NEMI_EXIT_AFTER_FRAMES"):
         env.pop(name, None)
     command = [executable, *args, "--fixed-step", "--frames", "2400"]
     with log.open("w", encoding="utf-8") as out:

@@ -3,8 +3,8 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
-using namespace aiverse::cables;
-using namespace aiverse::render;
+using namespace nemi::cables;
+using namespace nemi::render;
 void check(bool ok,const char *message) {if(!ok) throw std::runtime_error(message);}
 template<class F> void rejects(F f) {bool rejected=false;try{f();}catch(const std::exception&){rejected=true;}check(rejected,"invalid input accepted");}
 float3 centre(const Mesh &m,unsigned ring,unsigned sides) {

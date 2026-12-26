@@ -2,7 +2,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include <string>
-namespace aiverse::spectra::volume::shaders {
+namespace nemi::spectra::volume::shaders {
 // WebGL has no compute backend; do not materialize GPU-only sources.
 #if defined(__EMSCRIPTEN__)
 inline constexpr const char* kBody="";
@@ -108,7 +108,7 @@ KERNEL_BEGIN
     }
 }
 )VOL";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline const std::string kMetalSource{};
 #else
 inline const std::string kMetalSource=std::string(R"MSL(#include <metal_stdlib>

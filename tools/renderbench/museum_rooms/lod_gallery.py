@@ -10,9 +10,9 @@ as far as the hall allows (35 m requested) beyond it, so LOD switches are seen w
   right of the aisle  vehicle, autoLOD   | foliage clump, autoLOD | ornament, autoLOD
 
 autoLOD chains come from the engine's own tool (tools/models/autolod.py with the meshoptimizer
-worker aiverse_lod_simplify). The generator writes LOD0 sources; `autolod` below (run.command
+worker nemi_lod_simplify). The generator writes LOD0 sources; `autolod` below (run.command
 calls it after building the worker) writes `<name>.lod.gltf` and switches the scene to them. Until
-then the renderer's runtime autoLOD (AIVERSE_RUNTIME_AUTOLOD, the same meshoptimizer) builds the
+then the renderer's runtime autoLOD (NEMI_RUNTIME_AUTOLOD, the same meshoptimizer) builds the
 chains at load. The statue without LOD has `<file>.batching.json {"autoLod": false}`.
 
 Every asset is one recipe model entry (ctx.model, id "lod-<asset>", "bake": false) with
@@ -23,7 +23,7 @@ apps/renderbench/LodExhibit.h (data.lodExhibit) reports per frame what the rende
 Renderer3D studio debug mode 10) with an on-screen legend. STRATA copies go into strata.json
 (data.strataInstances).
 
-Usage (standalone):  python3 lod_gallery.py autolod <scene-folder> --worker <aiverse_lod_simplify>
+Usage (standalone):  python3 lod_gallery.py autolod <scene-folder> --worker <nemi_lod_simplify>
 """
 import json
 import math
@@ -247,7 +247,7 @@ def write_gltf(path, parts, materials):
         tris += len(f)
     bin_path = path.with_suffix(".bin")
     bin_path.write_bytes(bytes(blob))
-    g = {"asset": {"version": "2.0", "generator": "AIVERSE tools/renderbench/museum_rooms/lod_gallery.py"}, "scene": 0,
+    g = {"asset": {"version": "2.0", "generator": "Nemi tools/renderbench/museum_rooms/lod_gallery.py"}, "scene": 0,
          "scenes": [{"nodes": [0]}], "nodes": [{"name": path.stem, "mesh": 0}],
          "meshes": [{"name": path.stem, "primitives": prims}], "materials": materials,
          "buffers": [{"uri": bin_path.name, "byteLength": len(blob)}], "bufferViews": views, "accessors": accessors}
@@ -323,7 +323,7 @@ def sign_png(path, title, lines, accent, swatches=None, size=(1600, 900)):
             x = 170
         d.text((x, y), line, font=small, fill=(200, 204, 210)); y += 72
     if H >= 600:
-        d.text((80, H - 80), "AIVERSE · native renderbench", font=ImageFont.truetype(str(reg), 32), fill=(120, 126, 134))
+        d.text((80, H - 80), "Nemi · native renderbench", font=ImageFont.truetype(str(reg), 32), fill=(120, 126, 134))
     path.parent.mkdir(parents=True, exist_ok=True)
     img.save(path, optimize=True)
 

@@ -2,7 +2,7 @@
 #include <map>
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 static void portalSurfaceWinding() {
     CaveVolumeSnapshot snapshot;
     snapshot.settings.tunnelChance=snapshot.settings.chamberChance=0;

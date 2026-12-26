@@ -15,13 +15,13 @@
     "engine/core/NumericMode.h",
     "engine/sim/PersistentEcs.h",
     "engine/sim/Simulation.cpp",
-    "skills/workflow/aiverse-release-build/SKILL.md",
+    "skills/workflow/nemi-release-build/SKILL.md",
     "tests/numeric_mode_test.cpp",
     "tests/tests.cpp",
     "tools/numeric/check_numeric_mode.py",
     "tools/numeric/migrate_to_real.py",
     "tools/numeric/numeric_mode_debt.json",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tests/NumericCheck.h",
     "engine/mechanics/AttackTiming.h",
     "engine/core/TimeSeries.h",
@@ -42,7 +42,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "4.1.0: the whole engine builds and passes its tests in both numeric modes (Fixed renamed to Real everywhere, Q16 bridge for integer algorithms, aiversebuild --numeric-mode). Mac/Windows/web not run.",
+      "note": "4.1.0: the whole engine builds and passes its tests in both numeric modes (Fixed renamed to Real everywhere, Q16 bridge for integer algorithms, nemibuild --numeric-mode). Mac/Windows/web not run.",
       "evidence": [
         "docs/numeric-mode.md",
         "docs/evidence/numeric-mode-4-1-float-ctest.json",
@@ -67,7 +67,7 @@
       "status": "not_run",
       "note": "Build skill step 3e asks for the project's mode (owner request). Core math skill update pending.",
       "evidence": [
-        "skills/workflow/aiverse-release-build/SKILL.md"
+        "skills/workflow/nemi-release-build/SKILL.md"
       ]
     },
     "mcp": {
@@ -155,7 +155,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-release-build"
+      "nemi-release-build"
     ],
     "mcp_tools": [],
     "studio_panels": [],

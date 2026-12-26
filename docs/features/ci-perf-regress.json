@@ -50,7 +50,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Existing intent visual-regression / aiverse-qa-pass covers pose captures; docs/renderbench-walk-web.md documents the CI job.",
+      "note": "Existing intent visual-regression / nemi-qa-pass covers pose captures; docs/renderbench-walk-web.md documents the CI job.",
       "evidence": [
         "docs/agent-handoffs/ci-perf-regress-stage1-2026-12-12.md"
       ]
@@ -145,7 +145,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-qa-pass"
+      "nemi-qa-pass"
     ],
     "mcp_tools": [],
     "studio_panels": [],

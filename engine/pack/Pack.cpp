@@ -9,7 +9,7 @@
 #include "engine/core/Obfuscate.h"
 #include "third_party/zstd/zstd.h"
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 namespace {
 
@@ -217,7 +217,7 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, const Key* key, st
     if (flags & kFlagEncrypted) {
         crypto_blake2b_ctx ctx;
         crypto_blake2b_init(&ctx, 32);
-        const std::string domain = AIVERSE_OBF("aiverse-protect-toc-v1");
+        const std::string domain = NEMI_OBF("aiverse-protect-toc-v1");
         crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(domain.data()), domain.size());
         crypto_blake2b_update(&ctx, h, kHeaderSize);
         crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(p->toc_.data()), p->toc_.size());
@@ -351,4 +351,4 @@ bool PackSet::read(std::string_view path, std::string& out) {
     return false;
 }
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

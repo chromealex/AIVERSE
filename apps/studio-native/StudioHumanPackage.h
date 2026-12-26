@@ -9,7 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-namespace aiverse::studio {
+namespace nemi::studio {
 inline std::string studioUnbase64(const std::string& in) {
     auto val=[](char c)->int{if(c>='A'&&c<='Z')return c-'A';if(c>='a'&&c<='z')return c-'a'+26;if(c>='0'&&c<='9')return c-'0'+52;if(c=='+')return 62;if(c=='/')return 63;return -1;};
     std::string out;out.reserve(in.size()*3/4);unsigned buf=0;int bits=0;
@@ -64,7 +64,7 @@ inline Json importStudioHumanPackage(const std::string& project,const std::strin
     namespace fs=std::filesystem;
     if(!validStudioHumanLookName(name))throw std::invalid_argument("Invalid package name");
     const auto pkg=Json::parse(studioReadSmallFile(studioPackageFolder(project,false)/(name+".aivchar"),400u*1024u*1024u));
-    if(pkg.getStr("format")!="aiverse-character"||!pkg["version"].isNumber()||pkg["version"].toDouble()!=1)throw std::runtime_error("Not an AIVERSE character package");
+    if(pkg.getStr("format")!="aiverse-character"||!pkg["version"].isNumber()||pkg["version"].toDouble()!=1)throw std::runtime_error("Not a Nemi character package");
     auto freeName=[&](const std::string& base,auto taken){std::string n=base;for(int i=2;taken(n);++i)n=base.substr(0,60)+"_"+std::to_string(i);return n;};
     std::string look=pkg.getStr("look");if(!validStudioHumanLookName(look))throw std::runtime_error("Invalid look name in package");
     (void)vivid::HumanLookPreset::read(pkg["lookJson"]);

@@ -1,18 +1,18 @@
 #pragma once
 #include "compute_gpu_common.h"
-#include "libraries/include/aiverselib/modeling/GpuSdfField.h"
-#include "libraries/include/aiverselib/modeling/GpuVolumeMesh.h"
-#include "libraries/include/aiverselib/modeling/GpuMeshOps.h"
-#include "libraries/include/aiverselib/modeling/GpuGenerators.h"
+#include "libraries/include/nemilib/modeling/GpuSdfField.h"
+#include "libraries/include/nemilib/modeling/GpuVolumeMesh.h"
+#include "libraries/include/nemilib/modeling/GpuMeshOps.h"
+#include "libraries/include/nemilib/modeling/GpuGenerators.h"
 
 // Modeling volume field program (SdfField.h) vs its GPU twin (GpuSdfField.h): every operation kind, frames
 // (rotation, mirror, repeat, twist, bend), Density texels, a baked MeshDistance grid and integer value noise.
 // Tolerance check (geometry input, not simulation state): |gpu - cpu| <= 2e-4 + 2e-5 |cpu|.
 // Surface extraction (GpuVolumeMesh.h) vs generateCaveMeshSampled with volumeCsgGeometry's lattice sampler: samples
 // bit-identical, positions exact except flagged rational ties, normals 1e-4; then the whole GPU volume vs the CPU mesh.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace modeling_sdf {
-using namespace aiverse::modeling;
+using namespace nemi::modeling;
 inline SdfOp prim(SdfKind kind, render::float3 c) { SdfOp o; o.kind = kind; o.center = c; return o; }
 inline SdfOp bin(SdfKind kind, int l, int r, float k = 0) { SdfOp o; o.kind = kind; o.left = l; o.right = r; o.k = k; return o; }
 inline void rotate(SdfOp& o, float yaw, float pitch) {
@@ -155,7 +155,7 @@ inline SimpleMesh uvSphere(int seg, int rings, float r) {
 } // namespace modeling_sdf
 
 inline void runModelingSdf(gfx::Device& d) {
-    using namespace aiverse::modeling;
+    using namespace nemi::modeling;
     if (!GpuSdfField::supported(d)) { std::cout << "COMPUTE GPU modeling field SKIP\n"; return; }
     GpuSdfField gpu;
     require(gpu.initialize(d), "compile modeling field kernel", d);
@@ -393,4 +393,4 @@ inline void runModelingSdf(gfx::Device& d) {
     gpu.shutdown(d);
     std::cout << "COMPUTE GPU modeling field parity PASS (" << total << " nodes, max error " << worst << ")\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

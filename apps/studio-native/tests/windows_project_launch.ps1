@@ -65,8 +65,8 @@ function Test-SceneDock($Root) {
     Write-Output "Scene dock expanded and returned to its original width."
 }
 function Get-RequiredNativeModules([string]$ProjectDir) {
-    # studioGameLaunch refuses a project whose rules name a native module this build lacks, before AiverseGame starts.
-    # The packaged Studio and AiverseGame carry only the modules of their build content, never a demo's native/ folder.
+    # studioGameLaunch refuses a project whose rules name a native module this build lacks, before NemiGame starts.
+    # The packaged Studio and NemiGame carry only the modules of their build content, never a demo's native/ folder.
     $rules = Join-Path $ProjectDir 'rules.json'
     if (!(Test-Path -LiteralPath $rules)) { return @() }
     $list = (Get-Content -LiteralPath $rules -Raw | ConvertFrom-Json).nativeModules
@@ -84,7 +84,7 @@ function Get-GamePanelErrors($Root) {
     # The Game panel shows launch errors in a role=alert banner; its text nodes carry the message.
     $text = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
-    $pattern = '(?i)AiverseGame|native module|Save changes|Project changed|could not start|exited with code|Open a project'
+    $pattern = '(?i)NemiGame|native module|Save changes|Project changed|could not start|exited with code|Open a project'
     try {
         return @($Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $text) |
             ForEach-Object { $_.Current.Name } | Where-Object { $_ -match $pattern } | Select-Object -Unique -First 3)
@@ -105,7 +105,7 @@ function Test-StandalonePlayer($Root, $Studio, [string]$ExpectedExe, [string]$Ex
         $until = [DateTime]::UtcNow.AddSeconds(20)
         do {
             if (!$player) {
-                $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($Studio.Id) AND Name = 'AiverseGame.exe'" | Select-Object -First 1
+                $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($Studio.Id) AND Name = 'NemiGame.exe'" | Select-Object -First 1
                 if ($child) {
                     $player = Get-Process -Id $child.ProcessId -ErrorAction Stop
                     $null = $player.Handle   # keep the handle so ExitCode stays readable after a quick exit
@@ -132,7 +132,7 @@ function Test-StandalonePlayer($Root, $Studio, [string]$ExpectedExe, [string]$Ex
 }
 $native = Get-RequiredNativeModules $projectDir
 if ($native.Count) { throw "The launch fixture needs native module '$($native -join "', '")'. The packaged player cannot run it; use a project without native modules." }
-$exe = Join-Path (Resolve-Path $Package).Path 'AiverseStudio.exe'
+$exe = Join-Path (Resolve-Path $Package).Path 'NemiStudio.exe'
 $process = Start-Process -FilePath $exe -ArgumentList "--project `"$projectDir`"" -PassThru
 try {
     $deadline = [DateTime]::UtcNow.AddSeconds(90)
@@ -145,7 +145,7 @@ try {
                 if ((Get-FileHash -LiteralPath $manifest).Hash -ne $before) { throw 'Deferring migration changed game.json.' }
                 Write-Output "Packaged Studio displayed project '$name'."
                 Test-SceneDock $root
-                Test-StandalonePlayer $root $process (Join-Path (Split-Path $exe) 'AiverseGame.exe') $projectDir
+                Test-StandalonePlayer $root $process (Join-Path (Split-Path $exe) 'NemiGame.exe') $projectDir
                 return
             }
         }

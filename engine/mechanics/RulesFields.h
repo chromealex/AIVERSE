@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/mechanics/MechanicFields.h"
 
-namespace aiverse::lib::mechanics::authoring {
+namespace nemi::lib::mechanics::authoring {
 
 inline constexpr Field nexusFields[] = {
     {"channel", "Pair channel", 1, 65535, 1},
@@ -32,4 +32,4 @@ inline constexpr Spec rulesSpecs[] = {
     {"Glyph", "GLYPH", "Give a learner a private notebook for a two-sign gate phrase.", glyphFields}
 };
 
-} // namespace aiverse::lib::mechanics::authoring
+} // namespace nemi::lib::mechanics::authoring

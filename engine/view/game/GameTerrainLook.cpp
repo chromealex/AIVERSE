@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace aiverse::game {
+namespace nemi::game {
 using render::float3;
 namespace {
 float3 jsonColor(const Json& j, float3 def) {
@@ -159,4 +159,4 @@ void applyTerrainLook(TerrainLook& look,const Json& t) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

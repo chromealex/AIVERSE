@@ -7,7 +7,7 @@ bed. Near the camera every stone that the textures show stands as a rock on its 
 Run it from the repository root and go down to the ground:
 
 ```sh
-AIVERSE_CONTENT=examples/world/picture-stones AIVERSE_CAM=15.5,14,1.2,28,20 AiverseGame --map 0 --spectate
+NEMI_CONTENT=examples/world/picture-stones NEMI_CAM=15.5,14,1.2,28,20 NemiGame --map 0 --spectate
 ```
 
 The two `*.stones.json` lists came from the textures by MCP:

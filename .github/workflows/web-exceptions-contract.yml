@@ -3,12 +3,12 @@ on:
   pull_request:
     paths:
       - 'platform/cmake/WebExceptions.cmake'
-      - 'platform/cmake/AiverseLua.cmake'
+      - 'platform/cmake/NemiLua.cmake'
       - 'third_party/lua/**'
       - 'engine/data/Json.cpp'
       - 'engine/data/Json.h'
-      - 'tools/aiversebuild/WebExceptions.h'
-      - 'tools/aiversebuild/main.cpp'
+      - 'tools/nemibuild/WebExceptions.h'
+      - 'tools/nemibuild/main.cpp'
       - 'CMakeLists.txt'
       - 'apps/client/GameClientMatch.cpp'
       - 'tests/build/web-exceptions/**'
@@ -39,11 +39,11 @@ jobs:
         run: |
           set -eu
           for mode in off wasm off; do
-            emcmake cmake -S tests/build/web-exceptions -B "$RUNNER_TEMP/exception-build" -DCMAKE_BUILD_TYPE=Release -DAIVERSE_WEB_EXCEPTIONS="$mode"
+            emcmake cmake -S tests/build/web-exceptions -B "$RUNNER_TEMP/exception-build" -DCMAKE_BUILD_TYPE=Release -DNEMI_WEB_EXCEPTIONS="$mode"
             cmake --build "$RUNNER_TEMP/exception-build"
             node "$RUNNER_TEMP/exception-build/web_exception_contract.js"
           done
-          if emcmake cmake -S tests/build/web-exceptions -B "$RUNNER_TEMP/invalid-build" -DAIVERSE_WEB_EXCEPTIONS=js; then
+          if emcmake cmake -S tests/build/web-exceptions -B "$RUNNER_TEMP/invalid-build" -DNEMI_WEB_EXCEPTIONS=js; then
             echo "Invalid exception mode was accepted"
             exit 1
           fi
@@ -64,14 +64,14 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Full client with exceptions off
         run: |
-          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release "-DAIVERSE_TEMPLATES_DIR=$RUNNER_TEMP/templates" "-DAIVERSE_CONTENT_DIR=$RUNNER_TEMP/exception-fixture" -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_WEB_EXCEPTIONS=off -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          cmake --build build/web --target aiverse_client
+          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release "-DNEMI_TEMPLATES_DIR=$RUNNER_TEMP/templates" "-DNEMI_CONTENT_DIR=$RUNNER_TEMP/exception-fixture" -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_SERVER=OFF -DNEMI_WEB_EXCEPTIONS=off -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          cmake --build build/web --target nemi_client
           wc -c build/web/index.wasm
           node tests/build/web-exceptions/browser.mjs build/web browser-exceptions-off off "$(cat "$RUNNER_TEMP/broken-index")"
       - name: Full client with Wasm exceptions
         run: |
-          cmake -S . -B build/web -DAIVERSE_WEB_EXCEPTIONS=wasm
-          cmake --build build/web --target aiverse_client
+          cmake -S . -B build/web -DNEMI_WEB_EXCEPTIONS=wasm
+          cmake --build build/web --target nemi_client
           wc -c build/web/index.wasm
           node tests/build/web-exceptions/browser.mjs build/web browser-exceptions-wasm wasm "$(cat "$RUNNER_TEMP/broken-index")"
       - uses: actions/upload-artifact@v4

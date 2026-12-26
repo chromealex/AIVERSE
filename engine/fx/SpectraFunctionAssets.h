@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 inline Json functionValidationGraph(const Json& functions) {
     Json graph=Json::parse(R"JSON({
@@ -151,4 +151,4 @@ private:
     std::map<std::string,Entry> cache_;
 };
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

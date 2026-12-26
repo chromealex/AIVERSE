@@ -11,7 +11,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 struct CaveSteeringRequest {
     terraweave::caverns::PointCm destination{};
     int32_t dxCm=0,dyCm=0,dzCm=0;
@@ -250,4 +250,4 @@ inline void installCaveMotorNavigationBefore(
     if(scoped)installScopedCaveSteeringSystem(sim,scoped,std::move(position),maxEntities,*index+1,providerAccess);
     else installCaveSteeringSystem(sim,source,std::move(position),maxEntities,*index+1,providerAccess);
 }
-} // namespace aiverse::nav
+} // namespace nemi::nav

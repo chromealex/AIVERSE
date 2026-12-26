@@ -6,8 +6,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::fluid;
+using namespace nemi;
+using namespace nemi::fluid;
 
 static void check(bool ok, const std::string& why) { if (!ok) throw std::runtime_error(why); }
 

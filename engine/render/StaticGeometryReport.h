@@ -1,7 +1,7 @@
 #pragma once
 #include "GeometryScene.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 inline Json staticGeometryReport(const GeometryScene& scene) {
     const auto& stats = scene.stats();
     Json report = Json::object();
@@ -41,4 +41,4 @@ inline Json staticGeometryReport(const GeometryScene& scene) {
     report.set("select", std::move(decisions));
     return report;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

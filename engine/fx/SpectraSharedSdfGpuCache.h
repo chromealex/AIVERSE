@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 // One GPU page owns storage and its full canonical ledger reservation.
 // Ranges remain immutable while leased; released ranges are quarantined until
 // the last use/upload fence is completed. All calls are render-owner only.

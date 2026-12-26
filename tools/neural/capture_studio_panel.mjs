@@ -1,5 +1,5 @@
-// Capture of the Studio "Neural Models" panel against a real aiversemcp (no mock data for neural_* ops).
-// Usage: node tools/neural/capture_studio_panel.mjs <aiversemcp> <engine root> <game dir> <out.png>
+// Capture of the Studio "Neural Models" panel against a real nemimcp (no mock data for neural_* ops).
+// Usage: node tools/neural/capture_studio_panel.mjs <nemimcp> <engine root> <game dir> <out.png>
 // Needs the Studio dev server: (cd apps/studio-web && npx vite --port 5199). Other Studio methods use src/mock.ts.
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -24,10 +24,10 @@ await page.exposeFunction('__neuralOp', (op, params) => {
   try { return { result: mcp(op, params) }; } catch (e) { return { error: String(e.message ?? e) }; }
 });
 await page.addInitScript(() => {
-  window.__aiverseLinux = {
+  window.__nemiLinux = {
     postMessage: async ({ id, method, params }) => {
       if (!id) return;
-      const reply = r => window.__aiverseReceive?.(r);
+      const reply = r => window.__nemiReceive?.(r);
       if (method === 'studio.op' && String(params?.op ?? '').startsWith('neural_')) {
         const r = await window.__neuralOp(params.op, params.params);
         reply(r.error ? { id, error: r.error } : { id, result: { result: r.result } });

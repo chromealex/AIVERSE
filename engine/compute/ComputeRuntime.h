@@ -18,7 +18,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::compute {
+namespace nemi::compute {
 
 // "auto" / "cpu" / "gpu" (case-sensitive); anything else = fallback.
 inline ComputeMode parseComputeMode(std::string_view s, ComputeMode fallback = ComputeMode::Auto) {
@@ -111,4 +111,4 @@ private:
     std::array<HistoryFrame, kHistory> history_{};
 };
 
-}  // namespace aiverse::compute
+}  // namespace nemi::compute

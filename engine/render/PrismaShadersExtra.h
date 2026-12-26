@@ -12,7 +12,7 @@
 #pragma once
 #include "WebShaderSource.h"
 
-namespace aiverse::render::prisma {
+namespace nemi::render::prisma {
 
 // World position of a screen point at device depth d, and back to screen + device depth.
 inline const char* kExtraHelpers = R"(
@@ -55,7 +55,7 @@ inline const char* kMacroBoxResolve = R"(
 // p1 = (directions, steps, maxDistance, maxPixels)
 // p2.xy = 1/depth width, 1/depth height
 // Output: R = visibility (1 = open), G = 1 when the pixel is sky.
-AIVERSE_WEB_SHADER_SOURCE(kAo,
+NEMI_WEB_SHADER_SOURCE(kAo,
     R"(
     // Match the nearest full-resolution depth sample, including the exact
     // half-way case on a 2:1 grid. Never reconstruct from a pixel boundary.
@@ -140,7 +140,7 @@ PF_FN float pxLinearDepth(float d, float n, float f, float ortho) {
     return n * f / max(f - d * (f - n), 0.0001);
 }
 )";
-AIVERSE_WEB_SHADER_SOURCE(kAoApply,
+NEMI_WEB_SHADER_SOURCE(kAoApply,
     R"(
     vec2 uv = TUV(s);
     vec4 color = TEX0(uv);
@@ -197,7 +197,7 @@ PF_FN vec3 pxSsrTapLimit(vec3 c, float lim) {
     return l > lim ? c * (lim / l) : c;
 }
 )";
-AIVERSE_WEB_SHADER_SOURCE(kSsr,
+NEMI_WEB_SHADER_SOURCE(kSsr,
     R"(
     vec2 uv = TUV(s);
     vec4 color = TEX0(uv);
@@ -336,7 +336,7 @@ AIVERSE_WEB_SHADER_SOURCE(kSsr,
 // ---- Lens flare ghosts + halo from the bright-pass image (TEX0, small size).
 // p0 = (ghosts, ghostSpacing, halo, haloWidth)
 // p1 = (chromatic, aspect, -, -)
-AIVERSE_WEB_SHADER_SOURCE(kFlareHelpers,
+NEMI_WEB_SHADER_SOURCE(kFlareHelpers,
     R"(
 // Helpers cannot sample (MSL textures are fragment arguments): they return uvs only.
 PF_FN vec2 pxFlareUv(vec2 q, float flip) {
@@ -345,7 +345,7 @@ PF_FN vec2 pxFlareUv(vec2 q, float flip) {
 }
 #define PX_FLARE(q, o) vec3(TEX0(pxFlareUv((q) + (o), px.z)).r, TEX0(pxFlareUv((q), px.z)).g, TEX0(pxFlareUv((q) - (o), px.z)).b)
 )");
-AIVERSE_WEB_SHADER_SOURCE(kFlareGhost,
+NEMI_WEB_SHADER_SOURCE(kFlareGhost,
     R"(
     vec2 st = vec2(1.0) - s;                // flip through the lens centre
     vec2 ghostVec = (vec2(0.5) - st) * p0.y;
@@ -374,7 +374,7 @@ AIVERSE_WEB_SHADER_SOURCE(kFlareGhost,
 // the backend does not matter. Diagonal detection is disabled (SMAA "high" preset
 // without diagonals); corner detection is kept.
 // Edges: TEX0 = colour (display-referred). p0.x = threshold.
-AIVERSE_WEB_SHADER_SOURCE(kSmaaEdge,
+NEMI_WEB_SHADER_SOURCE(kSmaaEdge,
     R"(
     vec2 t = TUV(s);
     vec2 o = px.xy;
@@ -414,7 +414,7 @@ PF_FN vec2 pxSmaaAreaUv(vec2 dist, float e1, float e2) {
     return tc * (1.0 / vec2(160.0, 560.0)) + 0.5 * (1.0 / vec2(160.0, 560.0));
 }
 )";
-AIVERSE_WEB_SHADER_SOURCE(kSmaaWeight,
+NEMI_WEB_SHADER_SOURCE(kSmaaWeight,
     R"(
     vec2 t = TUV(s);
     vec2 o = px.xy;
@@ -497,7 +497,7 @@ AIVERSE_WEB_SHADER_SOURCE(kSmaaWeight,
 )");
 
 // Neighbourhood blending: TEX0 = colour, TEX1 = blend weights.
-AIVERSE_WEB_SHADER_SOURCE(kSmaaBlend,
+NEMI_WEB_SHADER_SOURCE(kSmaaBlend,
     R"(
     vec2 t = TUV(s);
     vec2 o = px.xy;
@@ -519,7 +519,7 @@ AIVERSE_WEB_SHADER_SOURCE(kSmaaBlend,
 // ---- FSR 1 EASU (AMD FidelityFX, MIT; port of the FP32 path of ffx_fsr1.h).
 // TEX0 = input (display-referred, input size). Output size = this pass.
 // p0 = (input width, input height, output width, output height)
-AIVERSE_WEB_SHADER_SOURCE(kFsrHelpers,
+NEMI_WEB_SHADER_SOURCE(kFsrHelpers,
     R"(
 PF_FN vec2 pxFsrUv(vec2 pin, vec2 offs, vec2 rcpIn, float flip) {
     vec2 q = clamp((pin + offs + vec2(0.5)) * rcpIn, vec2(0.0), vec2(1.0));
@@ -556,7 +556,7 @@ PF_FN vec4 pxFsrTapW(vec2 off, vec2 dir, vec2 len, float lob, float clp, vec3 c)
     return vec4(c * w, w);
 }
 )");
-AIVERSE_WEB_SHADER_SOURCE(kFsrEasu,
+NEMI_WEB_SHADER_SOURCE(kFsrEasu,
     R"(
     // Output pixel -> input pixel position of 'f', in screen (y-up) pixels; the taps
     // apply the render-target flip once (flipping here too turned Metal upside down).
@@ -690,4 +690,4 @@ inline const char* kHistogramResolve = R"(
     RETURN(vec4(sumLog / sumW, 1.0, 0.0, 1.0));
 )";
 
-} // namespace aiverse::render::prisma
+} // namespace nemi::render::prisma

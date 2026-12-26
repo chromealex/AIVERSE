@@ -1,7 +1,7 @@
 // Optional fixture used by the existing Metal and GL HDR runners.
 // A wall touching the floor produces a continuous near-to-far shadow edge.
 #pragma once
-namespace aiverse::test {
+namespace nemi::test {
 inline void initContactShadowScene(HdrScene& s) {
     s.camera.target={1.5f,0,0};s.camera.distance=18;s.camera.pitch=1.25f;s.camera.yaw=0;
     s.renderer.lighting.sunDir={-0.8f,1,0.5f};
@@ -10,8 +10,8 @@ inline void initContactShadowScene(HdrScene& s) {
     s.renderer.lighting.skyColor={0.08f,0.08f,0.08f};
     s.renderer.lighting.groundColor={0.08f,0.08f,0.08f};
     s.renderer.lighting.shadowSoftness=0.4f;
-    s.renderer.lighting.shadowContactHardening=std::getenv("AIVERSE_SHADOW_FIXED")==nullptr;
-    if(const char* q=std::getenv("AIVERSE_SHADOWS"))
+    s.renderer.lighting.shadowContactHardening=std::getenv("NEMI_SHADOW_FIXED")==nullptr;
+    if(const char* q=std::getenv("NEMI_SHADOWS"))
         s.renderer.setShadowQuality(std::string(q)=="low"?render::ShadowQuality::Low:std::string(q)=="medium"?render::ShadowQuality::Medium:render::ShadowQuality::High);
     s.renderer.setTraceEnabled(false);
     s.renderer.lights.setQuality(render::LightQuality::Off);

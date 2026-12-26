@@ -6,7 +6,7 @@ For every clip: the SPS size, profile, level and bit depth match ffprobe; keyfra
 table; the Annex B stream REEL builds (parameter sets before each keyframe) decodes in ffmpeg to exactly the same
 frames as the MP4 itself (framemd5), and holds the same slice NAL units as ffmpeg's own mp4toannexb filter.
 
-Usage: video_codec_interop.py <aiverse_video_codec_config_test>. Exit 77 (skip) without ffmpeg/libx264."""
+Usage: video_codec_interop.py <nemi_video_codec_config_test>. Exit 77 (skip) without ffmpeg/libx264."""
 import json
 import shutil
 import subprocess

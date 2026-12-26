@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 // None denotes no override or no exhaustion on an event, never a body policy.
 enum class MeshImpactPolicy : uint8_t { None=0, Hold=1, Stop=2, Continue=3 };
 inline constexpr bool validMeshImpactPolicy(MeshImpactPolicy policy){

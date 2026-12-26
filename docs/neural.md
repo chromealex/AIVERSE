@@ -24,7 +24,7 @@ Training does not happen in the engine. The engine records data, loads a trained
 
 ## Owner, location and rules
 
-- Code: `engine/neural/` (namespace `aiverse::neural`), CMake target `aiverse_neural` (`AIVERSE::neural`). Engine code
+- Code: `engine/neural/` (namespace `nemi::neural`), CMake target `nemi_neural` (`NEMI::neural`). Engine code
   does not include `libraries/`; the tabular `BehaviorLearning` library stays as it is and can feed the dataset
   recorder through its own adapter.
 - No third-party runtime: the ONNX reader is a small protobuf wire-format decoder; external-data models are refused.
@@ -38,7 +38,7 @@ Training does not happen in the engine. The engine records data, loads a trained
   - Presentation-only networks (upscale, denoise, locomotion pose output that is not simulation state) stay float in
     every mode and are checked by tolerance.
 - Every operator kernel has a GPU twin from one kernel body, registered in `engine/compute/ComputeTwinCatalog.h` and
-  exercised by `tests/render/compute_gpu_neural_fixture.h` in `aiverse_compute_gpu_{vulkan,gles,metal}`.
+  exercised by `tests/render/compute_gpu_neural_fixture.h` in `nemi_compute_gpu_{vulkan,gles,metal}`.
 - Runtime selection uses the shared `ComputeContext` / `ComputePolicy`: Auto picks CPU or GPU per model from measured
   cost; float models switch path only between runs (Tolerance twins), integer models may switch at any run (BitExact).
 
@@ -87,7 +87,7 @@ Shape-only operators (Shape, Constant, ConstantOfShape, Identity, Cast of consta
 | N3 | Integer path: quantizer with calibration, int8 kernels CPU + bit-exact GPU twin, numeric-mode selection | bit-exact fixture; deterministic-mode test |
 | N4 | ECS: `NeuralPolicy` component, `NeuralPolicySystem` (batched), observation/action specs, dataset recorder from matches/replays, `tools/neural/` train + export scripts | headless match with a trained policy; persistence of the component |
 | N5 | Consumers: neural locomotion pose source for MotionWeave, image upscaler / denoiser pass, API notes for mocap and speech threads | example scenes, captures |
-| N6 | MCP (`neural_model_info`, `neural_run`, `neural_benchmark`, `neural_dataset_*`), Studio panel "Neural models" (inspect graph, run on sample input, CPU vs GPU profile), skill `aiverse-neural` | MCP audit, Studio capture |
+| N6 | MCP (`neural_model_info`, `neural_run`, `neural_benchmark`, `neural_dataset_*`), Studio panel "Neural models" (inspect graph, run on sample input, CPU vs GPU profile), skill `nemi-neural` | MCP audit, Studio capture |
 | N7 | Platforms and publishing: Android/Mac runs via the coordinator, web (CPU path on WebGL2, GPU on WebGPU when available), devlog entry, roadmap done | real device evidence |
 | N8 | Speech voices (VITS / Piper, asked by the speech thread): index and scan operators, data-dependent shapes, CPU speed | a real voice against onnxruntime |
 
@@ -107,7 +107,7 @@ of integers) and refuses float math such as Gemm or Softmax with an error naming
 equals onnxruntime bit for bit; GPU equals CPU bit for bit on lavapipe and llvmpipe, also with split dispatch. Float models
 are quantized offline (onnxruntime static quantization, QOperator format, with a calibration set); the training/export
 script in `tools/neural/` (N4) wraps that step.
-N4 done on the branch: `engine/neural/NeuralPolicy.h` (CMake `aiverse_neural_policy`). Component `NeuralPolicy`
+N4 done on the branch: `engine/neural/NeuralPolicy.h` (CMake `nemi_neural_policy`). Component `NeuralPolicy`
 (persistent `neural.policy` v1: model path, observation and action as `Real`, `choice`, `period` / `phase`, mode
 Infer / Teacher / Off, dataset fields), `installNeuralPolicy(sim, config)` adds the batched system `neural.policy`
 (entities grouped by model, entity index order, power-of-two batch sessions up to `maxBatch`, CPU by default, GPU
@@ -120,7 +120,7 @@ genre-free seek world, teacher 128 targets in 300 ticks, quantized policy 111 (d
 in the middle give the same checksum), float policy 119 with `deterministic = false`, float model refused in the
 deterministic mode.
 N5 done on the branch: (a) Motion Director provider `neural.locomotion` (`engine/animation/director/NeuralLocomotionProvider.h`, CMake
-`aiverse_neural_motion`): phase-conditioned MLP (speed, sin/cos phase) -> joint rotations, hips translation and gait
+`nemi_neural_motion`): phase-conditioned MLP (speed, sin/cos phase) -> joint rotations, hips translation and gait
 rate; sidecar `<model>.onnx.json` names the joints; `locomotionDataset()` samples in-place clips into SYNDS1;
 trained with `train_policy.py`. On the procedural humanoid, trained on 7 gaits, at the unseen 2.0 m/s the phase-aligned
 mean joint error to the authored gait is 0.027 rad (nearest trained gait 0.18 rad); root path following exact.
@@ -132,8 +132,8 @@ buffer copies in the render owner), learned denoiser model.
 N6 done on the branch: MCP `neural_model_list`, `neural_model_info`, `neural_run`, `neural_benchmark`,
 `neural_dataset_info` (`apps/editor/core/NeuralModelOps.cpp`, read-only, project-relative paths; test
 `tests/neural_mcp.py`), Studio window "Neural Models" (`apps/studio-web/src/panels/NeuralModelsPanel.tsx`, Runtime
-group, on demand), skill `skills/ai/aiverse-neural`. Capture: `tools/neural/capture_studio_panel.mjs` (web Studio
-shell, neural ops from a real aiversemcp).
+group, on demand), skill `skills/ai/nemi-neural`. Capture: `tools/neural/capture_studio_panel.mjs` (web Studio
+shell, neural ops from a real nemimcp).
 Compute Profiler (N7b): `SessionOptions::profiler` (or `NeuralSession::setProfiler`, `NeuralPolicyConfig::profiler`)
 counts every run of consecutive steps of one kernel family as one call of its catalog row (`neural.gemm`, `neural.conv`,
 `neural.pointwise`, `neural.reduce`, `neural.layout`, `neural.recurrent`, `neural.int_gemm`, `neural.quantize`) on the
@@ -141,11 +141,11 @@ path that ran it: CPU time, GPU host time plus a GPU timestamp scope per family 
 bytes. An idle profiler costs one pointer test per run; results are bit-identical with and without it (tests:
 `neural_tests` CPU, `compute_gpu_*` "neural profiler"). MCP `neural_benchmark` adds `profile`: time and share per row.
 N7: Metal done (above). Web (N7a): the CPU path builds for WebAssembly and the four SYNAPSE tests pass under node
-(`emcmake cmake -DAIVERSE_BUILD_TESTS=ON`, then `ctest -R '^neural_'`; the test links add `-sNODERAWFS=1`): same
+(`emcmake cmake -DNEMI_BUILD_TESTS=ON`, then `ctest -R '^neural_'`; the test links add `-sNODERAWFS=1`): same
 accuracy as native, the quantized policy match ends with the same checksum on wasm32 and x86-64 (0x427dbcd702e3685a).
 Bad or unsupported models are reported by exceptions caught inside `loadOnnx` / `planModel`; web builds turn
-exceptions off by default, so `aiverse_neural` compiles with `-fexceptions` and asks the final link for it (in
-`AIVERSE_WEB_EXCEPTIONS=wasm` builds nothing is added). GPU on the web: the `neural` family of
+exceptions off by default, so `nemi_neural` compiles with `-fexceptions` and asks the final link for it (in
+`NEMI_WEB_EXCEPTIONS=wasm` builds nothing is added). GPU on the web: the `neural` family of
 `tests/webgpu/compute_gpu_web.cpp` passes on WebGPU (see `docs/webgpu.md`, W4); inside a game the twins stay on the CPU
 until the web game build can wait for GPU results (W6). Android run pending (via the coordinator).
 
@@ -160,7 +160,7 @@ and then plans again. `planModel` reports such models with `dataDependent`; `pla
 CPU speed (N8c): convolutions run one output row at a time (same terms, same order, bit-identical to the per-element
 reference) and steps split over `SessionOptions::workers` (host `WorkerPool`; any lane count gives identical bits).
 Real voices (not in the repository, GPL data; `tools/neural/compare_with_onnxruntime.py` +
-`aiverse_neural_tests --compare`): Piper ru irinia medium (2755 nodes, 63 MB), 64 phonemes, noise off -> 34048 samples,
+`nemi_neural_tests --compare`): Piper ru irinia medium (2755 nodes, 63 MB), 64 phonemes, noise off -> 34048 samples,
 max error 5.3e-6, SNR 100.9 dB against onnxruntime; 13 guards; 0.86 s on 4 lanes of the cloud container (1.5 s of audio,
 faster than real time; onnxruntime single thread 0.135 s), planning for a new length about 0.35 s. Piper en-us lessac low:
 SNR 88.2 dB. With noise on, both runtimes draw different random numbers (outputs differ by design). Not yet: weights

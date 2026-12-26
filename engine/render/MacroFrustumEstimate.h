@@ -9,7 +9,7 @@
 #include <optional>
 #include <span>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 struct EstimatePoint { double x=0,y=0,z=0; };
 inline EstimatePoint operator-(EstimatePoint a,EstimatePoint b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
 inline double estimateDot(EstimatePoint a,EstimatePoint b){return a.x*b.x+a.y*b.y+a.z*b.z;}

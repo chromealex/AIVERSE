@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <limits>
 #include <iostream>
-using namespace aiverse::markup;
+using namespace nemi::markup;
 static void check(bool result) {
     if (!result) { std::cerr << "MARKUP UI coverage invariant failed\n"; std::abort(); }
 }

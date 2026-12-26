@@ -2,13 +2,13 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
-using aiverse::studio::StudioMarkupHistory;
+using nemi::studio::StudioMarkupHistory;
 namespace fs=std::filesystem;
 static unsigned count=0;
 static void check(bool result){if(!result){std::cerr<<"MARKUP history check "<<count+1<<" failed\n";std::abort();}++count;}
 template<class F>static void rejects(F&& f){bool rejected=false;try{f();}catch(const std::runtime_error&){rejected=true;}check(rejected);}
 int main(){
-    const auto dir=fs::temp_directory_path()/("aiverse-markup-history-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto dir=fs::temp_directory_path()/("nemi-markup-history-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     check(fs::create_directory(dir));
     struct Cleanup{fs::path dir;~Cleanup(){std::error_code ec;fs::remove_all(dir,ec);}}cleanup{dir};
     StudioMarkupHistory history(dir);

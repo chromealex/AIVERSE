@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Cache entries and persistent GPU handles outlive a view. Only their
 // existing revision, invalidation and retirement rules may release them.
@@ -55,7 +55,7 @@ void PersistentSceneStaging::sync(Renderer3D& r) {
     persistentStats_.records = changed.records;
     persistentStats_.bytes = changed.bytes;
     static const bool gpuCull = [] {
-        const char* setting = std::getenv("AIVERSE_GPU_SCENE_CULL");
+        const char* setting = std::getenv("NEMI_GPU_SCENE_CULL");
         return setting && std::strcmp(setting, "1") == 0;
     }();
     if (gpuCull && persistentScene_.capacity() <= UINT32_MAX)
@@ -76,11 +76,11 @@ void PersistentSceneStaging::shutdown(gfx::Device& dev) {
 
 void PersistentSceneStaging::beginScene() {
     static const bool enablePersistentScene = [] {
-        const char* value = std::getenv("AIVERSE_PERSISTENT_GPU_SCENE");
+        const char* value = std::getenv("NEMI_PERSISTENT_GPU_SCENE");
         return value && std::strcmp(value, "1") == 0;
     }();
     persistentSceneEnabled_ = enablePersistentScene;
     if (persistentSceneEnabled_) ++persistentSceneEpoch_;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

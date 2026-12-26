@@ -2,11 +2,11 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveDdgiRays.h"
 #include "../gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) DdgiGpuEvidence {uint32_t hits{},clear{},unknown{},state{};};
 static_assert(sizeof(DdgiGpuEvidence)==16);
 inline std::string ddgiEvidenceSource(bool metal){
- return std::string(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 struct U {uint4 batch;float4 params;};

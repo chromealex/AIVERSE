@@ -13,8 +13,8 @@
 #include <cstring>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 constexpr int side=192;
@@ -202,10 +202,10 @@ void summarize(const std::vector<Row>& rows){
 
 } // namespace
 
-int aiverseMain(int,char**){
+int nemiMain(int,char**){
     std::puts("CTEST_FULL_OUTPUT");
-    require(!std::getenv("AIVERSE_MACRO_LOCAL_TILES")||
-            std::strcmp(std::getenv("AIVERSE_MACRO_LOCAL_TILES"),"1")!=0,
+    require(!std::getenv("NEMI_MACRO_LOCAL_TILES")||
+            std::strcmp(std::getenv("NEMI_MACRO_LOCAL_TILES"),"1")!=0,
             "disable inherited global local tile opt-in");
     auto device=gfx::createMetalDevice(nullptr);
     require(device&&device->info().backend==gfx::Backend::Metal,"real Metal backend");

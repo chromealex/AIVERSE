@@ -3,7 +3,7 @@
 #include "SoundDescribe.h"
 #include <cctype>
 
-namespace aiverse::audio::gen {
+namespace nemi::audio::gen {
 
 namespace {
 
@@ -41,4 +41,4 @@ std::vector<std::string> describeWords(const std::string& text) {
     return out;
 }
 
-} // namespace aiverse::audio::gen
+} // namespace nemi::audio::gen

@@ -13,7 +13,7 @@ panel (preset buttons) or with `fog_preset` over MCP: classic, memory, clouds, p
 To build the browser version with the engine builder and an active Emscripten SDK, run from the repository root:
 
 ```sh
-aiversebuild --project demos/fog-memory --engine . --out "$DEMO_OUTPUT" --target web --audio off
+nemibuild --project demos/fog-memory --engine . --out "$DEMO_OUTPUT" --target web --audio off
 ```
 
 Serve the resulting `web/` directory over HTTP and open `index.html?map=0&lang=en`.

@@ -8,11 +8,11 @@
 #include "PlanetMorphNodeProxies.h"
 #include "PlanetConsequencePublisher.h"
 #include "PlanetSourcePublisher.h"
-#include "aiverselib/world/EvolvePlanetRootClimate.h"
+#include "nemilib/world/EvolvePlanetRootClimate.h"
 #include <optional>
 #include <set>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 struct PlanetHostStamp {
     uint64_t epoch=0,terrainRevision=0;
     uint32_t completedTick=UINT32_MAX;
@@ -362,4 +362,4 @@ private:
     std::vector<MorphContactInput> contacts_;
     std::vector<PlanetDebrisState> debrisStates_;
 };
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

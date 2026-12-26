@@ -4,7 +4,7 @@
 // additive blending, animated noise (fire flicker, water ripples, creep pulse, drifting gas). Optional
 // particles: a bounded number of one-shot effects (fx/<name>.json) on hot cells the viewer can see, handed to
 // the host with takeEffects(). Presentation only: reads GameScene::fields (sim or editor data).
-// Quality: lowTier (weak GPUs: Renderer3D materialQuality Low or shadows off/low, AIVERSE_FIELDS=low) uses a
+// Quality: lowTier (weak GPUs: Renderer3D materialQuality Low or shadows off/low, NEMI_FIELDS=low) uses a
 // half-resolution texture, no animation and no particles. GLSL + MSL in GameFieldView.cpp.
 //
 // "view": {"show": true, "preset": "fire" | "water" | "lava" | "gas" | "creep" | "heat",
@@ -21,7 +21,7 @@
 #include "../../game/GridFieldData.h"
 #include "FieldSceneLayer.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct MapGrid;
 class GameView;
@@ -80,4 +80,4 @@ private:
     std::vector<Effect> effects_;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

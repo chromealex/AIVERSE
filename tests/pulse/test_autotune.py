@@ -28,7 +28,7 @@ class Quality(unittest.TestCase):
     def test_select_and_protect(self):
         result = autotune.tune(self.args)
         self.assertEqual(self.fixture.order, ["high", "medium", "medium", "high"])
-        self.assertEqual(result["recommendation"], {"AIVERSE_SHADOWS": "medium"})
+        self.assertEqual(result["recommendation"], {"NEMI_SHADOWS": "medium"})
         self.assertTrue(result["requiresVisualReview"])
         self.assertNotIn(str(self.fixture.root), (self.args.out / "tuning.json").read_text())
         with self.assertRaises(FileExistsError):
@@ -44,12 +44,12 @@ class Quality(unittest.TestCase):
     def test_lod_recommendation(self):
         self.args.setting, self.args.b = "lod", "medium"
         result = autotune.tune(self.args)
-        self.assertEqual(result["recommendation"], {"AIVERSE_MODEL_LOD": "medium"})
+        self.assertEqual(result["recommendation"], {"NEMI_MODEL_LOD": "medium"})
 
     def test_keep(self):
         self.args.fps = 30
         result = autotune.tune(self.args)
-        self.assertEqual(result["recommendation"], {"AIVERSE_SHADOWS": "high"})
+        self.assertEqual(result["recommendation"], {"NEMI_SHADOWS": "high"})
 
     def test_sparse_memory(self):
         self.args.memory_mib = 1024

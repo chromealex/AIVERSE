@@ -1,5 +1,5 @@
 #include "ServicePolicy.h"
-namespace aiverse::meta {
+namespace nemi::meta {
 namespace {
 ServiceReply handle(const ServiceConfig &config, Json &s, const Principal &who, const ServiceRequest &r, Time now) {
     using namespace detail;
@@ -33,4 +33,4 @@ void modules::progression(Modules &m) {
     for (auto action : {"daily", "energy", "claim", "event"})
         m.handlers[std::string("economy/") + action] = handle;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

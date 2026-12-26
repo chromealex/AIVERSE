@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::render::strata;
+using namespace nemi::render::strata;
 int main() {
     // A contiguous open surface with shared vertices: 32x32 quads.
     constexpr uint32_t side = 33;

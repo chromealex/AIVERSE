@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 namespace {
 
@@ -410,4 +410,4 @@ std::vector<uint8_t> esdsDescriptor(std::span<const uint8_t> asc) {
     return out;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

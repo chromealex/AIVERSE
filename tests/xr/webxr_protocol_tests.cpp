@@ -1,4 +1,4 @@
-// AIVERSE XR stage X9a: decodes the frames packed by engine/platform/web/webxr.js (fixture written by
+// Nemi XR stage X9a: decodes the frames packed by engine/platform/web/webxr.js (fixture written by
 // tests/xr/webxr_pack.mjs) — controller mapping, hand joints in OpenXR order with a synthesized palm, gaze and
 // screen pointers, AR planes and light — then drives XrInput/InputFlow and ArSession through ArBackend,
 // and rejects malformed buffers.
@@ -10,13 +10,13 @@
 #include <iostream>
 #include <vector>
 
-namespace ax = aiverse::xr;
-namespace ei = aiverse::lib::gameplay::inputflow;
-namespace conf = aiverse::platform::inputflow_config;
+namespace ax = nemi::xr;
+namespace ei = nemi::lib::gameplay::inputflow;
+namespace conf = nemi::platform::inputflow_config;
 #define CHECK(x) do { if (!(x)) { std::cerr << "WebXR protocol failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 static bool near(double a, double b, double eps = 1e-4) { return std::abs(a - b) <= eps; }
 
-static std::vector<float> floats(const aiverse::Json& a) {
+static std::vector<float> floats(const nemi::Json& a) {
     std::vector<float> out;
     for (const auto& v : a.items()) out.push_back(float(v.toDouble()));
     return out;
@@ -24,7 +24,7 @@ static std::vector<float> floats(const aiverse::Json& a) {
 
 int main(int argc, char** argv) {
     const std::string path = argc > 1 ? argv[1] : "tests/xr/fixtures/webxr_frames.json";
-    const auto fixture = aiverse::Json::parseFile(path);
+    const auto fixture = nemi::Json::parseFile(path);
     const auto vr = floats(fixture["vr"]), ar = floats(fixture["ar"]);
     CHECK(vr.size() == std::size_t(ax::kWebXrHeader + 3 * ax::kWebXrSource));
 
@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
     // (0.8, dead zone 0.6) drives TeleportAim and the squeeze drives GrabRight.
     ei::InputFlow input;
     std::string err;
-    CHECK(conf::installAsset(input, aiverse::platform::inputflow_presets::xrReference(), &err));
+    CHECK(conf::installAsset(input, nemi::platform::inputflow_presets::xrReference(), &err));
     ei::XrInput xr(input);
     xr.submit(f);
     input.update(1.0f / 72);

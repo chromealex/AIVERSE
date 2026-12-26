@@ -8,7 +8,7 @@
 #include "engine/core/FixedMath.h"
 #include "engine/net/buildings/BuildingReplicaRenderScene.h"
 #include "engine/net/Rollback.h"
-#if defined(AIVERSE_BUILDING_PHYSIS_EXAMPLE)
+#if defined(NEMI_BUILDING_PHYSIS_EXAMPLE)
 #include "engine/buildings/BuildingPhysisSceneBinding.h"
 #endif
 #include "engine/net/Conn.h"
@@ -24,10 +24,10 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::building;
-using namespace aiverse::lib::systems;
-namespace replica=aiverse::net::replica;
+using namespace nemi;
+using namespace nemi::building;
+using namespace nemi::lib::systems;
+namespace replica=nemi::net::replica;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(\
     std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 
@@ -397,7 +397,7 @@ static void verifyLockstep(const std::string& root){
     CHECK(runtime.shutdown());
     std::puts("building deterministic checkpoint and late-input rollback: PASS");
 }
-#if defined(AIVERSE_BUILDING_PHYSIS_EXAMPLE)
+#if defined(NEMI_BUILDING_PHYSIS_EXAMPLE)
 static void verifyPhysisBinding(){
     physics::Scene physics;
     BuildingPhysisSceneBinding binding(physics);
@@ -428,7 +428,7 @@ int main(int argc,char** argv){
     try{
         const std::string root=argc>1?argv[1]:".";
         if(argc>2&&std::string(argv[2])=="--lockstep"){verifyLockstep(root);verifyLiftTraversal(root);return 0;}
-#if defined(AIVERSE_BUILDING_PHYSIS_EXAMPLE)
+#if defined(NEMI_BUILDING_PHYSIS_EXAMPLE)
         if(argc>2&&std::string(argv[2])=="--physis"){verifyPhysisBinding();return 0;}
 #endif
         auto module=std::make_unique<NativeBuildingModule>(root);

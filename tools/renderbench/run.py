@@ -37,8 +37,8 @@ def main():
     if not 1<=a.repeats<=20:p.error('repeats must be 1..20')
     scene=a.scene.resolve();verify(scene);a.out.mkdir(parents=True,exist_ok=True)
     env=os.environ.copy()
-    env.setdefault('AIVERSE_NO_FOCUS','1')   # agent runs: the window opens without taking focus (WindowPresence.h)
-    for key in ('AIVERSE_HDR','AIVERSE_POSTFX','AIVERSE_EXIT_AFTER_FRAMES','AIVERSE_SCREENSHOT','MTL_DEBUG_LAYER','AIVERSE_HDR','AIVERSE_POSTFX'):
+    env.setdefault('NEMI_NO_FOCUS','1')   # agent runs: the window opens without taking focus (WindowPresence.h)
+    for key in ('NEMI_HDR','NEMI_POSTFX','NEMI_EXIT_AFTER_FRAMES','NEMI_SCREENSHOT','MTL_DEBUG_LAYER','NEMI_HDR','NEMI_POSTFX'):
         env.pop(key,None)
     summaries=[]
     for i in range(a.repeats):

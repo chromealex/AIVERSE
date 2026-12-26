@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridReflectionResolve.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridReflectionFrameBuffers {
  HybridLightingBuffer receivers,rays,samples,resolveInputs,output;
 };

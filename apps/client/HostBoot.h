@@ -1,7 +1,7 @@
 // The shared loading screen for host clients that load in one call (actor and voxel projects; the game
 // client uses ClientBoot with its own steps). Same rules as every client: game.json "splash" decides
-// (splash::resolveBlock - engine screen, changed, own or none), AIVERSE_SPLASH=off|full, and screenshot /
-// CI runs (AIVERSE_EXIT_AFTER_FRAMES) leave as soon as loading is done.
+// (splash::resolveBlock - engine screen, changed, own or none), NEMI_SPLASH=off|full, and screenshot /
+// CI runs (NEMI_EXIT_AFTER_FRAMES) leave as soon as loading is done.
 #pragma once
 #include <cstdlib>
 #include <filesystem>
@@ -10,14 +10,14 @@
 #include "engine/platform/Platform.h"
 #include "engine/splash/SplashBoot.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 inline splash::Boot::Mode hostBootMode() {
-    if (const char* s = std::getenv("AIVERSE_SPLASH")) {
+    if (const char* s = std::getenv("NEMI_SPLASH")) {
         if (std::string(s) == "off") return splash::Boot::Mode::Off;
         if (std::string(s) == "full") return splash::Boot::Mode::Full;
     }
-    return std::getenv("AIVERSE_EXIT_AFTER_FRAMES") ? splash::Boot::Mode::LoadingOnly : splash::Boot::Mode::Full;
+    return std::getenv("NEMI_EXIT_AFTER_FRAMES") ? splash::Boot::Mode::LoadingOnly : splash::Boot::Mode::Full;
 }
 
 // Engine assets for "engine/x" content paths when the client runs straight on a project folder.
@@ -67,4 +67,4 @@ struct HostBoot {
     }
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

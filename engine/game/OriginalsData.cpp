@@ -5,7 +5,7 @@
 #include "EffectsData.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 [[noreturn]] void fail(const std::string& where, const std::string& what) { throw std::runtime_error(where + ": " + what); }
@@ -312,4 +312,4 @@ void loadOriginals(Rules& r, const Json& j, EffectParser& ep) {
     for (auto& u : r.upkeep) if (u.resMask != 0xFFFFFFFFu || u.incomeMult != Real::fromInt(1)) r.originals = true;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

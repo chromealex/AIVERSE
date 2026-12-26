@@ -9,7 +9,7 @@
 #include <cstring>
 #include <string>
 
-using namespace aiverse;
+using namespace nemi;
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -96,7 +96,7 @@ int main() {
         uint64_t le[1] = {v};
         CHECK(fnv1a64Le(kFnv64Offset, v) == old::fnv64(le, 8)); // little-endian host
     }
-    std::string s = "AIVERSE";
+    std::string s = "Nemi";
     CHECK(fnv1a64(std::string_view(s)) == old::fnv64(s.data(), s.size()));
     if (failures) { std::printf("core_kernels: %d failures\n", failures); return 1; }
     std::printf("core_kernels: ok\n");

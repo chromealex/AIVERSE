@@ -56,7 +56,7 @@
       "status": "pass",
       "note": "Reuse existing effect file workflow. No competing recipe.",
       "evidence": [
-        "skills/visuals/aiverse-fx/SKILL.md"
+        "skills/visuals/nemi-fx/SKILL.md"
       ]
     },
     "mcp": {
@@ -180,7 +180,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-fx"
+      "nemi-fx"
     ],
     "mcp_tools": [
       "fx_list",

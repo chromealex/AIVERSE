@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Logical admission, not a hard GPU milliseconds guarantee. Count attempts
 // before encoding, including failures. The owner retains all pending fences.
@@ -45,4 +45,4 @@ private:
     uint32_t attempts_=0;
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

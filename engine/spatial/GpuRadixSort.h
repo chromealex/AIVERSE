@@ -4,7 +4,7 @@
 #include <array>
 #include <string>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Stable GPU LSD radix sort of uint2 (key, value) pairs by key (4 bits per
 // pass, 256 pairs per workgroup). Stability plus value-ordered input gives a
@@ -109,7 +109,7 @@ inline std::string source(Pass pass,bool metal){
     const char* body=pass==Pass::Count?kCountBody:pass==Pass::Scan?kScanBody:pass==Pass::Add?kAddBody:kScatterBody;
     std::string s;
     if(metal){
-        s=AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+        s=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define uvec2 uint2
 #define uvec4 uint4
@@ -213,4 +213,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

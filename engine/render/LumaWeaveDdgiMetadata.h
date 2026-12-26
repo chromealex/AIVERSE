@@ -2,7 +2,7 @@
 #include "LumaWeaveDdgiVolume.h"
 #include "LumaWeaveDdgiHistoryResources.h"
 #include <cstring>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class DdgiMetadata {
  gfx::Device* device_{};
  gfx::BufferHandle buffer_{};

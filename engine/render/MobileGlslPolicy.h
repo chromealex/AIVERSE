@@ -6,7 +6,7 @@
 #include <TargetConditionals.h>
 #endif
 
-namespace aiverse::render::detail {
+namespace nemi::render::detail {
 
 // One decision for Renderer3D and standalone rendering passes.
 inline bool mobileGlslBackend(const gfx::Device& dev) {
@@ -38,4 +38,4 @@ inline PhysicalSkyMobileLimit physicalSkyMobileLimit(bool mobile, bool godRays, 
                   : PhysicalSkyMobileLimit{godRays, quality};
 }
 
-} // namespace aiverse::render::detail
+} // namespace nemi::render::detail

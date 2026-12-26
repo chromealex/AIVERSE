@@ -10,7 +10,7 @@
 #include <set>
 #include <utility>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 namespace {
 std::atomic<uint64_t> nextSourceWorldEpoch{1};
 bool valid(float v) {return program::number(v);}
@@ -1602,4 +1602,4 @@ bool GpuPoolWorld::isGpuEffect(const std::string& name) const {
         gpuGroups_[it->second.gpuIndex].particles->gpuActive();
 }
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

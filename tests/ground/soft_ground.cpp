@@ -7,8 +7,8 @@
 #include <chrono>
 #include <random>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::ground;
+using namespace nemi;
+using namespace nemi::ground;
 static int failed = 0;
 static constexpr simd::SimdBackend kBackends[]{simd::SimdBackend::Scalar, simd::SimdBackend::Sse2, simd::SimdBackend::Avx2, simd::SimdBackend::Neon, simd::SimdBackend::Wasm128};
 #define CHECK(x, ...) do { if (!(x)) { ++failed; std::printf("FAIL line %d: %s ", __LINE__, #x); std::printf(__VA_ARGS__); std::puts(""); } } while (0)

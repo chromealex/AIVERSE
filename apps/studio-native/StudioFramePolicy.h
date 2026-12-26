@@ -1,7 +1,7 @@
 #pragma once
 #include <string_view>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 // Studio's web views allow exactly one main-frame document (the bundled shell). Sandboxed Studio plugins
 // (pluginSandbox.ts) run in child frames whose document is an inline `srcdoc`, which the engine loads by
@@ -11,4 +11,4 @@ inline bool studioChildFrameUrlAllowed(std::string_view url) {
     return url == "about:srcdoc" || url == "about:blank";
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

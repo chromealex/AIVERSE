@@ -5,7 +5,7 @@
 #include <memory>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // ---- Shared surface G-buffer (rt/materials stage 3, SurfaceGBuffer.h).
 bool SurfaceOutputPass::prepareAoMotionRows(Renderer3D& r, const hybrid::HybridAoMotionRasterRequest& request) {
@@ -392,4 +392,4 @@ void SurfaceOutputPass::shutdown(Renderer3D& r) {
     aoMotionDeformedRasterPass_=aoMotionIdentityFloat32_=false;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

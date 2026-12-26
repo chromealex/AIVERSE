@@ -7,12 +7,12 @@
 // GPU-TWIN: exempt — authoring-time construction from a bounded description (at most 4096 path and 512 profile
 // samples, evaluated once per document build and cached by GeometryCache); the frame transport along a path is
 // sequential. Bulk work on the result goes through the twinned mesh operations (GpuMeshOps.h).
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <numeric>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 constexpr float pi = 3.14159265358979323846f;
 constexpr size_t kMaxPathSamples = 4096, kMaxProfileSamples = 512;
@@ -658,4 +658,4 @@ Mesh latheGeometry(const Json &s) {
     emitGrid(m, g);
     return m;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

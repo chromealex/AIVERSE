@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::vivid;
 namespace {
 void expect(bool valid,const char* message) {
     if(!valid)throw std::runtime_error(message);

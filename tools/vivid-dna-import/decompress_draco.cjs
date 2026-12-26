@@ -1,5 +1,5 @@
 // Offline: decode KHR_draco_mesh_compression (and meshopt) in a glTF/GLB so the
-// AIVERSE importer can read it (the runtime has no Draco decoder on purpose).
+// Nemi importer can read it (the runtime has no Draco decoder on purpose).
 // Usage: node decompress_draco.cjs <tooling-dir-with-node_modules> <input.glb> <new-output.glb>
 // tooling needs @gltf-transform/core, @gltf-transform/extensions, draco3dgltf.
 const fs=require('fs'),path=require('path'),{createRequire}=require('module');

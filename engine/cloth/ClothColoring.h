@@ -3,7 +3,7 @@
 #include <array>
 #include <bit>
 #include <stdexcept>
-namespace aiverse::cloth {
+namespace nemi::cloth {
 // Edges within a color never share a particle: GPU writes need no float atomics.
 struct ColoredGrid {
     std::vector<Edge> edges;

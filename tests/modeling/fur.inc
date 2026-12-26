@@ -251,7 +251,7 @@ static void testFur() {
         try { build(bad); } catch (const std::runtime_error&) { threw = true; }
         check(threw,"attribute count validation");
     }
-    std::ifstream in(std::string(AIVERSE_MODELING_EXAMPLES)+"/fur.json");
+    std::ifstream in(std::string(NEMI_MODELING_EXAMPLES)+"/fur.json");
     std::stringstream source;
     source << in.rdbuf();
     auto doc = Json::parse(source.str());
@@ -263,7 +263,7 @@ static void testFur() {
     check(glb.find("aiverseLods")!=std::string::npos && glb.find("normalTexture")!=std::string::npos &&
           glb.find("baseColorTexture")!=std::string::npos && glb.find("BLEND")==std::string::npos, "opaque GLB maps and LODs");
     std::cout << "FUR 256x256, 1024 tufts, build " << ms << " ms, GLB " << glb.size() << " bytes\n";
-    std::ifstream ballFile(std::string(AIVERSE_MODELING_EXAMPLES)+"/fur-ball.json");
+    std::ifstream ballFile(std::string(NEMI_MODELING_EXAMPLES)+"/fur-ball.json");
     std::stringstream ballSource;
     ballSource << ballFile.rdbuf();
     auto ball = Json::parse(ballSource.str());
@@ -273,7 +273,7 @@ static void testFur() {
     check(sphere[0].primitives[0].vertexCount-sphere[2].primitives[0].vertexCount==2048*9 &&
           sphere[1].primitives[0].vertexCount-sphere[2].primitives[0].vertexCount==512*9, "split tuft prefixes");
     const auto bearExample = [](const char* name) {
-        std::ifstream file(std::string(AIVERSE_MODELING_EXAMPLES) + "/" + name);
+        std::ifstream file(std::string(NEMI_MODELING_EXAMPLES) + "/" + name);
         std::stringstream input;
         input << file.rdbuf();
         return Json::parse(input.str());
@@ -330,7 +330,7 @@ static void testFur() {
     check(asset.find("COLOR_0") != std::string::npos && asset.find("BLEND")==std::string::npos, "painted opaque bear");
     std::cout << "Bear " << bare.model->indices.size()/3 << " surface triangles, additional "
               << nearTriangles << "/" << midTriangles << "/0, GLB " << asset.size() << " bytes\n";
-    if (const char* dir=std::getenv("AIVERSE_MODELING_DUMP_DIR")) {
+    if (const char* dir=std::getenv("NEMI_MODELING_DUMP_DIR")) {
         std::ofstream(std::string(dir)+"/BrownBearPC.glb",std::ios::binary) << exportGlb(pc);
         // Isolate curved locks without changing the groom, lighting or surface.
         auto straight = bearExample("fur-bear-pc.json");

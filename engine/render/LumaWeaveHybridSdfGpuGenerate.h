@@ -3,7 +3,7 @@
 #include "LumaWeaveHybridSdfTriangle.h"
 #include <cstdint>
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfGpuTriangle {float a[4],b[4],c[4];};
 struct alignas(16) SdfGpuGenerateParams {float originVoxel[4];uint32_t counts[4];};
 static_assert(sizeof(SdfGpuTriangle)==48);
@@ -47,12 +47,12 @@ layout(std140,binding=8) uniform Params{vec4 originVoxel;uvec4 counts;};
 )S")+sdfGenerateMath+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+sdfGenerateBody+"}";
 }
 inline std::string sdfGenerateMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 struct Triangle{float4 a,b,c;};
 struct Params{float4 originVoxel;uint4 counts;};
-)S"))+sdfGenerateMath+AIVERSE_MSL_SOURCE(R"S(
+)S"))+sdfGenerateMath+NEMI_MSL_SOURCE(R"S(
 kernel void generateSdf(const device Triangle* triangles [[buffer(0)]],
  device float* outputValues [[buffer(1)]],constant Params& u [[buffer(8)]],
  uint i [[thread_position_in_grid]]){

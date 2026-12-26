@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::platform::haptics::detail {
+namespace nemi::platform::haptics::detail {
 namespace {
 
 API_AVAILABLE(macos(11.0), ios(14.0))
@@ -216,4 +216,4 @@ const Backend& platformBackend() {
     static const Backend b{"corehaptics", devices, motors, pattern, stop};
     return b;
 }
-} // namespace aiverse::platform::haptics::detail
+} // namespace nemi::platform::haptics::detail

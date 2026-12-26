@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 // Deliberately not called; forces the C++ compiler/linker to instantiate

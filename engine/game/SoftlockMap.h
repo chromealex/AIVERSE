@@ -10,7 +10,7 @@
 #include "engine/playtest/SoftlockCheck.h"
 #include "engine/sim/Simulation.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 class GameCore;
 
 struct SoftlockMapOptions {
@@ -46,4 +46,4 @@ struct SoftlockRun { Json report; std::vector<std::vector<uint8_t>> frames; };  
 SoftlockRun runSoftlockCheck(Simulation& sim, const Json& map, const SoftlockMapOptions& options = {},
                              const playtest::SoftlockOptions& search = {}, bool frames = true);
 
-} // namespace aiverse::game
+} // namespace nemi::game

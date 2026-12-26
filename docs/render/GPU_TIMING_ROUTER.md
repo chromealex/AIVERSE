@@ -1,8 +1,8 @@
-# AIVERSE GPU Timing Router — shared RHI diagnostic service
+# Nemi GPU Timing Router — shared RHI diagnostic service
 
 ## Responsibility and ownership
 
-AIVERSE's cross-backend `gfx::Device` owns **one**
+Nemi's cross-backend `gfx::Device` owns **one**
 `gfx::GpuTimingRouter` (`engine/gfx/GpuTimingRouter.h`) accessible
 through `device.gpuTimingRouter()`. It is a shared per-device service,
 **not** a TerraWeave module or RTS/FPS-specific implementation. It
@@ -137,7 +137,7 @@ busy backend rejection, 32 subscribers, 64 in-flight queries, 64 queued
 completed samples and dropped-result diagnostics, and independent Device/router
 lifetime. There is no real graphics driver in this fixture.
 
-CMake target `aiverse_gpu_timing_router_test`, CTest name `gpu_timing_router`.
+CMake target `nemi_gpu_timing_router_test`, CTest name `gpu_timing_router`.
 The TerraWeave isolated GCC/Clang workflow builds this target as well as the
 nine TerraWeave CPU tests. This checks the shared Stage42 infrastructure,
 not the quality of actual Metal/GL/Vulkan timing or the integration of

@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::game::view_adapter {
+namespace nemi::game::view_adapter {
 
 // Preserve the historical unit visual selection footprint exactly.
 inline float selectionRadius(const UnitType& type) noexcept {
@@ -21,4 +21,4 @@ inline float selectionRadius(const Rules& rules,uint16_t type) {
         throw std::out_of_range("unit selection type index");
     return selectionRadius(rules.types[size_t(type)]);
 }
-} // namespace aiverse::game::view_adapter
+} // namespace nemi::game::view_adapter

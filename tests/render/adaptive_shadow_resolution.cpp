@@ -4,7 +4,7 @@
 #endif
 #include <cassert>
 #include <limits>
-using namespace aiverse::render;
+using namespace nemi::render;
 int main(){
  AdaptiveShadowResolution p;
  assert(p.update(900)&&p.resolution==1024);

@@ -5,7 +5,7 @@
 #include "engine/world/TerraWeaveCavernsWorldResidency.h"
 #include <span>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetObserver {int body=-1;Vec3 simulationPosition{};};
 struct CavePlanetDemandConfig {
     uint32_t resolution=8;
@@ -117,4 +117,4 @@ inline CavePlanetDemand selectPlanetCaveDemand(const CavePlanetAuthoritySet& set
     std::sort(out.refused.begin(),out.refused.end());
     return out;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

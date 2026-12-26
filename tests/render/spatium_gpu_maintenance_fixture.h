@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 inline void maintenanceRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
@@ -143,4 +143,4 @@ inline void runMaintenance(gfx::Device& d) {
                 wideIndices,wideCounters,compactIndices,compactCounters})d.destroyBuffer(h);
     std::cout<<"SPATIUM native GPU dirty refit and compression parity PASS\n";
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

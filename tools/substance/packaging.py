@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emit target-specific AIVERSE ASTC packaging rules for an imported material."""
+"""Emit target-specific Nemi ASTC packaging rules for an imported material."""
 import argparse
 import json
 from pathlib import PurePosixPath, Path

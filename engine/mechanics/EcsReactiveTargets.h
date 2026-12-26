@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 enum class ReactiveTargetPhase : uint8_t { Ready, Wobble, Spin, Falling, Down, Rising };
 enum class ReactiveTargetReaction : uint8_t { None, Wobble, Spin, KnockDown };
@@ -304,4 +304,4 @@ inline Vec2 reactiveShotSpread(uint32_t shotId, uint64_t seed) {
     return {unit(uint32_t(x)), unit(uint32_t(x >> 32))};
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

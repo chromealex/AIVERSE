@@ -33,8 +33,8 @@
     "engine/fx/SpectraFxGpuEvolution.h",
     "engine/fx/SpectraFxHybridPlayback.h",
     "engine/livepatch/EntityEffectsPatch.h",
-    "skills/core/aiverse-hot-reload/SKILL.md",
-    "skills/visuals/aiverse-spectrafx/SKILL.md",
+    "skills/core/nemi-hot-reload/SKILL.md",
+    "skills/visuals/nemi-spectrafx/SKILL.md",
     "tests/livepatch/entity_effects_patch.cpp",
     "tests/render/compute_gpu_fixture.h",
     "tests/render/compute_gpu_fx_fixture.h",
@@ -76,10 +76,10 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-spectrafx: single-body kernel rule and fx-entities; aiverse-hot-reload: fx-entities target.",
+      "note": "nemi-spectrafx: single-body kernel rule and fx-entities; nemi-hot-reload: fx-entities target.",
       "evidence": [
-        "skills/visuals/aiverse-spectrafx/SKILL.md",
-        "skills/core/aiverse-hot-reload/SKILL.md"
+        "skills/visuals/nemi-spectrafx/SKILL.md",
+        "skills/core/nemi-hot-reload/SKILL.md"
       ]
     },
     "mcp": {
@@ -177,8 +177,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-spectrafx",
-      "aiverse-hot-reload"
+      "nemi-spectrafx",
+      "nemi-hot-reload"
     ],
     "mcp_tools": [
       "livepatch_propose"

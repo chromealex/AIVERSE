@@ -25,9 +25,9 @@
 #include "../core/Fixed.h"
 #include "../data/Json.h"
 
-namespace aiverse { class Simulation; class Hasher; class Archive; struct Command; }
+namespace nemi { class Simulation; class Hasher; class Archive; struct Command; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 
@@ -111,4 +111,4 @@ bool arsenalIsCrate(Simulation& sim, Entity e);
 // kill rewards for passive neutral victims ("payNeutral"): the bounty of the type, paid to `killer`
 void arsenalNeutralKill(Simulation& sim, GameCore& m, Entity victim, uint8_t killer);
 
-} // namespace aiverse::game
+} // namespace nemi::game

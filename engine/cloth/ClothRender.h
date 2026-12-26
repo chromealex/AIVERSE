@@ -2,7 +2,7 @@
 #include "Cloth.h"
 #include <array>
 #include "engine/gfx/Gfx.h"
-namespace aiverse::cloth {
+namespace nemi::cloth {
 // All objects share a regular physical grid. GPU bilinear embedding of a denser visual grid.
 // No self-collision, shadows, occlusion culling or hidden simulation LOD in this renderer.
 class Renderer {

@@ -6,7 +6,7 @@
 #include <map>
 #include <string>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 struct FieldRuntimeEntry {
     Entity entity = kNullEntity;
     AuthoredFieldKind kind = AuthoredFieldKind::Wind;
@@ -22,4 +22,4 @@ inline void io(Archive& a, FieldRuntimeEntry& entry) {
 inline void io(Archive& a, FieldRuntimeState& state) {
     a(state.revision, state.byId);
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

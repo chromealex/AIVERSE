@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::render::hybrid {
-inline constexpr char screenTraceMetal[] = AIVERSE_MSL_SOURCE(R"MSL(
+namespace nemi::render::hybrid {
+inline constexpr char screenTraceMetal[] = NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 #define V4 float4

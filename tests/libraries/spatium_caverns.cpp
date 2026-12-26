@@ -3,9 +3,9 @@
 #include <iostream>
 #include <limits>
 
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM Caverns parity failure\n";std::exit(1);}}
-using Hybrid=aiverse::spatial::BudgetedPointBvh<3,uint32_t>;
+using Hybrid=nemi::spatial::BudgetedPointBvh<3,uint32_t>;
 static void hybridParity(){
     std::vector<Hybrid::Entry> rows{
         {8,{{-1,-1,-1},{0,0,0}}},

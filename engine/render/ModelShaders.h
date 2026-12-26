@@ -1,5 +1,5 @@
 // Model shaders (GLSL ES 3.00 + MSL), compiled as permutations: the renderer prepends
-//   #define AIVERSE_INST n    instances per draw (1, or the backend batch limit)
+//   #define NEMI_INST n    instances per draw (1, or the backend batch limit)
 //   #define SKINNED      GPU skinning from a joint palette in U3 (80 joints, 4 influences)
 //   #define BAKED        GPU skinning from baked clips: joint matrices in tex7, rows per instance
 //   #define MORPH        morph targets: deltas in tex8, weights in U4
@@ -9,12 +9,12 @@
 //   #define LIGHTMAP     baked lightmap (BakedShaders.h): uv2 from the joints attribute (unorm16 pair), page in tex7,
 //                        shadow mask in tex8, GI block in U4, Inst.anim = uv2 scale / offset (never with SKINNED/BAKED/MORPH)
 //   #define PROBES       light probes for dynamic objects: probe texture tex8 read per vertex, GI block in U4 (never with MORPH)
-//   #define AIVERSE_GIQ 1|2  baked lighting tier (1 nearest probe, 2 trilinear)
-//   #define AIVERSE_Q 0|1|2  material quality: 0 Blinn-Phong, factors only (weak GPUs)
+//   #define NEMI_GIQ 1|2  baked lighting tier (1 nearest probe, 2 trilinear)
+//   #define NEMI_Q 0|1|2  material quality: 0 Blinn-Phong, factors only (weak GPUs)
 //                        1 GGX + metallic-roughness / emissive textures + normal maps
 //                        2 + occlusion texture
 // Uniforms (std140 / MSL layouts match):
-//   U0 per draw:  Inst inst[AIVERSE_INST]: mat4 model; vec4 tint (rgb multiply, a opacity);
+//   U0 per draw:  Inst inst[NEMI_INST]: mat4 model; vec4 tint (rgb multiply, a opacity);
 //                 vec4 team (rgb team colour / outline colour, a hit flash);
 //                 vec4 draw (x receive shadow, y dissolve 0..1, z outline width, w team glow: emission = team * w
 //                 on team-coloured surfaces);
@@ -47,14 +47,14 @@
 
 #include <string>
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 
-#define AIVERSE_GLSL_MODEL_BLOCKS \
-    "#if !defined(AIVERSE_INST)\n#define AIVERSE_INST 1\n#endif\n" \
+#define NEMI_GLSL_MODEL_BLOCKS \
+    "#if !defined(NEMI_INST)\n#define NEMI_INST 1\n#endif\n" \
     "struct Inst { mat4 model; vec4 tint; vec4 team; vec4 draw; vec4 anim; vec4 lod; };\n" \
-    "layout(std140) uniform U0 { Inst u_inst[AIVERSE_INST]; };\n" \
-    "#if defined(GL_ES) && defined(AIVERSE_OPAQUE_UNLIT) && AIVERSE_INST == 1\n#define AIVERSE_DRAW_UNIFORMS 1\n#endif\n" \
-    AIVERSE_GLSL_MODEL_FRAME \
+    "layout(std140) uniform U0 { Inst u_inst[NEMI_INST]; };\n" \
+    "#if defined(GL_ES) && defined(NEMI_OPAQUE_UNLIT) && NEMI_INST == 1\n#define NEMI_DRAW_UNIFORMS 1\n#endif\n" \
+    NEMI_GLSL_MODEL_FRAME \
     "layout(std140) uniform U2 { vec4 m_base; vec4 m_emissive; vec4 m_pbr; vec4 m_misc; vec4 m_uv0; vec4 m_uv1; vec4 m_light; vec4 m_reveal; vec4 m_revealAxis; vec4 m_eyeOptics; };\n" \
     "#if defined(SKINNED)\n" \
     "layout(std140) uniform U3 { vec4 u_joints[240]; };\n" \
@@ -66,11 +66,11 @@ namespace aiverse::render::shaders {
     "#if defined(MORPH)\n" \
     "layout(std140) uniform U4 { vec4 u_morphW[16]; vec4 u_morphChannel[16]; vec4 u_morphInfo; vec4 u_morphInfo2; };\n" \
     "#elif defined(LIGHTMAP) || defined(PROBES)\n" \
-    AIVERSE_GLSL_GI_BLOCK \
+    NEMI_GLSL_GI_BLOCK \
     "#endif\n"
 
 // Vertex deformation shared by the colour and shadow vertex shaders: morph, then skin.
-#define AIVERSE_GLSL_MODEL_DEFORM \
+#define NEMI_GLSL_MODEL_DEFORM \
     "// D3D11 (ANGLE/fxc) crashes the GPU process on v[i/4][i%4] with a dynamic i:\n" \
     "// select the component explicitly instead.\n" \
     "float aivVecPick(vec4 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w; }\n" \
@@ -123,7 +123,7 @@ namespace aiverse::render::shaders {
     "    return vec2(c * uv.x + s * uv.y, -s * uv.x + c * uv.y) + m_uv0.xy;\n" \
     "}\n"
 
-#define AIVERSE_GLSL_MODEL_ATTRIBS \
+#define NEMI_GLSL_MODEL_ATTRIBS \
     "layout(location = 0) in vec3 a_pos;\n" \
     "layout(location = 1) in vec3 a_nrm;\n" \
     "layout(location = 2) in vec2 a_uv;\n" \
@@ -138,13 +138,13 @@ namespace aiverse::render::shaders {
     "#if defined(LIGHTMAP) && !defined(SKINNED) && !defined(BAKED)\n" \
     "layout(location = 5) in vec4 a_lmuv;\n" \
     "#endif\n" \
-    "#if AIVERSE_INST > 1\n#if defined(LODFADE) && defined(AIVERSE_VULKAN)\n#define INSTANCE u_inst[gl_InstanceID>=256 ? ((gl_InstanceID-256)>>6) : gl_InstanceID]\n#else\n#define INSTANCE u_inst[gl_InstanceID]\n#endif\n#else\n#define INSTANCE u_inst[0]\n#endif\n"
+    "#if NEMI_INST > 1\n#if defined(LODFADE) && defined(NEMI_VULKAN)\n#define INSTANCE u_inst[gl_InstanceID>=256 ? ((gl_InstanceID-256)>>6) : gl_InstanceID]\n#else\n#define INSTANCE u_inst[gl_InstanceID]\n#endif\n#else\n#define INSTANCE u_inst[0]\n#endif\n"
 
 // ---------------------------------------------------------------- GLSL
 
-AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelVS, "// SG_VERTEX",
-    AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_MODEL_ATTRIBS AIVERSE_GLSL_MODEL_DEFORM
-    "#if defined(PROBES)\n" AIVERSE_GLSL_PROBES "#endif\n"
+NEMI_WEB_ANCHORED_SHADER_SOURCE(kModelVS, "// SG_VERTEX",
+    NEMI_GLSL_MODEL_BLOCKS NEMI_GLSL_MODEL_ATTRIBS NEMI_GLSL_MODEL_DEFORM
+    "#if defined(PROBES)\n" NEMI_GLSL_PROBES "#endif\n"
     R"(
 #if defined(LIGHTMAP)
 out vec2 v_uv2;
@@ -158,7 +158,7 @@ out vec3 v_nrm;
 out vec2 v_uv;
 out vec4 v_col;
 out vec4 v_tan;
-#ifndef AIVERSE_DRAW_UNIFORMS
+#ifndef NEMI_DRAW_UNIFORMS
 flat out vec4 v_tint;
 flat out vec4 v_team;
 flat out vec4 v_draw;
@@ -196,12 +196,12 @@ void main() {
     v_material = int(a_weights.x * 255.0 + 0.5);
 #endif
 #endif
-#ifndef AIVERSE_DRAW_UNIFORMS
+#ifndef NEMI_DRAW_UNIFORMS
     v_tint = I.tint; v_team = I.team; v_draw = I.draw; v_lod = I.lod;
-#if defined(AIVERSE_VULKAN) && defined(LODFADE)
+#if defined(NEMI_VULKAN) && defined(LODFADE)
     // The Vulkan GLSL translator maps gl_InstanceID to gl_InstanceIndex.
     // Only indirect pairs supply a nonzero tag. Direct fallback keeps U0.
-    int coverageId=gl_InstanceID>=256 ? (gl_InstanceID & 63) : (AIVERSE_INST==1 ? gl_InstanceID : 0);
+    int coverageId=gl_InstanceID>=256 ? (gl_InstanceID & 63) : (NEMI_INST==1 ? gl_InstanceID : 0);
     if (coverageId>=1 && coverageId<=34) {
         bool nearPart=coverageId<18;
         v_lod.xy=vec2(float(coverageId-(nearPart?1:18))/16.0,nearPart?1.0:0.0);
@@ -228,8 +228,8 @@ inline constexpr std::array<std::string_view,4> kModelFragmentCommentAnchors{
     "// lit material"
 };
 
-AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelFS, kModelFragmentCommentAnchors,
-    "#define AIVERSE_MODEL_SSR 1\n" AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS_AT("U5", "tex9") AIVERSE_GLSL_TRACE_AT("tex10") AIVERSE_GLSL_SSR_AT("tex11", "tex12") AIVERSE_GLSL_DYNAMIC_GI
+NEMI_WEB_ANCHORED_SHADER_SOURCE(kModelFS, kModelFragmentCommentAnchors,
+    "#define NEMI_MODEL_SSR 1\n" NEMI_GLSL_MODEL_BLOCKS NEMI_GLSL_SHADOW NEMI_GLSL_LIGHTS_AT("U5", "tex9") NEMI_GLSL_TRACE_AT("tex10") NEMI_GLSL_SSR_AT("tex11", "tex12") NEMI_GLSL_DYNAMIC_GI
     R"(
 uniform mediump sampler2D tex1;
 #if defined(VIRTUAL_ALPHA_MASK)
@@ -240,11 +240,11 @@ uniform mediump sampler2D tex3;
 uniform mediump sampler2D tex4;
 uniform mediump sampler2D tex5;
 uniform mediump sampler2D tex6;
-#if defined(AIVERSE_MODEL_ENVIRONMENT)
+#if defined(NEMI_MODEL_ENVIRONMENT)
 uniform highp sampler2D tex13;
 layout(std140) uniform U6 { vec4 u_environment; };
-)" AIVERSE_GLSL_ENVIRONMENT_BAND R"(#endif
-)" AIVERSE_GLSL_REFLECTION_PROBES R"(
+)" NEMI_GLSL_ENVIRONMENT_BAND R"(#endif
+)" NEMI_GLSL_REFLECTION_PROBES R"(
 #if defined(LIGHTMAP)
 uniform mediump sampler2D tex7;
 uniform mediump sampler2D tex8;
@@ -261,7 +261,7 @@ in vec4 v_col;
 in vec4 v_tan;
 // A single opaque Unlit draw already has these four constants in U0.
 // Batches must carry the selected instance through the vertex stage.
-#ifdef AIVERSE_DRAW_UNIFORMS
+#ifdef NEMI_DRAW_UNIFORMS
 #define v_tint u_inst[0].tint
 #define v_team u_inst[0].team
 #define v_draw u_inst[0].draw
@@ -282,7 +282,7 @@ flat in int v_material;
 #endif
 out vec4 o_color;
 
-vec3 toLinear(vec3 c) { return AIVERSE_HDR != 0 ? rtsSrgbDecode(c) : c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
+vec3 toLinear(vec3 c) { return NEMI_HDR != 0 ? rtsSrgbDecode(c) : c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
 vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float hash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -367,7 +367,7 @@ void main() {
     o_color = vec4(rtsEncodeScene(v_team.rgb), v_tint.a);
 #else
     float edge = 0.0;
-#if !defined(AIVERSE_OPAQUE_UNLIT)
+#if !defined(NEMI_OPAQUE_UNLIT)
     // Actor aperture: dissolve only fragments strictly closer than the actor.
     if (m_reveal.w > 0.0) {
         vec3 delta = v_wpos - m_reveal.xyz;
@@ -386,7 +386,7 @@ void main() {
     }
 #endif
     vec2 opticalUv = v_uv;
-#if AIVERSE_Q >= 1 && !defined(AIVERSE_OPAQUE_UNLIT)
+#if NEMI_Q >= 1 && !defined(NEMI_OPAQUE_UNLIT)
     if (m_uv1.y > 2.5 && m_uv1.y < 3.5 && m_eyeOptics.z > 0.0) {
         vec3 on = normalize(v_nrm);
         vec3 ot = normalize(v_tan.xyz - on * dot(on, v_tan.xyz));
@@ -421,9 +421,9 @@ void main() {
     }
     // SG_COLOR
     base.rgb *= v_tint.rgb;
-#if !defined(AIVERSE_OPAQUE_UNLIT)
+#if !defined(NEMI_OPAQUE_UNLIT)
     float eyeR = -1.0;   // VIVID eye: distance from the iris centre in iris radii
-#if AIVERSE_Q >= 1
+#if NEMI_Q >= 1
     if (m_uv1.y > 2.5 && m_uv1.y < 3.5 && m_eyeOptics.z > 0.0) {
         // Sclera: faint vessels (iso-lines of a noise in polar coordinates, denser toward the corners) and
         // a warm subsurface tint; band-limited by the pixel footprint so they never sparkle.
@@ -489,7 +489,7 @@ void main() {
     vec3 n = normalize(v_nrm);
     if (!gl_FrontFacing) n = -n;
     vec3 shadowNormal = n;
-#if defined(NORMALMAP) && AIVERSE_Q >= 1
+#if defined(NORMALMAP) && NEMI_Q >= 1
     {
         vec3 t = normalize(v_tan.xyz - n * dot(n, v_tan.xyz));
         vec3 b = cross(n, t) * v_tan.w;
@@ -504,7 +504,7 @@ void main() {
         n = normalize(t * tn.x + b * tn.y + n * tn.z);
     }
 #endif
-#if !defined(AIVERSE_OPAQUE_UNLIT)
+#if !defined(NEMI_OPAQUE_UNLIT)
     // Seasonal snow coat (Lighting::snowCoat, MU2.eyeOptics = amount, strength, -2, -2 on PBR materials): upward
     // faces and green foliage take powder, broken by wind drifts and crystals fixed to the world.
     if (m_eyeOptics.z == -2.0 && m_eyeOptics.w == -2.0 && m_eyeOptics.x > 0.0) {
@@ -523,14 +523,14 @@ void main() {
 #endif
 )" R"(    float metallic = PALETTE_PBR.x, rough = PALETTE_PBR.y, ao = 1.0;
     vec3 emis = m_emissive.rgb;
-#if AIVERSE_Q >= 1
+#if NEMI_Q >= 1
     vec4 mr = texture(tex2, v_uv);
     rough *= mr.g;
     metallic *= mr.b;
     vec3 emissiveSample=texture(tex5,v_uv).rgb;
     emis *= mod(m_misc.w,16.0)>=8.0?max(emissiveSample,vec3(0.0)):toLinear(emissiveSample);
 #endif
-#if AIVERSE_Q >= 2
+#if NEMI_Q >= 2
     ao = mix(1.0, texture(tex4, v_uv).r, m_pbr.w);
 #endif
     // SG_SURFACE
@@ -552,7 +552,7 @@ void main() {
 #endif
     // Unlit still uses graph outputs, fixed shading and the common colour finish.
     vec3 col;
-#if defined(AIVERSE_OPAQUE_UNLIT)
+#if defined(NEMI_OPAQUE_UNLIT)
     col = base.rgb;
 #else
     if (m_uv1.y > 0.5 && m_uv1.y < 1.5) {
@@ -589,7 +589,7 @@ void main() {
     vec3 dd,ds;float ambientVisibility;dynLight(v_wpos,n,V,rough,dd,ds,ambientVisibility,ao);
     sky*=ambientVisibility;ground*=ambientVisibility;
     vec3 amb = mix(ground, sky, n.y * 0.5 + 0.5);
-#if defined(AIVERSE_MODEL_ENVIRONMENT)
+#if defined(NEMI_MODEL_ENVIRONMENT)
     amb=environmentBand(n,4.0)*ambientVisibility;
 #endif
     float giOcc = 1.0;   // specular occlusion from the baked light
@@ -631,7 +631,7 @@ void main() {
     if (vividSkin) F0 = vec3(0.028);
     vec3 H = normalize(L + V);
     float ndh = max(dot(n, H), 0.0);
-#if AIVERSE_Q == 0
+#if NEMI_Q == 0
     float a2 = rough * rough * rough * rough;
     float e = clamp(2.0 / a2 - 2.0, 1.0, 512.0);
     vec3 spec = F0 * pow(ndh, e) * (e + 8.0) * 0.125 * ndl;
@@ -653,13 +653,13 @@ void main() {
     vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
     vec3 R = reflect(-V, n);
     vec3 env = mix(mix(ground, sky, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, envRough);
-#if defined(AIVERSE_MODEL_ENVIRONMENT)
+#if defined(NEMI_MODEL_ENVIRONMENT)
     // GGX prefilter bands use perceptual roughness (0, 1/3, 2/3, 1).
     float band=clamp(envRough,0.0,1.0)*3.0,lo=floor(band);
     env=mix(environmentBand(R,lo),environmentBand(R,min(lo+1.0,3.0)),fract(band))*ambientVisibility;
     AB=environmentBrdf(ndv,envRough,AB);
 #endif
-#if defined(AIVERSE_REFLECTION_PROBES)
+#if defined(NEMI_REFLECTION_PROBES)
     // Local box-projected probe (ReflectionProbes.h) replaces the environment where it covers the pixel.
     float probeTotal;
     vec3 probeSpec = reflectionProbeSpecular(v_wpos, R, envRough, probeTotal);
@@ -694,7 +694,7 @@ void main() {
 #if defined(LIGHTMAP)
     if (giMode == 3) { amb = max(lm - sun * ndl * (1.0 - sh), min(lm, u_gi[3].rgb)); direct = vec3(0.0); }   // subtractive
 #endif
-#if defined(AIVERSE_REFLECTION_PROBES) && AIVERSE_Q > 0
+#if defined(NEMI_REFLECTION_PROBES) && NEMI_Q > 0
     ambSpec *= probeTotal > 0.0 ? mix(giOcc, 1.0, probeTotal) : giOcc;   // the probe saw its occluders
 #else
     ambSpec *= giOcc;
@@ -729,7 +729,7 @@ void main() {
         float scatter = (max(wrapped - ndl, 0.0) * sh + back * wrap * 0.5 * transmission) * m_uv1.z;
         col += diff * m_light.rgb * sun * scatter * ao;
     }
-#if AIVERSE_HDR && AIVERSE_Q > 0
+#if NEMI_HDR && NEMI_Q > 0
     if (u_trace2.w > 1.5 && m_uv1.y < 0.5 && rough < 0.8) {
         // SSR replaces the environment/probe specular where it hits (same split-sum weight);
         // a miss (hit 0) keeps ambSpec, rough lobes fade back to it.
@@ -758,7 +758,7 @@ void main() {
         float transmitted = pow(max(dot(-n, L), 0.0), 3.0);
         col += sun * sh * (base.rgb * max(wrapN - ndl, 0.0) * scatter * 0.65
                          + base.rgb * vec3(0.65, 0.19, 0.12) * transmitted * scatter * 0.12);
-#if AIVERSE_Q >= 1
+#if NEMI_Q >= 1
         // Dual-lobe specular (a sharper oily lobe, 15 %, more with wetness), as production skin shaders.
         float aS = max(rough * 0.55, 0.03); aS *= aS; float a2S = aS * aS, dS = ndh * ndh * (a2S - 1.0) + 1.0;
         col += sun * sh * (a2S / (3.14159265 * dS * dS)) * vis * F * ndl * 3.14159265 * (0.15 + 0.35 * clamp(m_uv1.w, 0.0, 1.0));
@@ -789,7 +789,7 @@ void main() {
             float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
             vec3 coatDs = vec3(0.0);
-#if AIVERSE_Q >= 1
+#if NEMI_Q >= 1
             // Reflect actual finite lights. dynLight's ds also contains broad
             // grid/environment energy and must not be promoted to a corneal glint.
             for (int i=0;i<8;++i) {
@@ -809,7 +809,7 @@ void main() {
             }
 #endif
             vec3 coatEnv = mix(ground, sky, clamp(reflect(-V,n).y * 0.5 + 0.5, 0.0, 1.0));
-#if AIVERSE_Q >= 1
+#if NEMI_Q >= 1
             coatEnv = mix(env, coatEnv, 0.25);   // the room (environment / probes) in the wet cornea
 #endif
             // Caustic: the cornea focuses light onto the iris on the side AWAY from the light.
@@ -865,13 +865,13 @@ void main() {
     float dist = length(u_camPos.xyz - v_wpos);
     col = mix(col, rtsDecodeScene(u_fog.rgb), 1.0 - exp(-dist * u_fog.w));
     col = rtsToneScene(col, u_skyColor.w > 0.5);
-    o_color = vec4(AIVERSE_HDR != 0 ? col : (u_groundColor.w > 1.5 ? toSrgb(col) : sqrt(col)), base.a * v_tint.a);
+    o_color = vec4(NEMI_HDR != 0 ? col : (u_groundColor.w > 1.5 ? toSrgb(col) : sqrt(col)), base.a * v_tint.a);
 #endif
 }
 )");
 
-AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelShadowVS, "// SG_VERTEX",
-    AIVERSE_GLSL_MODEL_BLOCKS AIVERSE_GLSL_MODEL_ATTRIBS AIVERSE_GLSL_MODEL_DEFORM
+NEMI_WEB_ANCHORED_SHADER_SOURCE(kModelShadowVS, "// SG_VERTEX",
+    NEMI_GLSL_MODEL_BLOCKS NEMI_GLSL_MODEL_ATTRIBS NEMI_GLSL_MODEL_DEFORM
     R"(
 out vec2 v_uv;
 out vec3 v_wpos; out vec3 v_opos; out vec3 v_nrm; out vec4 v_col;
@@ -890,8 +890,8 @@ void main() {
 }
 )");
 
-AIVERSE_WEB_ANCHORED_SHADER_SOURCE(kModelShadowFS, "// SG_COLOR",
-    AIVERSE_GLSL_MODEL_BLOCKS
+NEMI_WEB_ANCHORED_SHADER_SOURCE(kModelShadowFS, "// SG_COLOR",
+    NEMI_GLSL_MODEL_BLOCKS
     R"(
 uniform mediump sampler2D tex1;
 #if defined(VIRTUAL_ALPHA_MASK)
@@ -920,19 +920,19 @@ void main() {
 
 // ---------------------------------------------------------------- MSL
 
-#define AIVERSE_MSL_MODEL_BLOCKS AIVERSE_MSL_SOURCE( \
+#define NEMI_MSL_MODEL_BLOCKS NEMI_MSL_SOURCE( \
     "#include <metal_stdlib>\nusing namespace metal;\n" \
-    "#if !defined(AIVERSE_INST)\n#define AIVERSE_INST 1\n#endif\n" \
+    "#if !defined(NEMI_INST)\n#define NEMI_INST 1\n#endif\n" \
     "struct Inst { float4x4 model; float4 tint; float4 team; float4 draw; float4 anim; float4 lod; };\n" \
-    "struct MU0 { Inst inst[AIVERSE_INST]; };\n" \
-    AIVERSE_MSL_MODEL_FRAME \
+    "struct MU0 { Inst inst[NEMI_INST]; };\n" \
+    NEMI_MSL_MODEL_FRAME \
     "struct MU2 { float4 base; float4 emissive; float4 pbr; float4 misc; float4 uv0; float4 uv1; float4 light; float4 reveal; float4 revealAxis; float4 eyeOptics; };\n" \
     "struct MU3 { float4 v[240]; };\n" \
     "struct MU4 { float4 w[16]; float4 channel[16]; float4 info; float4 info2; };\n" \
-    AIVERSE_MSL_GI_BLOCK)
+    NEMI_MSL_GI_BLOCK)
 
 // Vertex inputs, argument list and deformation shared by the colour and shadow vertex functions.
-#define AIVERSE_MSL_MODEL_VERTEX AIVERSE_MSL_SOURCE( \
+#define NEMI_MSL_MODEL_VERTEX NEMI_MSL_SOURCE( \
     "struct VIn {\n" \
     "    float3 pos [[attribute(0)]];\n" \
     "    float3 nrm [[attribute(1)]];\n" \
@@ -961,7 +961,7 @@ void main() {
     "#define INSTANCE gpuInstances[iid]\n" \
     "#else\n" \
     "#define INSTANCE_ARG constant MU0& u [[buffer(1)]]\n" \
-    "#if AIVERSE_INST > 1\n#if defined(LODFADE)\n#define INSTANCE u.inst[iid>=256u ? ((iid-256u)>>6u) : iid]\n#else\n#define INSTANCE u.inst[iid]\n#endif\n#else\n#define INSTANCE u.inst[0]\n#endif\n" \
+    "#if NEMI_INST > 1\n#if defined(LODFADE)\n#define INSTANCE u.inst[iid>=256u ? ((iid-256u)>>6u) : iid]\n#else\n#define INSTANCE u.inst[iid]\n#endif\n#else\n#define INSTANCE u.inst[0]\n#endif\n" \
     "#endif\n" \
     "#define VERTEX_ARGS VIn in [[stage_in]], uint iid [[instance_id]], uint vid [[vertex_id]], INSTANCE_ARG, " \
     "constant U1& f [[buffer(2)]], constant MU2& m [[buffer(3)]] SKIN_ARG BAKED_ARG MORPH_ARG GI_VARG PROBE_VARG\n" \
@@ -1036,8 +1036,8 @@ inline constexpr const char* kModelMSL = "";
 inline constexpr const char* kModelShadowMSL = "";
 #else
 inline const char* kModelMSLPart0 =
-    "#define AIVERSE_MODEL_SSR 1\n" AIVERSE_MSL_MODEL_BLOCKS AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_TRACE AIVERSE_MSL_SSR AIVERSE_MSL_MODEL_VERTEX AIVERSE_MSL_DYNAMIC_GI
-    "#if defined(PROBES)\n" AIVERSE_MSL_PROBES "#endif\n";
+    "#define NEMI_MODEL_SSR 1\n" NEMI_MSL_MODEL_BLOCKS NEMI_MSL_SHADOW NEMI_MSL_LIGHTS NEMI_MSL_TRACE NEMI_MSL_SSR NEMI_MSL_MODEL_VERTEX NEMI_MSL_DYNAMIC_GI
+    "#if defined(PROBES)\n" NEMI_MSL_PROBES "#endif\n";
 inline const char* kModelMSLPart1 =
     R"(
 struct VOut {
@@ -1055,7 +1055,7 @@ struct VOut {
 #endif
 };
 
-#if defined(AIVERSE_MESH_STAGE)
+#if defined(NEMI_MESH_STAGE)
 struct MeshFrame { float4x4 viewProj; };
 static VOut meshVertex(VIn in, uint vid, uint iid, constant MU0& u, constant MeshFrame& f, constant MU2& m) {
 #else
@@ -1089,7 +1089,7 @@ vertex VOut vs_main(VERTEX_ARGS) {
 #if defined(LODFADE) && !defined(GPU_INSTANCE_BUFFER)
     // Ordinary instanced draws keep their CPU-authored mask. A grouped
     // indirect draw can retry with one MU0 and the same low coverage bits.
-    uint tag=iid>=256u ? (iid & 63u) : (AIVERSE_INST==1 ? iid : 0u);
+    uint tag=iid>=256u ? (iid & 63u) : (NEMI_INST==1 ? iid : 0u);
     if (tag >= 1u && tag <= 34u) {
         const bool nearPart = tag < 18u;
         o.lod.xy = float2(float(tag - (nearPart ? 1u : 18u))/16.0f, nearPart ? 1.0f : 0.0f);
@@ -1104,7 +1104,7 @@ vertex VOut vs_main(VERTEX_ARGS) {
     o.pos = f.viewProj * wp;
     return o;
 }
-#if defined(AIVERSE_MESH_STAGE)
+#if defined(NEMI_MESH_STAGE)
 // Consume the selected STRATA index stream directly, including merged parent
 // ranges. Cooked groups emit one vertex per remap entry. Old archives
 // and noncontiguous spans emit up to 21 triangles (63 unshared vertices).
@@ -1116,7 +1116,7 @@ struct MeshInput {
 };
 static_assert(sizeof(MeshInput)==60, "ModelVertex ABI");
 struct MeshDraw {
-#if AIVERSE_INST > 1
+#if NEMI_INST > 1
     Inst reserved;
 #else
     MU0 u;
@@ -1129,7 +1129,7 @@ struct MeshDraw {
 struct MeshVaryings {
     float4 pos [[position]];
     float3 wpos; float3 opos; float3 nrm; float2 uv; float4 col; float4 tan;
-#if AIVERSE_INST > 1
+#if NEMI_INST > 1
     uint instanceID [[flat]];
 #endif
 };
@@ -1139,7 +1139,7 @@ struct MeshVaryings {
     device const uint* indices [[buffer(1)]],
     constant MeshDraw& draw [[buffer(2)]],
     constant uint4& range [[buffer(3)]],
-#if AIVERSE_INST > 1
+#if NEMI_INST > 1
     constant MU0& instances [[buffer(4)]],
 #endif
     uint2 grid [[threadgroup_position_in_grid]],
@@ -1167,7 +1167,7 @@ struct MeshVaryings {
         VIn input;
         input.pos=v.pos; input.nrm=v.nrm; input.uv=v.uv; input.tan=v.tan;
         input.col=float4(v.col)*(1.0f/255.0f);
-#if AIVERSE_INST > 1
+#if NEMI_INST > 1
         VOut o = meshVertex(input,vid,grid.y,instances,draw.f,draw.m);
         output.set_vertex(i, MeshVaryings{o.pos,o.wpos,o.opos,o.nrm,o.uv,o.col,o.tan,grid.y});
 #else
@@ -1179,7 +1179,7 @@ struct MeshVaryings {
 }
 #endif
 
-static float3 toLinear(float3 c) { return AIVERSE_HDR != 0 ? rtsSrgbDecode(c) : c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
+static float3 toLinear(float3 c) { return NEMI_HDR != 0 ? rtsSrgbDecode(c) : c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
 static float3 toSrgb(float3 c) { return mix(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(float3(0.0031308), c)); }
 static float luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 static float hash3(float3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -1208,7 +1208,7 @@ static float vividHairDiffuse(float3 T, float3 n, float3 L) {
     return mix(max((dot(n, L) + 0.5f) / 1.5f, 0.0f), sqrt(max(1.0f - tl * tl, 0.0f)) * 0.8f, 0.45f);
 }
 
-)" R"(#if defined(AIVERSE_ICB_PBR)
+)" R"(#if defined(NEMI_ICB_PBR)
 struct IcbPbrTextures {
     depth2d<float> tex0 [[id(0)]];
     sampler s0 [[id(1)]];
@@ -1232,50 +1232,50 @@ struct IcbPbrTextures {
     sampler s11 [[id(23)]];
     depth2d<float> tex12 [[id(24)]];
     sampler s12 [[id(25)]];
-#if defined(DYNAMIC_GI) || defined(AIVERSE_MACRO_MDI_HEIGHT)
+#if defined(DYNAMIC_GI) || defined(NEMI_MACRO_MDI_HEIGHT)
     texture2d<float> tex13 [[id(26)]];
 #endif
-#if defined(AIVERSE_SG_ICB_GRAPH)
+#if defined(NEMI_SG_ICB_GRAPH)
     // Fragment-only graph source slots 13..16 use the same 2*slot IDs
     // as the standard PBR argument table; source tex16 uses a constexpr
     // sampler because Metal has only 16 dynamic fragment sampler slots.
-#if AIVERSE_SG_TEXTURE_COUNT >= 1
+#if NEMI_SG_TEXTURE_COUNT >= 1
     texture2d<float> tex13 [[id(26)]];
     sampler s13 [[id(27)]];
 #endif
-#if AIVERSE_SG_TEXTURE_COUNT >= 2
+#if NEMI_SG_TEXTURE_COUNT >= 2
     texture2d<float> tex14 [[id(28)]];
     sampler s14 [[id(29)]];
 #endif
-#if AIVERSE_SG_TEXTURE_COUNT >= 3
+#if NEMI_SG_TEXTURE_COUNT >= 3
     texture2d<float> tex15 [[id(30)]];
     sampler s15 [[id(31)]];
 #endif
-#if AIVERSE_SG_TEXTURE_COUNT >= 4
+#if NEMI_SG_TEXTURE_COUNT >= 4
     texture2d<float> tex16 [[id(32)]];
 #endif
-#if defined(AIVERSE_MODEL_VT)
+#if defined(NEMI_MODEL_VT)
     // The graph VT atlas/page table immediately follow the graph's
     // N sources. Neither requires another dynamic Metal sampler.
-#if AIVERSE_SG_TEXTURE_COUNT == 0
+#if NEMI_SG_TEXTURE_COUNT == 0
     texture2d_array<float, access::sample> tex13 [[id(26)]];
     texture2d_array<float, access::read> tex14 [[id(28)]];
-#elif AIVERSE_SG_TEXTURE_COUNT == 1
+#elif NEMI_SG_TEXTURE_COUNT == 1
     texture2d_array<float, access::sample> tex14 [[id(28)]];
     texture2d_array<float, access::read> tex15 [[id(30)]];
-#elif AIVERSE_SG_TEXTURE_COUNT == 2
+#elif NEMI_SG_TEXTURE_COUNT == 2
     texture2d_array<float, access::sample> tex15 [[id(30)]];
     texture2d_array<float, access::read> tex16 [[id(32)]];
-#elif AIVERSE_SG_TEXTURE_COUNT == 3
+#elif NEMI_SG_TEXTURE_COUNT == 3
     texture2d_array<float, access::sample> tex16 [[id(32)]];
     texture2d_array<float, access::read> tex17 [[id(34)]];
-#elif AIVERSE_SG_TEXTURE_COUNT == 4
+#elif NEMI_SG_TEXTURE_COUNT == 4
     texture2d_array<float, access::sample> tex17 [[id(34)]];
     texture2d_array<float, access::read> tex18 [[id(36)]];
 #endif
 #endif
 #else
-#if defined(AIVERSE_MODEL_VT)
+#if defined(NEMI_MODEL_VT)
     texture2d_array<float, access::sample> tex13 [[id(26)]];
     texture2d_array<float, access::read> tex14 [[id(28)]];
 #endif
@@ -1289,12 +1289,12 @@ struct IcbPbrTextures {
 };
 #endif
 
-#if defined(AIVERSE_MODEL_ENVIRONMENT)
-)" AIVERSE_MSL_ENVIRONMENT_BAND R"(#endif
-)" AIVERSE_MSL_REFLECTION_PROBES R"(
+#if defined(NEMI_MODEL_ENVIRONMENT)
+)" NEMI_MSL_ENVIRONMENT_BAND R"(#endif
+)" NEMI_MSL_REFLECTION_PROBES R"(
 // The material injectors require one unique fragment entry anchor.
 fragment float4 fs_main(
-#if !defined(AIVERSE_MESH_STAGE)
+#if !defined(NEMI_MESH_STAGE)
                         VOut in [[stage_in]],
 #else
                         MeshVaryings v [[stage_in]], constant MU0& meshU [[buffer(1)]],
@@ -1305,7 +1305,7 @@ fragment float4 fs_main(
 #if defined(MATERIAL_PALETTE)
                         constant float4* materials [[buffer(4)]],
 #endif
-#if defined(AIVERSE_ICB_PBR)
+#if defined(NEMI_ICB_PBR)
                         constant IcbPbrTextures& icbTextures [[buffer(8)]]
 #else
                         depth2d<float> tex0 [[texture(0)]], sampler s0 [[sampler(0)]],
@@ -1323,23 +1323,23 @@ fragment float4 fs_main(
 #endif
 #if defined(DYNAMIC_GI)
                         , constant GiDynamicU& dgi [[buffer(DYNAMIC_GI_BUFFER)]]
-#if !defined(AIVERSE_ICB_PBR)
+#if !defined(NEMI_ICB_PBR)
                         , texture2d<float> DYNAMIC_GI_TEXTURE [[texture(DYNAMIC_GI_SLOT)]]
 #endif
 #endif
                         GI_FARGS
-#if defined(AIVERSE_MODEL_ENVIRONMENT)
+#if defined(NEMI_MODEL_ENVIRONMENT)
                         , constant float4& environment [[buffer(7)]], texture2d<float> tex13 [[texture(13)]], sampler s13 [[sampler(13)]]
 #endif
-#if defined(AIVERSE_REFLECTION_PROBES) && !defined(AIVERSE_ICB_PBR)
+#if defined(NEMI_REFLECTION_PROBES) && !defined(NEMI_ICB_PBR)
                         , texture2d<float> reflectionProbeAtlas [[texture(REFLECTION_PROBE_SLOT)]]
 #endif
-#if defined(VIRTUAL_ALPHA_MASK) && !defined(AIVERSE_ICB_PBR)
+#if defined(VIRTUAL_ALPHA_MASK) && !defined(NEMI_ICB_PBR)
                         , texture2d<float> tex15 [[texture(15)]],
                           sampler s15 [[sampler(15)]]
 #endif
                         ) {
-#if defined(AIVERSE_ICB_PBR)
+#if defined(NEMI_ICB_PBR)
 #if defined(VIRTUAL_ALPHA_MASK)
 #define tex15 icbTextures.tex15
 #define s15 icbTextures.s15
@@ -1367,12 +1367,12 @@ fragment float4 fs_main(
 #define s11 icbTextures.s11
 #define tex12 icbTextures.tex12
 #define s12 icbTextures.s12
-#if defined(DYNAMIC_GI) || defined(AIVERSE_MACRO_MDI_HEIGHT)
+#if defined(DYNAMIC_GI) || defined(NEMI_MACRO_MDI_HEIGHT)
 #define tex13 icbTextures.tex13
 #endif
 #endif
-#if defined(AIVERSE_MESH_STAGE)
-#if AIVERSE_INST > 1
+#if defined(NEMI_MESH_STAGE)
+#if NEMI_INST > 1
     constant Inst& instance = meshU.inst[v.instanceID];
 #else
     constant Inst& instance = meshU.inst[0];
@@ -1432,7 +1432,7 @@ fragment float4 fs_main(
     return float4(rtsEncodeScene(in.team.rgb), in.tint.a);
 #else
     float edge = 0.0;
-#if !defined(AIVERSE_OPAQUE_UNLIT)
+#if !defined(NEMI_OPAQUE_UNLIT)
     // Actor aperture: dissolve only fragments strictly closer than the actor.
     if (m.reveal.w > 0.0) {
         float3 delta = in.wpos - m.reveal.xyz;
@@ -1451,7 +1451,7 @@ fragment float4 fs_main(
     }
 #endif
     float2 opticalUv = in.uv;
-#if AIVERSE_Q >= 1 && !defined(AIVERSE_OPAQUE_UNLIT)
+#if NEMI_Q >= 1 && !defined(NEMI_OPAQUE_UNLIT)
     if (m.uv1.y > 2.5 && m.uv1.y < 3.5 && m.eyeOptics.z > 0.0) {
         float3 on = normalize(in.nrm);
         float3 ot = normalize(in.tan.xyz - on * dot(on, in.tan.xyz));
@@ -1486,9 +1486,9 @@ fragment float4 fs_main(
     }
     // SG_COLOR
     base.rgb *= in.tint.rgb;
-#if !defined(AIVERSE_OPAQUE_UNLIT)
+#if !defined(NEMI_OPAQUE_UNLIT)
     float eyeR = -1.0f;   // VIVID eye: distance from the iris centre in iris radii (GLSL notes)
-#if AIVERSE_Q >= 1
+#if NEMI_Q >= 1
     if (m.uv1.y > 2.5 && m.uv1.y < 3.5 && m.eyeOptics.z > 0.0) {
         float2 ed = (in.uv - m.eyeOptics.xy) / m.eyeOptics.z;
         eyeR = length(ed);
@@ -1547,7 +1547,7 @@ fragment float4 fs_main(
     float3 n = normalize(in.nrm);
     if (!frontFacing) n = -n;
     float3 shadowNormal = n;
-#if defined(NORMALMAP) && AIVERSE_Q >= 1
+#if defined(NORMALMAP) && NEMI_Q >= 1
     {
         float3 t = normalize(in.tan.xyz - n * dot(n, in.tan.xyz));
         float3 b = cross(n, t) * in.tan.w;
@@ -1560,7 +1560,7 @@ fragment float4 fs_main(
         n = normalize(t * tn.x + b * tn.y + n * tn.z);
     }
 #endif
-#if !defined(AIVERSE_OPAQUE_UNLIT)
+#if !defined(NEMI_OPAQUE_UNLIT)
     if (m.eyeOptics.z == -2.0 && m.eyeOptics.w == -2.0 && m.eyeOptics.x > 0.0) {   // seasonal snow coat (GLSL twin)
         float green = sqrt(max(base.g, 0.0));
         float snowMask = smoothstep(0.04, 0.69, n.y + green * 0.62 - 0.23);
@@ -1577,14 +1577,14 @@ fragment float4 fs_main(
 #endif
 )" R"(    float metallic = m.pbr.x, rough = m.pbr.y, ao = 1.0;
     float3 emis = m.emissive.rgb;
-#if AIVERSE_Q >= 1
+#if NEMI_Q >= 1
     float4 mr = tex2.sample(s2, in.uv);
     rough *= mr.g;
     metallic *= mr.b;
     float3 emissiveSample=tex5.sample(s5,in.uv).rgb;
     emis *= fmod(m.misc.w,16.0f)>=8.0f?max(emissiveSample,float3(0.0f)):toLinear(emissiveSample);
 #endif
-#if AIVERSE_Q >= 2
+#if NEMI_Q >= 2
     ao = mix(1.0, tex4.sample(s4, in.uv).r, m.pbr.w);
 #endif
     // SG_SURFACE
@@ -1603,7 +1603,7 @@ fragment float4 fs_main(
 #endif
     // Unlit still uses graph outputs, fixed shading and the common colour finish.
     float3 col;
-#if defined(AIVERSE_OPAQUE_UNLIT)
+#if defined(NEMI_OPAQUE_UNLIT)
     col = base.rgb;
 #else
     if (m.uv1.y > 0.5 && m.uv1.y < 1.5) {
@@ -1638,7 +1638,7 @@ inline const char* kModelMSLPart2 =
     float3 dd,ds;float ambientVisibility;dynLight(lu,tex9,s9,in.wpos,n,V,rough,dd,ds,ambientVisibility,ao);
     sky*=ambientVisibility;ground*=ambientVisibility;
     float3 amb = mix(ground, sky, n.y * 0.5 + 0.5);
-#if defined(AIVERSE_MODEL_ENVIRONMENT)
+#if defined(NEMI_MODEL_ENVIRONMENT)
     amb=environmentBand(tex13,s13,environment,n,4.0f)*ambientVisibility;
 #endif
     float giOcc = 1.0;
@@ -1678,7 +1678,7 @@ inline const char* kModelMSLPart2 =
     if (vividSkin) F0 = float3(0.028);
     float3 H = normalize(L + V);
     float ndh = max(dot(n, H), 0.0);
-#if AIVERSE_Q == 0
+#if NEMI_Q == 0
     float a2 = rough * rough * rough * rough;
     float e = clamp(2.0 / a2 - 2.0, 1.0, 512.0);
     float3 spec = F0 * pow(ndh, e) * (e + 8.0) * 0.125 * ndl;
@@ -1698,13 +1698,13 @@ inline const char* kModelMSLPart2 =
     float2 AB = float2(-1.04, 1.04) * a004 + r.zw;
     float3 R = reflect(-V, n);
     float3 env = mix(mix(ground, sky, clamp(R.y * 0.5 + 0.5, 0.0, 1.0)), amb, envRough);
-#if defined(AIVERSE_MODEL_ENVIRONMENT)
+#if defined(NEMI_MODEL_ENVIRONMENT)
     // GGX prefilter bands use perceptual roughness (0, 1/3, 2/3, 1).
     float band=clamp(envRough,0.0f,1.0f)*3.0f,lo=floor(band);
     env=mix(environmentBand(tex13,s13,environment,R,lo),environmentBand(tex13,s13,environment,R,min(lo+1.0f,3.0f)),fract(band))*ambientVisibility;
     AB=environmentBrdf(tex13,s13,ndv,envRough,AB);
 #endif
-#if defined(AIVERSE_REFLECTION_PROBES) && !defined(AIVERSE_ICB_PBR)
+#if defined(NEMI_REFLECTION_PROBES) && !defined(NEMI_ICB_PBR)
     // Local box-projected probe (ReflectionProbes.h) replaces the environment where it covers the pixel.
     float probeTotal;
     float3 probeSpec = reflectionProbeSpecular(f, reflectionProbeAtlas, in.wpos, R, envRough, probeTotal);
@@ -1735,7 +1735,7 @@ inline const char* kModelMSLPart2 =
 #if defined(LIGHTMAP)
     if (giMode == 3) { amb = max(lm - sun * ndl * (1.0 - sh), min(lm, gi.gi[3].rgb)); direct = float3(0.0); }
 #endif
-#if defined(AIVERSE_REFLECTION_PROBES) && !defined(AIVERSE_ICB_PBR) && AIVERSE_Q > 0
+#if defined(NEMI_REFLECTION_PROBES) && !defined(NEMI_ICB_PBR) && NEMI_Q > 0
     ambSpec *= probeTotal > 0.0 ? mix(giOcc, 1.0, probeTotal) : giOcc;   // the probe saw its occluders
 #else
     ambSpec *= giOcc;
@@ -1769,7 +1769,7 @@ inline const char* kModelMSLPart2 =
         float scatter = (max(wrapped - ndl, 0.0f) * sh + back * wrap * 0.5f * transmission) * m.uv1.z;
         col += diff * m.light.rgb * sun * scatter * ao;
     }
-#if AIVERSE_HDR && AIVERSE_Q > 0
+#if NEMI_HDR && NEMI_Q > 0
     if (f.trace2.w > 1.5 && m.uv1.y < 0.5 && rough < 0.8) {
         float3 ng = dot(shadowNormal, n) < 0.0f ? -shadowNormal : shadowNormal;
         float3 nt = normalize(mix(ng, n, 0.35f));
@@ -1788,7 +1788,7 @@ inline const char* kModelMSLPart2 =
         float transmitted = pow(max(dot(-n, L), 0.0), 3.0);
         col += sun * sh * (base.rgb * max(wrapN - ndl, 0.0) * scatter * 0.65
                          + base.rgb * float3(0.65, 0.19, 0.12) * transmitted * scatter * 0.12);
-#if AIVERSE_Q >= 1
+#if NEMI_Q >= 1
         float aS = max(rough * 0.55f, 0.03f); aS *= aS; float a2S = aS * aS, dS = ndh * ndh * (a2S - 1.0f) + 1.0f;
         col += sun * sh * (a2S / (3.14159265f * dS * dS)) * vis * F * ndl * 3.14159265f * (0.15f + 0.35f * clamp(m.uv1.w, 0.0f, 1.0f));
 #else
@@ -1817,7 +1817,7 @@ inline const char* kModelMSLPart2 =
             float exponent = 1.0 / (1.0 / filmPower + footprint * footprint * 0.25);
             float glint = pow(ndh, exponent) * (exponent + 8.0) * 0.125 * ndl;
             float3 coatDs = float3(0.0);
-#if AIVERSE_Q >= 1
+#if NEMI_Q >= 1
             // Reflect actual finite lights. dynLight's ds also contains broad
             // grid/environment energy and must not be promoted to a corneal glint.
             for (int i=0;i<8;++i) {
@@ -1837,7 +1837,7 @@ inline const char* kModelMSLPart2 =
             }
 #endif
             float3 coatEnv = mix(ground, sky, clamp(reflect(-V,n).y * 0.5 + 0.5, 0.0, 1.0));
-#if AIVERSE_Q >= 1
+#if NEMI_Q >= 1
             coatEnv = mix(env, coatEnv, 0.25f);
 #endif
             float3 caustic = float3(0.0f);   // corneal caustic on the iris away from the light (GLSL notes)
@@ -1891,7 +1891,7 @@ inline const char* kModelMSLPart2 =
     float dist = length(f.camPos.xyz - in.wpos);
     col = mix(col, rtsDecodeScene(f.fog.rgb), 1.0 - exp(-dist * f.fog.w));
     col = rtsToneScene(col, f.skyColor.w > 0.5);
-    return float4(AIVERSE_HDR != 0 ? col : (f.groundColor.w > 1.5 ? toSrgb(col) : sqrt(col)), base.a * in.tint.a);
+    return float4(NEMI_HDR != 0 ? col : (f.groundColor.w > 1.5 ? toSrgb(col) : sqrt(col)), base.a * in.tint.a);
 #endif
 }
 )";
@@ -1902,7 +1902,7 @@ inline const std::string& modelMslText() {
 inline const char* kModelMSL = modelMslText().c_str();
 
 inline const char* kModelShadowMSL =
-    AIVERSE_MSL_MODEL_BLOCKS AIVERSE_MSL_MODEL_VERTEX
+    NEMI_MSL_MODEL_BLOCKS NEMI_MSL_MODEL_VERTEX
     R"(
 struct VOut { float4 pos [[position]]; float2 uv; float3 wpos; float3 opos; float3 nrm; float4 col; float4 lod [[flat]]; };
 vertex VOut vs_main(VERTEX_ARGS) {
@@ -1945,4 +1945,4 @@ fragment void fs_main(VOut in [[stage_in]], constant MU2& m [[buffer(3)]], const
 
 #endif
 
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

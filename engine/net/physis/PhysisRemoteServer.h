@@ -12,7 +12,7 @@
 #include <tuple>
 #include <utility>
 
-namespace aiverse::physis::remote {
+namespace nemi::physis::remote {
 
 class ServerGateway {
 public:
@@ -394,4 +394,4 @@ private:
     std::uint16_t reservedCommandType_=0;
 };
 
-} // namespace aiverse::physis::remote
+} // namespace nemi::physis::remote

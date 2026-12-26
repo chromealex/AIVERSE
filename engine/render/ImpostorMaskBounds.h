@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace aiverse::render {
+namespace nemi::render {
 enum class ImpostorFit { Auto, Full, Trim };
 
 inline ImpostorFit parseImpostorFit(std::string_view name) {

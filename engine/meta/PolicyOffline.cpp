@@ -1,6 +1,6 @@
 #include "LiveOpsInternal.h"
 #include "Modules.h"
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 namespace {
 void accrue(Call &c, Json &current) {
     if (!current.has("anchor")) {
@@ -47,10 +47,10 @@ Json offline(Call &c) {
     c.self.set(c.id, current);
     return current;
 }
-} // namespace aiverse::meta::live
-namespace aiverse::meta {
+} // namespace nemi::meta::live
+namespace nemi::meta {
 void modules::offline(Modules &m) {
     m.features.insert("offline");
     m.live["offline"] = live::offline;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

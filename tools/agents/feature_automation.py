@@ -261,7 +261,7 @@ def task_context(root, report, registry, task_id):
     refs = ["AGENTS.md", "docs/agents/feature-contract.md",
             "docs/agents/contracts/architecture-common.md",
             "docs/agents/contracts/workflow-parallel.md",
-            "skills/workflow/aiverse-new-feature/SKILL.md"]
+            "skills/workflow/nemi-new-feature/SKILL.md"]
     paths = list(feature.get("changed_paths", []))
     refs += [f"docs/features/{feature['id']}.json"] if "id" in feature else []
     systems = json.loads((root / "docs/devlog/systems.json").read_text(encoding="utf-8"))["systems"]
@@ -316,7 +316,7 @@ def scaffold_gap(root, report, registry, task_id, output):
     if surface == "mcp":
         draft = '''// UNREGISTERED DRAFT. Replace placeholders after resolving the owning API.
 #include "Workspace.h"
-namespace aiverse::editor {
+namespace nemi::editor {
 inline void registerReviewedCapabilityDraft(Workspace& ws) {
     ws.registerOp({"REVIEW_OPERATION_ID", "REVIEW_DESCRIPTION",
         Json::parse(R"({"type":"object","additionalProperties":false})"),

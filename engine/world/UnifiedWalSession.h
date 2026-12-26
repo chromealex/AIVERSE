@@ -6,7 +6,7 @@
 #include "UnifiedCheckpointRetention.h"
 #include "AsyncPersistenceIo.h"
 #include <atomic>
-namespace aiverse::world {
+namespace nemi::world {
 class UnifiedWalSession {
 public:
     enum class RecoveryPhase { Idle, Checkpoint, Replay, OpenWriter, AwaitingOwner, Ready, Cancelled, Failed };

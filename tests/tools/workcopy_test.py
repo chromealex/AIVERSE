@@ -17,7 +17,7 @@ class WorkCopy(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name).resolve()
         self.repo, self.root = base / "repo", base / "copies"
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "BUILD_", "AIVERSE_"))}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "BUILD_", "NEMI_"))}
         self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", BUILD_ROOT=str(base / "builds"))
         self.git(base, "init", "-q", "--bare", "origin.git")
         self.git(base, "init", "-q", "-b", "main", "repo")
@@ -161,7 +161,7 @@ class SharedDownloads(unittest.TestCase):
             blob = tmp / "big.bin"
             blob.write_bytes(os.urandom(8_000_000))
             sha = hashlib.sha256(blob.read_bytes()).hexdigest()
-            code = (f"import sys;sys.path.insert(0,{str(TOOL.parents[1] / 'pkg')!r});import aiverse_pkg as p;"
+            code = (f"import sys;sys.path.insert(0,{str(TOOL.parents[1] / 'pkg')!r});import nemi_pkg as p;"
                     f"from pathlib import Path;p.download({str(blob)!r},Path({str(tmp / 'cache/x.zip')!r}),{sha!r},None,print)")
             runs = [subprocess.Popen([sys.executable, "-c", code], stderr=subprocess.PIPE, text=True) for _ in range(8)]
             errors = [r.communicate()[1] for r in runs]
@@ -173,7 +173,7 @@ class SharedDownloads(unittest.TestCase):
         import hashlib
         from unittest import mock
         sys.path.insert(0, str(TOOL.parents[1] / "pkg"))
-        import aiverse_pkg as pkg
+        import nemi_pkg as pkg
         sha = hashlib.sha256(b"zip").hexdigest()
         for there, denied in ((True, [PermissionError()]), (False, [PermissionError(), PermissionError(), None])):
             with self.subTest(there=there), tempfile.TemporaryDirectory() as tmp:

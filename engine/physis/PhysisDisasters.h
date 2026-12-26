@@ -5,7 +5,7 @@
 #include <array>
 #include <algorithm>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct HazardCell {
     Real fuel = Real::fromInt(1); // remaining flammable fuel, normalized
@@ -258,4 +258,4 @@ inline void advanceEnvironmentWithDisasters(
     advanceDisasters(world, floodMode);
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

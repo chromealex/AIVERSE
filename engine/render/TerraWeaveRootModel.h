@@ -13,7 +13,7 @@
 #include <utility>
 #include <string>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 inline std::unique_ptr<render::Model> makeExposedRootModel(
         uint32_t speciesId,uint64_t seed,RootProfile profile,
@@ -86,4 +86,4 @@ inline std::unique_ptr<render::Model> makeExposedRootModel(
     return model;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

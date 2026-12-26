@@ -2,7 +2,7 @@
 #include "LumaWeaveDdgiShadowQueue.h"
 #include "LumaWeaveHybridFallbackArgs.h"
 #include "LumaWeaveSdfRuntime.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Shadow queue and fallback queue share the 48-byte record ABI.
 // Identity transform: candidate rays are already in the SDF grid.
 inline bool runDdgiShadowTrace(gfx::Device& d,SparseSdfRuntime& sdf,

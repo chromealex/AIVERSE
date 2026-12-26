@@ -15,9 +15,9 @@
 #include "../core/ECS.h"
 #include "../core/Fixed.h"
 
-namespace aiverse { class Simulation; class Json; }
+namespace nemi { class Simulation; class Json; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 
@@ -53,4 +53,4 @@ bool radarTracked(Simulation& sim, GameCore& m, Entity e, uint8_t viewer);   // 
 bool weaponHitsTarget(const World& w, uint16_t firer, size_t weapon, uint16_t target);   // false: underwater target, weapon can't
 bool anyWeaponHitsTarget(const World& w, uint16_t firer, uint16_t target);
 
-} // namespace aiverse::game
+} // namespace nemi::game

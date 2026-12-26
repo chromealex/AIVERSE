@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 int failures = 0;
@@ -82,13 +82,13 @@ std::string prismaFs(const std::string& helpers, const std::string& body, int te
 
 int main() {
     glslang::InitializeProcess();
-    using namespace aiverse::render;
+    using namespace nemi::render;
 
     // ---- Default sources: no G-buffer code anywhere (the request-free path is the old text).
     for (const char* src : {shaders::kModelVS, shaders::kModelFS, shaders::kModelMSL, shaders::kModelShadowFS, shaders::kModelShadowMSL}) {
         const std::string s = src;
-        if (s.find("o_gbuffer") != std::string::npos || s.find("AiverseGbuffer") != std::string::npos ||
-            s.find("aiverseOct") != std::string::npos) { std::printf("FAIL default model source contains G-buffer code\n"); ++failures; }
+        if (s.find("o_gbuffer") != std::string::npos || s.find("NemiGbuffer") != std::string::npos ||
+            s.find("nemiOct") != std::string::npos) { std::printf("FAIL default model source contains G-buffer code\n"); ++failures; }
     }
     require(std::string(shaders::kModelFS).find("vec3 environmentBand(vec3 d,float band) {") != std::string::npos &&
             std::string(shaders::kModelMSL).find("static float3 environmentBand(texture2d<float> env") != std::string::npos,
@@ -114,18 +114,18 @@ int main() {
 
     // ---- Model MRT permutations.
     const char* variants[] = {
-        "#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n",
-        "#define AIVERSE_INST 1\n#define NORMALMAP 1\n#define AIVERSE_Q 2\n",
-        "#define AIVERSE_INST 1\n#define NORMALMAP 1\n#define ALPHAMASK 1\n#define AIVERSE_Q 2\n",
-        "#define AIVERSE_INST 1\n#define NORMALMAP 1\n#define AIVERSE_MODEL_ENVIRONMENT 1\n#define AIVERSE_Q 2\n",
-        "#define AIVERSE_INST 16\n#define SKINNED 1\n#define AIVERSE_Q 1\n",
-        "#define AIVERSE_INST 1\n#define MATERIAL_PALETTE 1\n#define AIVERSE_Q 1\n",
-        "#define AIVERSE_INST 1\n#define DYNAMIC_GI 1\n#define AIVERSE_Q 2\n",
-        "#define AIVERSE_INST 1\n#define AIVERSE_Q 0\n",
+        "#define NEMI_INST 1\n#define NEMI_Q 2\n",
+        "#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_Q 2\n",
+        "#define NEMI_INST 1\n#define NORMALMAP 1\n#define ALPHAMASK 1\n#define NEMI_Q 2\n",
+        "#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_MODEL_ENVIRONMENT 1\n#define NEMI_Q 2\n",
+        "#define NEMI_INST 16\n#define SKINNED 1\n#define NEMI_Q 1\n",
+        "#define NEMI_INST 1\n#define MATERIAL_PALETTE 1\n#define NEMI_Q 1\n",
+        "#define NEMI_INST 1\n#define DYNAMIC_GI 1\n#define NEMI_Q 2\n",
+        "#define NEMI_INST 1\n#define NEMI_Q 0\n",
         // museum/probes: box reflection probe permutation (bit 21; atlas slot + U1 tail as ReflectionProbeShaders.h
         // glslAtlasDeclaration / defines(14)), with and without the HDR environment.
-        "#define AIVERSE_INST 1\n#define AIVERSE_REFLECTION_PROBES 1\n#define REFLECTION_PROBE_SLOT 14\nuniform highp sampler2D tex14;\n#define REFLECTION_PROBE_ATLAS tex14\n#define AIVERSE_Q 2\n",
-        "#define AIVERSE_INST 1\n#define NORMALMAP 1\n#define AIVERSE_MODEL_ENVIRONMENT 1\n#define AIVERSE_REFLECTION_PROBES 1\n#define REFLECTION_PROBE_SLOT 14\nuniform highp sampler2D tex14;\n#define REFLECTION_PROBE_ATLAS tex14\n#define AIVERSE_Q 2\n",
+        "#define NEMI_INST 1\n#define NEMI_REFLECTION_PROBES 1\n#define REFLECTION_PROBE_SLOT 14\nuniform highp sampler2D tex14;\n#define REFLECTION_PROBE_ATLAS tex14\n#define NEMI_Q 2\n",
+        "#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_MODEL_ENVIRONMENT 1\n#define NEMI_REFLECTION_PROBES 1\n#define REFLECTION_PROBE_SLOT 14\nuniform highp sampler2D tex14;\n#define REFLECTION_PROBE_ATLAS tex14\n#define NEMI_Q 2\n",
     };
     for (const char* defines : variants) {
         std::string label = std::string("model G-buffer MRT ") + defines;
@@ -133,7 +133,7 @@ int main() {
         std::string fs = std::string(defines) + shaders::kModelFS;
         const bool injected = gbuffer::injectModelGlsl(fs);
         if (!injected) { std::printf("FAIL %s: GLSL injection\n", label.c_str()); ++failures; continue; }
-        if (count(fs, "o_gbuffer = aiverseGbufferEncode(n, m_uv1.y > 1.5 ? 1.0 : rough, metallic)") != 1 || count(fs, "o_gbuffer = vec4(0.0);") != 1) {
+        if (count(fs, "o_gbuffer = nemiGbufferEncode(n, m_uv1.y > 1.5 ? 1.0 : rough, metallic)") != 1 || count(fs, "o_gbuffer = vec4(0.0);") != 1) {
             std::printf("FAIL %s: G-buffer writes\n", label.c_str()); ++failures;
         }
         check(label, std::string(defines) + shaders::kModelVS, fs);
@@ -150,17 +150,17 @@ int main() {
                      std::string(defines) + shaders::kModelVS, spec);
     }
     {   // A Shader Graph surface (replaces // SG_SURFACE) keeps the anchor order: encode after the graph.
-        std::string fs = std::string("#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n") + shaders::kModelFS;
+        std::string fs = std::string("#define NEMI_INST 1\n#define NEMI_Q 2\n") + shaders::kModelFS;
         const size_t at = fs.find("// SG_SURFACE");
         fs.replace(at, 13, "rough = 0.25; n = normalize(n + vec3(0.0, 0.1, 0.0));");
-        const bool ok = gbuffer::injectModelGlsl(fs) && fs.find("rough = 0.25") < fs.find("aiverseGbufferEncode(n, m_uv1.y > 1.5 ? 1.0 : rough");
+        const bool ok = gbuffer::injectModelGlsl(fs) && fs.find("rough = 0.25") < fs.find("nemiGbufferEncode(n, m_uv1.y > 1.5 ? 1.0 : rough");
         require(ok, "G-buffer encodes the Shader Graph surface outputs");
-        check("model G-buffer MRT + graph surface", std::string("#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n") + shaders::kModelVS, fs, false);
+        check("model G-buffer MRT + graph surface", std::string("#define NEMI_INST 1\n#define NEMI_Q 2\n") + shaders::kModelVS, fs, false);
     }
 
     // ---- MSL rewrite structure (compile on the Mac).
     {
-        std::string msl = std::string("#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n") + shaders::kModelMSL;
+        std::string msl = std::string("#define NEMI_INST 1\n#define NEMI_Q 2\n") + shaders::kModelMSL;
         const std::string original = msl;
         const size_t entry = original.find(gbuffer::kMslEntryAnchor);
         const size_t open = original.find(") {", entry) + 2;
@@ -177,21 +177,21 @@ int main() {
         }
         const bool ok = gbuffer::injectModelMsl(msl);
         require(ok, "MSL fs_main G-buffer rewrite");
-        require(returns > 5 && count(msl, "return aiverseOut_;") == returns, "MSL: every fs_main return carries the G-buffer");
-        require(msl.find("fragment float4 fs_main(") == std::string::npos && count(msl, "fragment AiverseGbufferOut fs_main(") == 1 &&
-                count(msl, "struct AiverseGbufferOut") == 1 && count(msl, "aiverseGbuf_ = aiverseGbufferEncode(n, m.uv1.y > 1.5 ? 1.0 : rough, metallic)") == 1 &&
-                msl.find("vertex ") != std::string::npos && msl.find("#define AIVERSE_SURFACE_GBUFFER 1") != std::string::npos,
+        require(returns > 5 && count(msl, "return nemiOut_;") == returns, "MSL: every fs_main return carries the G-buffer");
+        require(msl.find("fragment float4 fs_main(") == std::string::npos && count(msl, "fragment NemiGbufferOut fs_main(") == 1 &&
+                count(msl, "struct NemiGbufferOut") == 1 && count(msl, "nemiGbuf_ = nemiGbufferEncode(n, m.uv1.y > 1.5 ? 1.0 : rough, metallic)") == 1 &&
+                msl.find("vertex ") != std::string::npos && msl.find("#define NEMI_SURFACE_GBUFFER 1") != std::string::npos,
                 "MSL: entry point, output struct and encode placement");
         std::string indirect = msl;
         require(gbuffer::injectIndirectDiffuseMsl(indirect, true) &&
-                indirect.find("aiverseLitDiffuse_ = float4(diff * amb, thin)") < indirect.find("} // lit material") &&
-                indirect.find("} // lit material") < indirect.find("lobe = aiverseLitDiffuse_.xyz") &&
-                count(indirect, "lobe = aiverseLitDiffuse_.xyz") == 1, "MSL lit branch exports indirect diffuse before fog");
+                indirect.find("nemiLitDiffuse_ = float4(diff * amb, thin)") < indirect.find("} // lit material") &&
+                indirect.find("} // lit material") < indirect.find("lobe = nemiLitDiffuse_.xyz") &&
+                count(indirect, "lobe = nemiLitDiffuse_.xyz") == 1, "MSL lit branch exports indirect diffuse before fog");
         std::string spec = msl;
         const bool specOk = gbuffer::injectSpecularMsl(spec);
-        require(specOk && count(spec, "aiverseOut_.rtEnvSpecular = aiverseEnvSpec_; return aiverseOut_;") == returns &&
-                count(spec, "float4 rtEnvSpecular [[color(3)]]") == 1 && count(spec, "aiverseEnvSpec_ = float4(ambSpec * ao, 1.0);") == 1 &&
-                spec.find("aiverseEnvSpec_ = float4(ambSpec") > spec.find("float4 aiverseSpec_ = float4(0.0);"),
+        require(specOk && count(spec, "nemiOut_.rtEnvSpecular = nemiEnvSpec_; return nemiOut_;") == returns &&
+                count(spec, "float4 rtEnvSpecular [[color(3)]]") == 1 && count(spec, "nemiEnvSpec_ = float4(ambSpec * ao, 1.0);") == 1 &&
+                spec.find("nemiEnvSpec_ = float4(ambSpec") > spec.find("float4 nemiSpec_ = float4(0.0);"),
                 "MSL: specular G-buffer outputs on every return, written after ambSpec");
         std::printf("NOTE MSL G-buffer permutation compiled only on macOS (check on Mac)\n");
     }
@@ -224,7 +224,7 @@ int main() {
             "uniform sampler2D tex0;\n#define RT_TEXTURE_LOD(i, uv, l) textureLod(tex0, (uv) + vec2(float(i) * 0.0), l)\n";
         if (std::string(defines).find("RT_HIT_ENVIRONMENT") != std::string::npos)
             fs += "uniform highp sampler2D tex13;\nlayout(std140) uniform U6 { vec4 u_environment; };\n";
-        if (std::string(defines).find("DYNAMIC_GI") != std::string::npos) fs += AIVERSE_GLSL_DYNAMIC_GI_AT("tex12");
+        if (std::string(defines).find("DYNAMIC_GI") != std::string::npos) fs += NEMI_GLSL_DYNAMIC_GI_AT("tex12");
         fs += std::string(rt::kRtHitGlsl) +
             "layout(std140) uniform U0 { vec4 u_light[4]; RtMaterial u_mat; RtInstance u_inst; };\n"
             "in vec2 v_uv;\nout vec4 o_color;\n"
@@ -245,8 +245,8 @@ int main() {
     {
         const std::string cs = std::string(
             "#extension GL_EXT_nonuniform_qualifier : require\n"
-            "layout(set = 1, binding = 0) uniform sampler2D aiverseTextureTable[4096];\n"
-            "#define RT_TEXTURE_LOD(i, uv, l) textureLod(aiverseTextureTable[nonuniformEXT(i)], uv, l)\n") +
+            "layout(set = 1, binding = 0) uniform sampler2D nemiTextureTable[4096];\n"
+            "#define RT_TEXTURE_LOD(i, uv, l) textureLod(nemiTextureTable[nonuniformEXT(i)], uv, l)\n") +
             rt::kRtHitGlsl +
             "layout(std430, set = 0, binding = 12) readonly buffer Materials { RtMaterial materials[]; };\n"
             "layout(std430, set = 0, binding = 13) readonly buffer Instances { RtInstance instances[]; };\n"
@@ -270,7 +270,7 @@ int main() {
     }
     {   // MSL hit shading: structure only (check on Mac).
         const std::string msl = rt::kRtHitMsl;
-        require(msl.find("struct AiverseTextureTable") != std::string::npos && msl.find("packed_float3 emissive") != std::string::npos &&
+        require(msl.find("struct NemiTextureTable") != std::string::npos && msl.find("packed_float3 emissive") != std::string::npos &&
                 msl.find("static RtSurface rtEvaluateMaterial(") != std::string::npos && msl.find("static float3 rtShadeHit(") != std::string::npos,
                 "MSL hit shading declarations (compile on Mac)");
     }

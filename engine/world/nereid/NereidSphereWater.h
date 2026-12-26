@@ -1,4 +1,4 @@
-// AIVERSE NEREID -- water bodies on spheres (planet seas): deterministic ECS sampling and buoyancy.
+// Nemi NEREID -- water bodies on spheres (planet seas): deterministic ECS sampling and buoyancy.
 // A sphere body is a sea shell around a centre: points closer to the centre than the surface radius (and
 // farther than the floor) are in the water. "Up" is the radial direction; the current is a rotation about
 // an axis (metres per second at the surface). Fixed-point only; no renderer, game or planet-module types.
@@ -15,7 +15,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 struct WaterSphereComponent {
     WaterKind kind = WaterKind::Ocean;
@@ -255,4 +255,4 @@ inline std::vector<Entity> spawnWaterSpheres(World& world, const std::vector<Wat
     return out;
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

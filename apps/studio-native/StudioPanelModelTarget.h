@@ -1,7 +1,7 @@
 #pragma once
 #include "StudioPanelRenderTarget.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioPanelModelTarget : protected StudioPanelRenderTarget {
 public:
     using StudioPanelRenderTarget::StudioPanelRenderTarget;

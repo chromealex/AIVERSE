@@ -7,7 +7,7 @@
   python3 tools/site/build.py publish [--dry-run]         after pushing main: check, build, push gh-pages
   python3 tools/site/build.py feed                         regenerate docs/devlog/live/ (the site reads it live from main)
 
-Rules for agents: AGENTS.md "Ход разработки на сайте", skill skills/workflow/aiverse-devlog.
+Rules for agents: AGENTS.md "Ход разработки на сайте", skill skills/workflow/nemi-devlog.
 """
 import argparse
 import datetime as dt
@@ -546,8 +546,8 @@ def cmd_add(args):
 
 # Public guides and their translations must be portable between checkouts. Private drive or account
 # names are never written here (AGENTS.md path privacy): list extra words to reject, separated by
-# commas, in AIVERSE_PRIVATE_PATH_TERMS on the publishing machine.
-_PRIVATE_TERMS = [t.strip() for t in os.environ.get('AIVERSE_PRIVATE_PATH_TERMS', '').split(',') if t.strip()]
+# commas, in NEMI_PRIVATE_PATH_TERMS on the publishing machine.
+_PRIVATE_TERMS = [t.strip() for t in os.environ.get('NEMI_PRIVATE_PATH_TERMS', '').split(',') if t.strip()]
 _LOCAL_PATH = re.compile('|'.join([r'\b' + re.escape(t) + r'\b' for t in _PRIVATE_TERMS]
                                   + [r'/Volumes/[^/\s]+/', r'/Users/[\w.-]+/', r'/private/tmp/']))
 
@@ -641,7 +641,7 @@ def check_footer_sources():
     return errors
 
 
-REDIRECT_MARK = '<meta name="aiverse-redirect">'
+REDIRECT_MARK = '<meta name="nemi-redirect">'
 
 
 def old_pages(out):
@@ -713,7 +713,7 @@ def brand_font_zips(fonts):
     if not fonts.is_dir():
         return
     groups = {}
-    for f in sorted(fonts.glob('aiverse_*.*')):
+    for f in sorted(fonts.glob('nemi_*.*')):
         if f.suffix in ('.ttf', '.woff2'):
             groups.setdefault(f.name.split('-', 1)[0], []).append(f)
     for name, files in groups.items():
@@ -1224,7 +1224,7 @@ def cmd_publish(args):
         return 1
     if cmd_check(args):
         return 1
-    out = Path(tempfile.mkdtemp(prefix='aiverse-site-'))
+    out = Path(tempfile.mkdtemp(prefix='nemi-site-'))
     try:
         b = argparse.Namespace(out=str(out), demo_root=args.demo_root)
         if cmd_build(b):

@@ -23,7 +23,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Workflow configuration only; aiversebuild already installs the latest emsdk.",
+      "note": "Workflow configuration only; nemibuild already installs the latest emsdk.",
       "evidence": [
         "docs/agent-handoffs/emscripten-6-ci-release-initial.md"
       ]

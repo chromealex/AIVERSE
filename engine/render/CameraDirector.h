@@ -1,4 +1,4 @@
-// AIVERSE LENS CameraDirector: choose/blend virtual ECS camera views.
+// Nemi LENS CameraDirector: choose/blend virtual ECS camera views.
 // Presentation-only, not an authority over gameplay Transform or camera Entities.
 #pragma once
 #include "CameraRig.h"
@@ -6,7 +6,7 @@
 #include <cmath>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct CameraDirectorFrame {
     Camera camera{};
     Entity source{};
@@ -76,4 +76,4 @@ public:
         return output;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

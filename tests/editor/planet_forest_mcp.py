@@ -12,7 +12,7 @@ def main():
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--engine', required=True, type=Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix='aiverse-planet-forest-mcp-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='nemi-planet-forest-mcp-') as tmp:
         root = Path(tmp)
         project = root / 'fixture'
         (project / 'maps').mkdir(parents=True)

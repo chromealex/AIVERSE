@@ -2,7 +2,7 @@
 #include "engine/spatial/GpuComputeKernel.h"
 #include "GraphSearch.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU kernel scaffolding shared with SPATIUM (engine/spatial/GpuComputeKernel.h).
 using spatial::GpuKernelBinding;
@@ -36,7 +36,7 @@ template<class Graph>
 GpuGraphCsr packGpuGraph(const Graph& graph,const std::vector<uint32_t>& goals){
     GpuGraphCsr out;
     const size_t n=graph.size();
-    if(!n||n>1048576)throw std::invalid_argument("AIVERSE GPU graph size");
+    if(!n||n>1048576)throw std::invalid_argument("Nemi GPU graph size");
     out.first.assign(n+1,0);
     std::vector<GraphEdge> edges;
     for(uint32_t v=0;v<n;++v){
@@ -44,7 +44,7 @@ GpuGraphCsr packGpuGraph(const Graph& graph,const std::vector<uint32_t>& goals){
         if(!graph.passable(v))continue;
         graph.neighbors(v,edges);
         for(const auto e:edges){
-            if(e.to>=n||!e.cost)throw std::invalid_argument("AIVERSE GPU graph malformed edge");
+            if(e.to>=n||!e.cost)throw std::invalid_argument("Nemi GPU graph malformed edge");
             out.edges.push_back({e.to,e.cost});
         }
     }
@@ -151,4 +151,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

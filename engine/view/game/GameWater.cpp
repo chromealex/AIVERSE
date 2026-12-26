@@ -4,7 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::game::water {
+namespace nemi::game::water {
 
 namespace {
 
@@ -573,4 +573,4 @@ std::vector<uint8_t> cliffCells(const Network& n, const Geometry& g, const Shore
     return out;
 }
 
-} // namespace aiverse::game::water
+} // namespace nemi::game::water

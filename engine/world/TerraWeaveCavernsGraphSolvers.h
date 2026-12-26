@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveGraphSolverSettings {
     int32_t cellCm=100;
     uint32_t maxNodes=65536;
@@ -159,4 +159,4 @@ inline void registerCaveSharedGraphSolvers(
             });
     }
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

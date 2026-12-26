@@ -2,7 +2,7 @@
 #include "FixedMath.h"
 #include "FixedInterpolation.h"
 #include <initializer_list>
-namespace aiverse {
+namespace nemi {
 struct FixedQuaternion {Real x{},y{},z{},w=Real::fromInt(1);};
 inline bool fxQuaternionBounded(FixedQuaternion q){
     constexpr auto l=kQ16One*2;

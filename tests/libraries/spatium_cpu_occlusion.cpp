@@ -4,7 +4,7 @@
 #include <iostream>
 #include <random>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM CPU occlusion failure: "<<what<<"\n";std::exit(1);}}
 // Orthographic: x,y in [0,128] -> clip [-1,1], depth = z/128.
 static std::array<float,16> ortho(){std::array<float,16> m{};m[0]=1.f/64;m[12]=-1;m[5]=1.f/64;m[13]=-1;m[10]=1.f/64;m[14]=-1;m[15]=1;return m;}

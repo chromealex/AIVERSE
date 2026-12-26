@@ -8,7 +8,7 @@ extern "C" {
 #include "engine/ui/UiLayer.h"
 #include "engine/ui/UiLua.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 void ClientSpine::init(gfx::Device& dev, ui::UiLayer& ui, const Json& manifest) {
     dev_ = &dev;
@@ -206,4 +206,4 @@ void openSpineLua(lua_State* L, ClientSpine* spine) {
     lua_setglobal(L, "spine");
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

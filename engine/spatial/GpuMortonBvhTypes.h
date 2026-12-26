@@ -1,7 +1,7 @@
 #pragma once
 #include "GpuWideBvhTypes.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 inline constexpr uint32_t kMortonMaxEntries=4000000;
 // Per-entry passes (and the leaves+1 flag clear) are 1-D dispatches.
@@ -148,4 +148,4 @@ inline GpuWidePacket buildMortonBvhCpu(std::span<const GpuBounds> rows,std::span
     }
     return out;
 }
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

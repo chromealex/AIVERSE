@@ -61,7 +61,7 @@ field). Calling `seek` after `play` would discard the fade; the regression test
 caught that and the final implementation does not call it.
 
 Creator diagnostic `--preview-sequence N` (1–720) requires `--smoke` and
-`--preview-pose`, forbids `--preview-time`. AIVERSE_VIVID_CREATOR_CAPTURE must point
+`--preview-pose`, forbids `--preview-time`. NEMI_VIVID_CREATOR_CAPTURE must point
 to an output directory. It writes numbered PPMs at a deterministic 24fps sample
 step, advancing once per completed readback. Full body cycles relaxed/A/T/portrait/
 relaxed every three seconds; --portrait holds portrait for continuous facial idle.

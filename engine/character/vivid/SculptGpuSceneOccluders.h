@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 inline bool sculptGpuFinite(render::float3 p) noexcept {
     return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);
@@ -97,4 +97,4 @@ inline bool appendSculptGpuWorldOccluder(
     return true;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

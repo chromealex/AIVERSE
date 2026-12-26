@@ -4,7 +4,7 @@
 #include <set>
 #include <utility>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 namespace {
 
 CueBudgets bounded(CueBudgets b) {
@@ -243,4 +243,4 @@ void CueScheduler::resetForRollback() {
     stats_={};
     error_.clear();
 }
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

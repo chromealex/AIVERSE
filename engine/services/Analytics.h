@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::analytics {
+namespace nemi::analytics {
 
 enum class Progression : uint8_t { Start, Complete, Fail };
 enum class Flow : uint8_t { Source, Sink };   // resource gained / spent
@@ -68,4 +68,4 @@ void reset();
 // Normalized fields object (see above) — exposed for tests and the Lua binding.
 std::string cleanFields(const std::string& fieldsJson);
 
-} // namespace aiverse::analytics
+} // namespace nemi::analytics

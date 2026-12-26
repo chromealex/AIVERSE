@@ -1,6 +1,6 @@
 // Metal ray tracing for GfxMetal.mm (Objective-C++, ARC): primitive (BLAS) and instance (TLAS)
 // acceleration structures, compaction, refit and the compute binding. Contract:
-// engine/gfx/RayTracing.h. Included only by GfxMetal.mm (inside namespace aiverse::gfx).
+// engine/gfx/RayTracing.h. Included only by GfxMetal.mm (inside namespace nemi::gfx).
 //
 // NOT COMPILED ON LINUX: verify on a Mac (see docs/handoffs/rt-accel-2026-11-29.md).
 //

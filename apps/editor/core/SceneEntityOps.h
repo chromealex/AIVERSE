@@ -6,7 +6,7 @@
 #include "engine/render/RenderLightingSettings.h"
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline DocumentEntityRef resolveSceneEntity(const Workspace& ws,const Json& params) {
     if(!params["entityId"].isString())throw std::runtime_error("entityId is required");
     for(const auto& node:enumerateDocumentSceneNodes(ws.map))

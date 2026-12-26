@@ -5,8 +5,8 @@
 #include <cstdio>
 #include <limits>
 
-using namespace aiverse::spatial;
-using aiverse::simd::SimdBackend;
+using namespace nemi::spatial;
+using nemi::simd::SimdBackend;
 static uint32_t rng=0x9e3779b9u;
 static uint32_t next(){rng^=rng<<13u;rng^=rng>>17u;rng^=rng<<5u;return rng;}
 static float coord(){
@@ -52,7 +52,7 @@ int main(){
         for(size_t i=0;i<n;++i)
             want[i]=uint8_t((gpuQueryVisible(b[i],p)?kSpatialQueryVisible:0u)|(validGpuBounds(b[i])?0u:kSpatialQueryInvalid));
         for(auto be:backends){
-            if(!aiverse::simd::simdBackendAvailable(be))continue;
+            if(!nemi::simd::simdBackendAvailable(be))continue;
             std::vector<uint8_t> got(n,0xff);
             spatialQueryFlags(b,p,got,be);
             std::vector<uint32_t> ids;const uint32_t inv=spatialQueryCollect(b,p,ids,be);
@@ -60,13 +60,13 @@ int main(){
             for(size_t i=0;i<n;++i){if(want[i]&kSpatialQueryVisible)wantIds.push_back(uint32_t(i));wantInv+=(want[i]&kSpatialQueryInvalid)?1u:0u;}
             if(got!=want||ids!=wantIds||inv!=wantInv){
                 ++failures;
-                for(size_t i=0;i<n;++i)if(got[i]!=want[i]){std::printf("FAIL %s round %d item %zu got %u want %u\n",aiverse::simd::simdBackendName(be),round,i,got[i],want[i]);break;}
-                if(ids!=wantIds||inv!=wantInv)std::printf("FAIL %s round %d collect\n",aiverse::simd::simdBackendName(be),round);
+                for(size_t i=0;i<n;++i)if(got[i]!=want[i]){std::printf("FAIL %s round %d item %zu got %u want %u\n",nemi::simd::simdBackendName(be),round,i,got[i],want[i]);break;}
+                if(ids!=wantIds||inv!=wantInv)std::printf("FAIL %s round %d collect\n",nemi::simd::simdBackendName(be),round);
             }
             checked+=n;
         }
     }
     std::printf("spatial_query_simd: widest=%s checked=%zu failures=%d\n",
-                aiverse::simd::simdBackendName(aiverse::simd::simdWidestBackend()),checked,failures);
+                nemi::simd::simdBackendName(nemi::simd::simdWidestBackend()),checked,failures);
     return failures?1:0;
 }

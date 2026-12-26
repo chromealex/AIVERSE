@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridLightingDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridNativeHit {float distanceBary[4];uint32_t status[4];};
 static_assert(sizeof(HybridNativeHit)==32);
 // status: 0 unknown, 1 candidate hit, 2 candidate miss; instance, primitive.
@@ -32,7 +32,7 @@ void main(){
 }
 )S";
 #endif
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr char hybridNativeMetal[] = "";
 #else
 inline constexpr char hybridNativeMetal[]=R"S(#include <metal_stdlib>

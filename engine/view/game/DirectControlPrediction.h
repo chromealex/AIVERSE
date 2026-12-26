@@ -21,7 +21,7 @@
 #include <utility>
 #include "../../net/Smoothing.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct DirectControlPredictionConfig {
     bool enabled = true;           // game.json directControl.prediction.enabled
@@ -110,4 +110,4 @@ private:
     float ox_ = 0, oz_ = 0;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

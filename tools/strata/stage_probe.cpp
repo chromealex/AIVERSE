@@ -2,7 +2,7 @@
 // does (prepareModelUpload, prepared root LODs allowed), stages it and
 // prints the result, the build time and any warning. Used to make heavy
 // assets STRATA-ready without starting the editor.
-//   aiverse_strata_stage_probe <model.gltf|glb> [<model>...]
+//   nemi_strata_stage_probe <model.gltf|glb> [<model>...]
 #include "engine/render/Model.h"
 #include "engine/render/StrataModelAdapter.h"
 #include <chrono>
@@ -10,7 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-using namespace aiverse::render;
+using namespace nemi::render;
 
 int main(int argc, char** argv) {
     int bad = 0;

@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/mechanics/MechanicFields.h"
 
-namespace aiverse::lib::mechanics::authoring {
+namespace nemi::lib::mechanics::authoring {
 
 inline constexpr Field polarisFields[] = {
     {"pole", "Pole (-1 south, 0 passive, 1 north)", -1, 1, 1},
@@ -26,4 +26,4 @@ inline constexpr Spec physicsSpecs[] = {
     {"Resonance", "RESONANCE", "Tune the response to mechanical vibration.", resonanceFields},
     {"Umbra", "UMBRA", "Project a triangular plate onto the local floor under a point light.", umbraFields},
 };
-} // namespace aiverse::lib::mechanics::authoring
+} // namespace nemi::lib::mechanics::authoring

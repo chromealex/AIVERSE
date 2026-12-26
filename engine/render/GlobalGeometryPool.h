@@ -6,7 +6,7 @@
 #include <span>
 #include <memory>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GeometryPoolStats {
     size_t pages = 0;
     size_t allocatedBytes = 0;

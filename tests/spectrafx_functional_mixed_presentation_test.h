@@ -2,7 +2,7 @@
 #include "engine/fx/SpectraAuthoring.h"
 #include "engine/fx/SpectraFunctionalPresets.h"
 #include "engine/fx/SpectraSceneVolumeWorld.h"
-namespace aiverse::spectra::functional::tests {
+namespace nemi::spectra::functional::tests {
 template<class Check> void mixedPresentationContracts(Check check){
     SceneFunctionalAsset asset;std::string error;std::vector<std::string> errors;
     check(presets::make("fire",asset));

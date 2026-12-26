@@ -4,8 +4,8 @@
 #include <engine/mechanics/PolicyCommon.h>
 #include <map>
 namespace legacy_nav_links {
-using namespace aiverse;
-using namespace aiverse::lib::mechanics;
+using namespace nemi;
+using namespace nemi::lib::mechanics;
 enum class LinkKind:uint8_t {Jump,Drop,Ladder,Climb,Door,Teleport};
 struct NavLink {int64_t id=0;Vec3 from{},to{};LinkKind kind=LinkKind::Jump;Real cost{};   // cost 0 = straight distance
     bool bidirectional=false,enabled=true;uint32_t traverseTicks=30;Real arcHeight=1_fx;};

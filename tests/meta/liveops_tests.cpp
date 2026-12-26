@@ -3,8 +3,8 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::meta;
+using namespace nemi;
+using namespace nemi::meta;
 void check(bool v,const char* why) {if(!v)throw std::runtime_error(why);}
 Json j(const char* s){return Json::parse(s);}
 struct Fixture {

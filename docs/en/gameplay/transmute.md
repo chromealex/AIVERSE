@@ -18,10 +18,10 @@ On a saved map, choose two objects owned by the same player. For each one open I
 Include engine/game/TransmuteMap.h and engine/mechanics/EcsTransmuteHost.h. This example uses the entities at map indices 2 and 3. Their masses become 6 and 4 kg. Both mass fields lock until the transfer expires. Restitution remains available. Start the sequence at 1 and increment it on each success for that source and field. To cancel early, submit BodyAction::Cancel with the original pair and sequence, zero amount and zero duration. A replacement entity never inherits a deleted participant’s lease.
 
 ```cpp
-using namespace aiverse;
-namespace tx = aiverse::lib::mechanics::transmute;
-const auto& live = aiverse::game::mapPlaced(sim.world());
-sim.submit(tx::bodyCommand(aiverse::game::kCmdTransmute, 1, tx::BodyField::Mass,
+using namespace nemi;
+namespace tx = nemi::lib::mechanics::transmute;
+const auto& live = nemi::game::mapPlaced(sim.world());
+sim.submit(tx::bodyCommand(nemi::game::kCmdTransmute, 1, tx::BodyField::Mass,
     tx::BodyAction::Transfer, {live.at(2), live.at(3), 3_fx, 1}, 2));
 ```
 

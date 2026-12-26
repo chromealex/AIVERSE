@@ -4,7 +4,7 @@
 #include <iostream>
 #include <random>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 using V=std::array<float,3>;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM shadow casters failure: "<<what<<"\n";std::exit(1);}}
 struct Plane {double n[3],d;}; // inside: n.p+d>=0

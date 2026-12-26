@@ -40,15 +40,15 @@ jobs:
           set -o pipefail
           cmake -S . -B build/terraweave-full-native -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DAIVERSE_BUILD_TESTS=ON \
-            -DAIVERSE_BUILD_EDITOR=OFF \
-            -DAIVERSE_BUILD_CLIENT=OFF \
-            -DAIVERSE_BUILD_SERVER=OFF \
-            -DAIVERSE_BUILD_HEADLESS=ON \
-            -DAIVERSE_BUILD_TOOLS=OFF \
-            -DAIVERSE_ENABLE_PHYSICS=ON \
-            -DAIVERSE_BUILD_PHYSICS_DEMO=OFF \
-            -DAIVERSE_FBX=OFF \
+            -DNEMI_BUILD_TESTS=ON \
+            -DNEMI_BUILD_EDITOR=OFF \
+            -DNEMI_BUILD_CLIENT=OFF \
+            -DNEMI_BUILD_SERVER=OFF \
+            -DNEMI_BUILD_HEADLESS=ON \
+            -DNEMI_BUILD_TOOLS=OFF \
+            -DNEMI_ENABLE_PHYSICS=ON \
+            -DNEMI_BUILD_PHYSICS_DEMO=OFF \
+            -DNEMI_FBX=OFF \
             2>&1 | tee terraweave-full-configure.log
       - name: Build all enabled native targets once
         shell: bash

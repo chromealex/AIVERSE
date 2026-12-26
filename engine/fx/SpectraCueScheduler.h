@@ -1,4 +1,4 @@
-// AIVERSE SpectraFX: game-independent, presentation-only VFX cue scheduler.
+// Nemi SpectraFX: game-independent, presentation-only VFX cue scheduler.
 // No gameplay ownership, event enums, render handles in ECS, or background work.
 // Uses one existing BatchWorld for all CPU graph/effect instances.
 // The host controls when BatchWorld::update()/draw() run, exactly once per frame.
@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 struct CueBudgets {
     size_t maxQueued = 512;           // pending across frames
@@ -134,4 +134,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

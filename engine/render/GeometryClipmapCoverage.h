@@ -5,7 +5,7 @@
 #include "engine/render/GeometryClipmapDrawData.h"
 #include <map>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GeometryClipmapTileKey {
     int32_t x=0,z=0;
@@ -256,4 +256,4 @@ GeometryClipmapCoveragePlan planGeometryClipmapCoverage(
     return out;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

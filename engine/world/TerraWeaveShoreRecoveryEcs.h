@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 inline void registerShoreRecoveryPersistence(Simulation& sim) {
     sim.registerPersistentResource<ShoreRecoveryResource>(
@@ -200,4 +200,4 @@ inline void addTerraWeaveShoreEcologySystem(
         });
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave
