@@ -431,7 +431,9 @@ void main(){ int r=gl_VertexID/33, s=gl_VertexID%33+(int(uGrid.w)+gl_InstanceID)
   float l=length(p), space=max(arc*uGrid.x,.02), nearer=0.; vec3 m=vec3(0.); vSand=0.;
   if(l<2e4&&uMore.z>0.){ vec2 q=seaQ(p); float lv=bedOf(q,space), d=-bedAt(q,lv), dc=20.; vec2 rise=vec2(0.); if(d<20.&&space<8.){ vec3 b=bedSoft(q,min(lv+1.,5.)); dc=-b.x; rise=b.yz; } vec2 open=d<.3?beachOpen(q,lv,rise,-d):seaOpen(q,lv,rise); m=seaMove(q,d,dc,space,open,length(rise))*smoothstep(2e4,8e3,l);
     // Up the sand, as far as a wave runs, the mesh lies close over the ground: what the water does there is worked out for the ground itself.
-    if(d<.9&&space<8.&&uMore.x>0.){ float b=length(rise), top=(1.-uRows.z)*2.6*seaReach(b,open.y)*smoothstep(16.,9.,l*l*uB.w/max(uUp.w,.3)), z=-d; if(top>.01&&z<top){ float on=smoothstep(.4,.1,d); vSand=smoothstep(.7,.4,d); m.xy*=1.-on; m.z=max(m.z,z+(.08+space*(.03+.6*min(b,.3)))*on); nearer=mix(.5*smoothstep(.9,.5,d),1.,on)*min(.3+.02*l,.3*l); } } }
+    if(d<.9&&space<8.&&uMore.x>0.){ float b=length(rise), top=(1.-uRows.z)*2.6*seaReach(b,open.y)*smoothstep(16.,9.,l*l*uB.w/max(uUp.w,.3)), z=-d; if(top>.01&&z<top){ float on=smoothstep(.4,.1,d); vSand=smoothstep(.7,.4,d)+smoothstep(.1,-.05,d); m.xy*=1.-on;
+        // Under an eye that lies on the sand as well, or it looks at bare sand below the film.
+        float lie=z+(.08+space*(.03+.6*min(b,.3)))*on, eye=uUp.w-.03; if(z<eye) lie=min(lie,mix(z,eye,.7)); m.z=max(m.z,lie); nearer=mix(.5*smoothstep(.9,.5,d),1.,on)*min(.3+.02*l,.3*l); } } }
   vStill=p; vPos=p+wEast.xyz*m.x+wNorth.xyz*m.y+up*m.z; vec3 g=place(vPos*(1.-nearer/max(length(vPos),1e-3))/uClip.w);       // nearer along its own ray: the drawn sand has small forms the bed around the eye does not know
   gl_Position=uClipOf*vec4(g,1.);
   gl_Position.z-=gl_Position.w*8e-7*smoothstep(800.,3000.,l);
@@ -505,7 +507,8 @@ vec3 fromBelow(vec3 up,vec3 V,vec3 M,float dist,float rough){
   return L*exp(-uLost.rgb*dist)+waterGlow(d,dist,uKd.w,up,E0); }
 void main(){ vec3 vP=vPos, calm=vStill, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)+vStill); vec2 uv=gl_FragCoord.xy/uSize.xy;
   // Between the sand and the sea the mesh comes down from the bank like a sheet of glass before the water. What is seen through it is the water where the ray meets the still sea.
-  float mesh=length(vPos); if(vSand>0.&&uLost.w<.5){ float t=min(uUp.w/max(dot(up,V),.002),groundFar(uv,-V)); if(t>mesh){ float s=smoothstep(0.,.25,vSand); vP=-V*mix(mesh,t,s); calm=mix(vStill,-V*t,s); } }
+  // Where it meets the ground first, or looks up, there is none: the mesh may stand higher than the eye.
+  float mesh=length(vPos), wet=1.; if(vSand>0.&&uLost.w<.5){ float s=smoothstep(1.,1.9,vSand), nv0=dot(up,V), sea=uUp.w/max(nv0,.002), bank=groundFar(uv,-V), t=min(sea,bank), over=sea-bank, w=clamp(fwidth(over),.002,1.); if(nv0<.002) over=1e3; wet=1.-s*smoothstep(-w,w,over); if(t>mesh){ vP=-V*mix(mesh,t,s); calm=mix(vStill,-V*t,s); } }
   float dist=length(vP), pix=dist*uB.w; vec2 q=seaQ(calm);
   bool below=uLost.w>.5; float mu=dot(up,uSun.xyz), r=uA.w;
   // Near and flat to the water the depth comes from the bed around the eye, from above from the ground's sheet: it is finer there.
@@ -529,7 +532,7 @@ void main(){ vec3 vP=vPos, calm=vStill, V=-normalize(vPos), up=normalize(uUp.xyz
     cov=mix(1.,smoothstep(w,-w,edge),smoothstep(500.,2600.,dist));
     // Close by the ground itself cuts the water, a pixel at a time: its last pixel is half water, told by how far behind it the ground lies.
     if(dist<500.&&!none){ float gap=groundFar(uv,-V)-dist, g=fwidth(gap); if(textureSize(tex5,0).x>=int(uSize.x*.9)) cov*=mix(smoothstep(0.,max(g,1e-4),gap),1.,smoothstep(300.,500.,dist)); }
-    if(cov<=0.){ if(run.a*sand<=.002) discard; o=run*sand; return; } }
+    cov*=wet; if(cov<=0.){ if(run.a*sand<=.002) discard; o=run*sand; return; } }
   float var=sl.z+sl.w+1e-5, sg=sqrt(var*.5), nv=dot(M,V); vec3 E=airSun(r,mu), skyE=airSky(mu)+seaLamp(vP,up); float sh=smoothstep(-.02,.02,mu);
   // Seen edge-on, the slopes that lean to the eye fill the view: the mirror looks higher into the sky than flat water would.
   vec3 Vh=V-up*dot(V,up); Vh/=max(length(Vh),1e-4); float lean=var*.5/(max(nv,0.)+sg*.8+1e-4); vec3 W=normalize(M+Vh*(lean+max(.01-nv,0.)*1.1)); nv=clamp(dot(W,V),.004,1.);
