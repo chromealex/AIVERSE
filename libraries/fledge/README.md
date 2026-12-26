@@ -7,9 +7,10 @@ Each folder is a package with tests; general algorithms are packages of Fledge i
 |---|---|
 | `puzzles` | rules, solvers and hints of the puzzle mechanics |
 | `behavior` | memory, moods, groups, senses, director and learning of characters |
-| `gamerules` | cards, turns, runs, rhythm, factories |
+| `gamerules` | cards, turns, runs, rhythm, factories, power grids |
+| `controls` | touch sticks, buttons and gestures; colours, sizes and keys for more players |
 | `gametime` | clock, shifts, errands, weather |
-| `growth` | production while the player is away; uses Fledge's package `bignum` |
+| `growth` | production while the player is away, prestige; uses Fledge's package `bignum` |
 | `lipsync` | mouth shapes for speech |
 | `beacons` | adverts of Bluetooth LE sensors, presence in rooms |
 

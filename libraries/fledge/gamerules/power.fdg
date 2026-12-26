@@ -1,0 +1,191 @@
+// Power, water or gas for a settlement: `use gamerules/power`. All nodes that links join share what they make. Where
+// it is not enough, storage helps out, then the least important consumers go dark.
+
+enum Kind { Producer, Consumer, Storage, Pipe }
+
+struct Node {
+	kind: Kind
+	medium: int // power, water, ...: links join only the same
+	on: bool // a pipe that is off still leads
+	output: long // of a producer, per tick
+	demand: long // of a consumer, per tick
+	priority: int // consumers with more go dark later
+	capacity, rate: long // of storage: how much it holds, and how much goes in or out per tick
+	charge: long // in storage now
+	served: bool // the consumer got its demand in the last tick
+	dark_until: long // the tick from which the consumer may come back
+}
+
+struct Link {
+	a, b: int // nodes
+}
+
+struct Grid {
+	nodes: [Node]
+	links: [Link]
+	delay: long // ticks that a consumer stays dark at least, so that lights do not flicker
+	tick: long // the last one, -1 before the first
+}
+
+enum Change { Dark, Back, Empty, Full }
+
+struct Event {
+	change: Change
+	node: int
+}
+
+// What happened in one connected part of the grid.
+struct Part {
+	nodes: [int]
+	supply, demand: long // of all that is on
+	served: long
+	dark: int // consumers that are on but got nothing
+	stored, taken: long // moved into storage and out of it
+	charge, capacity: long // of its storage
+}
+
+struct Report {
+	parts: [Part]
+	events: [Event]
+}
+
+const MOST: long = 1000000000000 // of any amount
+
+fn node(kind: Kind, medium: int) -> Node {
+	return Node { kind: kind, medium: medium, on: true, output: 0, demand: 0, priority: 0, capacity: 0, rate: 0, charge: 0, served: false, dark_until: 0 }
+}
+
+fn _fits(x: long) -> bool {
+	return x>=0&&x<=MOST
+}
+
+fn valid(g: Grid) -> bool {
+	let n = len(g.nodes)
+	if n>65536||len(g.links)>262144||g.tick<-1||g.delay<0||g.delay>100000000 { return false }
+	for a in g.nodes {
+		if !_fits(a.output)||!_fits(a.demand)||!_fits(a.capacity)||!_fits(a.rate)||a.charge<0||a.charge>a.capacity||a.dark_until<0 { return false }
+	}
+	let seen: {long: bool} = {}
+	for l in g.links {
+		if l.a<0||l.a>=n||l.b<0||l.b>=n||l.a==l.b||g.nodes[l.a].medium!=g.nodes[l.b].medium { return false }
+		let key = long(min(l.a, l.b))*n+max(l.a, l.b)
+		if has(seen, key) { return false }
+		seen[key] = true
+	}
+	return true
+}
+
+// The connected parts, each in ascending order.
+fn parts(g: Grid) -> [[int]] {
+	let next: [[int]] = map(g.nodes, _ => [])
+	for l in g.links {
+		push(next[l.a], l.b)
+		push(next[l.b], l.a)
+	}
+	let seen = array(len(g.nodes), false)
+	let all: [[int]] = []
+	for i in 0..len(g.nodes) {
+		if seen[i] { continue }
+		seen[i] = true
+		let part = [i]
+		var at = 0
+		while at<len(part) {
+			for k in next[part[at]] {
+				if !seen[k] {
+					seen[k] = true
+					push(part, k)
+				}
+			}
+			at++
+		}
+		sort(part)
+		push(all, part)
+	}
+	return all
+}
+
+// One tick of a valid grid. `factors` says for each producer how many thousandths of its output it makes now (sun, wind),
+// up to 100000; empty: all of it. `none` if the tick is not later than the last or a factor is wrong; then nothing changes.
+fn step(g: Grid, tick: long, factors: [int]) -> Report? {
+	if tick<0||tick<=g.tick||len(factors)!=0&&len(factors)!=len(g.nodes)||any(factors, f => f<0||f>100000) { return none }
+	let r = Report { parts: [], events: [] }
+	for p in parts(g) { push(r.parts, _balance(g, p, tick, factors, r.events)) }
+	g.tick = tick
+	return r
+}
+
+fn _balance(g: Grid, ids: [int], tick: long, factors: [int], events: [Event]) -> Part {
+	let p = Part { nodes: ids, supply: 0, demand: 0, served: 0, dark: 0, stored: 0, taken: 0, charge: 0, capacity: 0 }
+	var spare: long = 0
+	for i in ids {
+		let a = g.nodes[i]
+		if !a.on { continue }
+		if a.kind==Kind.Producer {
+			let f = long(len(factors)>0 ? factors[i] : 1000)
+			p.supply += a.output/1000*f+a.output%1000*f/1000
+		}
+		if a.kind==Kind.Storage { spare += min(a.charge, a.rate) }
+	}
+	let consumers = filter(ids, i => g.nodes[i].kind==Kind.Consumer)
+	sort_by(consumers, i => -long(g.nodes[i].priority))
+	for i in consumers {
+		let a = g.nodes[i]
+		// A small one may still fit where a large one did not.
+		let served = a.on&&p.served+a.demand<=p.supply+spare&&tick>=a.dark_until
+		if a.on { p.demand += a.demand }
+		if served { p.served += a.demand } else if a.on { p.dark++ }
+		if a.on&&a.served&&!served {
+			a.dark_until = tick+g.delay
+			if g.tick>=0 { push(events, Event { change: Change.Dark, node: i }) }
+		}
+		if served&&!a.served&&g.tick>=0 { push(events, Event { change: Change.Back, node: i }) }
+		a.served = served
+	}
+	var need = p.served-p.supply
+	for i in ids {
+		let a = g.nodes[i]
+		if a.kind!=Kind.Storage||!a.on { continue }
+		let before = a.charge
+		if need>0 {
+			let out = min(need, min(a.charge, a.rate))
+			a.charge -= out
+			p.taken += out
+			need -= out
+		} else {
+			let more = min(-need, min(a.capacity-a.charge, a.rate))
+			a.charge += more
+			p.stored += more
+			need += more
+		}
+		if before>0&&a.charge==0 { push(events, Event { change: Change.Empty, node: i }) }
+		if before<a.capacity&&a.charge==a.capacity { push(events, Event { change: Change.Full, node: i }) }
+		p.charge += a.charge
+		p.capacity += a.capacity
+	}
+	return p
+}
+
+test "a lamp goes dark before the hospital" {
+	let sun = node(Kind.Producer, 0)
+	sun.output = 100
+	let hospital = node(Kind.Consumer, 0)
+	hospital.demand = 60
+	hospital.priority = 5
+	let lamp = node(Kind.Consumer, 0)
+	lamp.demand = 30
+	let battery = node(Kind.Storage, 0)
+	battery.capacity = 25
+	battery.rate = 10
+	let g = Grid { nodes: [sun, lamp, hospital, battery], links: [Link { a: 0, b: 1 }, Link { a: 1, b: 2 }, Link { a: 3, b: 0 }], delay: 3, tick: -1 }
+	assert valid(g)
+	if let r = step(g, 0, []) { assert len(r.parts)==1&&r.parts[0].served==90&&r.parts[0].stored==10&&len(r.events)==0 } else { assert false }
+	// At dusk the battery bridges one tick.
+	if let r = step(g, 1, [800, 0, 0, 0]) { assert r.parts[0].taken==10&&r.events[0].change==Change.Empty } else { assert false }
+	if let r = step(g, 2, [800, 0, 0, 0]) { assert r.events[0].change==Change.Dark&&r.events[0].node==1&&r.parts[0].dark==1 } else { assert false }
+	assert hospital.served&&!lamp.served
+	if let r = step(g, 3, []) { assert !lamp.served } else { assert false }
+	if let r = step(g, 5, []) { assert lamp.served&&r.events[0].change==Change.Back } else { assert false }
+	assert step(g, 5, [])==none
+	push(g.links, Link { a: 1, b: 0 })
+	assert !valid(g)
+}

@@ -1,0 +1,13 @@
+# fledge.lock: written by fledge (EXPERIMENTAL, spec/packages.md); do not edit by hand
+version = "1"
+
+[root]
+bignum = { spec = "git+https://github.com/chromealex/fledge dir:packages/bignum@ref:1dbb27e764492f0894c71b9ce9832701fb9fbea5", id = "bignum" }
+
+[[package]]
+id = "bignum"
+name = "bignum"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/bignum"
+rev = "1dbb27e764492f0894c71b9ce9832701fb9fbea5"
+hash = "sha256-13dd492414f39cb435cebf6ce3a3b334d73e63a9892450e80fbb8f68da4815b9"
