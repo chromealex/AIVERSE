@@ -14,7 +14,7 @@ on WebGPU: it needs volumes and compressed arrays, and its shaders use forms of 
 ## Evidence (cloud container, headless Chromium on SwiftShader, 2026-12-26)
 - `AIVERSE_WEBGPU_SWIFTSHADER=1 node tools/webgpu/smoke.mjs`: PASS x3 (webgpu, fallback, webgl2).
 - `glsl_text_test`: ok (built directly with g++, not through CTest).
-- Planet scene, the Alps and a tropical forest: 267 of 267 recorded programs translate to WGSL. The Alps draw with no
+- Planet scene, the Alps, a tropical forest, rain over the ocean: 271 of 271 recorded programs translate to WGSL. The Alps draw with no
   WebGPU validation error and differ from WebGL 2 in 0.25 % of the pixels (by more than 12 of 255). Before: 113 of 186.
 - Not run: the full CTest suite, native Vulkan with the changed GLSL text, Metal, any hardware GPU or phone,
   existing game packs, -Werror builds.
