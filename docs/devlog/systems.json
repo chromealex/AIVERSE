@@ -4622,6 +4622,15 @@
           "text": "Проверить на ARM64 отсечение сфер и прямоугольных объёмов на границе кадра. Проверить реализацию, архитектуру, нативный API, навык агента, операции MCP, работу в Studio, инспектор, сохранение и загрузку, графы, быстродействие, работу на целевых платформах, зависимости, работу без графического интерфейса, примеры, результаты тестов, отчёт об изменениях, документацию и материалы для публикации.",
           "textEn": "Check sphere and box visibility at the view boundary on ARM64. Verify implementation, architecture, native API, agent skill, MCP tools, Studio workflows, inspector, save and load, graphs, performance, target platforms, dependencies, headless execution, examples, test results, change report, documentation and publication materials.",
           "displaySystem": "spatium"
+        },
+        {
+          "id": "ecs-parallel-tick",
+          "status": "in-progress",
+          "target": null,
+          "title": "Тик на нескольких ядрах",
+          "titleEn": "The tick on several cores",
+          "text": "Поиск путей, обход юнитов, выбор целей и обзор считаются на потоках, результат бит в бит равен последовательному. Осталось проверить Windows, Linux, телефоны и сетевой матч.",
+          "textEn": "Path searches, avoidance, target search and vision run on threads with results bit-identical to the serial tick. Windows, Linux, phones and a network match are still to be checked."
         }
       ],
       "group": "simulation"

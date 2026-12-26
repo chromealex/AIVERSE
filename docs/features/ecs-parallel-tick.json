@@ -1,0 +1,157 @@
+{
+  "schema": 1,
+  "id": "ecs-parallel-tick",
+  "owner": "ecs",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/GameClient.h",
+    "apps/client/GameClientMatch.cpp",
+    "apps/client/Lobby.cpp",
+    "apps/headless/main.cpp",
+    "docs/agent-handoffs/ecs-parallel-tick-initial.md",
+    "docs/agents/ecs.md",
+    "docs/devlog/systems.json",
+    "docs/features/ecs-parallel-tick.json",
+    "engine/core/WorkerPool.h",
+    "engine/game/Avoidance.cpp",
+    "engine/game/Combat.cpp",
+    "engine/game/Dungeon.cpp",
+    "engine/game/Effects.cpp",
+    "engine/game/FlowField.cpp",
+    "engine/game/GameCore.cpp",
+    "engine/game/GameCore.h",
+    "engine/game/MapGrid.cpp",
+    "engine/game/MapGridSphere.cpp",
+    "engine/game/MapHpa.cpp",
+    "engine/game/MapHpaSphere.cpp",
+    "engine/game/MechCrowd.cpp",
+    "engine/game/Units.cpp",
+    "engine/game/Vision.cpp",
+    "engine/nav/MapGrid.h",
+    "engine/sim/Simulation.h",
+    "tests/game/parallel_tick.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Path searches, avoidance, separation, target search and vision compute on the host's threads and commit in the serial order.",
+      "evidence": [
+        "docs/agent-handoffs/ecs-parallel-tick-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One existing WorkerPool lent by the host; systems keep their order. Whole systems are not run side by side: their declared accesses conflict.",
+      "evidence": [
+        "docs/agent-handoffs/ecs-parallel-tick-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Simulation::setWorkers and workers(); MapGrid::openPath and solvePaths.",
+      "evidence": [
+        "docs/agent-handoffs/ecs-parallel-tick-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "No authoring surface; the rules for engine code are in docs/agents/ecs.md.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No operation changes.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No Studio change.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No component changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "The pool is not part of the state; restores with deep and copy-on-write snapshots continue equally.",
+      "evidence": [
+        "docs/agent-handoffs/ecs-parallel-tick-initial.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph change.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "1000 units: 11.0 to 1.9 ms per tick; 3000 units: 102.5 to 9.7-10.1 ms, 15 workers, macOS ARM64.",
+      "evidence": [
+        "docs/agent-handoffs/ecs-parallel-tick-initial.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "macOS ARM64 only. Windows, Linux, mobile and web builds are not run.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/ecs-parallel-tick-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "aiverse_headless --workers N; 36 template games equal the base with 0 and 11 workers.",
+      "evidence": [
+        "docs/agent-handoffs/ecs-parallel-tick-initial.md"
+      ]
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Existing games use it without changes.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Results are in the handoff; no evidence report is recorded yet. nereid_sea_renderer fails on the base too.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Results and items not run are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/ecs-parallel-tick-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/agents/ecs.md, section Parallel parts of the gameplay tick.",
+      "evidence": [
+        "docs/agents/ecs.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Not on main.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

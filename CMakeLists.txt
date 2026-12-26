@@ -798,6 +798,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME ecs_derived COMMAND aiverse_ecs_derived_test)
     set_tests_properties(ecs_derived PROPERTIES ENVIRONMENT "AIVERSE_VISION=check")
 
+    add_executable(aiverse_parallel_tick_test tests/game/parallel_tick.cpp)
+    target_include_directories(aiverse_parallel_tick_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_parallel_tick_test PRIVATE aiverse_game)
+    add_test(NAME parallel_tick COMMAND aiverse_parallel_tick_test)
+
     add_executable(aiverse_map_waves_test tests/game/map_waves.cpp)
     target_include_directories(aiverse_map_waves_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(aiverse_map_waves_test PRIVATE aiverse_game)
