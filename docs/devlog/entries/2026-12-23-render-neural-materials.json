@@ -2,7 +2,7 @@
   "id": "2026-12-23-render-neural-materials",
   "date": "2026-12-23",
   "system": "render",
-  "status": "in-progress",
+  "status": "done",
   "author": "agents",
   "title": "Нейросетевые материалы. Поверхность в 38 раз легче",
   "titleEn": "Neural materials. A surface 38 times lighter",
@@ -20,8 +20,8 @@
   ],
   "verified": "Дерево из музея движка: цвет 45,8 дБ против 43,5 у блочного сжатия, рельеф 37,8 против 47,9. Шейдер сравнили с эталонным декодером на каждой точке. Страницу проверили в Chrome с WebGL 2: первый запуск, запуск из кеша, мышь, клавиатура и эмуляция касаний.",
   "verifiedEn": "Wood of the engine’s museum: colour 45.8 dB against 43.5 for block compression, relief 37.8 against 47.9. The shader was compared with the reference decoder at every texel. The page ran in Chrome with WebGL 2: a cold and a warm start, mouse, keyboard and emulated touch.",
-  "limits": "Только непрозрачные поверхности. Шейдер тяжелее обычного, на телефоне время кадра стоит измерить до выбора. Выйдет в версии 5.2.0.",
-  "limitsEn": "Opaque surfaces only. The shader is heavier than usual; measure the frame on a phone before choosing it. Ships in version 5.2.0.",
+  "limits": "Только непрозрачные поверхности. Шейдер тяжелее обычного, на телефоне время кадра стоит измерить до выбора.",
+  "limitsEn": "Opaque surfaces only. The shader is heavier than usual; measure the frame on a phone before choosing it.",
   "branch": "5.2.0",
   "commit": "3d4116246",
   "media": [
@@ -43,7 +43,7 @@
     },
     {
       "title": "C++ / MCP / Studio",
-      "href": "https://github.com/chromealex/AIVERSE/blob/5.2.0/docs/neural-materials.md"
+      "href": "docs/neural-materials.md"
     }
   ]
 }

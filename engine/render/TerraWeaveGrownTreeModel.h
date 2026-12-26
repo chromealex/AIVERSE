@@ -7,6 +7,7 @@
 #include "engine/render/Model.h"
 #include "engine/render/Subsurface.h"
 #include "engine/world/TerraWeaveArborGrownTree.h"
+#include "engine/world/TerraWeaveCardSprig.h"
 #include "engine/world/TerraWeaveArborGrowthMesh.h"
 #include "engine/world/TerraWeavePlantMacro.h"
 #include "engine/world/TerraWeaveSprigAtlas.h"
@@ -19,12 +20,15 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 
 namespace aiverse::terraweave {
 
 struct GrownTreeModelSettings {
     int sprigPixels = 384;     // a sprig in the foliage colour; relief and surface take half
     float reducedPixels = 420, minimalPixels = 130; // whole-tree projected size
+    TreeLOD finest = TreeLOD::High; // Medium leaves out the closest detail: less to grow, load and draw
+    bool smallBark = false;         // bark pictures of 256 px
 };
 
 namespace grown_model_detail {
@@ -42,16 +46,16 @@ inline render::Image halved(const render::Image& in, std::string name) {
 }
 struct LeafPictures { std::vector<render::Image> images; float sprigCm = 0; };
 // Painted once per kind of leaf and size, every prototype copies them.
-inline std::shared_ptr<const LeafPictures> leafPictures(std::string_view leaf, int cell) {
-    static std::mutex lock; static std::map<std::pair<std::string, int>, std::shared_ptr<const LeafPictures>> made;
+inline std::shared_ptr<const LeafPictures> leafPictures(const ArborSpecies& species, int cell) {
+    static std::mutex lock; static std::map<std::tuple<std::string, uint32_t, uint32_t, int>, std::shared_ptr<const LeafPictures>> made;
     const std::lock_guard guard(lock);
-    auto& slot = made[{std::string(leaf), cell}];
+    auto& slot = made[{std::string(species.leaf), species.boughSides, species.boughPermille, cell}];
     if (slot) return slot;
     auto out = std::make_shared<LeafPictures>();
     // The shoots stand in the top row; the other rows repeat them with less light.
     const int n = cell * int(kSprigs); SprigAtlas atlas(n);
-    std::vector<LeafSprig> sprigs; for (uint32_t k = 0; k < kSprigs; ++k) sprigs.push_back(makeSprig(leaf, 97 + k + 1));
-    out->sprigCm = sprigs[0].sizeCm;
+    std::vector<LeafSprig> sprigs; for (uint32_t k = 0; k < kSprigs; ++k) sprigs.push_back(cardSprig(species, 98 + k));
+    for (const auto& s : sprigs) out->sprigCm = std::max(out->sprigCm, s.sizeCm);
     {
         const auto paint = [&](int k) { paintSprig(atlas, sprigs[size_t(k)], {k * cell, 0, cell, cell}, out->sprigCm, 2); };
 #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
@@ -82,25 +86,19 @@ inline std::shared_ptr<const LeafPictures> leafPictures(std::string_view leaf, i
     return slot = std::move(out);
 }
 // A tile of 60 cm: colour, relief, and occlusion with roughness.
-inline std::shared_ptr<const std::vector<render::Image>> barkPictures(bool smooth) {
-    static std::mutex lock; static std::array<std::shared_ptr<const std::vector<render::Image>>, 2> made;
+inline std::shared_ptr<const std::vector<render::Image>> barkPictures(std::string_view bark) {
+    static std::mutex lock; static std::array<std::shared_ptr<const std::vector<render::Image>>, 3> made;
     const std::lock_guard guard(lock);
-    auto& slot = made[smooth ? 1 : 0];
+    const size_t kind = bark == "palm_bark" ? 2 : bark == "birch_bark" ? 1 : 0;
+    auto& slot = made[kind];
     if (slot) return slot;
-    const int n = 512; SprigAtlas tile(n); paintBarkMicro(tile, smooth ? .1f : .8f, 11);
+    const int n = 512; SprigAtlas tile(n);
+    if (kind == 2) paintPalmBark(tile, 60, 8, 11); else paintBarkMicro(tile, kind ? .1f : .8f, 11);
+    static constexpr std::array<std::array<float, 3>, 3> wood{{{.135f, .106f, .078f}, {.30f, .27f, .21f}, kPalmWood}};
     auto out = std::make_shared<std::vector<render::Image>>(3);
     const std::array<const char*, 3> names{"TerraWeave bark", "TerraWeave bark relief", "TerraWeave bark surface"};
-    for (size_t k = 0; k < 3; ++k) { auto& i = (*out)[k]; i.name = names[k]; i.width = i.height = n; i.rgba.assign(size_t(n) * size_t(n) * 4, 255); }
-    (*out)[1].rgba = tile.normal;
-    const std::array<float, 3> wood = smooth ? std::array<float, 3>{.30f, .27f, .21f} : std::array<float, 3>{.135f, .106f, .078f}, moss{.060f, .085f, .022f}, lichen{.19f, .21f, .16f};
-    for (size_t i = 0; i < tile.colour.size(); i += 4) {
-        const float shade = float(tile.colour[i]) / 255.f / .54f, m = .7f * float(tile.colour[i + 1]) / 255.f, l = .8f * float(tile.colour[i + 2]) / 255.f;
-        for (size_t k = 0; k < 3; ++k) {
-            const float c = ((wood[k] * (1 - m) + moss[k] * m) * (1 - l) + lichen[k] * l) * shade * shade; // shade is a display value
-            (*out)[0].rgba[i + k] = uint8_t(std::clamp(std::pow(c, 1 / 2.2f), 0.f, 1.f) * 255.f + .5f);
-        }
-        (*out)[2].rgba[i] = uint8_t(std::clamp(.35f + .65f * shade, 0.f, 1.f) * 255); (*out)[2].rgba[i + 1] = 235; (*out)[2].rgba[i + 2] = 0;
-    }
+    for (size_t k = 0; k < 3; ++k) { auto& i = (*out)[k]; i.name = names[k]; i.width = i.height = n; }
+    colourBark(tile, wood[kind], (*out)[0].rgba, (*out)[2].rgba); (*out)[1].rgba = tile.normal;
     return slot = std::move(out);
 }
 inline void appendMesh(render::Model& model, const ArborMesh& mesh, TreeLOD level, std::vector<int32_t>* vertexOwners) {
@@ -120,24 +118,32 @@ inline void appendMesh(render::Model& model, const ArborMesh& mesh, TreeLOD leve
             }
             model.indices.push_back(remap[index]);
         }
+        // Leaves carry the normal of the crown, which is the same from either side. A two-sided material would turn it
+        // over behind and darken half the cards, so each has both windings on the same vertices; one of them is culled.
+        if (material) for (size_t i = p.firstIndex, end = model.indices.size(); i < end; i += 3) {
+            const uint32_t a = model.indices[i], b = model.indices[i + 1], c = model.indices[i + 2];
+            model.indices.insert(model.indices.end(), {a, c, b});
+        }
         p.vertexCount = uint32_t(model.vertices.size()) - p.firstVertex; p.indexCount = uint32_t(model.indices.size()) - p.firstIndex;
         if (p.indexCount) def.primitives.push_back(p);
     }
     model.meshes.push_back(std::move(def));
 }
 // Adds the pictures of the bark and returns its material.
-inline render::Material barkMaterial(render::Model& model, const ArborSpecies& species) {
-    const auto tile = barkPictures(species.bark == "birch_bark"); const int first = int(model.images.size());
-    model.images.insert(model.images.end(), tile->begin(), tile->end());
+inline render::Material barkMaterial(render::Model& model, const ArborSpecies& species, bool small = false) {
+    const auto tile = barkPictures(species.bark); const int first = int(model.images.size());
+    for (const auto& i : *tile) { model.images.push_back(small ? halved(i, i.name) : i); model.images.back().repeat = i.repeat; }
     render::Material m; m.name = "TerraWeave Branch Bark"; m.roughness = 1; m.vertexColors = false;
     m.baseColor = {species.barkTint[0], species.barkTint[1], species.barkTint[2], 1};
     m.baseTex = first; m.normalTex = first + 1; m.mrTex = m.occlusionTex = first + 2; m.uvScale = {2, 2}; // the wood repeats every 120 cm
     return m;
 }
 inline void finish(render::Model& model, const GrownTreeModelSettings& settings) {
-    model.meshes[0].lods = {{1, settings.reducedPixels}, {2, settings.minimalPixels}};
+    if (model.meshes.size() == 3) model.meshes[0].lods = {{1, settings.reducedPixels}, {2, settings.minimalPixels}};
+    else model.meshes[0].lods = {{1, settings.minimalPixels}};
     render::Node node; node.name = "Grown tree"; node.mesh = 0; model.nodes.push_back(std::move(node));
     render::generateTangents(model.vertices, model.indices, 0, uint32_t(model.indices.size()));
+    for (auto& v : model.vertices) v.tangent.w = -v.tangent.w; // it follows the rows of a picture down, the relief of leaves and bark is +y up
     model.finalize();
 }
 } // namespace grown_model_detail
@@ -145,7 +151,7 @@ inline void finish(render::Model& model, const GrownTreeModelSettings& settings)
 inline std::unique_ptr<render::Model> makeGrownTreeModel(const TreeProfile& profile, uint64_t seed,
         const GrownTreeModelSettings& settings = {}, std::vector<int32_t>* vertexOwners = nullptr) {
     using namespace grown_model_detail;
-    if (settings.sprigPixels < 64 || settings.sprigPixels > 1024 || settings.sprigPixels % 8 || !(settings.reducedPixels > settings.minimalPixels) || !(settings.minimalPixels > 0))
+    if (settings.sprigPixels < 64 || settings.sprigPixels > 1024 || settings.sprigPixels % 8 || !(settings.reducedPixels > settings.minimalPixels) || !(settings.minimalPixels > 0) || settings.finest > TreeLOD::Medium)
         throw std::invalid_argument("TerraWeave grown tree model settings");
     if (vertexOwners) vertexOwners->clear();
     const ArborSpecies& species = grownSpecies(profile);
@@ -159,25 +165,29 @@ inline std::unique_ptr<render::Model> makeGrownTreeModel(const TreeProfile& prof
     model->batching.independentShadowLod = true;
     model->batching.autoLod = false;
 
-    const auto pictures = leafPictures(species.leaf, settings.sprigPixels);
+    const auto pictures = leafPictures(species, settings.sprigPixels);
     model->images = pictures->images;
 
-    const auto bark = barkMaterial(*model, species);
+    const auto bark = barkMaterial(*model, species, settings.smallBark);
 
-    render::Material foliage; foliage.name = "TerraWeave Branch Foliage"; foliage.roughness = 1; foliage.doubleSided = true; foliage.vertexColors = false;
+    render::Material foliage; foliage.name = "TerraWeave Branch Foliage"; foliage.roughness = 1; foliage.doubleSided = false; foliage.vertexColors = false;
     foliage.alpha = render::AlphaMode::Mask; foliage.alphaCutoff = .4f; foliage.baseTex = 0; foliage.normalTex = 1; foliage.mrTex = 2; foliage.occlusionTex = 2;
     foliage.subsurface = render::subsurfacePreset("foliage");
     model->materials = {bark, foliage};
 
     for (const TreeLOD level : {TreeLOD::High, TreeLOD::Medium, TreeLOD::Low}) {
-        auto tier = grownTier(level, pictures->sprigCm * float(species.sprigPermille) * .001f, sprigs.size());
+        if (level < settings.finest) continue;
+        auto tier = speciesTier(species, level, pictures->sprigCm, sprigs.size());
         tier.cells = kSprigs;
         // Pick the row by light after thinning, when a card has the light of its group.
         ArborMesh mesh = buildGrownMesh(growth, owner, sprigs, tier);
+        const size_t card = size_t(tier.bends + 1) * sprigCardColumns(tier, growth.form.crown);
+        size_t cards = growth.form.crown == ArborCrown::Palm ? sprigs.size() : SIZE_MAX;
         for (size_t i = 0; i < mesh.vertices.size(); ++i) {
             auto& v = mesh.vertices[i];
             if (v.material != 1) continue;
-            const size_t first = i; float open = 0; const size_t card = size_t(tier.bends + 1) * 2;
+            if (!cards) { v.v = (v.v * float(kSprigs) + 1) / float(kLight); continue; } // stalks of a palm
+            --cards; const size_t first = i; float open = 0;
             for (size_t k = 0; k < card; ++k) open += float(mesh.vertices[first + k].color & 255) / 255.f;
             open /= float(card);
             uint32_t row = 0; for (uint32_t r = 1; r < kLight; ++r) if (std::abs(lightOf(r) - open) < std::abs(lightOf(row) - open)) row = r;

@@ -9,6 +9,8 @@
 #include "../render/graph/ShaderGraph.h"
 #include "../render/Subsurface.h"
 #include "../render/MacroMaterialAuthoring.h"
+#include "../render/neural/NeuralSurface.h"
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -91,6 +93,17 @@ public:
                 if(warn)warn(error.what());
                 mt.shaderGraph.reset();
                 for(auto& index:mt.graphTextures)index=-1;
+            }
+        }
+        if(o.has("neural")) {                                  // maps compressed by a network (docs/neural-materials.md)
+            try {
+                const auto surface=render::neural::fromJson(o["neural"]);
+                const std::array<std::string,2> files{o["neural"]["features"][size_t(0)].str(),o["neural"]["features"][size_t(1)].str()};
+                const std::array<int,2> images{texture(files[0]),texture(files[1])};
+                if(images[0]<0||images[1]<0)throw std::runtime_error("neural material: the feature images are missing");
+                render::neural::setNeural(mt,surface,files,images,col.size()>=3?mt.baseColor:render::float4{1,1,1,1});
+            }catch(const std::exception& error) {
+                if(warn)warn(error.what());
             }
         }
         mt.metallic=num(o["metallic"],mt.metallic);

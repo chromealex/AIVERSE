@@ -51,6 +51,7 @@
 #include "Notices.h"
 #include "BridgeNetwork.h"
 #include "engine/platform/EngineDir.h"
+#include "engine/platform/GpuSettings.h"
 #include "engine/core/ApiVersion.h"
 #include "tools/migrate/ProjectMigrate.h"
 #include <algorithm>
@@ -1212,6 +1213,9 @@ std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, 
     s += std::string(" -DAIVERSE_PORTABLE_PATHS=") + (o.portablePaths ? "ON" : "OFF");
     if (!gen.empty()) s += " -DAIVERSE_GEN_DIR=" + quote(gen);
     s += " -DAIVERSE_SPLASH_BACKGROUND=" + aiverse::build::splashBackgroundHex(o.gameJson);   // window colour before the first frame
+    // Always explicit, so a reused CMake cache follows game.json "gpu" (docs/gpu-choice.md).
+    for (const std::string& problem : aiverse::platform::gpuSettingsProblems(o.gameJson["gpu"])) die("game.json " + problem);
+    s += std::string(" -DAIVERSE_GPU_PREFERENCE=") + aiverse::gfx::gpuPreferenceName(aiverse::platform::gpuPreferenceFor(o.gameJson, o.profile));
     return s;
 }
 
@@ -1748,20 +1752,23 @@ void buildWeb(const Game& g, Options& o) {
 void buildWindows(const Game& g, Options& o) {
     fs::path out = o.out / "windows";
     if (std::string(kHost) == "windows") {
-        fs::path bdir = tempDir(o) / "build" / "windows";
+        // CMAKE_GENERATOR=Ninja... from a Visual C++ prompt: Ninja, which also takes ccache. Otherwise Visual Studio.
+        const char* wanted = std::getenv("CMAKE_GENERATOR");
+        const bool ninja = wanted && std::string(wanted).rfind("Ninja", 0) == 0;
+        fs::path bdir = tempDir(o) / "build" / (ninja ? "windows-ninja" : "windows");
         step("Windows: иконка");
         aiverse::build::brandWindows(branding(g, o), bdir / "gen", info);
-        step("Windows: конфигурация (Visual Studio)");
+        step(ninja ? "Windows: конфигурация (Ninja)" : "Windows: конфигурация (Visual Studio)");
         // MultiToolTask compiles the files of a project in parallel; without it MSBuild runs one cl.exe at a time.
-        mustRun("cmake -S " + quote(o.engine) + " -B " + quote(bdir) + " -A x64" + cmakeVars(g, o, gameContent(o), bdir / "gen") + packVar(o) + pluginsVar(o, "windows", bdir / "gen") +
-                " \"-DCMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true\"");
+        mustRun("cmake -S " + quote(o.engine) + " -B " + quote(bdir) + (ninja ? " -G \"Ninja Multi-Config\"" : " -A x64") + cmakeVars(g, o, gameContent(o), bdir / "gen") + packVar(o) + pluginsVar(o, "windows", bdir / "gen") +
+                (ninja ? "" : " \"-DCMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true\""));
         step("Windows: сборка");
         // -j leaves MSBuild worker nodes running after the build; "-- /nodeReuse:false" does not stop that, this variable does.
         aiverse::build::tc::setEnvVar("MSBUILDDISABLENODEREUSE", "1");
         // Debug (/Zi) starts the PDB server mspdbsrv.exe, which by default stays 10 minutes after the last compile.
         if (!std::getenv("_MSPDBSRV_")) aiverse::build::tc::setEnvVar("_MSPDBSRV_", "-shutdowntime 30");
-        mustRun("cmake --build " + quote(bdir) + " --target aiverse_client --config " + o.config + " -j " + std::to_string(o.jobs) +
-                " -- /p:CL_MPCount=" + std::to_string(msvcCompileJobs(o)));
+        mustRun("cmake --build " + quote(bdir) + " --target aiverse_client --config " + o.config + " -j " +
+                (ninja ? std::to_string(msvcCompileJobs(o)) : std::to_string(o.jobs) + " -- /p:CL_MPCount=" + std::to_string(msvcCompileJobs(o))));
         // Only what the game runs with, as in the MinGW and Linux paths: build/<Config> also holds every engine .lib
         // (about 260 MB) and the exes of earlier game names built in the same tree.
         fs::path dir = bdir / o.config;

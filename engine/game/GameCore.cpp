@@ -22,6 +22,8 @@
 #include "engine/world/TerraWeaveCavernsPlanetRegionSet.h"
 #include "engine/video/VideoSourceDocument.h"
 #include "engine/render/splat/SplatSceneDocument.h"
+#include "engine/game/HeatMap.h"
+#include "engine/game/GroundMap.h"
 #include "engine/fluid/LiquaData.h"
 #include "engine/fluid/LiquaInstall.h"
 #include "engine/fluid/LiquaGpuStep.h"
@@ -184,6 +186,8 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     setupArsenal(sim, *this, rulesJson);   // the hero's weapon slots, ammo, crates and money (rules "arsenal"); nothing without the block
     setupTraffic(sim, *this, rulesJson, mapIn);   // city traffic (rules "traffic"); nothing without the block
     setupLiquids(sim, mapIn);   // map "liqua": volumetric liquids (engine/fluid, docs/liqua.md); nothing without it
+    setupHeat(sim, *this, mapIn);   // map "heat": matter that melts and freezes (engine/world/heat, docs/heat.md); nothing without it
+    setupGround(sim, *this, mapIn); // map "ground": snow, mud and sand that keep tracks, soft bodies (engine/world/ground, docs/soft-ground.md)
     // Lua: the engine's standard library (rule-level mechanics, engine/game/lua) + the game's scripts
     script_ = std::make_unique<ScriptEngine>(*this);
     script_->load(sim, rulesJson, mapIn);
@@ -1212,11 +1216,12 @@ bool GameCore::canClaim(Simulation& sim, uint8_t player, int region, std::vector
 }
 
 bool GameCore::isVisible(Simulation& sim, uint8_t player, Vec3 p) const {
-    auto* gs = sim.world().resource<GameState>();
-    if (player == 0 || player >= game::sideCount<game::SideVision>(sim.world())) return true;
+    const World& w = sim.world();   // const reads: also called from worker lanes (sysTargeting)
+    const auto* gs = w.resourceConst<GameState>();
+    if (player == 0 || player >= game::sideCount<game::SideVision>(w)) return true;
     int x, y; gs->grid.cellXY(p, x, y);
     if (!gs->grid.inside(x, y)) return false;
-    return game::sideOf<game::SideVision>(sim.world(), player).cells[size_t(gs->grid.index(x, y))] == 2;
+    return game::sideOf<game::SideVision>(w, player).cells[size_t(gs->grid.index(x, y))] == 2;
 }
 
 bool GameCore::canPlace(Simulation& sim, uint8_t player, uint16_t type, Vec3 centre, Entity ignore, std::string* why) {

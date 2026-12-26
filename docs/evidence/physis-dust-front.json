@@ -1,0 +1,11 @@
+{
+  "sha": "2c9490521b74c5bc8a0c932ec522eede7b4ecbaf",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; ctest --test-dir \"$BUILD_ROOT/ew\" -R \"^(weather_volumes|weather_frame_gles3|weather_frame_vulkan|physis_weather|physis_weather_presentation|physis_nature_runtime|local_fog)$\" | sed \"s|$BUILD_ROOT|.|g\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/physis-dust-front.log.txt",
+  "sha256": "00b0f1eb05deb3c6a9b6d38901e7ff1fdc697c0aa997cd3bd21b8a535b9ff7c1"
+}

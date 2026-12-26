@@ -20,21 +20,7 @@
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
-<header class="top">
-<nav class="wrap" aria-label="Main menu">
-<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><span class="wordmark" translate="no">Nemi Engine</span></a>
-<div class="menu">
-<a href="#systems">Systems</a>
-<a href="#genres">Genres</a>
-<a href="roadmap.html">Roadmap</a>
-<a href="releases.html">Releases</a>
-<a href="devlog.html">Devlog</a>
-<a href="docs.html">Docs</a>
-</div>
-<a class="lang-switch" href="../ru/index.html" hreflang="ru" lang="ru">RU</a>
-<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
-</nav>
-</header>
+<!--HEADER-->
 
 <main>
 <section class="atrium" aria-labelledby="engine-title">
@@ -45,11 +31,11 @@
 <h1 id="engine-title" translate="no">Nemi Engine</h1>
 <p>Un motor donde un agente de IA construye un juego a partir de datos y lo comprueba él mismo.</p>
 <div class="actions">
-<a class="btn btn-accent" href="releases.html">Descargar motor ↓</a>
+<a class="btn btn-accent" href="{{L}}releases">Descargar motor ↓</a>
 </div>
 </div>
 <div class="atrium-footer">
-<a href="devblog-terraweave.html#2026-12-03-terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>En la copa del roble ↗</span></a>
+<a href="{{L}}devlog/terraweave-museum-oak"><img src="../media/docs/devlog/media/2026-12-03-terraweave-museum-oak/leaf.jpg" alt="" width="80" height="48"><span><small>TerraWeave / MACRO</small>En la copa del roble ↗</span></a>
 <button type="button" data-pause="Pausa" data-play="Reproducir" aria-label="Reproducir">▶</button>
 </div>
 </div>
@@ -176,7 +162,7 @@
 <h3 class="h3">Se ve bien incluso en una GPU móvil modesta</h3>
 <p>Sombras, partículas, terreno y posefectos tienen niveles de calidad y se adaptan a la GPU, desde los viejos Mali y Adreno hasta Apple Silicon. RHI propio: Metal, GLES3/WebGL2, GL 3.3, Vulkan.</p>
 <div class="pills"><span>PBR</span><span>posprocesado PRISMA</span><span>SpectraFX</span><span>Shader Graph</span><span>nubes volumétricas</span></div>
-<a href="devlog.html" style="font-weight:600">Fotogramas de cada sistema en el devlog →</a>
+<a href="{{L}}devlog" style="font-weight:600">Fotogramas de cada sistema en el devlog →</a>
 </div>
 </div>
 </section>
@@ -241,7 +227,7 @@
 <div class="start">
 <div><span class="tag">01 — Compilar el motor</span>
 <pre>./studio_mac.command</pre>
-<span style="font-size:14px;color:var(--muted)">¿Prefiere no compilar? <a href="releases.html">Descargue un editor ya compilado</a>.</span></div>
+<span style="font-size:14px;color:var(--muted)">¿Prefiere no compilar? <a href="{{L}}releases">Descargue un editor ya compilado</a>.</span></div>
 <div><span class="tag">02 — Crear un juego</span><div class="box">En el hub pulse <strong>Crear un juego</strong> o cree un proyecto a partir de una plantilla. Juegue contra bots enseguida en la ventana Game.</div></div>
 <div><span class="tag">03 — Conectar un agente</span><div class="box accent">La ventana <strong>Agent</strong> del editor muestra una configuración de aiversemcp lista: péguela en Claude Code u otro cliente MCP.</div></div>
 </div>

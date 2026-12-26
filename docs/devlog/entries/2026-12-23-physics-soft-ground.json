@@ -2,7 +2,7 @@
   "id": "2026-12-23-physics-soft-ground",
   "date": "2026-12-23",
   "system": "physics",
-  "status": "in-progress",
+  "status": "done",
   "author": "agents",
   "title": "Следы. Снег помнит, кто прошёл",
   "titleEn": "Tracks. Snow remembers who walked by",
@@ -20,8 +20,8 @@
   ],
   "verified": "Проверили сохранение объёма, глубину следов для семи видов земли и одинаковое продолжение после загрузки. Осыпание на видеокарте совпало с процессором до бита. Страницу проверили в Chrome с WebGL 2: первый запуск, запуск из кеша, мышь, клавиатура и эмуляция касаний.",
   "verifiedEn": "Tested: conservation of volume, depth of tracks for seven kinds of ground, and the same future after loading. Sliding slopes on the graphics card matched the processor bit for bit. The page ran in Chrome with WebGL 2: a cold and a warm start, mouse, keyboard and emulated touch.",
-  "limits": "Свойства земли подобраны по глубине следа, это не лабораторные данные. На картах планет пока не работает. Выйдет в версии 5.2.0.",
-  "limitsEn": "The numbers of each ground are tuned to the depth of a track, they are not laboratory data. Planet maps are not supported yet. Ships in version 5.2.0.",
+  "limits": "Свойства земли подобраны по глубине следа, это не лабораторные данные. На картах планет пока не работает.",
+  "limitsEn": "The numbers of each ground are tuned to the depth of a track, they are not laboratory data. Planet maps are not supported yet.",
   "branch": "5.2.0",
   "commit": "3d4116246",
   "media": [
@@ -48,7 +48,7 @@
     },
     {
       "title": "C++ / MCP / Studio",
-      "href": "https://github.com/chromealex/AIVERSE/blob/5.2.0/docs/soft-ground.md"
+      "href": "docs/soft-ground.md"
     }
   ]
 }

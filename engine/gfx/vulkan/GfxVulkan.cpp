@@ -1,5 +1,6 @@
 // Vulkan backend: instance, device, swapchain and the frame loop. See Vulkan.h for the conventions.
 #include "../../pulse/PlatformTiming.h"
+#include "../GpuPreference.h"
 #include "VkDevice.h"
 #include "VkSurface.h"
 #include "VkShaderCompiler.h"
@@ -102,7 +103,10 @@ bool VulkanDevice::pickDevice(std::string& error) {
     std::vector<VkPhysicalDevice> gpus(n);
     vkEnumeratePhysicalDevices(instance_, &n, gpus.data());
     const char* forced = std::getenv("AIVERSE_VK_DEVICE");   // index or part of the name
-    int best = -1, bestScore = -1;
+    std::vector<GpuCandidate> candidates(n);
+    std::vector<uint32_t> families(n, 0);
+    std::vector<char> computes(n, 0);
+    int named = -1;
     for (uint32_t i = 0; i < n; ++i) {
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(gpus[i], &p);
@@ -117,6 +121,7 @@ bool VulkanDevice::pickDevice(std::string& error) {
             if (surface_) vkGetPhysicalDeviceSurfaceSupportKHR(gpus[i], q, surface_, &present);
             if (present) family = int(q);
         }
+        candidates[i].usable = false;
         if (family < 0) continue;
         if (surface_) {
             uint32_t en = 0;
@@ -125,15 +130,26 @@ bool VulkanDevice::pickDevice(std::string& error) {
             vkEnumerateDeviceExtensionProperties(gpus[i], nullptr, &en, ex.data());
             if (!hasExtension(ex, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) continue;
         }
-        int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 4 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 3
-                  : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? 2 : 1;
+        VkPhysicalDeviceMemoryProperties memory;
+        vkGetPhysicalDeviceMemoryProperties(gpus[i], &memory);
+        for (uint32_t h = 0; h < memory.memoryHeapCount; ++h)
+            if (memory.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) candidates[i].memoryBytes += memory.memoryHeaps[h].size;
+        candidates[i].kind = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? GpuKind::Discrete
+                           : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? GpuKind::Integrated
+                           : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? GpuKind::Virtual
+                           : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? GpuKind::Software : GpuKind::Other;
+        candidates[i].usable = true;
+        families[i] = uint32_t(family);
+        computes[i] = (qs[size_t(family)].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
         if (forced && forced[0]) {
             const bool digits = std::strspn(forced, "0123456789") == std::strlen(forced);
-            if (digits ? uint32_t(std::atoi(forced)) == i : std::strstr(p.deviceName, forced) != nullptr) score += 100;
+            if (digits ? uint32_t(std::atoi(forced)) == i : std::strstr(p.deviceName, forced) != nullptr) { if (named < 0) named = int(i); }
         }
-        if (score > bestScore) { bestScore = score; best = int(i); queueFamily_ = uint32_t(family); computeQueue_ = (qs[size_t(family)].queueFlags & VK_QUEUE_COMPUTE_BIT)!=0; }
     }
+    const int best = named >= 0 ? named : chooseGpu(candidates, gpuPreference());   // GpuPreference.h
     if (best < 0) { error = "Vulkan: no GPU with graphics and present support"; return false; }
+    queueFamily_ = families[size_t(best)];
+    computeQueue_ = computes[size_t(best)] != 0;
     gpu_ = gpus[size_t(best)];
     vkGetPhysicalDeviceProperties(gpu_, &gpuProps_);
 

@@ -34,7 +34,8 @@ does not ask for it draws the same wave mesh with the same six sines as before.
 
 | File | Job |
 | --- | --- |
-| `engine/render/NereidSeaWaves.h` | spectrum, transform, sheets of displacement and slope, `SeaWaves::glsl()` for other shaders |
+| `engine/render/NereidSeaSpectrum.h` | the start spectrum of a wind, a step a frame |
+| `engine/render/NereidSeaWaves.h` | transform, sheets of displacement and slope, `SeaWaves::glsl()` for other shaders |
 | `engine/render/NereidSeaHeight.h` | the largest of the same waves summed on the CPU, for what rides on them (SSE/AVX2/NEON by `Simd.h`, same bits) |
 | `engine/render/NereidSea.h` | the picture: grid, shore, light, under water. Knows no scene: `SeaHost` gives air, depth mapping, ground heights |
 | `engine/world/NereidSeaScene.h` | host for `Renderer3D`: camera, `Lighting`, the opaque picture and its depth |
@@ -44,15 +45,46 @@ does not ask for it draws the same wave mesh with the same six sines as before.
 `WorldScene::setNereidSeaBed(x, z, step)`; without them depth is read from the picture, then waves in the shallows keep their
 height. `GameView` (games with a height map) uses the map's ground.
 
+When the wind changes, on a planet from belt to belt, the new spectrum is worked out over some twenty frames and the old sea stands until then.
+`instant` does it at once. Another planet, level or gravity shows no old waves.
+
 A host with its own renderer and depth, or a planet seen from orbit, uses `NereidSea` directly: `SeaModel` takes a radius, and
 without `ownWind` trade winds, westerlies and polar winds follow the latitude. A sheet of the ground (colour, height over the
 sea) instead of the picture works at any distance. Things that swim in it take `NereidSea::optics()` for the same light.
 `NereidSea::thin(1)` makes the water thin and lit from above, to show a whole wreck: a drawing, not the sea as it is, so say so
 beside the picture. `litDepth()` is then the depth whose light is drawn, `depth()` stays the true one.
+A sheet holds 60000 where no ground is seen. Close under the horizon that is common over the deep, and an island under the horizon shows
+through there too: neither tells of a shore, the water reaches its horizon.
 Where land reaches past the horizon the sea neither moves its waves nor draws, provided the host gives heights of the ground.
 
 `NereidSeaScene::heightAt(x, z)` is for cameras, spray and sound. **Buoyancy still rides the ECS waves** (`WaterWaveComponent`),
 floats of the GPU never enter the simulation.
+
+Waves need water to run over. `NereidSea` looks from every cell of the bed around the eye twelve ways, up to 40 km, until land
+stops it: waves grow as the root of that way. A pond and a lagoon behind a narrow mouth have ripples only, and surf breaks where
+the waves of an open sea arrive and the bed rises away from it, not in rings round every hole. `open(place)` tells the share.
+It needs `SeaHost::heights`. Swell bent round a headland is not computed.
+
+`SeaHost::ice` may tell the share of the water under ice round a place. Waves and surf die out some hundred metres behind the edge of
+whole ice, sooner or later with its share, and open water between floes only ripples. The sea draws no ice.
+
+`SeaHost::murk`: g of `SeaFrame::marks` is how thick the water stands at a pixel, 0..1: silt, algae or peat. Such water hides its bed within a few
+metres and has the colour of the sheet there, so a host paints the bed under thick water in the colour of that water. A host whose sheet is the picture
+of the scene (`sees`) gets the colour of silt.
+
+`water()`: what the water round the eye was measured to be, metres of sight and colour. A diver then sees tens of metres in a clear sea, less than one in
+thick silt, green among algae, brown to black in peat. Without it the clarity goes by the latitude and the depth.
+
+The front of a breaker is as wide as three points of the mesh or wider, so far fronts are rounder and then flat; the shader of the pixel keeps the
+thin line of light and foam. Surf follows the smooth bed, land over 1.2 m counts as 1.2 m.
+A crest in front of the beach has no bed of its own behind it: the bent ray meets dry land there, so the bed comes from the depth the host
+gives, or the water of the crest would vanish and grey sand show through.
+
+**Run-up.** Where a front comes to the edge of the still sea its water goes on up the sand and falls back, `seaSwash()`: fast up, slower back, over when
+the next front comes. `seaReach()` is the mean height, some five metres of way on a beach of any slope, none up a wall, less where fewer waves arrive.
+The mesh of the sea lies there close over the ground, and the pixel is worked out for the ground behind it: `beach()` lays a film of water, foam that rides
+on it, wet dark sand and its mirror over the picture, so shadows of the ground stay. It needs heights of the ground and works with a sheet or the depth alone.
+The film does not push things and `heightAt()` does not know it. Fronts are spaced for a beach of 3.5 in a hundred on every shore.
 
 ## Limits
 
@@ -70,9 +102,13 @@ M3 Ultra, Metal, Release, 2560x1440, HDR, `--bench 2560 1440 200` twice, whole f
 machine was shared, means are not usable): no sea 0.9 ms, wave mesh 1.3 to 1.6 ms, spectral sea 4.0 to 4.5 ms, under water 3.9 to
 4.8 ms; with the waves held still 2.5 to 2.8 ms, so the transform takes about 1.6 ms. CPU share 0.4 to 0.5 ms.
 
+Another wind, 256 points, shared Linux x86-64: 107 ms in one frame before 2026-12-25, now about 30 ms over 19 frames. In WebAssembly about 126 ms
+before, now about 40 ms with 4 to 8 ms in the longest frame.
+
 ## Checks
 
-- `ecs_nereid_spectral_sea_test`: shader rewriter, SIMD bits, manifest, one owner of the water before the eye.
+- `ecs_nereid_spectral_sea_test`: shader rewriter, SIMD bits, manifest, one owner of the water before the eye; the spectrum
+  in steps against the whole and the numbers before it, change of wind, planet and clarity.
 - `nereid_sea_renderer` (Vulkan on Linux, Metal on macOS), `nereid_sea_gles` (`AIVERSE_GLES_CAPTURE_GPU_TESTS`): whole
   `Renderer3D` frames in LDR and HDR over a beach, from above and under water, CPU heights against the sheets of the GPU
   (tolerance 0.15 m, measured 0.096 m), the wave mesh still drawn when not asked. `--still` writes a frame, `--bench` times it.

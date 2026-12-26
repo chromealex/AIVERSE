@@ -15,7 +15,7 @@
 
 namespace aiverse::terraweave {
 
-enum class ArborCrown : uint8_t { Round, Umbrella, Whorled, Bush };
+enum class ArborCrown : uint8_t { Round, Umbrella, Whorled, Bush, Palm };
 
 struct ArborGrowthForm {
     ArborCrown crown = ArborCrown::Round;
@@ -28,7 +28,7 @@ struct ArborGrowthForm {
     uint32_t massPermille = 420;      // size of a clump against the crown
     uint32_t lights = 3200;           // points of light: more give a finer crown
     uint32_t hollowPermille = 450;    // empty share inside each clump
-    uint32_t limbs = 4;               // scaffold limbs (Bush: stems from the ground)
+    uint32_t limbs = 4;               // scaffold limbs (Bush: stems from the ground, Palm: fronds)
     uint32_t limbLengthPermille = 170;// against the height
     uint32_t limbRisePermille = 1000; // 1000 = 45 degrees
     int32_t stepCm = 34;
@@ -36,7 +36,7 @@ struct ArborGrowthForm {
     uint32_t droopPermille = 40;      // weight of the shoots
     uint32_t leanPermille = 40;       // lean of the bole
     uint32_t twigs = 2;               // leafy side twigs on every thin node, 0..4
-    int32_t twigCm = 46;
+    int32_t twigCm = 46;              // Palm: length of the frond that one sprig covers
     uint32_t twigRisePermille = 150;
     // Whorled crowns.
     uint32_t boughsPerWhorl = 6;
@@ -215,11 +215,11 @@ inline void validateArborGrowth(const ArborGrowthForm& f) {
     if (f.heightCm < 20 || f.heightCm > 12000 || f.crownRadiusCm < 5 || f.crownRadiusCm > 6000 ||
         f.trunkRadiusCm < 1 || f.trunkRadiusCm > 1500 || f.crownBasePermille > 950 || f.bolePermille > 950 || f.masses < 1 || f.masses > 64 ||
         f.lights < 8 || f.lights > 20000 || f.hollowPermille > 990 || f.massPermille < 50 || f.massPermille > 1000 ||
-        f.limbs < 1 || f.limbs > 24 || f.limbLengthPermille > 1000 || f.limbRisePermille > 8000 || f.stepCm < 1 ||
+        f.limbs < 1 || f.limbs > 48 || f.limbLengthPermille > 1000 || f.limbRisePermille > 8000 || f.stepCm < 1 ||
         f.stepCm > 200 || f.heightCm / f.stepCm > 2000 || f.wanderPermille > 600 || f.droopPermille > 1000 ||
         f.leanPermille > 500 || f.boughsPerWhorl < 1 || f.boughsPerWhorl > 16 || f.twigs > 4 || f.twigCm < 2 || f.twigCm > 400 || f.twigRisePermille > 2000 || f.whorlCm < 5 || f.whorlCm > 1000 ||
         f.boughRisePermille > 2000 || f.taperPermille < 200 || f.taperPermille > 2000 ||
-        uint8_t(f.crown) > uint8_t(ArborCrown::Bush))
+        uint8_t(f.crown) > uint8_t(ArborCrown::Palm))
         throw std::invalid_argument("TerraWeave Arbor growth form");
 }
 
@@ -233,7 +233,27 @@ inline ArborGrowth growArbor(const ArborGrowthForm& form, uint64_t seed) {
     const int64_t lean = form.leanPermille * kOne / 1000;
     const P up{g.rng.range(-lean, lean), kOne, g.rng.range(-lean, lean)};
     const int32_t foot = g.add({0, -step * 3 / 4, 0}, -1);
-    if (form.crown == ArborCrown::Whorled) {
+    int32_t bud = -1; // Palm: the last node of the trunk
+    if (form.crown == ArborCrown::Palm) {
+        // One stem that leaves the ground at a slant and straightens, then fronds by the golden angle:
+        // the young ones stand, the old ones hang below the bud.
+        const int64_t bole = H * form.bolePermille / 1000, heart = std::max<int64_t>(step * 2, form.trunkRadiusCm * 36);
+        const int64_t turn0 = g.rng.range(0, 65535), slant = lean * g.rng.range(400, 1000) / 1000;
+        int32_t top = g.line({}, g.add({}, foot), {icos(turn0) * slant / kOne, kOne, isin(turn0) * slant / kOne}, bole - heart, step, 9, {0, kOne * 3000 / std::max<int64_t>(1, bole), 0});
+        std::vector<int32_t> seats{top};
+        const int64_t bit = std::max<int64_t>(20, heart / 8);
+        for (int k = 0; k < 8; ++k) seats.push_back(top = g.line(g.at(top), top, up, bit, bit, 0));
+        bud = top;
+        const int64_t turn1 = g.rng.range(0, 65535), count = form.limbs;
+        for (int64_t i = 0; i < count; ++i) {
+            const int64_t age = 1000 - i * 1000 / std::max<int64_t>(1, count - 1); // 1000 the oldest
+            const int64_t turn = turn1 + i * kGolden + g.rng.range(-2500, 2500), rise = 14600 - age * 17600 / 1000 + g.rng.range(-1200, 1200);
+            const int64_t length = R * 118 / 100 * std::min<int64_t>(1000, 560 + (1000 - std::max<int64_t>(0, 700 - age * 2)) * 440 / 1000) / 1000 * g.rng.range(900, 1080) / 1000;
+            const int64_t fine = std::max<int64_t>(10, length / 16), sag = int64_t(form.droopPermille) * kOne / std::max<int64_t>(1, length) * g.rng.range(800, 1200) / 1000;
+            const int32_t seat = seats[size_t(i * 8 / count)];
+            g.line(g.at(seat), seat, {icos(turn) * icos(rise) / kOne, isin(rise), isin(turn) * icos(rise) / kOne}, length, fine, 14, {0, -sag, 0});
+        }
+    } else if (form.crown == ArborCrown::Whorled) {
         std::vector<int32_t> trunk{g.add({}, foot)};
         while (g.at(trunk.back()).y < H - step)
             trunk.push_back(g.line(g.at(trunk.back()), trunk.back(), up, step, step, 12));
@@ -304,7 +324,7 @@ inline ArborGrowth growArbor(const ArborGrowthForm& form, uint64_t seed) {
         const int64_t kill = step * 14 / 10;
         g.colonize(std::move(lights), step, std::max<int64_t>(R * 12 / 10, step * 10), kill, form.droopPermille, form.wanderPermille);
     }
-    if (form.twigs) {
+    if (form.twigs && form.crown != ArborCrown::Palm) {
         // Leafy side twigs on the outer wood: that is where a real crown keeps its leaves.
         const size_t grown = out.nodes.size();
         std::vector<int32_t> depth(grown, 0);
@@ -328,12 +348,28 @@ inline ArborGrowth growArbor(const ArborGrowthForm& form, uint64_t seed) {
     }
     // Thickness: cross sections add up from the shoots to the foot.
     auto& nodes = out.nodes;
+    if (bud >= 0) nodes[size_t(bud)].load = int64_t(nodes.size()); // the trunk ends in its bud, not in a frond
     for (size_t i = nodes.size(); i-- > 0;) {
         nodes[i].load = std::max<int64_t>(nodes[i].load, 1);
         if (nodes[i].parent >= 0) nodes[size_t(nodes[i].parent)].load += nodes[i].load;
     }
     const int64_t trunkUm = int64_t(form.trunkRadiusCm) * 10000, total = std::max<int64_t>(1, nodes[0].load);
     for (auto& n : nodes) n.radiusUm = int32_t(std::max<int64_t>(900, trunkUm * isqrt(n.load * 1000000 / total * 1000000 / 1000000) / 1000));
+    if (bud >= 0) { // a palm does not thicken: trunk and leaf stalks keep their own taper
+        const int64_t top = std::max<int64_t>(1, nodes[size_t(bud)].y);
+        std::vector<uint8_t> stem(nodes.size(), 0);
+        for (int32_t i = bud; i >= 0; i = nodes[size_t(i)].parent) stem[size_t(i)] = 1;
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            if (stem[i]) { nodes[i].radiusUm = int32_t(trunkUm * (1000 - 260 * std::max<int64_t>(0, nodes[i].y) / top) / 1000); continue; }
+            size_t end = i; while (end + 1 < nodes.size() && nodes[end + 1].parent == int32_t(end)) ++end; // one frond is one run of nodes
+            const size_t first = i;
+            for (; i <= end; ++i) {
+                const int64_t t = int64_t(i - first) * 1000 / std::max<int64_t>(1, int64_t(end - first)), sheath = std::max<int64_t>(0, 130 - t);
+                nodes[i].radiusUm = int32_t(std::max<int64_t>(900, trunkUm * (190 - 150 * t / 1000 + sheath * 2) / 1000));
+            }
+            i = end;
+        }
+    }
     // Branches: the thickest child goes on, the others start their own.
     std::vector<std::vector<int32_t>> kids(nodes.size());
     for (size_t i = 1; i < nodes.size(); ++i) kids[size_t(nodes[i].parent)].push_back(int32_t(i));

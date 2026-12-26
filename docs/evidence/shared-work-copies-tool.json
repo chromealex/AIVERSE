@@ -1,0 +1,10 @@
+{
+  "sha": "218c04525dd67715efc59be110b0d59b079ad3b6",
+  "argv": [
+    "python3",
+    "tests/tools/workcopy_test.py"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/shared-work-copies-tool.log.txt",
+  "sha256": "40b57fe59cb89c39b51971b1f90279af00da157d38818670299f0ed67f2347e8"
+}

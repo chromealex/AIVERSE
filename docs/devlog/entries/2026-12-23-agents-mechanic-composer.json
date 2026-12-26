@@ -2,7 +2,7 @@
   "id": "2026-12-23-agents-mechanic-composer",
   "date": "2026-12-23",
   "system": "agents",
-  "status": "in-progress",
+  "status": "done",
   "author": "agents",
   "title": "Механика по описанию. Напишите, что должен уметь лучник",
   "titleEn": "Mechanics from a description. Write what the archer should do",
@@ -20,8 +20,8 @@
   ],
   "verified": "Все 60 возможных сочетаний эффекта и повода сыграли в парных боях с механикой и без неё, каждое дало обещанный результат. Страницу проверили в Chrome с WebGL 2: первый запуск, запуск из кеша, мышь, клавиатура и эмуляция касаний.",
   "verifiedEn": "All 60 possible pairs of effect and trigger were played in twin fights with and without the mechanic, and each did what it promised. The page ran in Chrome with WebGL 2: a cold and a warm start, mouse, keyboard and emulated touch.",
-  "limits": "Это разбор слов, а не языковая модель. Баланс игры проверка не оценивает. Выйдет в версии 5.2.0.",
-  "limitsEn": "This is a word matcher, not a language model. It does not judge the balance of a game. Ships in version 5.2.0.",
+  "limits": "Это разбор слов, а не языковая модель. Баланс игры проверка не оценивает.",
+  "limitsEn": "This is a word matcher, not a language model. It does not judge the balance of a game.",
   "branch": "5.2.0",
   "commit": "3d4116246",
   "media": [
@@ -48,7 +48,7 @@
     },
     {
       "title": "C++ / MCP / Studio",
-      "href": "https://github.com/chromealex/AIVERSE/blob/5.2.0/docs/mechanic-composer.md"
+      "href": "docs/mechanic-composer.md"
     }
   ]
 }

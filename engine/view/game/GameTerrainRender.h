@@ -253,6 +253,8 @@ public:
     bool detailActive() const { return detailOn_; }
     // The drawn surface (detail when active, otherwise GameTerrainSurface.h) - GameView::heightAt.
     float surfaceAt(const MapGrid& g, float x, float z) const;
+    // Tier of the shader that drew the ground last: 0 low, 1 medium, 2 high (stochastic layers use their lattice).
+    int drawnTier() const { return drawnTier_; }
     const terrain::DetailSurface* detail() const { return detailOn_ ? &detail_ : nullptr; }
     // Fog of war look + processed field from GameFog (fade, blur); null = raw vision, default look.
     void setFog(const std::vector<uint8_t>* field, const FogLook& look, bool changed) { fogField_ = field; fogLook_ = look; fogFieldChanged_ = fogFieldChanged_ || changed; }
@@ -378,6 +380,8 @@ private:
     void updateHeightField(gfx::Device& dev, const MapGrid& g);
     gfx::PipelineHandle pipeline(gfx::Device& dev, int variant, bool dynamicGi=false, bool compactGi=false); // GI slots 6..11, GLES low slot12
     int tierFor(const render::Renderer3D& r) const;
+    int drawnTier_ = 0;
+    bool detailSharesUnits() const;             // GL backends: the detail maps share units 4 and 14 (16 units bound)
     void drawInternal(render::Renderer3D& r,const MapGrid& g,
                       const std::vector<uint8_t>* vision,bool preparedOnly);
     int tierFor0() const;                       // device / env tier without a renderer (detail sample count)

@@ -18,11 +18,12 @@
     "docs/devlog/media/2026-12-22-terraweave-grown-trees/demo.jpg",
     "docs/devlog/media/2026-12-22-terraweave-grown-trees/seasons.jpg",
     "docs/devlog/systems.json",
-    "docs/evidence/terraweave-grown-plants-linux-111e67a4f5.json",
+    "docs/evidence/terraweave-grown-plants-linux-light4.json",
     "docs/evidence/terraweave-grown-plants-linux-111e67a4f5.log.txt",
     "docs/evidence/terraweave-grown-plants-linux-2155c530cb.json",
     "docs/evidence/terraweave-grown-plants-linux-2155c530cb.log.txt",
     "docs/evidence/terraweave-grown-plants/before-after.jpg",
+    "docs/evidence/terraweave-grown-plants/far-crowns.jpg",
     "docs/evidence/terraweave-grown-plants/seasons.jpg",
     "docs/features/terraweave-grown-plants.json",
     "docs/features/terraweave-impostor-contour.json",
@@ -74,7 +75,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "setGrownForm on an ordinary TreeProfile, then ArborForestAdapter or ForestScene.",
+      "note": "setGrownForm on an ordinary TreeProfile, then ArborForestAdapter or ForestScene. GrownTreeModelSettings also takes finest (leaves out the closest detail) and smallBark; the defaults build the same models.",
       "evidence": [
         "engine/world/TerraWeaveArborGrownTree.h",
         "docs/terrain/terra-plants.md"
@@ -154,7 +155,7 @@
       "note": "Terra and wind rig tests on Linux x64, with the forest on lavapipe Vulkan and Mesa GLES; the vegetation MCP tests and the CPU tests passed in CI on macOS arm64. 19 focused tests with the Metal forest passed on a Mac. Mac quick is pending.",
       "evidence": [
         "tests/terraweave_grown_plants_test.cpp",
-        "docs/evidence/terraweave-grown-plants-linux-111e67a4f5.json"
+        "docs/evidence/terraweave-grown-plants-linux-light4.json"
       ]
     },
     "handoff": {
@@ -177,7 +178,10 @@
       "evidence": [
         "docs/devlog/entries/2026-12-22-terraweave-grown-trees.json",
         "demos/grown-trees/index.html",
-        "demos/grown-trees/check.cjs"
+        "demos/grown-trees/check.cjs",
+        "docs/evidence/terraweave-grown-plants/before-after.jpg",
+        "docs/evidence/terraweave-grown-plants/seasons.jpg",
+        "docs/evidence/terraweave-grown-plants/far-crowns.jpg"
       ]
     }
   },
@@ -190,6 +194,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/terraweave-grown-plants-linux-111e67a4f5.json"
+    "docs/evidence/terraweave-grown-plants-linux-light4.json"
   ]
 }

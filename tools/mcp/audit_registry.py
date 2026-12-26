@@ -37,7 +37,7 @@ REQUIRED = {
     "online": ("online_project_get", "online_project_set", "online_server_config_set", "online_server_config_get"),
     "mods": ("mods_policy_get", "mods_policy_set", "mods_resolve", "mods_preview_file", "mods_new", "mods_manifest_update"),
     "difficulty": ("balance_curve_catalog", "balance_curve_evaluate", "balance_curve_trial", "balance_curve_get", "balance_curve_preview", "balance_curve_set", "balance_curve_study", "balance_curve_experiment"),
-    "playtest": ("playtest_run", "playtest_report_get"),
+    "playtest": ("playtest_run", "playtest_report_get", "map_softlock_check"),
     "timetravel": ("timetravel_open", "timetravel_status", "timetravel_seek", "timetravel_state", "timetravel_commands", "timetravel_find_divergence",
                    "timetravel_trace_write", "timetravel_trace_compare", "timetravel_restore_check", "timetravel_close"),
     "liqua": ("liqua_presets", "liqua_list", "liqua_get", "liqua_set", "liqua_delete", "liqua_preview"),

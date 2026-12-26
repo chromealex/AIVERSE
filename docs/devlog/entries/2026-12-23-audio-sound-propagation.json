@@ -2,7 +2,7 @@
   "id": "2026-12-23-audio-sound-propagation",
   "date": "2026-12-23",
   "system": "audio",
-  "status": "in-progress",
+  "status": "done",
   "author": "agents",
   "title": "Звук за стеной. Как закрытая дверь меняет комнату",
   "titleEn": "Sound propagation. What a closed door does to a room",
@@ -20,8 +20,8 @@
   ],
   "verified": "Проверили пути за углом, через дверь и сквозь стены разной толщины, смену геометрии на ходу и одинаковый результат на всех наборах команд процессора. Страницу проверили в Chrome с WebGL 2: первый запуск, запуск из кеша, мышь, клавиатура и эмуляция касаний.",
   "verifiedEn": "Tested: ways around corners, through a door and through walls of different thickness, geometry changing at runtime, and equal results with every processor instruction set. The page ran in Chrome with WebGL 2: a cold and a warm start, mouse, keyboard and emulated touch.",
-  "limits": "Звук считается по ячейкам, отдельные отражения не прослеживаются. Выйдет в версии 5.2.0.",
-  "limitsEn": "Sound travels through cells; single reflections are not traced. Ships in version 5.2.0.",
+  "limits": "Звук считается по ячейкам, отдельные отражения не прослеживаются.",
+  "limitsEn": "Sound travels through cells; single reflections are not traced.",
   "branch": "5.2.0",
   "commit": "3d4116246",
   "media": [
@@ -48,7 +48,7 @@
     },
     {
       "title": "C++ / MCP / Studio",
-      "href": "https://github.com/chromealex/AIVERSE/blob/5.2.0/docs/sound-propagation.md"
+      "href": "docs/sound-propagation.md"
     }
   ]
 }

@@ -1,0 +1,11 @@
+{
+  "sha": "ecdd2e12757171f257f32d04970d059f83f763b4",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; cd apps/studio-web && { npx tsc --noEmit && npm run -s test:web; } 2>&1 | sed \"s#$STUDIO_HOME#~#g\" | grep -E '^. (tests|pass|fail)|rror|not ok'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/description-to-mechanics-520-studio.log.txt",
+  "sha256": "00d618b6021f0116cea19b3708944004f5b1124d97bfa7a45545922d253e1145"
+}

@@ -1,0 +1,8 @@
+found 85, of 90 known 85, place 0.066 of a size, size 0.045, turn 0.052, colour 0.002
+picture_stones passed
+ground_cover passed
+macro_material passed
+stochastic_tile passed
+PASS picture stones: 24 stones from a height map and both kinds of normal map, refusals, settings kept, reopen
+PASS ground cover game.json warnings, read without edit, variants, undo/redo, clear, reopen, season preserved
+PASS ground cover rules.json warnings, read without edit, variants, undo/redo, clear, reopen, season preserved

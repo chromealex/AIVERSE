@@ -63,7 +63,7 @@
     ]
   };
   var R = recoveryStrings[language] || recoveryStrings.en;
-  var DEMO = /\/demos\/[^/]+(?:\/index\.html|\/)?$/;
+  var DEMO = /^\/demos\/[^/]+\/$/;
   var siteRoot = document.currentScript && document.currentScript.src
     ? new URL('.', document.currentScript.src) : null;
   var modal, frame, heading, tabLink, stage, notice, closeButton, compatibilityButton;
@@ -81,18 +81,11 @@
     if (!a || !a.href || a.hasAttribute('data-standalone') || a.closest('.demo-modal')) return null;
     var u = safeUrl(a.href);
     if (!u || !DEMO.test(u.pathname)) return null;
-    var oldSite = u.origin === 'https://chromealex.github.io';
-    if (u.origin !== location.origin && u.origin !== 'https://nemi.software' && !oldSite) return null;
-    // Official demo links are stored as absolute site URLs, older ones with the former
-    // chromealex.github.io/AIVERSE/ address. Resolve them against this deployed site's
-    // asset root, including local previews and localized pages.
-    var base = oldSite ? '/AIVERSE/' : u.origin === 'https://nemi.software' ? '/' : null;
-    if (siteRoot && base && u.pathname.indexOf(base + 'demos/') === 0) {
-      var local = new URL(u.pathname.slice(base.length), siteRoot);
-      local.search = u.search; local.hash = u.hash; u = local;
+    if (u.origin !== location.origin && u.origin !== 'https://nemi.software') return null;
+    // Open published demo links locally when previewing the site.
+    if (siteRoot && u.origin !== location.origin) {
+      u = new URL(u.pathname + u.search + u.hash, siteRoot);
     }
-    // Keep launch arguments; explicit index.html also works on local static servers.
-    if (!/\/(?:index\.html)?$/.test(u.pathname)) u.pathname += '/';
     return u;
   }
 

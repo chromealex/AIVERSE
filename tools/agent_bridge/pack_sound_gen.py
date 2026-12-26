@@ -24,7 +24,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 MAGIC = b"LPSGEN1\n"
 NAME = re.compile(r"[A-Za-z0-9_.:\-]{1,128}")
-SOURCES = ("file", "files", "synth", "generate")
+SOURCES = ("file", "files", "synth", "generate", "contact")
 
 
 class PackError(ValueError):

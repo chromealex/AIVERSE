@@ -49,6 +49,7 @@ struct BodyDesc {
     float density = 1000, friction = 0.5f, restitution = 0;
     float linearDamping = 0.05f, angularDamping = 0.05f, gravityScale = 1;
     bool sleep = true, bullet = false, sensor = false;
+    bool hitEvents = false;            // report blows in Scene::hits(); never changes the motion
     uint64_t category = 0;             // 0: by motion (kCategoryStatic/Dynamic/Kinematic, kCategorySensor)
     uint64_t mask = ~0ull;
     uint32_t userData = 0;
@@ -76,6 +77,10 @@ struct MeshImpact {
     MeshImpactPolicy exhaustedA=MeshImpactPolicy::None,exhaustedB=MeshImpactPolicy::None;
 };
 struct ContactEvent { BodyHandle a = kNoBody, b = kNoBody; b3Vec3 point{0, 0, 0}, normal{0, 0, 0}; }; // normal a -> b
+// A blow of this tick between bodies of which one asked for hitEvents: `speed` is how fast the surfaces met, m/s.
+struct HitEvent { BodyHandle a = kNoBody, b = kNoBody; b3Vec3 point{0, 0, 0}, normal{0, 0, 0}; float speed = 0; }; // normal a -> b
+// A touching point of a body: the other body, the push on this body and how fast its surface slides over the other one.
+struct TouchPoint { BodyHandle other = kNoBody; b3Vec3 point{0, 0, 0}, normal{0, 0, 0}, slip{0, 0, 0}; float force = 0; }; // normal: into this body
 struct SensorEvent { BodyHandle sensor = kNoBody, visitor = kNoBody; bool begin = true; };
 struct MoveEvent { BodyHandle body = kNoBody; bool fellAsleep = false; };
 struct RayHit { BodyHandle body = kNoBody; b3Vec3 point{0, 0, 0}, normal{0, 0, 0}; float fraction = 1; };
@@ -163,6 +168,9 @@ public:
     MeshImpactPolicy meshImpactPolicy(BodyHandle h) const;
     const std::vector<MeshImpact>& meshImpacts() const { return meshImpacts_; }
     const std::vector<ContactEvent>& contactBegins() const { return contactBegins_; }
+    const std::vector<HitEvent>& hits() const { return hits_; }
+    // Points where the body touches others and is pushed by them, at most `limit`. Between steps.
+    void touches(BodyHandle h, std::vector<TouchPoint>& out, size_t limit = 16) const;
     // Sensor begin / end per (sensor, visitor). Destroying either body ends its overlaps: the end events come
     // with the next step(), first in the list, with the dead handle (compare, do not query it).
     const std::vector<SensorEvent>& sensorEvents() const { return sensorEvents_; }
@@ -245,6 +253,7 @@ private:
     std::deque<uint32_t> free_;
     std::map<std::string, BodyHandle> names_;
     std::vector<ContactEvent> contactBegins_;
+    std::vector<HitEvent> hits_;
     std::vector<MeshImpact> meshImpacts_;
     std::vector<SensorEvent> sensorEvents_;
     std::vector<MoveEvent> moved_;

@@ -347,6 +347,7 @@ def check():
     errors, entries, ids = check_systems(systems), [], set()
     if len(systems) != len(rows):
         errors.append("systems.json: duplicate system id")
+    routes = set()
     for path in sorted(ENTRIES.glob('*.json')):
         e, errs = check_entry(path, systems)
         errors += errs
@@ -354,6 +355,10 @@ def check():
             if e['id'] in ids:
                 errors.append(f'{path.name}: duplicate id')
             ids.add(e['id'])
+            route = entry_path(e['id'])
+            if route in routes:
+                errors.append(f'{path.name}: duplicate article URL /{route}')
+            routes.add(route)
             entries.append(e)
     for path in ENTRIES.iterdir() if ENTRIES.is_dir() else []:
         if path.suffix != '.json':
@@ -477,7 +482,7 @@ def check_releases():
     return errors
 
 
-from render import (upcoming_releases, public_doc_text, Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, plugins_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
+from render import (entry_path, entry_page, upcoming_releases, public_doc_text, Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, plugins_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
                     release_chip, releases_page, render_page, roadmap_page, showcase_html, system_page,
                     systems_html, core_html, catalog_nav, catalog_systems, system_entries, CORE_GROUPS, fill_tokens, SITE_LANGS)
 
@@ -637,19 +642,15 @@ def check_footer_sources():
 
 
 def check_built_footers(out, layout=None):
-    """Every generated page (demos and redirect stubs aside) shows exactly the canonical footer."""
+    """Every generated page (excluding demo builds) shows exactly the canonical footer."""
     footers = canonical_footers(layout or (SITE / '_layout.html').read_text(encoding='utf-8'))
     errors, seen = [], 0
     for page in sorted(Path(out).rglob('*.html')):
         rel = page.relative_to(out).parts
-        if rel[0] in ('demos', 'en', 'media'):
+        if rel[0] in ('demos', 'media'):
             continue
         lang = rel[0] if len(rel) > 1 and rel[0] in LANGS else ROOT_LANG
-        if lang != ROOT_LANG and len(rel) != 2 or lang == ROOT_LANG and len(rel) != 1:
-            continue
         text = page.read_text(encoding='utf-8')
-        if '<body' not in text and 'http-equiv="refresh"' in text:
-            continue  # redirect stub (blog.html)
         seen += 1
         feet = FOOTER_RE.findall(text)
         if len(feet) != 1:
@@ -779,6 +780,8 @@ def cmd_build(args):
                    'later': [r['version'] for r in rel_data.get('later') or []]}
         d = out if lang == ROOT_LANG else out / lang
         d.mkdir(parents=True, exist_ok=True)
+        for folder in ('devlog/topics', 'catalog', 'systems', 'docs'):
+            (d / folder).mkdir(parents=True, exist_ok=True)
         # Keep contributor workflow metadata in the source log only.
         loc_entries = [{k: v for k, v in entry.items() if k not in ('author', 'branch')}
                        for entry in localized_entries(entries, ctx)]
@@ -802,9 +805,9 @@ def cmd_build(args):
             nav_id = 'devlog' if name == 'devlog.html' else None
             if nav_id:
                 shared = shared.replace(f'data-nav="{nav_id}"', f'data-nav="{nav_id}" aria-current="page"')
-            text, n = head_re.subn(lambda _m: shared, text, count=1)
-            if n != 1:
-                sys.exit(f'{lang}/{name} lost its <header class="top">')
+            if text.count('<!--HEADER-->') != 1:
+                sys.exit(f'{lang}/{name} lost the shared header placeholder')
+            text = text.replace('<!--HEADER-->', shared)
             # ... and the one footer of _layout.html (the home page keeps its call to action above it).
             if text.count(FOOTER_MARK) != 1:
                 sys.exit(f'{lang}/{name} lost the shared footer placeholder')
@@ -832,8 +835,9 @@ def cmd_build(args):
             f.write_text(text, encoding='utf-8')
         for s in paged:
             body = system_page(s, paged, loc_entries, ctx, manifest['repoBlob'], doc_pages)
-            (d / f'system-{s["id"]}.html').write_text(render_page(
-                layout, ctx, f'system-{s["id"]}.html', f'{ctx.loc(s, "name")} — {ctx.loc(s, "tagline")} | Nemi Engine',
+            name = f'systems/{s["id"]}.html'
+            (d / name).write_text(render_page(
+                layout, ctx, name, f'{ctx.loc(s, "name")} — {ctx.loc(s, "tagline")} | Nemi Engine',
                 ctx.loc(s, 'essence'), body, nav='systems', script=TRACK_JS), encoding='utf-8')
             pages += 1
             for it in s['includes']:
@@ -854,34 +858,34 @@ def cmd_build(args):
                         return ctx.media(rel)
 
                     def link(href, rel_dir=rel_dir):
-                        if re.match(r'^(https?:|mailto:|#)', href) or href.endswith('.html'):
+                        if re.match(r'^(https?:|mailto:|#)', href):
                             return href
                         path, _, anchor = href.partition('#')
                         target = posixpath.normpath(posixpath.join(rel_dir, path))
                         tail = f'#{anchor}' if anchor else ''
                         if target in doc_pages:
-                            return f'docs-{doc_pages[target]}.html{tail}'
+                            return f'{ctx.root}docs/{doc_pages[target]}{tail}'
                         return f'{manifest["repoBlob"]}/{target}{tail}'
                     body_html = Converter(link, image).convert(text)
                     if lang != 'ru' and md.name == f'{it["id"]}.md':
                         body_html = f'<p class="doc-note">{esc(T["incRuOnly"])}</p>' + body_html
-                name = f'system-{s["id"]}-{it["id"]}.html'
+                name = f'systems/{s["id"]}/{it["id"]}.html'
+                (d / name).parent.mkdir(exist_ok=True)
                 (d / name).write_text(render_page(
                     layout, ctx, name, f'{ctx.loc(it, "name")} — {s["name"]} | Nemi Engine', ctx.loc(it, 'text'),
                     feature_page(s, it, body_html, ctx), nav='systems', script=FEATURE_JS), encoding='utf-8')
                 pages += 1
-        # Keep bookmarked posts and topic filters in the same language.
-        (d / 'blog.html').write_text(
-            f'<!doctype html><html lang="{lang}"><meta charset="utf-8"><title>{T["navDevlog"]}</title>'
-            '<script>location.replace("devlog.html" + location.search + location.hash.replace(/^#topic=/, "#system="));</script>'
-            '<meta http-equiv="refresh" content="0;url=devlog.html">'
-            f'<a href="devlog.html">{T["navDevlog"]}</a></html>', encoding='utf-8')
-        pages += 1
+        for entry in loc_entries:
+            name = entry_path(entry['id']) + '.html'
+            (d / name).write_text(render_page(
+                layout, ctx, name, f'{entry["title"]} — Nemi Engine', entry['summary'],
+                entry_page(entry, by_id[entry['system']], ctx), nav='devlog', script=FEATURE_JS), encoding='utf-8')
+            pages += 1
         for s in systems:
             mine = system_entries(s, loc_entries)
             if not mine:
                 continue
-            name = f'devblog-{s["id"]}.html'
+            name = f'devlog/topics/{s["id"]}.html'
             (d / name).write_text(render_page(
                 layout, ctx, name, f'{T["blogTitle"]}: {s["name"]} | Nemi Engine', T['blogLead'].format(s=ctx.loc(s, 'name')),
                 devblog_page(s, mine, ctx, s['id'] in {p['id'] for p in paged}), nav='devlog', script=FEATURE_JS), encoding='utf-8')
@@ -905,8 +909,8 @@ def cmd_build(args):
         plugin_cfg = dict(index=manifest['catalog']['index'], lang=lang, labels=T['pluginPage'],
                           download=T['catJs']['download'], empty=T['catJs']['none'])
         plugin_js = '<script>' + (SITE / 'plugins.js').read_text(encoding='utf-8') + '</script>'
-        (d / 'plugins.html').write_text(render_page(
-            layout, ctx, 'plugins.html', T['catNames']['plugins'] + ' — Nemi Engine', T['pluginPage']['lead'],
+        (d / 'catalog/plugins.html').write_text(render_page(
+            layout, ctx, 'catalog/plugins.html', T['catNames']['plugins'] + ' — Nemi Engine', T['pluginPage']['lead'],
             plugins_page(plugins, plugin_cfg, ctx), nav='catalog', script=plugin_js), encoding='utf-8')
         pages += 1
         cat = manifest['catalog']
@@ -915,7 +919,7 @@ def cmd_build(args):
         (d / 'catalog.html').write_text(render_page(layout, ctx, 'catalog.html', T['catPageTitle'], T['catLead'],
                                                     catalog_page(cat, ctx), nav='catalog', script=cat_script),
                                         encoding='utf-8')
-        ds_script = (f'<script>window.DS_L={json.dumps({"none": T["docsSearchNone"]}, ensure_ascii=False)};</script>'
+        ds_script = (f'<script>window.DS_L={json.dumps({"root": ctx.root, "none": T["docsSearchNone"]}, ensure_ascii=False)};</script>'
                      + DOCS_SEARCH_JS)
         (d / 'docs.html').write_text(render_page(layout, ctx, 'docs.html', T['docsPageTitle'], T['docsLead'],
                                                  docs_index(manifest_docs, ctx), nav='docs', script=ds_script), encoding='utf-8')
@@ -926,8 +930,8 @@ def cmd_build(args):
                 title = ctx.loc(pg, 'title')
                 art = re.search(r'<article class="doc"[^>]*>(.*)</article>', body, re.S)
                 search_index += doc_sections(pg['id'], title, art.group(1) if art else body)
-                (d / f'docs-{pg["id"]}.html').write_text(render_page(
-                    layout, ctx, f'docs-{pg["id"]}.html', f'{title} — Nemi Engine', ctx.loc(pg, 'lead') or title,
+                (d / f'docs/{pg["id"]}.html').write_text(render_page(
+                    layout, ctx, f'docs/{pg["id"]}.html', f'{title} — Nemi Engine', ctx.loc(pg, 'lead') or title,
                     body, nav='docs', main_class=' docs-main', script=ds_script), encoding='utf-8')
                 pages += 1
         (d / 'docs-search.json').write_text(json.dumps(search_index, ensure_ascii=False, separators=(',', ':')),
@@ -945,12 +949,13 @@ def cmd_build(args):
         days = {}
         for e in ordered:
             days.setdefault(e['date'], []).append(e)
-        (d / 'devlog').mkdir(exist_ok=True)
         for day, rows in days.items():
             (d / 'devlog' / f'{day}.json').write_text(
                 json.dumps({'date': day, 'entries': rows}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
         # Check the final output too. Templates and localized data bypass Markdown.
-        for page in [*d.glob('*.html'), d / 'docs-search.json', d / 'devlog.json', *(d / 'devlog').glob('*.json')]:
+        nested = [page for section in ('devlog', 'systems', 'docs', 'catalog')
+                  for page in (d / section).rglob('*.html')]
+        for page in [*d.glob('*.html'), *nested, d / 'docs-search.json', d / 'devlog.json', *(d / 'devlog').glob('*.json')]:
             content = page.read_text(encoding='utf-8')
             if _LOCAL_PATH.search(content) or _INTERNAL_NOTE.search(content):
                 sys.exit(f'{page.relative_to(out)}: workstation path or internal instructions in public output')
@@ -958,25 +963,15 @@ def cmd_build(args):
     (out / '.nojekyll').write_text('', encoding='utf-8')
     # GitHub Pages reads its custom domain from this file; chromealex.github.io/AIVERSE/ redirects to it.
     (out / 'CNAME').write_text(manifest['domain'] + '\n', encoding='utf-8')
-    # English moved from en/ to the site root: old en/<page> links redirect to the same page.
-    legacy = out / 'en'
-    legacy.mkdir(exist_ok=True)
-    for page in sorted(out.glob('*.html')):
-        (legacy / page.name).write_text(
-            f'<!doctype html><meta charset="utf-8"><title>Nemi Engine</title>'
-            f'<link rel="canonical" href="../{page.name}">'
-            f'<meta http-equiv="refresh" content="0; url=../{page.name}">'
-            f'<script>location.replace("../{page.name}"+location.hash)</script>', encoding='utf-8')
     # Web demos open in a popup (site/demo-player.js) on every page that can link to one.
     for page in out.rglob('*.html'):
         rel = page.relative_to(out).parts
-        if rel[0] in ('demos', 'en') or 'media' in rel:
+        if rel[0] in ('demos', 'media'):
             continue
         t = page.read_text(encoding='utf-8')
         if 'demo-player.js' in t or '</body>' not in t:
             continue
-        prefix = '../' * (len(rel) - 1)
-        page.write_text(t.replace('</body>', f'<script src="{prefix}demo-player.js" defer></script></body>', 1), encoding='utf-8')
+        page.write_text(t.replace('</body>', '<script src="/demo-player.js" defer></script></body>', 1), encoding='utf-8')
     # Owner rule: the site never uses the middle dot as a separator. Templates and data avoid it;
     # this pass catches text that comes from documents (code blocks stay as written).
     # Web demos are pinned verified builds (site/manifest.json digests): later publishes re-read
@@ -1000,7 +995,7 @@ def cmd_build(args):
             v = hashlib.sha1(f.read_bytes()).hexdigest()[:10]
             for page in out.rglob('*.html'):
                 t = page.read_text(encoding='utf-8')
-                t2 = re.sub(r'(href|src)="((?:\.\./)?)' + re.escape(asset) + r'(\?v=[0-9a-f]+)?"', rf'\1="\2{asset}?v={v}"', t)
+                t2 = re.sub(r'(href|src)="((?:\.\./|/)?)' + re.escape(asset) + r'(\?v=[0-9a-f]+)?"', rf'\1="\2{asset}?v={v}"', t)
                 if t2 != t:
                     page.write_text(t2, encoding='utf-8')
     footer_errors = check_built_footers(out, layout)
@@ -1154,7 +1149,7 @@ def live_script(ctx, manifest):
     """Config + site/live.js for a page whose lists follow main (see the live feed above)."""
     m = re.match(r'^https://github\.com/([^/]+/[^/]+?)/?$', manifest['repo'])
     raw = f'https://raw.githubusercontent.com/{m.group(1)}/main/'
-    cfg = {'lang': ctx.lang, 'base': raw + 'docs/devlog/live/', 'raw': raw, 'blob': manifest['repoBlob'],
+    cfg = {'lang': ctx.lang, 'root': ctx.root, 'base': raw + 'docs/devlog/live/', 'raw': raw, 'blob': manifest['repoBlob'],
            'hash': {n: hashlib.sha256((LIVE / n).read_bytes()).hexdigest() for n in LIVE_FILES},
            'T': {k: ctx.T[k] for k in LIVE_KEYS if k in ctx.T}}
     return (f'<script>window.AIV_LIVE={json.dumps(cfg, ensure_ascii=False)};</script>'

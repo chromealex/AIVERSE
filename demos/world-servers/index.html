@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One world, four servers · AIVERSE</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="stage.css">
+<style>aside p{margin:0;font-size:13px;color:#cfc7ba}#servers{display:grid;gap:6px}#servers button{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;text-align:left}#servers i{width:12px;height:12px;border-radius:3px}#servers span{font-variant-numeric:tabular-nums}
+#facts{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:14px;margin:0}#facts dd{margin:0;font-weight:600;color:#ffb35c;font-variant-numeric:tabular-nums}
+@media(max-width:700px){#hint,#what,#license{display:none}#servers{grid-template-columns:1fr 1fr}}</style></head><body>
+<canvas id="canvas" tabindex="0"></canvas>
+<header><b>AIVERSE</b><h1 id="page"></h1><a id="lang"></a></header>
+<aside>
+<p id="what"></p>
+<div id="servers"></div>
+<div class="seg"><button id="call" disabled></button></div>
+<dl id="facts"></dl>
+<p id="hint"></p>
+<a id="license" href="THIRD_PARTY_NOTICES.txt"></a>
+</aside>
+<div id="busy" role="status"></div>
+<script src="stage.js"></script>
+<script>
+"use strict";
+// Buttons and text only. The servers, their journals and the picture belong to the engine.
+texts({page:["Один мир на четырёх серверах","One world, four servers"],what:["Каждый человек принадлежит серверу, на чьей земле стоит. Остановите сервер: мир подождёт, сервер прочитает свой журнал и продолжит с того же места.","Everyone belongs to the server whose ground they stand on. Stop a server: the world waits, the server reads its journal and goes on from the same moment."],
+  call:["Позвать всех в угол","Call everyone to a corner"],license:["Лицензии","Licences"],
+  hint:["Нажмите на площадь, чтобы позвать туда людей. Нажмите на башню, чтобы остановить её сервер.","Click the square to call the people there. Click a tower to stop its server."]});
+const colours=["#3d8fe0","#e8862e","#35b36b","#c45ad0"];let corner=0;
+const servers=colours.map((c,i)=>{const b=Object.assign(document.createElement("button"),{disabled:true}),m=document.createElement("i"),n=document.createElement("b"),s=document.createElement("span");
+  m.style.background=c;b.append(m,n,s);$("servers").append(b);return{b,m,n,s}});
+const facts=[["Людей в мире","People in the world"],["Монет в мире","Coins in the world"],["Переходов между серверами","Moves between servers"],["Совпадает с одним сервером","Equal to one server"]].map(x=>{const a=document.createElement("dt"),b=document.createElement("dd");a.textContent=t(...x);$("facts").append(a,b);return b});
+window.townStatus=(tick,same,moves,coins,people,starts,up,all)=>{
+  Object.assign(document.body.dataset,{tick,same,moves,coins,up,all,starts:starts.join(),most:Math.max(...people)});
+  servers.forEach(({b,m,n,s},i)=>{const on=up>>i&1;n.textContent=on?t(`Остановить сервер ${i+1}`,`Stop server ${i+1}`):t(`Запустить сервер ${i+1}`,`Start server ${i+1}`);b.setAttribute("aria-pressed",!on);m.style.background=on?colours[i]:"#6b7076";s.textContent=on?`${people[i]} ${t("чел.","people")}`:t("стоит","stopped")});
+  [all,coins,moves,same?t("до бита","bit for bit"):t("нет","no")].forEach((v,i)=>facts[i].textContent=v);
+};
+engine(()=>{servers.forEach(({b},i)=>widget(b,0,()=>i));widget($("call"),1,()=>corner++)});
+</script>
+<script src="index.js"></script></body></html>

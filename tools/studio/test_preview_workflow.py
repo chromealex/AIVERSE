@@ -147,7 +147,7 @@ class PreviewWorkflowTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 check_host(log, True)
         ci = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
-        self.assertIn('cmake --preset windows-msvc -DAIVERSE_VULKAN=ON', ci)
+        self.assertIn('cmake --preset windows-msvc-ninja -DAIVERSE_VULKAN=ON', ci)
         self.assertIn('AIVERSE_WITH_VULKAN=1', ci)
         self.assertIn('-SoftwareVulkan "$mesa"', ci)
         stage = (ROOT / 'apps/studio-native/tests/stage_windows_launch.ps1').read_text(encoding='utf-8')

@@ -1,0 +1,5 @@
+ok tower ru
+ok grove en
+ok grove ru
+ok night en
+PASS three games start from the page, two languages, phone layout

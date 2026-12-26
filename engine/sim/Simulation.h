@@ -35,6 +35,9 @@ namespace aiverse {
 
 namespace net { class RollbackSession; }
 namespace net::authority { class Commander; }
+class WorkerPool;
+// Worker threads worth starting for one simulation (WorkerPool::recommendedWorkers cap).
+inline constexpr std::size_t kSimulationWorkers = 15;
 class Simulation;
 class ExecutionTrace;
 
@@ -446,6 +449,12 @@ public:
     // view scripts) — as a step would. Nothing else runs.
     void present(std::vector<SimEvent> events);
 
+    // Worker threads that systems may use for the independent part of their work (WorkerPool.h). Owned by the host and
+    // shared by the simulations it steps; never part of the state: every result is the same bit for bit with any
+    // number of workers, or with none (the default). Set between ticks.
+    void setWorkers(std::shared_ptr<WorkerPool> workers) { workers_ = std::move(workers); }
+    WorkerPool* workers() const { return workers_.get(); }
+
     World& world() { return world_; }
     const World& world() const { return world_; }
     Random& rng() { return rng_; }
@@ -483,6 +492,7 @@ private:
     void beginDelivery(std::size_t index);
     void endDelivery();
     std::shared_ptr<ExecutionTrace> executionTrace_;
+    std::shared_ptr<WorkerPool> workers_;
     System commandSystem_{"commands", {}, SystemAccess::named("commands"), false};
 
     SimConfig cfg_;

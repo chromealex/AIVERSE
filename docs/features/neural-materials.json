@@ -1,0 +1,217 @@
+{
+  "schema": 1,
+  "id": "neural-materials",
+  "owner": "agents",
+  "changed_paths": [
+    "apps/editor/core/MaterialOps.cpp",
+    "apps/editor/core/NeuralMaterialOps.cpp",
+    "apps/studio-native/StudioAssetReferences.h",
+    "demos/neural-materials/Exhibits.cpp",
+    "demos/neural-materials/Exhibits.h",
+    "demos/neural-materials/README.md",
+    "demos/neural-materials/View.cpp",
+    "demos/neural-materials/build.sh",
+    "demos/neural-materials/check.cjs",
+    "demos/neural-materials/content/blocks_color.png",
+    "demos/neural-materials/content/blocks_detail.json",
+    "demos/neural-materials/content/blocks_detail_a.png",
+    "demos/neural-materials/content/blocks_detail_b.png",
+    "demos/neural-materials/content/blocks_normal.png",
+    "demos/neural-materials/content/blocks_orm.png",
+    "demos/neural-materials/content/blocks_small.json",
+    "demos/neural-materials/content/blocks_small_a.png",
+    "demos/neural-materials/content/blocks_small_b.png",
+    "demos/neural-materials/content/wood_color.png",
+    "demos/neural-materials/content/wood_detail.json",
+    "demos/neural-materials/content/wood_detail_a.png",
+    "demos/neural-materials/content/wood_detail_b.png",
+    "demos/neural-materials/content/wood_normal.png",
+    "demos/neural-materials/content/wood_orm.png",
+    "demos/neural-materials/content/wood_small.json",
+    "demos/neural-materials/content/wood_small_a.png",
+    "demos/neural-materials/content/wood_small_b.png",
+    "demos/neural-materials/index.html",
+    "docs/agent-handoffs/neural-materials.md",
+    "docs/agent-handoffs/release-520-mac.md",
+    "docs/devlog/entries/2026-12-23-render-neural-materials.json",
+    "docs/devlog/media/2026-12-23-render-neural-materials/close.jpg",
+    "docs/devlog/media/2026-12-23-render-neural-materials/wood.jpg",
+    "docs/features/neural-materials.json",
+    "docs/neural-materials.md",
+    "engine/core/simd/Float32Kernels.inl",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/graph/ShaderGraph.h",
+    "engine/render/neural/NeuralSurface.cpp",
+    "engine/render/neural/NeuralSurface.h",
+    "engine/render/neural/NeuralSurfaceKernels.inl",
+    "engine/view/AppearanceAuthoringService.h",
+    "engine/view/game/GameModelSourceDependencies.h",
+    "skills/visuals/aiverse-neural-materials/SKILL.md",
+    "tests/neural/neural_material_mcp.py",
+    "tests/neural/neural_surface.cpp",
+    "tests/render/neural_surface_vulkan.cpp",
+    "tools/neural/bake_surface.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Maps of one surface compressed together into two feature textures and a network of 616 numbers that the material shader decodes, with a comparison against the source and block compression.",
+      "evidence": [
+        "engine/render/neural/NeuralSurface.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "A material graph of the existing renderer; features are ordinary textures with mips and streaming. Training is offline.",
+      "evidence": [
+        "docs/neural-materials.md",
+        "engine/render/neural/NeuralSurface.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Example in the document.",
+      "evidence": [
+        "engine/render/neural/NeuralSurface.h",
+        "docs/neural-materials.md"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Routing, steps and traps.",
+      "evidence": [
+        "skills/visuals/aiverse-neural-materials/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Operations neural_material_compress, neural_material_check, neural_material_restore, with a test over MCP.",
+      "evidence": [
+        "apps/editor/core/MaterialOps.cpp",
+        "tests/neural/neural_material_mcp.py"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "The operations are in the panel `models`; the Studio tests check that a panel shows them.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h",
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Edited through typed fields of the panel, built from the schema of the operation.",
+      "evidence": [
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "The block `neural` of a material; originals stay in the project and can be restored; a changed original is reported.",
+      "evidence": [
+        "docs/neural-materials.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Works through Material::shaderGraph; `neural` and `shaderGraph` of one material exclude each other.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Memory is 9.6 and 38 times below the source maps, 1.6 and 6.4 below block compression, measured. On an Apple M3 Ultra the GPU frame of the page is 13-16 % longer than with the source maps (0.72 to 0.83 ms at 1280x720, 3.26 to 3.73 ms at 2560x1440).",
+      "evidence": [
+        "docs/neural-materials.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Run on Linux x64 with gcc, the shader on lavapipe Vulkan, the page in Chrome with WebGL 2. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
+      "evidence": [
+        "tests/neural/neural_material_mcp.py",
+        "docs/evidence/neural-materials-520-r2.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Existing engine modules, no new third-party code.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Compression and the reference decoder run without a device.",
+      "evidence": [
+        "tests/neural/neural_material_mcp.py"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "demos/neural-materials and aiverse_neural_bake.",
+      "evidence": [
+        "demos/neural-materials/README.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "CTest neural_surface and the operations over MCP; Studio web tests and typecheck.",
+      "evidence": [
+        "tests/neural/neural_material_mcp.py",
+        "tests/neural/neural_surface.cpp",
+        "tests/render/neural_surface_vulkan.cpp",
+        "docs/evidence/neural-materials-520-r2.json",
+        "docs/evidence/neural-materials-520-studio-r2.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "State, checks, limits.",
+      "evidence": [
+        "docs/agent-handoffs/neural-materials.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Guide for the format, native use, checks and limits.",
+      "evidence": [
+        "docs/neural-materials.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Bilingual devlog entry with frames of the engine's renderer; page checked in Chrome cold, warm and with touch.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-23-render-neural-materials.json",
+        "docs/devlog/media/2026-12-23-render-neural-materials/close.jpg"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-neural-materials"
+    ],
+    "mcp_tools": [
+      "neural_material_compress",
+      "neural_material_check",
+      "neural_material_restore"
+    ],
+    "studio_panels": [
+      "models"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/neural-materials-520-r2.json",
+    "docs/evidence/neural-materials-520-studio-r2.json"
+  ]
+}

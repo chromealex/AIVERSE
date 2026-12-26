@@ -1,0 +1,218 @@
+{
+  "schema": 1,
+  "id": "heat-phase-change",
+  "owner": "agents",
+  "changed_paths": [
+    "apps/editor/core/HeatOps.cpp",
+    "demos/melting/.gitattributes",
+    "demos/melting/Bench.cpp",
+    "demos/melting/Bench.h",
+    "demos/melting/README.md",
+    "demos/melting/View.cpp",
+    "demos/melting/build.sh",
+    "demos/melting/check.cjs",
+    "demos/melting/index.html",
+    "docs/agent-handoffs/heat-phase-change.md",
+    "docs/devlog/entries/2026-12-23-physis-heat.json",
+    "docs/devlog/media/2026-12-23-physis-heat/gold.jpg",
+    "docs/devlog/media/2026-12-23-physis-heat/ice.jpg",
+    "docs/devlog/media/2026-12-23-physis-heat/lava.jpg",
+    "docs/features/heat-phase-change.json",
+    "docs/heat.md",
+    "engine/game/GameCore.cpp",
+    "engine/game/HeatMap.cpp",
+    "engine/game/HeatMap.h",
+    "engine/render/HeatSurface.h",
+    "engine/view/game/GameHeat.cpp",
+    "engine/view/game/GameHeat.h",
+    "engine/view/game/GameView.cpp",
+    "engine/view/game/GameView.h",
+    "engine/world/heat/GpuHeat.h",
+    "engine/world/heat/HeatEcs.cpp",
+    "engine/world/heat/HeatEcs.h",
+    "engine/world/heat/HeatField.cpp",
+    "engine/world/heat/HeatField.h",
+    "engine/world/heat/HeatKernels.inl",
+    "skills/world/aiverse-heat/SKILL.md",
+    "tests/bake/bake_gpu_fixture.h",
+    "tests/heat/heat_field.cpp",
+    "tests/heat/heat_map.cpp",
+    "tests/heat/heat_mcp.py",
+    "tests/heat/melting_demo.cpp",
+    "tests/render/compute_gpu_fixture.h",
+    "tests/render/compute_gpu_heat_fixture.h",
+    "tests/render/motion_director_gpu_fixture.h",
+    "tests/render/nav_gpu_fixture.h",
+    "tests/render/polaris_gpu_fixture.h",
+    "tests/render/resonance_gpu_fixture.h",
+    "tests/render/spatium_gpu_fixture.h",
+    "tests/render/splat_gpu_fixture.h",
+    "tests/render/umbra_gpu_fixture.h",
+    "tests/render/video_mocap_gpu_fixture.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Conduction with latent heat in integers, melt that runs and sets, boiling, sources, walls of matter that stop walkers.",
+      "evidence": [
+        "engine/world/heat/HeatField.h",
+        "engine/world/heat/HeatEcs.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "HeatVolume and HeatSource are components; the system heat.step is the only writer. Conduction has a GPU twin, bit for bit.",
+      "evidence": [
+        "docs/heat.md",
+        "engine/world/heat/HeatField.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Example in the document.",
+      "evidence": [
+        "engine/world/heat/HeatField.h",
+        "docs/heat.md"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Routing, steps and traps.",
+      "evidence": [
+        "skills/world/aiverse-heat/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Operations heat_materials, heat_preview, heat_set, with a test over MCP.",
+      "evidence": [
+        "apps/editor/core/HeatOps.cpp",
+        "tests/heat/heat_mcp.py"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "The operations are in the panel `physis`; the Studio tests check that a panel shows them.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h",
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Edited through typed fields of the panel, built from the schema of the operation.",
+      "evidence": [
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "The map section `heat`; the state is in saves and replays, and a loaded field has the same future.",
+      "evidence": [
+        "docs/heat.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph uses it.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "SIMD kernels equal the scalar loop; a volume holds at most 1,048,576 cells.",
+      "evidence": [
+        "docs/heat.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Run on Linux x64 with gcc, the GPU twin on lavapipe Vulkan, the page in Chrome. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
+      "evidence": [
+        "tests/bake/bake_gpu_fixture.h",
+        "docs/evidence/heat-phase-change-520.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Existing engine modules, no new third-party code.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "heat_preview runs a section without a game.",
+      "evidence": [
+        "tests/bake/bake_gpu_fixture.h"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "demos/melting and the map block in the document.",
+      "evidence": [
+        "demos/melting/README.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "CTest heat and the operations over MCP; Studio web tests and typecheck.",
+      "evidence": [
+        "tests/bake/bake_gpu_fixture.h",
+        "tests/heat/heat_field.cpp",
+        "tests/heat/heat_map.cpp",
+        "docs/evidence/heat-phase-change-520.json",
+        "docs/evidence/systems-520-studio.json",
+        "docs/evidence/systems-520-gpu.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "State, checks, limits.",
+      "evidence": [
+        "docs/agent-handoffs/heat-phase-change.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Guide for the format, native use, checks and limits.",
+      "evidence": [
+        "docs/heat.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Bilingual devlog entry with frames of the engine's renderer; page checked in Chrome cold, warm and with touch.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-23-physis-heat.json",
+        "docs/devlog/media/2026-12-23-physis-heat/gold.jpg"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-heat"
+    ],
+    "mcp_tools": [
+      "heat_materials",
+      "heat_preview",
+      "heat_set"
+    ],
+    "studio_panels": [
+      "physis"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/heat-phase-change-520.json",
+    "docs/evidence/systems-520-studio.json",
+    "docs/evidence/systems-520-gpu.json"
+  ]
+}

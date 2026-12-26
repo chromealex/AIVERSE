@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "id": "artifact-player",
+  "owner": "agents",
+  "changed_paths": [
+    "apps/artifact/README.md",
+    "apps/artifact/World.h",
+    "apps/artifact/build.sh",
+    "apps/artifact/check.cjs",
+    "apps/artifact/games/grove.html",
+    "apps/artifact/games/night.html",
+    "apps/artifact/games/tower.html",
+    "apps/artifact/main.cpp",
+    "apps/artifact/package.sh",
+    "apps/artifact/player.js",
+    "demos/artifact-player/.gitattributes",
+    "demos/artifact-player/README.md",
+    "demos/artifact-player/build.sh",
+    "demos/artifact-player/check.cjs",
+    "demos/artifact-player/index.html",
+    "demos/shared/Stage.h",
+    "demos/shared/build.sh",
+    "demos/shared/link.sh",
+    "docs/agents/feature-policy.json",
+    "engine/render/TerraWeaveGrownTreeModel.h",
+    "skills/catalog.json",
+    "skills/workflow/aiverse-artifact/SKILL.md",
+    "tools/skills/catalog.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "A page describes a game to AIVERSE.play; the engine draws, simulates, sounds and reads input in one 2.6 MB script.",
+      "evidence": [
+        "apps/artifact/main.cpp",
+        "apps/artifact/player.js"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Things are entities with data components and systems in World.h; the renderer, physics scene, InputFlow, audio and particles are the shared engine owners.",
+      "evidence": [
+        "apps/artifact/World.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "The aiv_* functions exported to the page; Stage gained hooks for a view of its own.",
+      "evidence": [
+        "apps/artifact/main.cpp",
+        "demos/shared/Stage.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-artifact is in the catalog; night.html was written from it.",
+      "evidence": [
+        "skills/workflow/aiverse-artifact/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "A page in a chat has no editor connection; the page itself is the authoring surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Games of this player are pages written by an agent, not Studio projects.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No editable project data.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "The world lives as long as the page; save/load of the page keeps small values in localStorage.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph authoring.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Size 2.6 MB with the engine inside. The grove in an iPhone-sized page: 49 MB of textures and buffers and 101 MB of wasm memory (were 154 and 167), 0.6 million triangles a frame. The grove on a 4-core software GPU: first screen 15 s, all loaded 27 s, 4.3 s of it work of the processor. No real GPU was measured; the first version died on the owner's iPhone; the owner accepted the start of the lighter one.",
+      "evidence": [
+        "docs/agent-handoffs/artifact-player-initial.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Checked in Chromium with WebGL 2 on a software GPU, desktop and phone layout, and in a copy of the artifact frame. Safari, Firefox and real phones are not checked.",
+      "evidence": [
+        "apps/artifact/check.cjs"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "The web libraries of aiverse_client; notices are written next to the script.",
+      "evidence": [
+        "apps/artifact/build.sh"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Not a simulation module of the game core.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Third person, pointer aiming and first person samples.",
+      "evidence": [
+        "apps/artifact/games/grove.html",
+        "apps/artifact/games/tower.html",
+        "apps/artifact/games/night.html"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "The four browser checks (grove, tower, night, phone) and the check of the site page pass on a software GPU.",
+      "evidence": [
+        "docs/evidence/artifact-player-check-site.json",
+        "docs/evidence/artifact-player-page.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "State, results and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/artifact-player-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "README and the skill.",
+      "evidence": [
+        "apps/artifact/README.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "The site page demos/artifact-player plays the three samples with the engine file of the npm package aiverse-play 5.1.0; the devlog entry shows real frames.",
+      "evidence": [
+        "docs/evidence/artifact-grove.jpg",
+        "docs/evidence/artifact-tower.jpg",
+        "docs/evidence/artifact-night.jpg",
+        "docs/devlog/entries/2026-12-24-build-artifact-player.json",
+        "demos/artifact-player/index.html"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-artifact"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/artifact-player-check-site.json",
+    "docs/evidence/artifact-player-page.json"
+  ]
+}

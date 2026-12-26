@@ -1,0 +1,29 @@
+   [.WebGL-0x19bc003b8200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+   The ScriptProcessorNode is deprecated. Use AudioWorkletNode instead. (https://bit.ly/audio-worklet)
+   [.WebGL-0x19bc003b8200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+   [.WebGL-0x19bc003b8200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+   [.WebGL-0x19bc003b8200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+grove.html 13531 ms to the first screen, 24987 ms to ready
+ok the hero stands on the ground
+ok W moves the hero
+ok away from the camera
+ok Space jumps
+ok a touched crystal is taken
+ok a shot removes a slime
+ok grove.html without errors 
+   The ScriptProcessorNode is deprecated. Use AudioWorkletNode instead. (https://bit.ly/audio-worklet)
+tower.html 14425 ms to the first screen, 16750 ms to open
+ok an early press starts the game when it is whole
+ok the towers stand
+ok a click throws a ball
+ok tower.html without errors 
+   The ScriptProcessorNode is deprecated. Use AudioWorkletNode instead. (https://bit.ly/audio-worklet)
+night.html 18371 ms to the first screen, 21929 ms to ready
+ok a caught mouse does not throw the view aside
+ok a shot from the eyes hits a ghost
+ok night.html without errors 
+   The ScriptProcessorNode is deprecated. Use AudioWorkletNode instead. (https://bit.ly/audio-worklet)
+grove.html 18325 ms to the first screen, 30870 ms to ready
+ok a phone gets a stick
+ok grove.html without errors 
+PASS

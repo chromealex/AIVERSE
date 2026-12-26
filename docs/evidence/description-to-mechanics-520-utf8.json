@@ -1,0 +1,11 @@
+{
+  "sha": "40021a10e51f921c54c23e5ff4740d1798d5642e",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; cd \"$BUILD\" && ctest --output-on-failure -R '^(mechanic_composer|mechanic_composer_demo|mechanic_mcp)$' 2>&1 | grep -vE 'Could not find|Looked in|^/|^root/|^Unable|Test project'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/description-to-mechanics-520-utf8.log.txt",
+  "sha256": "47e62b97e89e6442817d92527f8d4b55cd796666f5dccd705ec4bed9815e662f"
+}

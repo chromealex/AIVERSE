@@ -466,7 +466,8 @@ private:
     bool objectScreen(const SceneObject& o, float lift, float2& sp) const;   // flat maps: worldToScreen({x, lift, z})
     static Vec3 simPoint(float3 g);   // planets: picked sim-space point -> command point (1/256 units)
     GameCore& mod() { return sim_->module().as<GameCore>(); }
-    bool groundAt(float sx, float sy, float3& out) const;
+    bool groundAt(float sx, float sy, float3& out) const;     // the drawn ground, relief included
+    bool panPointAt(float sx, float sy, float3& out) const;   // camera drag anchor: plane at the camera target height
     // targets: also remembered objects (fog memory ghosts), for order targets; never for selection
     Entity pick(float sx, float sy, bool targets = false) const;
     void selectBox(float x0, float y0, float x1, float y1, bool add);
@@ -819,6 +820,8 @@ private:
     std::unique_ptr<compute::ComputeRuntime> computeRuntime_;
     void computeFrame(gfx::Device& dev, double cpuFrameMs);   // GameClient.cpp: attach to the match, re-decide paths
     std::unique_ptr<Simulation> sim_;
+    std::shared_ptr<WorkerPool> simWorkers_;   // Simulation::setWorkers: kept between matches
+    const std::shared_ptr<WorkerPool>& simWorkers();
     std::unique_ptr<net::NetClient> net_;     // after sim_: destroyed first, so it never outlives the sim it drives
     ClientCutscene cutscene_;                 // full-screen intro / cutscene videos, Video.Skip (ClientCutscene.h)
     ClientClip clip_;                         // one-button clip recording (ClientClip.h); stops before audio_ goes

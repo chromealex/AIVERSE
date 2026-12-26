@@ -29,9 +29,15 @@ namespace aiverse::editor { void registerLockstepOps(Workspace& ws); }    // loc
 namespace aiverse::editor { void registerOnlineOps(Workspace& ws); }      // online-backend
 namespace aiverse::editor { void registerModsOps(Workspace& ws); }        // player-mods
 namespace aiverse::editor { void registerTimeTravelOps(Workspace& ws); }  // time-travel debugger
+namespace aiverse::editor { void registerGroundOps(Workspace& ws); }      // soft ground and soft bodies (engine/world/ground)
+namespace aiverse::editor { void registerMechanicComposerOps(Workspace& ws); }    // mechanics from a description (engine/playtest/MechanicComposer.h)
+namespace aiverse::editor { void registerNeuralMaterialOps(Workspace& ws); }   // maps compressed by a network (docs/neural-materials.md)
+namespace aiverse::editor { void registerWorldShardOps(Workspace& ws); }   // one world on several servers (engine/net/shard)
+namespace aiverse::editor { void registerHeatOps(Workspace& ws); }        // heat in matter (engine/world/heat)
 namespace aiverse::editor { void registerLiquaOps(Workspace& ws); }       // liqua-fluids (engine/fluid)
 #endif
 namespace aiverse::editor { void registerPlaytestOps(Workspace& ws); }    // agent playtest (docs/playtest.md)
+namespace aiverse::editor { void registerSoftlockOps(Workspace& ws); }    // "cannot get stuck" map proof (docs/softlock-check.md)
 namespace aiverse::editor { void registerCampaignOps(Workspace& ws); }   // CampaignOps.cpp
 namespace aiverse::editor { void registerStrategicOps(Workspace& ws); }   // StrategicOps.cpp
 namespace aiverse::editor { void registerUiOps(Workspace& ws); }
@@ -100,6 +106,7 @@ namespace aiverse::editor { void registerPhysisOps(Workspace&); }
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
 #include "tools/aiversebuild/WebGraphics.h"
+#include "engine/platform/GpuSettings.h"
 
 namespace fs = std::filesystem;
 
@@ -466,7 +473,7 @@ Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); reg
 #if AIVERSE_VIDEO_MOCAP
     registerMocapOps(*this);            // 4.2.0 preview, off by default
 #endif
-    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerNumberOps(*this); registerHapticsOps(*this); registerNeuralModelOps(*this); registerXrOps(*this); registerSoundGenOps(*this); registerSpeechOps(*this); registerVoiceOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerCloudBuildOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerLocalizationOps(*this); registerVideoOps(*this); registerSplatOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerFogOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this); registerAiGraphOps(*this);
+    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerNumberOps(*this); registerHapticsOps(*this); registerNeuralModelOps(*this); registerXrOps(*this); registerSoundGenOps(*this); registerSoundSpaceOps(*this); registerSpeechOps(*this); registerVoiceOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerCloudBuildOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerLocalizationOps(*this); registerVideoOps(*this); registerSplatOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerFogOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this); registerAiGraphOps(*this);
 #ifdef AIVERSE_BATTLE_OPS
     registerBattleNetOps(*this);
 #endif
@@ -474,8 +481,14 @@ Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); reg
     registerOnlineOps(*this);
     registerModsOps(*this);
     registerPlaytestOps(*this);
+    registerSoftlockOps(*this);
     registerTimeTravelOps(*this);
     registerLiquaOps(*this);
+    registerHeatOps(*this);
+    registerGroundOps(*this);
+    registerMechanicComposerOps(*this);
+    registerNeuralMaterialOps(*this);
+    registerWorldShardOps(*this);
     // Discoverable, genre-independent SpectraFX native Studio tools.
     // Headless MCP hosts retain the schemas but receive an explicit
     // no-native-viewport error from spectraPreview().
@@ -1182,6 +1195,44 @@ void Workspace::registerCoreOps() {
             r.set("packPath", str(aiverse::build::kWebGpuPackPath));
             r.set("packBytes", Json::number(int64_t(plan.packBytes)));
             r.set("summary", str(plan.note));
+            r.set("originalManifest", str(project.manifest.dump()));
+            return r;
+        });
+
+    add("gpu_preference", "Which GPU the open game asks for on computers with two of them, such as laptops (docs/gpu-choice.md): "
+        "high-performance (default, the discrete GPU), low-power (the integrated one) or system (the driver and the OS decide). "
+        "Pass mode to change it, with platform for one of windows|linux|macos|web, without platform for all; saved to game.json "
+        "\"gpu\" immediately. Without mode it only reports. Players keep the last word in their driver panel and AIVERSE_GPU.",
+        R"({"properties": {"mode": {"type": "string", "enum": ["high-performance", "low-power", "system"]}, "platform": {"type": "string", "enum": ["windows", "linux", "macos", "web"]}, "expectedManifest": {"type": "string"}}})",
+        [this, needProject](const Json& p) {
+            needProject();
+            const std::string platform = p["platform"].isString() ? p.getStr("platform") : std::string();
+            if (p.has("platform") && !platform::gpuPlatformValid(platform)) throw std::runtime_error("platform must be windows, linux, macos or web");
+            if (p.has("mode")) {
+                gfx::GpuPreference mode{};
+                if (!p["mode"].isString() || !gfx::parseGpuPreference(p.getStr("mode"), mode))
+                    throw std::runtime_error("mode must be high-performance, low-power or system");
+                if (p.has("expectedManifest") && (!p["expectedManifest"].isString() || p.getStr("expectedManifest") != project.manifest.dump()))
+                    throw std::runtime_error("Project settings changed; reload before saving");
+                const Json next = platform::withGpuPreference(project.manifest, platform, mode);
+                if (next.dump() != project.manifest["gpu"].dump()) {
+                    Json backup = project.manifest;
+                    if (next.isNull()) project.manifest.erase("gpu"); else project.manifest.set("gpu", next);
+                    std::string err;
+                    if (!project.saveManifest(&err, "Manifest: gpu")) { project.manifest = std::move(backup); throw std::runtime_error(err); }
+                }
+            }
+            Json r = ok(), modes = Json::object(), problems = Json::array();
+            std::string summary;
+            for (const char* k : platform::kGpuPlatforms) {
+                const std::string mode = gfx::gpuPreferenceName(platform::gpuPreferenceFor(project.manifest, k));
+                modes.set(k, str(mode));
+                summary += (summary.empty() ? "" : ", ") + std::string(k) + ": " + mode;
+            }
+            for (const std::string& problem : platform::gpuSettingsProblems(project.manifest["gpu"])) problems.push(str(problem));
+            r.set("modes", modes);
+            r.set("problems", problems);
+            r.set("summary", str(summary));
             r.set("originalManifest", str(project.manifest.dump()));
             return r;
         });

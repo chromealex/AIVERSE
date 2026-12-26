@@ -156,7 +156,7 @@ void Server::expireHostedLease(uint64_t matchId) {
     Room* room = i.hostedRoom(matchId);
     if (!room || room->hosted->done) return;
     // Disconnect before release so clients recover instead of accepting a final result.
-    for (auto& [id, c] : i.clients) if (c->roomId == room->id) c->conn->close();
+    for (auto& [id, c] : i.clients) if (c->roomId == room->id && c->conn) c->conn->close();   // no conn: dropped, may reconnect
     const auto count = i.reports.size();
     releaseMatch(matchId);
     if (i.reports.size() > count && i.reports.back().matchId == matchId) i.reports.pop_back();

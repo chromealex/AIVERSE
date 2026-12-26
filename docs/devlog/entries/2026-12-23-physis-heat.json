@@ -2,7 +2,7 @@
   "id": "2026-12-23-physis-heat",
   "date": "2026-12-23",
   "system": "physis",
-  "status": "in-progress",
+  "status": "done",
   "author": "agents",
   "title": "Плавление. Лёд тает, лава застывает",
   "titleEn": "Melting. Ice thaws, lava sets",
@@ -20,8 +20,8 @@
   ],
   "verified": "Энергия сохраняется точно до последней единицы. Прогрев сравнили с точным решением для толстой стены, расхождение до 2,5 градуса. Расчёт на видеокарте совпал с процессором до бита. Страницу проверили в Chrome с WebGL 2: первый запуск, запуск из кеша, мышь, клавиатура и эмуляция касаний.",
   "verifiedEn": "Energy is conserved to the last unit. Warming was compared with the exact solution for a thick wall, within 2.5 degrees. The graphics card matched the processor bit for bit. The page ran in Chrome with WebGL 2: a cold and a warm start, mouse, keyboard and emulated touch.",
-  "limits": "Дерево не горит. Расплав движется целыми ячейками, без волн и брызг. Выйдет в версии 5.2.0.",
-  "limitsEn": "Wood does not burn. The melt moves by whole cells, without waves or splashes. Ships in version 5.2.0.",
+  "limits": "Дерево не горит. Расплав движется целыми ячейками, без волн и брызг.",
+  "limitsEn": "Wood does not burn. The melt moves by whole cells, without waves or splashes.",
   "branch": "5.2.0",
   "commit": "3d4116246",
   "media": [
@@ -48,7 +48,7 @@
     },
     {
       "title": "C++ / MCP / Studio",
-      "href": "https://github.com/chromealex/AIVERSE/blob/5.2.0/docs/heat.md"
+      "href": "docs/heat.md"
     }
   ]
 }

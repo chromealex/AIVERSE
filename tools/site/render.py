@@ -55,7 +55,8 @@ class Ctx:
         self.lang = lang
         self.T = strings
         # The site root is English; every other language lives in its own folder (ru/, de/, zh-CN/...).
-        self.B = '' if lang == ROOT_LANG else '../'
+        self.B = '/'  # Shared assets live at the domain root, even on nested pages.
+        self.root = self.lang_href(lang, '')
         self.langs = langs
         self.rel = {'released': set(), 'next': ''}
 
@@ -75,11 +76,12 @@ class Ctx:
 
     def lang_href(self, lang, page):
         """Link from this language's copy of page to the same page in another language."""
-        target = page if lang == ROOT_LANG else f'{lang}/{page}'
-        return target if self.lang == ROOT_LANG else f'../{target}'
+        prefix = '/' if lang == ROOT_LANG else f'/{lang}/'
+        return prefix + ('' if page == 'index.html' else page.removesuffix('.html'))
 
     def hreflangs(self, page):
-        return '\n'.join(f'<link rel="alternate" hreflang="{l}" href="{self.lang_href(l, page)}">'
+        canonical = f'<link rel="canonical" href="{self.lang_href(self.lang, page)}">'
+        return canonical + '\n' + '\n'.join(f'<link rel="alternate" hreflang="{l}" href="{self.lang_href(l, page)}">'
                          for l in self.langs)
 
     def lang_menu(self, page):
@@ -125,7 +127,7 @@ def fill_tokens(text, ctx, page):
     for k, v in ctx.T.items():
         if isinstance(v, str):
             text = text.replace('{{' + k + '}}', v)
-    text = text.replace('{{B}}', ctx.B).replace('{{lang}}', ctx.lang)
+    text = text.replace('{{B}}', ctx.B).replace('{{L}}', ctx.root).replace('{{lang}}', ctx.lang)
     return text.replace('{{HREFLANGS}}', ctx.hreflangs(page)).replace('{{LANG_MENU}}', ctx.lang_menu(page))
 
 
@@ -141,10 +143,15 @@ def render_page(layout, ctx, page, title, desc, content, nav=None, script='', ma
 
 # ---------------------------------------------------------------- main page blocks
 
+def entry_path(entry_id):
+    """IDs have a validated YYYY-MM-DD- prefix. The remaining slug is unique across dates."""
+    return 'devlog/' + entry_id[11:]
+
+
 def showcase_html(frame, systems, ctx):
     more = ''
     if frame.get('entry'):
-        more = f'<a href="devlog.html#{esc(frame["entry"])}">{ctx.T["showcaseMore"]}</a>'
+        more = f'<a href="{ctx.root}{entry_path(frame["entry"])}">{ctx.T["showcaseMore"]}</a>'
     title = ctx.loc(frame, 'title')
     return (
         '<section class="showcase" aria-labelledby="showcase-title">\n'
@@ -169,11 +176,11 @@ def version_badge(s, ctx):
     """Release badge of a flagship system: shipped version, the next one, or in development."""
     r = s.get('release')
     if r and r in ctx.rel['released']:
-        return (f'<a class="badge badge-ink" href="releases.html#v{esc(r)}" title="{esc(ctx.T["verSinceTitle"].format(v=r))}">'
+        return (f'<a class="badge badge-ink" href="{ctx.root}releases#v{esc(r)}" title="{esc(ctx.T["verSinceTitle"].format(v=r))}">'
                 f'{esc(ctx.T["verSince"].format(v=r))}</a>')
     nxt = r or ctx.rel['next']
     if s.get('where') == 'main' and nxt:
-        return (f'<a class="badge badge-accent" href="releases.html#next" title="{esc(ctx.T["verNextTitle"].format(v=nxt))}">'
+        return (f'<a class="badge badge-accent" href="{ctx.root}releases#next" title="{esc(ctx.T["verNextTitle"].format(v=nxt))}">'
                 f'{esc(ctx.T["verNext"].format(v=nxt))}</a>')
     return f'<span class="badge" title="{esc(ctx.T["verBranchTitle"])}">{ctx.T["verBranch"]}</span>'
 
@@ -184,9 +191,9 @@ def systems_html(systems, ctx):
         if not s.get('flagship'):
             continue
         sid = esc(s['id'])
-        link = f'<a class="sys-link" href="system-{sid}.html">{ctx.T["cardMore"]}</a>'
+        link = f'<a class="sys-link" href="{ctx.root}systems/{sid}">{ctx.T["cardMore"]}</a>'
         badge = version_badge(s, ctx)
-        head = f'<div class="sys-head"><h3><a href="system-{sid}.html">{esc(ctx.loc(s, "name"))}</a></h3>{badge}</div>'
+        head = f'<div class="sys-head"><h3><a href="{ctx.root}systems/{sid}">{esc(ctx.loc(s, "name"))}</a></h3>{badge}</div>'
         text = f'<p class="sys-tag">{esc(ctx.loc(s, "tagline"))}</p><p>{esc(ctx.loc(s, "essence"))}</p>'
         if s.get('cover'):
             c = s['cover']
@@ -234,7 +241,7 @@ def core_html(systems, ctx):
         thumb = (f'<span class="core-thumb"><img src="{esc(ctx.media(c["src"]))}" alt="{esc(ctx.loc(c, "caption"))}" loading="lazy"></span>'
                  if c else '')
         tags = ''.join(f'<span>{esc(ctx.loc(it, "name"))}</span>' for it in s['includes'][:4])
-        cards.append(f'<a class="core-card{" has-thumb" if c else ""}" href="system-{sid}.html" id="sys-{sid}">{thumb}<h4>{esc(ctx.loc(s, "name"))}</h4>'
+        cards.append(f'<a class="core-card{" has-thumb" if c else ""}" href="{ctx.root}systems/{sid}" id="sys-{sid}">{thumb}<h4>{esc(ctx.loc(s, "name"))}</h4>'
                      f'<p class="core-tag">{esc(ctx.loc(s, "tagline"))}</p><p>{esc(ctx.loc(s, "essence"))}</p>'
                      f'<div class="core-inc">{tags}</div><span class="sys-link">{ctx.T["coreMore"]}</span></a>')
     return '\n'.join(
@@ -291,11 +298,11 @@ def include_card(s, it, ctx):
         return f'<article class="card"><h3>{name}</h3><p>{text}</p></article>'
     m = (it.get('media') or [None])[0]
     thumb = (f'<span class="inc-thumb"><img src="{esc(ctx.media(m["src"]))}" alt="" loading="lazy"></span>' if m else '')
-    return (f'<a class="card inc-link{" has-thumb" if m else ""}" href="system-{esc(s["id"])}-{esc(it["id"])}.html">{thumb}'
+    return (f'<a class="card inc-link{" has-thumb" if m else ""}" href="{ctx.root}systems/{esc(s["id"])}/{esc(it["id"])}">{thumb}'
             f'<h3>{name}</h3><p>{text}</p><span class="inc-more">{ctx.T["incMore"]}</span></a>')
 
 
-def blog_posts(entries, ctx):
+def blog_posts(entries, ctx, *, standalone=False):
     """Fully expanded posts on a vertical date rail; names: system id -> name to tag each post with its topic."""
     status = {'done': ctx.T['stDone'], 'in-progress': ctx.T['stProgress'], 'experimental': ctx.T['stExperimental']}
     posts = []
@@ -316,12 +323,15 @@ def blog_posts(entries, ctx):
             facts += f'<div><dt>{ctx.T["blogLimits"]}</dt><dd>{esc(e["limits"])}</dd></div>'
         src = ''.join(f'<span>{esc(v)}</span>' for v in (e.get('branch'), e.get('commit')) if v)
         links = ''.join(f'<a href="{esc(l["href"])}">{esc(l["title"])}</a>' for l in e.get('links') or [])
+        title = esc(e['title'])
+        heading = (f'<h1>{title}</h1>' if standalone else
+                   f'<h2><a href="{ctx.root}{entry_path(e["id"])}">{title}</a></h2>')
         posts.append(f'<li class="blog-post" id="{esc(e["id"])}" data-sys="{esc(e["system"])}">'
                      f'<time class="blog-date mono" datetime="{esc(e["date"])}">{ctx.fmt_date(e["date"])}</time>'
                      f'<span class="blog-dot" aria-hidden="true"></span><article class="blog-card">'
                      f'<div class="entry-meta"><span class="st st-{esc(e["status"])}">{esc(status.get(e["status"], e["status"]))}</span>'
                      f'{src}</div>'
-                     f'<h2>{esc(e["title"])}</h2><p class="summary">{esc(e["summary"])}</p>'
+                     f'{heading}<p class="summary">{esc(e["summary"])}</p>'
                      f'{gal}{body}'
                      f'<dl class="facts-list">{facts}</dl>{f"<div class=entry-links>{links}</div>" if links else ""}</article></li>')
     return f'<ol class="blog-list">{"".join(posts)}</ol>'
@@ -331,14 +341,21 @@ LIGHTBOX = ('<div class="lightbox" id="lightbox" role="dialog" aria-modal="true"
             '<img id="lb-img" alt=""><p id="lb-cap"></p></div>')
 
 
+def entry_page(entry, system, ctx):
+    topic = f'{ctx.root}devlog/topics/{system["id"]}'
+    return (f'<nav class="crumbs post-nav"><a href="{ctx.root}devlog">{ctx.T["navDevlog"]}</a> / '
+            f'<a href="{topic}">{esc(ctx.loc(system, "name"))}</a></nav>'
+            f'{blog_posts([entry], ctx, standalone=True)}{LIGHTBOX}')
+
+
 def devblog_page(s, mine, ctx, flagship):
     """All stages of one system, newest first, fully expanded: the system's own development diary."""
     sid = esc(s['id'])
     name = esc(ctx.loc(s, "name"))
-    sys_href = f'system-{sid}.html' if flagship else f'devlog.html#system={sid}'
+    sys_href = f'{ctx.root}systems/{sid}' if flagship else f'{ctx.root}devlog'
     first = ctx.fmt_date(mine[-1]['date']) if mine else ''
     last = ctx.fmt_date(mine[0]['date']) if mine else ''
-    return (f'<section class="dl-hero"><div><p class="crumbs"><a href="./#systems">{ctx.T["crumbSystems"]}</a> / '
+    return (f'<section class="dl-hero"><div><p class="crumbs"><a href="{ctx.root}#systems">{ctx.T["crumbSystems"]}</a> / '
             f'<a href="{sys_href}">{name}</a> / {ctx.T["blogNav"]}</p>'
             f'<h1>{ctx.T["blogTitle"]}: {name}</h1><p>{esc(ctx.T["blogLead"].format(s=ctx.loc(s, "name")))}</p></div>'
             f'<div class="dl-stats"><div><strong>{len(mine)}</strong><span>{ctx.T["blogStages"]}</span></div>'
@@ -358,15 +375,15 @@ def feature_page(s, it, body_html, ctx):
                        for i, m in enumerate(it['media']))
         gal = f'<div class="fp-gallery{" fp-one" if len(it["media"]) == 1 else ""}">{figs}</div>'
     def sib_href(o):
-        return f'system-{sid}-{esc(o["id"])}.html' if feature_has_page(o) else f'system-{sid}.html#inc'
+        return f'{ctx.root}systems/{sid}/{esc(o["id"])}' if feature_has_page(o) else f'{ctx.root}systems/{sid}#inc'
     sib = ''.join(f'<a class="chip{" chip-ink" if o is it else ""}" href="{sib_href(o)}">{esc(ctx.loc(o, "name"))}</a>'
                   for o in s['includes'])
-    return (f'<section class="sp-hero fp-hero"><p class="crumbs"><a href="./#systems">{ctx.T["crumbSystems"]}</a> / '
-            f'<a href="system-{sid}.html">{esc(ctx.loc(s, "name"))}</a> / {esc(ctx.loc(it, "name"))}</p>'
+    return (f'<section class="sp-hero fp-hero"><p class="crumbs"><a href="{ctx.root}#systems">{ctx.T["crumbSystems"]}</a> / '
+            f'<a href="{ctx.root}systems/{sid}">{esc(ctx.loc(s, "name"))}</a> / {esc(ctx.loc(it, "name"))}</p>'
             f'<h1>{esc(ctx.loc(it, "name"))}</h1><p class="sp-lead">{esc(ctx.loc(it, "text"))}</p></section>'
             f'{gal}<article class="doc fp-body">{body_html}</article>'
             f'<section class="sp-sec sp-others"><p class="eyebrow">{ctx.T["incOther"].format(s=esc(ctx.loc(s, "name")))}</p>'
-            f'<div class="chips">{sib}</div><p><a class="btn btn-line" href="system-{sid}.html">← {esc(ctx.loc(s, "name"))}</a></p></section>'
+            f'<div class="chips">{sib}</div><p><a class="btn btn-line" href="{ctx.root}systems/{sid}">← {esc(ctx.loc(s, "name"))}</a></p></section>'
             '<div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><button type="button" id="lb-close" aria-label="×">×</button>'
             '<img id="lb-img" alt=""><p id="lb-cap"></p></div>')
 
@@ -387,7 +404,7 @@ def system_page(s, flagships, entries, ctx, repo_blob, doc_pages):
     buttons = []
     art = s.get('article')
     if art and art in doc_pages:
-        buttons.append(f'<a class="btn btn-ink" href="docs-{doc_pages[art]}.html">{ctx.T["docsPage"]}</a>')
+        buttons.append(f'<a class="btn btn-ink" href="{ctx.root}docs/{doc_pages[art]}">{ctx.T["docsPage"]}</a>')
     elif art:
         href = art if art.startswith('https://') else f'{repo_blob}/{art}'
         buttons.append(f'<a class="btn btn-ink" href="{esc(href)}">{ctx.T["article"]}</a>')
@@ -400,11 +417,12 @@ def system_page(s, flagships, entries, ctx, repo_blob, doc_pages):
             buttons.append(f'<a class="btn btn-line" href="{ctx.B}demos/{slug}/?lang={esc(ctx.lang)}">{esc(ctx.loc(extra, "demoTitle"))}</a>')
     core = bool(s.get('core'))
     if mine or not core:
-        buttons.append(f'<a class="btn btn-line" href="{f"devblog-{sid}.html" if mine else f"devlog.html#system={sid}"}">{ctx.T["blogTitle"]} ({len(mine)})</a>')
+        topic = f'{ctx.root}devlog/topics/{sid}' if mine else f'{ctx.root}devlog'
+        buttons.append(f'<a class="btn btn-line" href="{topic}">{ctx.T["blogTitle"]} ({len(mine)})</a>')
     badge = '' if core else version_badge(s, ctx)
     since = f'<p class="sp-since mono">{ctx.T["since"]} {ctx.fmt_date(s["started"])}</p>' if s.get('started') else ''
     anchor = 'group-' + s['group'] if core else 'systems'
-    hero = (f'<section class="sp-hero"><p class="crumbs"><a href="./#{anchor}">{ctx.T["crumbSystems"]}</a> / {esc(ctx.loc(s, "name"))}</p>'
+    hero = (f'<section class="sp-hero"><p class="crumbs"><a href="{ctx.root}#{anchor}">{ctx.T["crumbSystems"]}</a> / {esc(ctx.loc(s, "name"))}</p>'
             f'<div class="sp-title"><h1>{esc(ctx.loc(s, "name"))}</h1>{badge}</div><p class="sp-tag">{esc(ctx.loc(s, "tagline"))}</p>'
             f'<p class="sp-lead">{esc(ctx.loc(s, "essence"))}</p>{since}'
             f'<div class="actions">{"".join(buttons)}</div></section>')
@@ -419,17 +437,17 @@ def system_page(s, flagships, entries, ctx, repo_blob, doc_pages):
     inc = ''.join(include_card(s, i, ctx) for i in s['includes'])
     ena = ''.join(f'<li>{esc(x)}</li>' for x in (ctx.loc(s, 'enables') or []))
     rm = (f'<section class="sp-sec"><div class="sp-sec-head"><h2 class="h2">{ctx.T["secRoadmap"]}</h2>'
-          f'<a href="roadmap.html#{sid}">{ctx.T["secRoadmapAll"]}</a></div>{rm_track(s["roadmap"], ctx)}</section>'
+          f'<a href="{ctx.root}roadmap#{sid}">{ctx.T["secRoadmapAll"]}</a></div>{rm_track(s["roadmap"], ctx)}</section>'
           if s.get('roadmap') else '')
     shots = []
     for e in mine[:6]:
         m = next((m for m in e['media'] if not re.search(r'\.(mp4|webm)$', m['src'], re.I)), None)
         img = f'<img src="{esc(m["src"])}" alt="{esc(m["caption"])}" loading="lazy">' if m else ''
-        shots.append(f'<a class="sp-entry" href="devblog-{sid}.html#{esc(e["id"])}">{img}<span class="mono">{ctx.fmt_date(e["date"])}</span>'
+        shots.append(f'<a class="sp-entry" href="{ctx.root}{entry_path(e["id"])}">{img}<span class="mono">{ctx.fmt_date(e["date"])}</span>'
                      f'<strong>{esc(e["title"])}</strong><span>{esc(e["summary"])}</span></a>')
-    blog_link = (f'<a href="devblog-{sid}.html">{esc(ctx.T["blogAll"].format(n=len(mine)))}</a>' if mine else '')
+    blog_link = (f'<a href="{ctx.root}devlog/topics/{sid}">{esc(ctx.T["blogAll"].format(n=len(mine)))}</a>' if mine else '')
     log = (f'<div class="sp-entries">{"".join(shots)}</div>' if shots else f'<p class="empty">{ctx.T["noEntries"]}</p>')
-    others = ''.join(f'<a class="chip{" chip-ink" if o["id"] == s["id"] else ""}" href="system-{esc(o["id"])}.html">{esc(ctx.loc(o, "name"))}</a>'
+    others = ''.join(f'<a class="chip{" chip-ink" if o["id"] == s["id"] else ""}" href="{ctx.root}systems/{esc(o["id"])}">{esc(ctx.loc(o, "name"))}</a>'
                      for o in flagships if o.get('group') == s.get('group'))
     return (hero + cover +
             f'<section class="sp-sec" id="inc"><h2 class="h2">{ctx.T["secIncludes"]}</h2><div class="grid sp-inc">{inc}</div></section>'
@@ -479,7 +497,7 @@ def roadmap_lines(flagships, ctx):
         xn = 3 + 94 * min(now, n - 1) / max(n - 1, 1) if now < n else 100
         done = sum(1 for it in rm if it['status'] == 'done')
         captions = f'<span class="ln-labels">{"".join(labels)}</span>' if labels else ''
-        rows.append(f'<a class="ln" href="roadmap.html#{esc(s["id"])}" style="--c:{col};--x:{xn:.2f}%;--intervals:{max(n - 1, 1)}">'
+        rows.append(f'<a class="ln" href="{ctx.root}roadmap#{esc(s["id"])}" style="--c:{col};--x:{xn:.2f}%;--intervals:{max(n - 1, 1)}">'
                     f'<span class="ln-n">{esc(ctx.loc(s, "name"))}<small>{esc(ctx.T["rmProgress"].format(d=done, n=n))}</small></span>'
                     f'<span class="ln-visual"><span class="ln-track" aria-hidden="true"><span class="ln-rail"></span>{"".join(sts)}</span>'
                     f'{captions}</span></a>')
@@ -488,7 +506,7 @@ def roadmap_lines(flagships, ctx):
             f'<div class="ln-legend"><span><i class="lg-done"></i>{ctx.T["lnDone"]}</span><span><i class="lg-cur"></i>{ctx.T["rmNow"]}</span>'
             f'<span><i class="lg-plan"></i>{ctx.T["lnAhead"]}</span></div></div></div>'
             f'<div class="ln-list">{"".join(rows)}</div>'
-            f'<p class="ln-more"><a class="btn btn-line" href="roadmap.html">{ctx.T["lnAll"]} →</a></p></section>')
+            f'<p class="ln-more"><a class="btn btn-line" href="{ctx.root}roadmap">{ctx.T["lnAll"]} →</a></p></section>')
 
 
 def roadmap_page(flagships, ctx):
@@ -527,8 +545,8 @@ def roadmap_page(flagships, ctx):
         older = done[:-2][::-1]
         more = (f'<details class="nn-more"><summary>{ctx.T["nnMore"].format(n=len(older))}</summary>'
                 f'<ul class="nn-done">{"".join(item(it, "") for it in older)}</ul></details>') if older else ''
-        href = (f'system-{esc(s["id"])}.html' if s.get('flagship') or s.get('core')
-                else f'devlog.html#system={esc(s["id"])}')
+        href = (f'{ctx.root}systems/{esc(s["id"])}' if s.get('flagship') or s.get('core')
+                else f'{ctx.root}devlog/topics/{esc(s["id"])}')
         rows.append(
             f'<section class="nn-row" id="{esc(s["id"])}" data-sys="{esc(s["id"])}" style="--c:{line_color(s, flagships)}">'
             f'<div class="nn-sys"><span class="nn-ring" style="--p:{pct}"><i>{len(done)}/{len(rm)}</i></span>'
@@ -578,7 +596,7 @@ def is_russian(text):
 def docs_nav(manifest, ctx, current=None):
     parts = []
     for sec in manifest['sections']:
-        links = ''.join(f'<a href="docs-{esc(p["id"])}.html"{" aria-current=\"page\"" if p["id"] == current else ""}>'
+        links = ''.join(f'<a href="{ctx.root}docs/{esc(p["id"])}"{" aria-current=\"page\"" if p["id"] == current else ""}>'
                         f'{esc(ctx.loc(p, "title"))}</a>' for p in sec['pages'])
         parts.append(f'<div class="dn-sec"><span>{esc(ctx.loc(sec, "title"))}</span>{links}</div>')
     search = (f'<div class="ds-box"><input class="ds-input" type="search" placeholder="{esc(ctx.T["docsSearch"])}" '
@@ -616,7 +634,7 @@ addEventListener('scroll',spy,{passive:true});addEventListener('resize',spy);add
 
 DOCS_SEARCH_JS = """<script>
 (function(){var boxes=document.querySelectorAll('.ds-box');if(!boxes.length)return;var idx=null,loading=null,L=window.DS_L||{};
-function load(){if(idx)return Promise.resolve(idx);if(!loading)loading=fetch('docs-search.json').then(function(r){return r.json();}).then(function(d){idx=d.map(function(s){s.lt=(s.t+' '+s.h).toLowerCase();s.lx=s.x.toLowerCase();return s;});return idx;});return loading;}
+function load(){if(idx)return Promise.resolve(idx);if(!loading)loading=fetch(L.root+'docs-search.json').then(function(r){return r.json();}).then(function(d){idx=d.map(function(s){s.lt=(s.t+' '+s.h).toLowerCase();s.lx=s.x.toLowerCase();return s;});return idx;});return loading;}
 function esc(t){return t.replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function mark(t,ws){var h=esc(t);ws.forEach(function(w){if(w.length<2)return;h=h.replace(new RegExp('('+w.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&')+')','gi'),'<mark>$1</mark>');});return h;}
 function snip(s,ws){var x=s.x,i=-1;ws.some(function(w){i=s.lx.indexOf(w);return i>=0;});if(i<0)return x.slice(0,140);var a=Math.max(0,i-60);return (a?'…':'')+x.slice(a,a+170)+(a+170<x.length?'…':'');}
@@ -625,7 +643,7 @@ idx.forEach(function(s){var sc=0;for(var k=0;k<ws.length;k++){var w=ws[k],inT=s.
 if(!s.h)sc-=.5;r.push([sc,s]);});r.sort(function(a,b){return b[0]-a[0];});return r.slice(0,14).map(function(x){return x[1];});}
 boxes.forEach(function(box){var inp=box.querySelector('.ds-input'),res=box.querySelector('.ds-results'),sel=-1;
 function render(){var q=inp.value.trim();if(!q){res.hidden=true;return;}load().then(function(){var ws=q.toLowerCase().split(/\\s+/).filter(Boolean),hits=search(q);sel=-1;
-res.innerHTML=hits.length?hits.map(function(s){return '<a class="ds-hit" href="docs-'+s.p+'.html'+(s.a?'#'+s.a:'')+'"><strong>'+mark(s.t,ws)+(s.h?' <span>› '+mark(s.h,ws)+'</span>':'')+'</strong><em>'+mark(snip(s,ws),ws)+'</em></a>';}).join(''):'<p class="ds-none">'+esc(L.none||'')+'</p>';res.hidden=false;});}
+res.innerHTML=hits.length?hits.map(function(s){return '<a class="ds-hit" href="'+L.root+'docs/'+s.p+(s.a?'#'+s.a:'')+'"><strong>'+mark(s.t,ws)+(s.h?' <span>› '+mark(s.h,ws)+'</span>':'')+'</strong><em>'+mark(snip(s,ws),ws)+'</em></a>';}).join(''):'<p class="ds-none">'+esc(L.none||'')+'</p>';res.hidden=false;});}
 inp.addEventListener('input',render);inp.addEventListener('focus',function(){load();if(inp.value.trim())render();});
 inp.addEventListener('keydown',function(e){var hs=res.querySelectorAll('.ds-hit');if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!hs.length)return;sel=(sel+(e.key==='ArrowDown'?1:-1)+hs.length)%hs.length;hs.forEach(function(h,i){h.classList.toggle('on',i===sel);});hs[sel].scrollIntoView({block:'nearest'});}
 else if(e.key==='Enter'){var h=hs[sel>=0?sel:0];if(h){e.preventDefault();location.href=h.href;}}else if(e.key==='Escape'){res.hidden=true;inp.blur();}});
@@ -663,7 +681,7 @@ def doc_page(page, manifest, ctx, root, repo, doc_pages):
         if target.startswith(f'docs/{ctx.lang}/') and 'docs/' + target[len(ctx.lang) + 6:] in doc_pages:
             target = 'docs/' + target[len(ctx.lang) + 6:]
         if target in doc_pages:
-            return f'docs-{doc_pages[target]}.html' + (f'#{anchor}' if anchor else '')
+            return f'{ctx.root}docs/{doc_pages[target]}' + (f'#{anchor}' if anchor else '')
         kind = 'tree' if not posixpath.splitext(target)[1] else 'blob'
         return f'{repo}/{kind}/main/{target}' + (f'#{anchor}' if anchor else '')
 
@@ -695,7 +713,7 @@ def doc_page(page, manifest, ctx, root, repo, doc_pages):
 def docs_index(manifest, ctx):
     secs = []
     for sec in manifest['sections']:
-        cards = ''.join(f'<a class="doc-card" href="docs-{esc(p["id"])}.html"><strong>{esc(ctx.loc(p, "title"))}</strong>'
+        cards = ''.join(f'<a class="doc-card" href="{ctx.root}docs/{esc(p["id"])}"><strong>{esc(ctx.loc(p, "title"))}</strong>'
                         f'<span>{esc(ctx.loc(p, "lead") or "")}</span><code>{esc(p["source"])}</code></a>'
                         for p in sec['pages'])
         secs.append(f'<section class="sp-sec"><h2 class="h2">{esc(ctx.loc(sec, "title"))}</h2><div class="doc-cards">{cards}</div></section>')
@@ -732,7 +750,7 @@ def release_chip(releases, ctx):
     if not releases:
         return ''
     r = releases[0]
-    return f'<a class="chip chip-link" href="releases.html">{ctx.T["relChip"].format(v=esc(r["version"]))}</a>'
+    return f'<a class="chip chip-link" href="{ctx.root}releases">{ctx.T["relChip"].format(v=esc(r["version"]))}</a>'
 
 
 def upcoming_releases(data):
@@ -759,7 +777,7 @@ def releases_page(data, entries, systems, ctx, repo):
     def sys_tag(sid):
         label = esc(names.get(sid, sid))
         if sid in pages:
-            return f'<a class="rm-sys" href="system-{esc(sid)}.html">{label}</a>'
+            return f'<a class="rm-sys" href="{ctx.root}systems/{esc(sid)}">{label}</a>'
         return f'<span class="rm-sys">{label}</span>'
     shipped = data.get('_shipped')
     fresh = [e for e in entries if (e['id'] not in shipped if shipped is not None else e['date'] > since)]
@@ -785,10 +803,10 @@ def releases_page(data, entries, systems, ctx, repo):
         items = ''.join(
             f'<li><span class="rm-meta"><span>{ctx.fmt_date(e["date"])}</span>'
             f'{sys_tag(e["system"])}</span>'
-            f'<a href="devlog.html#{esc(e["id"])}">{esc(e["title"])}</a></li>'
+            f'<a href="{ctx.root}{entry_path(e["id"])}">{esc(e["title"])}</a></li>'
             for e in fresh[:12])
         body = (f'<ul class="rel-next-list">{items}</ul>' if items else f'<p>{ctx.T["relNextEmpty"]}</p>')
-        more = (f'<a class="rel-more" href="devlog.html">{ctx.T["relNextAll"].format(n=len(fresh))}</a>'
+        more = (f'<a class="rel-more" href="{ctx.root}devlog">{ctx.T["relNextAll"].format(n=len(fresh))}</a>'
                 if len(fresh) > 12 else '')
         nv = (data.get('next') or {}).get('version')
         planned = plan(nv) if nv else ''
@@ -864,7 +882,7 @@ def gallery_page(entries, systems, ctx):
         r = w / h if w and h else 1.6
         size = f' width="{w}" height="{h}"' if w and h else ''
         sysname = esc(names.get(e['system'], e['system']))
-        href = f'devblog-{esc(e["system"])}.html#{esc(e["id"])}'
+        href = f'{ctx.root}{entry_path(e["id"])}'
         date = ctx.fmt_date(e['date'])
         items.append(f'<figure class="gal-item" data-sys="{esc(e["system"])}" style="--r:{r:.3f}">'
                      f'<a class="gal-img" href="{src}" data-cap="{cap}" data-entry="{href}" data-meta="{sysname} · {date}">'
@@ -888,9 +906,9 @@ def gallery_page(entries, systems, ctx):
 
 GALLERY_JS = """<script>
 (function(){var b=document.querySelectorAll('.gal-filters .filter');function set(id){b.forEach(function(x){x.setAttribute('aria-pressed',String(x.dataset.sys===id));});
-document.querySelectorAll('.gal-item').forEach(function(p){p.hidden=!!id&&p.dataset.sys!==id;});history.replaceState(null,'',id?'#system='+id:location.pathname);}
+document.querySelectorAll('.gal-item').forEach(function(p){p.hidden=!!id&&p.dataset.sys!==id;});history.replaceState(null,'',id?'#'+id:location.pathname);}
 b.forEach(function(x){x.addEventListener('click',function(){set(x.dataset.sys);});});
-var m=location.hash.match(/^#system=(.+)$/);if(m&&document.querySelector('.gal-filters [data-sys="'+m[1]+'"]'))set(m[1]);
+var m=location.hash.match(/^#([a-z0-9-]+)$/);if(m&&document.querySelector('.gal-filters [data-sys="'+m[1]+'"]'))set(m[1]);
 var g=document.querySelector('.gal-grid'),all=Array.prototype.slice.call(g.querySelectorAll('.gal-item')),cols=0;
 function lay(force){var n=Math.max(2,Math.min(5,Math.floor((g.clientWidth+12)/(272))));if(n===cols&&!force)return;cols=n;
 var c=[],h=[];g.textContent='';g.classList.add('gal-js');for(var k=0;k<n;k++){var d=document.createElement('div');d.className='gal-col';g.appendChild(d);c.push(d);h.push(0);}
@@ -941,9 +959,9 @@ box.hidden=false;}}).catch(function(){}).then(function(){document.querySelectorA
 def catalog_tabs(ctx, current):
     t = ctx.T
     links = []
-    for page, title in [('catalog', t['pluginPage']['packages']), ('plugins', t['catNames']['plugins'])]:
+    for page, title in [('catalog', t['pluginPage']['packages']), ('catalog/plugins', t['catNames']['plugins'])]:
         active = ' aria-current="page"' if page == current else ''
-        links.append(f'<a href="{page}.html"{active}>{esc(title)}</a>')
+        links.append(f'<a href="{ctx.root}{page}"{active}>{esc(title)}</a>')
     return f'<nav class="catalog-tabs" aria-label="{esc(t["navCatalog"])}">{"".join(links)}</nav>'
 
 
@@ -964,7 +982,7 @@ def plugins_page(plugins, cfg, ctx):
             f'<small class="cat-ver">{esc(plugin.get("credit",""))}</small></div></article>')
     return (f'<section class="dl-hero plugin-hero"><div><p class="eyebrow">{esc(t["navCatalog"])}</p>'
             f'<h1>{esc(t["catNames"]["plugins"])}</h1><p>{esc(p["lead"])}</p></div></section>'
-            + catalog_tabs(ctx, 'plugins')
+            + catalog_tabs(ctx, 'catalog/plugins')
             + f'<div data-plugin-index="{esc(json.dumps(cfg, ensure_ascii=False))}">' + ''.join(cards) + '</div>'
             + f'<section class="plugin-guide"><h2>{esc(t["catHowTitle"])}</h2>'
               f'<ol class="cat-steps"><li>{esc(p["open"])}</li><li>{esc(p["install"])}</li></ol>'
@@ -991,7 +1009,7 @@ def catalog_page(cfg, ctx):
             f'python3 tools/pkg/aiverse_pkg.py add terrain-pbr --project ~/Games/MyGame</code></pre></div>'
             f'<div id="add"><h2>{T["catAddTitle"]}</h2><p>{T["catAddLead"]}</p>'
             f'<ol class="cat-steps">{"".join(f"<li>{x}</li>" for x in T["catAddSteps"])}</ol>'
-            f'<p><a class="btn btn-ink btn-sm" href="docs-packages.html#{T["catAddAnchor"]}">{T["catAddBtn"]}</a> '
+            f'<p><a class="btn btn-ink btn-sm" href="{ctx.root}docs/packages#{T["catAddAnchor"]}">{T["catAddBtn"]}</a> '
             f'<a class="btn btn-line btn-sm" href="{esc(cfg["repo"])}/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> '
             f'<a class="btn btn-line btn-sm" href="{esc(cfg["repo"])}">GitHub</a></p></div></section>')
 
@@ -1053,9 +1071,9 @@ function(){return null;});}));}).then(function(list){
 var pk=list.filter(function(p){return p&&p.versions&&p.versions[p.latest];}),used={};pk.forEach(function(p){used[p.category]=1;grid.appendChild(card(p));});
 Object.keys(cfg.cats).forEach(function(c){if(!used[c])return;var b=el('button','filter',cfg.cats[c]);b.type='button';b.dataset.cat=c;b.setAttribute('aria-pressed','false');bar.appendChild(b);});
 bar.querySelectorAll('.filter').forEach(function(b){b.onclick=function(){cur=b.dataset.cat;bar.querySelectorAll('.filter').forEach(function(x){x.setAttribute('aria-pressed',String(x===b));});
-history.replaceState(null,'',cur?'#cat='+cur:location.pathname);apply();};});
+history.replaceState(null,'',cur?'#'+cur:location.pathname);apply();};});
 document.querySelector('.cat-n').textContent=pk.length;document.querySelector('.cat-c').textContent=Object.keys(used).length;
-var h=location.hash.match(/^#cat=([a-z]+)/);if(h){var b=bar.querySelector('[data-cat="'+h[1]+'"]');if(b)b.click();}
+var h=location.hash.match(/^#([a-z]+)$/);if(h){var b=bar.querySelector('[data-cat="'+h[1]+'"]');if(b)b.click();}
 status.textContent='';apply();
 var m=location.hash.match(/^#pkg-([a-z0-9-]+)(?:[/]([0-9]+))?/);if(m){var t=document.getElementById('pkg-'+m[1]);
 if(t){t.scrollIntoView({block:'nearest'});if(t.open3d){var open=function(){t.open3d(parseInt(m[2]||'0',10));};

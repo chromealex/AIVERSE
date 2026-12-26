@@ -6,9 +6,11 @@ import { StudioAlert, StudioButton, StudioCheckbox, StudioField, StudioInput, St
 
 type Kind = {
   id?: string; model?: string | string[]; perCell?: Record<string, number>;
-  scale?: number | [number, number]; maxSlope?: number; sink?: number; castShadow?: boolean;
+  scale?: number | [number, number]; maxSlope?: number; sink?: number; castShadow?: boolean; bend?: number;
+  stones?: string; layer?: string; radius?: number; minSize?: number; bury?: number;
 };
-type Cover = { radius?: number; chunk?: number; seed?: number; kinds?: Kind[] };
+type Tread = { enabled?: boolean; recover?: number };
+type Cover = { radius?: number; chunk?: number; seed?: number; tread?: boolean | Tread; kinds?: Kind[] };
 type Reply = { ok: boolean; cover: Cover | null; source: string; warnings: string[]; originalJson: string; error?: string };
 
 async function request(project: string, params: Record<string, unknown> = {}) {
@@ -33,6 +35,7 @@ function Draft({ value, busy, save, reset, ru }: {
 }) {
   const uid = useId();
   const cover = value.cover;
+  const tread: Tread = typeof cover?.tread === 'object' && cover.tread ? cover.tread : { enabled: cover?.tread !== false };
   const [kinds, setKinds] = useState(() => Array.isArray(cover?.kinds) ? cover.kinds.map((k, i) => entry(k ?? {}, i)) : []);
   const next = useRef(kinds.length);
   const [confirm, setConfirm] = useState(false);
@@ -43,9 +46,21 @@ function Draft({ value, busy, save, reset, ru }: {
     const updated: Kind[] = [];
     for (const { key, kind, layers } of kinds) {
       const models = text(key+'models').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-      if (!models.length || models.some(m => /(^\/|:|\\|(^|\/)\.\.(\/|$))/.test(m))) {
-        setError(ru ? 'Укажите пути к моделям от корня проекта.' : 'Enter project-relative model paths.');
+      const pictured = kind.stones !== undefined;
+      const paths = pictured ? [text(key+'stones'), ...models] : models;
+      if (!paths.length || paths.some(m => !m || /(^\/|:|\\|(^|\/)\.\.(\/|$))/.test(m))) {
+        setError(pictured ? (ru ? 'Укажите пути от корня проекта.' : 'Enter project-relative paths.')
+          : ru ? 'Укажите пути к моделям от корня проекта.' : 'Enter project-relative model paths.');
         return;
+      }
+      if (pictured) {
+        updated.push({
+          ...kind, id: text(key+'id') || undefined, stones: paths[0], layer: text(key+'layer'),
+          model: !models.length ? undefined : models.length === 1 && !Array.isArray(kind.model) ? models[0] : models,
+          radius: number(key+'reach'), minSize: number(key+'minSize'), bury: number(key+'bury'),
+          maxSlope: number(key+'slope'), castShadow: form.has(key+'shadow'),
+        });
+        continue;
       }
       const pairs = layers.map(({key: row}) => [text(key+'layer'+row), number(key+'density'+row)] as const);
       const ids = pairs.map(([id]) => id);
@@ -62,11 +77,12 @@ function Draft({ value, busy, save, reset, ru }: {
         ...kind, id: text(key+'id') || undefined,
         model: models.length === 1 && !Array.isArray(kind.model) ? models[0] : models,
         perCell: Object.fromEntries(pairs), scale: lo === hi && !Array.isArray(kind.scale) ? lo : [lo, hi],
-        maxSlope: number(key+'slope'), sink: number(key+'sink'), castShadow: form.has(key+'shadow'),
+        maxSlope: number(key+'slope'), sink: number(key+'sink'), castShadow: form.has(key+'shadow'), bend: number(key+'bend'),
       });
     }
     setError('');
-    save({ ...cover, radius: number('radius'), chunk: number('chunk'), seed: number('seed'), kinds: updated });
+    save({ ...cover, radius: number('radius'), chunk: number('chunk'), seed: number('seed'),
+      tread: { ...tread, enabled: form.has('tread'), recover: number('recover') }, kinds: updated });
   }
   function numeric(name: string, label: string, value: number, min: number, max: number, step: number | 'any' = 'any') {
     return <StudioField label={label} htmlFor={uid+name}>
@@ -82,12 +98,15 @@ function Draft({ value, busy, save, reset, ru }: {
       {numeric('radius', ru ? 'Радиус' : 'Radius', cover?.radius ?? 32, 4, 256)}
       {numeric('chunk', ru ? 'Сторона чанка в клетках' : 'Chunk side in cells', cover?.chunk ?? 8, 2, 64, 1)}
       {numeric('seed', ru ? 'Зерно генерации' : 'Seed', cover?.seed ?? 1, 0, 4294967295, 1)}
+      {numeric('recover', ru ? 'Растения поднимаются за, с' : 'Plants rise again after, s', tread.recover ?? 45, 0.5, 3600)}
     </div>
+    <StudioCheckbox label={ru ? 'Приминать под идущими телами' : 'Bend under walking bodies'} name="tread" disabled={busy} defaultChecked={tread.enabled !== false}/>
     {!kinds.length && <p className="au-card__hint">{ru ? 'Добавьте вид и укажите слой рельефа.' : 'Add a kind and specify a terrain layer.'}</p>}
     {kinds.map(({ key, kind, layers }, index) => {
       const update = (fn: (row: typeof kinds[number]) => typeof kinds[number]) => {
         reset(); setConfirm(false); setKinds(kinds.map(row => row.key === key ? fn(row) : row));
       };
+      const pictured = kind.stones !== undefined;
       const scale = Array.isArray(kind.scale) ? kind.scale : [kind.scale, kind.scale];
       const label = (ru ? 'Вид ' : 'Kind ')+(index+1);
       return <div key={key} className="au-card au-stack" role="group" aria-label={label}>
@@ -95,11 +114,20 @@ function Draft({ value, busy, save, reset, ru }: {
         <StudioField label={ru ? 'ID вида' : 'Kind ID'} htmlFor={uid+key+'id'}>
           <StudioInput id={uid+key+'id'} name={key+'id'} disabled={busy} defaultValue={kind.id}/>
         </StudioField>
-        <StudioField label={ru ? 'Модели' : 'Models'} hint={ru ? 'Один путь в строке от корня проекта' : 'One project-relative path per line'} htmlFor={uid+key+'models'}>
-          <StudioTextarea id={uid+key+'models'} name={key+'models'} required rows={2} spellCheck={false}
+        {pictured && <div className="au-grid">
+          <StudioField label={ru ? 'Список камней' : 'Stone list'} hint={ru ? 'Файл от terrain_picture_stones' : 'File of terrain_picture_stones'} htmlFor={uid+key+'stones'}>
+            <StudioInput id={uid+key+'stones'} name={key+'stones'} required disabled={busy} defaultValue={kind.stones}/>
+          </StudioField>
+          <StudioField label={ru ? 'ID слоя' : 'Layer ID'} htmlFor={uid+key+'layer'}>
+            <StudioInput id={uid+key+'layer'} name={key+'layer'} required disabled={busy} defaultValue={kind.layer}/>
+          </StudioField>
+        </div>}
+        <StudioField label={ru ? 'Модели' : 'Models'} hint={pictured ? (ru ? 'Пусто: встроенные камни' : 'Empty: built-in rocks')
+          : ru ? 'Один путь в строке от корня проекта' : 'One project-relative path per line'} htmlFor={uid+key+'models'}>
+          <StudioTextarea id={uid+key+'models'} name={key+'models'} required={!pictured} rows={2} spellCheck={false}
             disabled={busy} defaultValue={Array.isArray(kind.model) ? kind.model.join('\n') : kind.model}/>
         </StudioField>
-        {layers.map(({key: row, id, density}, n) => <div key={row} className="au-grid">
+        {!pictured && layers.map(({key: row, id, density}, n) => <div key={row} className="au-grid">
           <StudioField label={ru ? 'ID слоя' : 'Layer ID'} htmlFor={uid+key+'layer'+row}>
             <StudioInput id={uid+key+'layer'+row} name={key+'layer'+row} required defaultValue={id} disabled={busy}/>
           </StudioField>
@@ -109,16 +137,23 @@ function Draft({ value, busy, save, reset, ru }: {
             {ru ? 'Убрать слой ' : 'Remove layer '}{n+1}
           </StudioButton>}
         </div>)}
-        <StudioButton disabled={busy} size="sm" onClick={() =>
+        {!pictured && <StudioButton disabled={busy} size="sm" onClick={() =>
           update(k => ({ ...k, next: k.next+1, layers: [...layers, { key: k.next, id: '', density: 0.25 }] }))}>
           {ru ? 'Добавить слой' : 'Add layer'}
-        </StudioButton>
-        <div className="au-grid">
+        </StudioButton>}
+        {pictured && <div className="au-grid">
+          {numeric(key+'reach', ru ? 'Радиус камней' : 'Stone radius', kind.radius ?? 8, 1, 64)}
+          {numeric(key+'minSize', ru ? 'Мин. размер камня' : 'Min stone size', kind.minSize ?? 0, 0, 10)}
+          {numeric(key+'bury', ru ? 'Доля под землёй' : 'Share underground', kind.bury ?? 0.35, 0, 0.9)}
+          {numeric(key+'slope', ru ? 'Макс. уклон' : 'Max slope', kind.maxSlope ?? 0.7, 0, 100)}
+        </div>}
+        {!pictured && <div className="au-grid">
           {numeric(key+'min', ru ? 'Мин. масштаб' : 'Min scale', scale[0] ?? 1, 0.01, 100)}
           {numeric(key+'max', ru ? 'Макс. масштаб' : 'Max scale', scale[1] ?? 1, 0.01, 100)}
           {numeric(key+'slope', ru ? 'Макс. уклон' : 'Max slope', kind.maxSlope ?? 0.7, 0, 100)}
           {numeric(key+'sink', ru ? 'Заглубление' : 'Sink', kind.sink ?? 0, -10, 10)}
-        </div>
+          {numeric(key+'bend', ru ? 'Гибкость (0 — камни)' : 'Bend (0 for stones)', kind.bend ?? 1, 0, 1)}
+        </div>}
         <StudioCheckbox label={ru ? 'Отбрасывать тень' : 'Cast shadow'} name={key+'shadow'} disabled={busy} defaultChecked={kind.castShadow}/>
         <StudioButton size="sm" disabled={busy} onClick={() => { reset(); setConfirm(false); setKinds(kinds.filter(k => k.key !== key)); }}>
           {ru ? 'Убрать вид' : 'Remove kind'}

@@ -30,6 +30,9 @@ the process needs the terminal driver.
 Knobs (all three): difficulty 0/1/2, `stuckSeconds` (30), `deadEndSeconds` (180), `idleSeconds` (240),
 `frozenSeconds` (90), frames on/off, determinism check on/off.
 
+`playtest_run` also proves whether a player can get stuck on the map at all: section "Can a player get stuck?", see
+[softlock check](softlock-check.md). Bots only find the dead ends they happen to walk into.
+
 ## What it finds
 
 | Kind | Meaning | Fails the run |

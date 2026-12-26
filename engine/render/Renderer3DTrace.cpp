@@ -30,15 +30,15 @@ bool Renderer3D::defaultTraceFor(const gfx::Device& dev, bool mobile) {
 }
 
 bool Renderer3D::traceActive() const {
-    if (!traceWanted_ || quality_ != ShadowQuality::High || !dev_) return false;
+    if (!sceneCapture_.traceWanted_ || sunShadow_.quality_ != ShadowQuality::High || !dev_) return false;
     if (const char* e = std::getenv("AIVERSE_TRACE")) { std::string v = e; if (v == "off" || v == "0") return false; }
     return true;
 }
 
-bool Renderer3D::initTrace() {
+bool SceneCapturePass::init(Renderer3D& r) {
     gfx::ShaderDesc bs; bs.glslVertex = shaders::kBlitVS; bs.glslFragment = shaders::kBlitFS; bs.msl = shaders::kBlitMSL;
     bs.uniformSlots = 1; bs.textureSlots = 2; bs.label = "scene blit";
-    blitShader_ = dev_->createShader(bs);
+    blitShader_ = r.dev_->createShader(bs);
     if (!blitShader_.valid()) return false;
     gfx::PipelineDesc p;
     p.shader = blitShader_;
@@ -48,52 +48,52 @@ bool Renderer3D::initTrace() {
     p.cull = gfx::CullMode::None;
     p.depthTest = true; p.depthWrite = true;    // GL writes depth only with the test on: the main pass clears to 1, LEQUAL always passes
     p.label = "scene blit";
-    blitPipe_ = dev_->createPipeline(p);
+    blitPipe_ = r.dev_->createPipeline(p);
     if (!blitPipe_.valid()) return false;
     const float tri[6] = {-1, -1, 3, -1, -1, 3};
     gfx::BufferDesc vb; vb.size = sizeof tri; vb.data = tri; vb.label = "scene blit";
-    blitVB_ = dev_->createBuffer(vb);
+    blitVB_ = r.dev_->createBuffer(vb);
     if (!blitVB_.valid()) return false;
     // placeholders for the scene slots when nothing was captured (depth 1 = nothing hit) and for the
     // height field (range 0 in the uniforms keeps the march off anyway)
     gfx::TextureDesc dd; dd.width = dd.height = 4; dd.format = gfx::PixelFormat::Depth; dd.renderTarget = true;
     dd.filter = gfx::Filter::Nearest; dd.label = "trace dummy depth";
-    dummyDepth_ = dev_->createTexture(dd);
+    dummyDepth_ = r.dev_->createTexture(dd);
     if (!dummyDepth_.valid()) return false;
     const uint32_t px[16] = {};
     gfx::TextureDesc hd; hd.width = hd.height = 4; hd.data = px; hd.filter = gfx::Filter::Nearest; hd.label = "trace dummy height";
-    dummyHeight_ = dev_->createTexture(hd);
+    dummyHeight_ = r.dev_->createTexture(hd);
     // (the dummy depth is never sampled: the shaders test trace2.w first; its contents may stay undefined)
     // Renderer3D::init handles any failure by waiting for genuine GPU idle
     // then calling shutdownTrace, including all resources created above.
     return dummyHeight_.valid();
 }
 
-void Renderer3D::shutdownTrace() {
-    if (!dev_) return;
+void SceneCapturePass::shutdown(Renderer3D& r) {
+    if (!r.dev_) return;
     for(auto& t:sceneTargets_)
-        retireRenderTargets(t.color,t.depth);
+        r.retireRenderTargets(t.color,t.depth);
     sceneTargets_.clear();
-    for (auto t : {dummyDepth_, dummyHeight_}) if (t.valid()) dev_->destroyTexture(t);
+    for (auto t : {dummyDepth_, dummyHeight_}) if (t.valid()) r.dev_->destroyTexture(t);
     sceneColor_ = sceneDepth_ = dummyDepth_ = dummyHeight_ = {};
-    if (blitPipe_.valid()) dev_->destroyPipeline(blitPipe_);
-    if (blitShader_.valid()) dev_->destroyShader(blitShader_);
-    if (blitVB_.valid()) dev_->destroyBuffer(blitVB_);
+    if (blitPipe_.valid()) r.dev_->destroyPipeline(blitPipe_);
+    if (blitShader_.valid()) r.dev_->destroyShader(blitShader_);
+    if (blitVB_.valid()) r.dev_->destroyBuffer(blitVB_);
     blitPipe_ = {}; blitShader_ = {}; blitVB_ = {};
 }
 
 void Renderer3D::bindTrace(int slot) {
-    const bool on = traceActive() && heightField_.tex.valid() && heightField_.heightRange > 0;
-    dev_->setTexture(slot, on ? heightField_.tex : dummyHeight_);
+    const bool on = traceActive() && sceneCapture_.heightField_.tex.valid() && sceneCapture_.heightField_.heightRange > 0;
+    dev_->setTexture(slot, on ? sceneCapture_.heightField_.tex : sceneCapture_.dummyHeight_);
 }
 
-void Renderer3D::bindSceneTextures(int colorSlot, int depthSlot) {
+void SceneCapturePass::bindTextures(Renderer3D& r, int colorSlot, int depthSlot) {
     const bool on = ssrThisFrame_ && sceneColor_.valid() && sceneDepth_.valid();
-    dev_->setTexture(colorSlot, on ? sceneColor_ : black_);
-    dev_->setTexture(depthSlot, on ? sceneDepth_ : dummyDepth_);
+    r.dev_->setTexture(colorSlot, on ? sceneColor_ : r.black_);
+    r.dev_->setTexture(depthSlot, on ? sceneDepth_ : dummyDepth_);
 }
 
-bool Renderer3D::beginSceneCapture(int w, int h) {
+bool SceneCapturePass::begin(Renderer3D& r, int w, int h) {
     if (!blitPipe_.valid() || w <= 0 || h <= 0) return false;
     ++traceFrame_;
     auto reportCache=[&](){
@@ -103,7 +103,7 @@ bool Renderer3D::beginSceneCapture(int w, int h) {
         captureTransferStats_.cacheOverBudget=captureTransferStats_.cacheEstimatedBytes>sceneCaptureCacheBudget_;
     };
     SceneTarget* t = nullptr;
-    for (auto& s : sceneTargets_) if (s.w == w && s.h == h && s.hdr == hdrFrame_) { t = &s; break; }
+    for (auto& s : sceneTargets_) if (s.w == w && s.h == h && s.hdr == r.hdrFrame_) { t = &s; break; }
     captureTransferStats_.cacheHit=t!=nullptr;
     if (!t) {
         // Acquire before eviction: a failed allocation must not discard
@@ -111,10 +111,10 @@ bool Renderer3D::beginSceneCapture(int w, int h) {
         gfx::TextureDesc cd; cd.width = w; cd.height = h; cd.renderTarget = true; cd.filter = gfx::Filter::Linear; cd.label = "scene colour";
         gfx::TextureDesc dd; dd.width = w; dd.height = h; dd.format = gfx::PixelFormat::Depth; dd.renderTarget = true;
         dd.filter = gfx::Filter::Nearest; dd.label = "scene depth";
-        cd.format = hdrFrame_ ? gfx::PixelFormat::RGBA16F : gfx::PixelFormat::RGBA8;
-        SceneTarget n; n.hdr = hdrFrame_; n.w = w; n.h = h; n.color = dev_->createTexture(cd); n.depth = dev_->createTexture(dd);
+        cd.format = r.hdrFrame_ ? gfx::PixelFormat::RGBA16F : gfx::PixelFormat::RGBA8;
+        SceneTarget n; n.hdr = r.hdrFrame_; n.w = w; n.h = h; n.color = r.dev_->createTexture(cd); n.depth = r.dev_->createTexture(dd);
         if(!n.color.valid() || !n.depth.valid()) {
-            retireRenderTargets(n.color,n.depth);
+            r.retireRenderTargets(n.color,n.depth);
             captureTransferStats_.cacheAllocationFailed=true;reportCache();
             return false; // keep previous resident captures
         }
@@ -130,7 +130,7 @@ bool Renderer3D::beginSceneCapture(int w, int h) {
         const auto victim=chooseSceneCaptureEviction(sceneTargets_,traceFrame_,sceneCaptureCacheBudget_);
         if(victim==kNoSceneCaptureEviction)break;
         const auto old=sceneTargets_[victim];
-        retireRenderTargets(old.color,old.depth);
+        r.retireRenderTargets(old.color,old.depth);
         sceneTargets_.erase(sceneTargets_.begin()+long(victim));
         ++captureTransferStats_.cacheEvicted;
     }
@@ -138,28 +138,28 @@ bool Renderer3D::beginSceneCapture(int w, int h) {
     gfx::PassDesc p;
     p.colorTarget = sceneColor_;
     p.depthTarget = sceneDepth_;
-    std::memcpy(p.clearColor, postOut_.clearColor, sizeof p.clearColor);
-    if (hdrFrame_) for (int i = 0; i < 3; ++i) {
+    std::memcpy(p.clearColor, r.postOut_.clearColor, sizeof p.clearColor);
+    if (r.hdrFrame_) for (int i = 0; i < 3; ++i) {
         const float c = std::max(p.clearColor[i], 0.0f);
         p.clearColor[i] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
     }
     p.clearColorEnabled = true; p.clearDepthEnabled = true;
-    dev_->beginPass(p);
+    r.dev_->beginPass(p);
     return true;
 }
 
-void Renderer3D::endSceneCapture(const gfx::PassDesc& mainPass, int w, int h,bool nativeTransfer) {
-    dev_->endPass();
+void SceneCapturePass::end(Renderer3D& r, const gfx::PassDesc& mainPass, int w, int h,bool nativeTransfer) {
+    r.dev_->endPass();
     ssrThisFrame_ = true;
     captureTransferStats_.width=w;captureTransferStats_.height=h;
     gfx::PassDesc mp = mainPass;
     if(nativeTransfer){
         captureTransferStats_.attempted=true;
-        if(dev_->copyColorDepth(sceneColor_,sceneDepth_,mainPass.colorTarget,mainPass.depthTarget)){
+        if(r.dev_->copyColorDepth(sceneColor_,sceneDepth_,mainPass.colorTarget,mainPass.depthTarget)){
             captureTransferStats_.nativeCopied=true;
             mp.clearColorEnabled=false;mp.clearDepthEnabled=false;
-            dev_->beginPass(mp);
-            dev_->setViewport({0,0,w,h});
+            r.dev_->beginPass(mp);
+            r.dev_->setViewport({0,0,w,h});
             return;
         }
         // A failed native transfer may have partially modified the target.
@@ -168,29 +168,35 @@ void Renderer3D::endSceneCapture(const gfx::PassDesc& mainPass, int w, int h,boo
     captureTransferStats_.shaderRestored=true;
     mp.clearColorEnabled = false;   // the blit covers the whole target (colour and depth)
     mp.clearDepthEnabled = true;
-    dev_->beginPass(mp);
-    dev_->setViewport({0, 0, w, h});
-    dev_->setPipeline(blitPipe_);
+    r.dev_->beginPass(mp);
+    r.dev_->setViewport({0, 0, w, h});
+    r.dev_->setPipeline(blitPipe_);
     BlitUniforms u{};
-    u.params[0] = dev_->info().renderTargetFlipY ? 1.0f : 0.0f;
+    u.params[0] = r.dev_->info().renderTargetFlipY ? 1.0f : 0.0f;
     // Exact fetch is legal only for matching unscaled single-sample
     // offscreen attachments at a zero-origin viewport, with no Y flip.
     gfx::TextureInfo sourceColor{},sourceDepth{},targetColor{},targetDepth{};
     const auto exactExtent=[&](const gfx::TextureInfo& info){
         return info.width==w&&info.height==h&&info.sampleCount==1;
     };
-    if(dev_->info().backend==gfx::Backend::GLES3&&u.params[0]==0.f&&
-       dev_->textureInfo(sceneColor_,sourceColor)&&dev_->textureInfo(sceneDepth_,sourceDepth)&&
-       dev_->textureInfo(mainPass.colorTarget,targetColor)&&dev_->textureInfo(mainPass.depthTarget,targetDepth)&&
+    if(r.dev_->info().backend==gfx::Backend::GLES3&&u.params[0]==0.f&&
+       r.dev_->textureInfo(sceneColor_,sourceColor)&&r.dev_->textureInfo(sceneDepth_,sourceDepth)&&
+       r.dev_->textureInfo(mainPass.colorTarget,targetColor)&&r.dev_->textureInfo(mainPass.depthTarget,targetDepth)&&
        exactExtent(sourceColor)&&exactExtent(sourceDepth)&&exactExtent(targetColor)&&exactExtent(targetDepth)&&
        sourceColor.format==targetColor.format&&sourceDepth.format==targetDepth.format)
         u.params[1]=1.f;
-    dev_->setUniforms(0, &u, sizeof u);
-    dev_->setTexture(0, sceneColor_);
-    dev_->setTexture(1, sceneDepth_);
-    dev_->setVertexBuffer(blitVB_);
-    dev_->draw(3);
-    ++drawCalls_;
+    r.dev_->setUniforms(0, &u, sizeof u);
+    r.dev_->setTexture(0, sceneColor_);
+    r.dev_->setTexture(1, sceneDepth_);
+    r.dev_->setVertexBuffer(blitVB_);
+    r.dev_->draw(3);
+    ++r.drawCalls_;
+}
+
+void SceneCapturePass::setScreenReflections(float maxDistance, float thickness, int steps) {
+    if (std::isfinite(maxDistance) && maxDistance > 0.f) ssrDistance_ = std::min(maxDistance, 1000.f);
+    if (std::isfinite(thickness) && thickness > 0.f) ssrThickness_ = std::min(thickness, 20.f);
+    if (steps > 0) ssrSteps_ = std::clamp(steps, 4, 64);
 }
 
 } // namespace aiverse::render

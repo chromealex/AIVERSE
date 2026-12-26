@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Save, Sparkles, Copy } from 'lucide-react';
 import { StudioAlert, StudioBadge, StudioButton, StudioEmptyState, StudioInput, StudioPanel, StudioSelect, StudioTabs, StudioTextarea } from '../ui';
 import { invoke } from '../bridge';
+import ContactSound from './ContactSound';
 import './ToolPanel.css';
 import './SoundGeneratorPanel.css';
 
@@ -9,6 +10,7 @@ import './SoundGeneratorPanel.css';
 // an intensity slider, like setMusicIntensity in the game), then save it to audio.json as a description ("generate":
 // deterministic, editable on pause in MARKUP) or as baked files. Ops: audio_generate_* (apps/editor/core/SoundGenOps.cpp).
 type Kind = 'effect' | 'ambient' | 'music';
+type Tab = Kind | 'contact';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type OpResult = any;
 interface Stem { name: string; intensity: number; seconds: number; peak: number; rms: number; channels: number; sampleRate: number; wav_base64?: string }
@@ -92,6 +94,7 @@ class StemPlayer {
 
 export default function SoundGeneratorPanel({ projectPath }: { projectPath: string }) {
   const [kind, setKind] = useState<Kind>('effect');
+  const [contact, setContact] = useState(false);
   const [text, setText] = useState(EXAMPLES.effect[0]);
   const [seed, setSeed] = useState(0);
   const [variations, setVariations] = useState(3);
@@ -173,8 +176,10 @@ export default function SoundGeneratorPanel({ projectPath }: { projectPath: stri
   if (!projectPath) return <StudioEmptyState title="No project" description="Open a game to generate sounds for it."/>;
 
   return <StudioPanel title="Sound Generator" subtitle="Describe a sound or music in words, listen, save to audio.json" className="sg">
-    <StudioTabs<Kind> label="What to generate" selected={kind} onChange={k => { setKind(k); setText(EXAMPLES[k][0]); }}
-      items={[{ id: 'effect', label: 'Effect' }, { id: 'ambient', label: 'Ambience' }, { id: 'music', label: 'Music' }]}/>
+    <StudioTabs<Tab> label="What to generate" selected={contact ? 'contact' : kind}
+      onChange={k => { setContact(k === 'contact'); if (k !== 'contact') { setKind(k); setText(EXAMPLES[k][0]); } }}
+      items={[{ id: 'effect', label: 'Effect' }, { id: 'contact', label: 'Contact' }, { id: 'ambient', label: 'Ambience' }, { id: 'music', label: 'Music' }]}/>
+    {contact ? <ContactSound projectPath={projectPath}/> : <>
     <div className="sg__form">
       <StudioTextarea aria-label="Description" rows={2} value={text} onChange={e => setText(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void generate(); }}/>
@@ -230,5 +235,6 @@ export default function SoundGeneratorPanel({ projectPath }: { projectPath: stri
       </div>
       {note && <StudioAlert tone="success">{note}</StudioAlert>}
     </div>}
+    </>}
   </StudioPanel>;
 }

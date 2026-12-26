@@ -339,6 +339,7 @@ inline void bakeArborImpostorFromModel(ArborImpostorAtlas& out,
                         if (!ok) continue;
                         const float area = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sy[1] - sy[0]) * (sx[2] - sx[0]);
                         if (std::fabs(area) < 1e-6f) continue;
+                        if (settings.relief && layer == 1 && !mat.doubleSided && area > 0) continue; // the other winding is the one seen
                         const int x0 = std::max(0, int(std::floor(std::min({sx[0], sx[1], sx[2]}))));
                         const int x1 = std::min(SW - 1, int(std::ceil(std::max({sx[0], sx[1], sx[2]}))));
                         const int y0 = std::max(0, int(std::floor(std::min({sy[0], sy[1], sy[2]}))));
@@ -364,14 +365,19 @@ inline void bakeArborImpostorFromModel(ArborImpostorAtlas& out,
                                 const float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
                                 if (len > 1e-6f) { n.x /= len; n.y /= len; n.z /= len; }
                                 // Two-sided cards: face the normal toward the camera.
-                                if (n.x * toCamera.x + n.z * toCamera.z < 0 && layer == 1) { n.x = -n.x; n.y = -n.y; n.z = -n.z; }
+                                // With relief they are normals of the crown, not of the card: only the part that
+                                // points away is mirrored, a turned-over one would light the top of the crown from below.
+                                if (const float away = n.x * toCamera.x + n.z * toCamera.z; away < 0 && layer == 1) {
+                                    if (settings.relief) { n.x -= 2 * away * toCamera.x; n.z -= 2 * away * toCamera.z; }
+                                    else { n.x = -n.x; n.y = -n.y; n.z = -n.z; }
+                                }
                                 const float ndl = n.x * light.x + n.y * light.y + n.z * light.z;
                                 // Self-shadow inside the crown: deeper (farther) texels darker.
                                 float shade = 0.42f + 0.58f * std::clamp(ndl * 0.5f + 0.5f, 0.f, 1.f);
                                 if (settings.relief) { // only the light that the crown itself takes away
                                     shade = .35f + .65f * occlusion(mat, uv);
                                     // Leaves scatter light: the crown is rounder than its cards. Camera frame, tilted out of grazing.
-                                    normals[at * 3] = n.x * c - n.z * sn; normals[at * 3 + 1] = n.y; normals[at * 3 + 2] = std::max(.12f, n.x * sn + n.z * c);
+                                    normals[at * 3] = n.x * c - n.z * sn; normals[at * 3 + 1] = -n.y; /* rows run down */ normals[at * 3 + 2] = std::max(.12f, n.x * sn + n.z * c);
                                 }
                                 depth[at] = z;
                                 cover[at] = 1;
@@ -447,8 +453,10 @@ inline void bakeArborImpostorFromModel(ArborImpostorAtlas& out,
         for (auto& m : variant) { m.baseColor = {1, 1, 1, 1}; m.alphaCutoff = 0.5f; }
     for (auto& m : out.model->materials) { m.baseColor = {1, 1, 1, 1}; m.alphaCutoff = 0.5f; }
     if (settings.relief) {
-        for (auto& v : out.model->vertices) { v.nrm = {0, 0, 1}; v.tangent = {1, 0, 0, 1}; }
-        for (auto& variant : out.viewMaterials) for (size_t k = 0; k < variant.size(); ++k) { variant[k].normalTex = 1; variant[k].roughness = .85f; if (k == 1 && nearModel.materials.size() > 1) { variant[k].thinTransmission = nearModel.materials[1].thinTransmission; } }
+        // The relief's green runs down the picture with its rows, the side that generateTangents() gives a card:
+        // uploadModel() takes the tangent (1, 0, 0, 1) for a missing one and turns the relief over.
+        for (auto& v : out.model->vertices) { v.nrm = {0, 0, 1}; v.tangent = {1, 0, 0, -1}; }
+        for (auto& variant : out.viewMaterials) for (size_t k = 0; k < variant.size(); ++k) { variant[k].normalTex = 1; variant[k].roughness = .85f; if (k == 1 && nearModel.materials.size() > 1) { variant[k].thinTransmission = nearModel.materials[1].thinTransmission; variant[k].subsurface = nearModel.materials[1].subsurface; } }
         out.model->materials = out.viewMaterials.front();
         out.model->finalize();
     }

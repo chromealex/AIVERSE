@@ -4,7 +4,11 @@
 #include "engine/physis/Physis.h"
 #include "engine/world/nereid/NereidMapWaterLevel.h"
 #include "engine/view/MaterialLibraryFiles.h"
+#include "engine/view/game/GameGround.h"
+#include "engine/view/game/GameHeat.h"
 #include "engine/view/game/GameLiquids.h"
+#include "engine/world/ground/GroundEcs.h"
+#include "engine/world/heat/HeatEcs.h"
 #include "engine/fluid/LiquaEcs.h"
 #include "GameViewParts.h"
 #include "ScenePoseLift.h"
@@ -19,6 +23,7 @@
 #include "../../roads/RoadView.h"
 #include "GameShoreView.h"
 #include "GameGroundCover.h"
+#include "GameTread.h"
 #include "engine/render/OwnerPrepareCommit.h"
 #include "engine/view/CameraModelSnapshot.h"
 #include "../../data/JsonCompose.h"
@@ -70,6 +75,7 @@ void GameView::setMapSurfaceEnabled(bool enabled){terrain_->setMapSurfaceEnabled
 void GameView::setTerrainDetail(const terrain::DetailSurface* d, const std::vector<uint8_t>* splat) {
     framePublication_.invalidate();
     terrain_->setDetail(d, splat);
+    groundCover_->invalidate();
 }
 bool GameView::surfacePresentationMapReady(const MapGrid& grid) const noexcept {
     return terrain_->mapMatches(grid.w,grid.h) &&
@@ -80,6 +86,7 @@ void GameView::setTerrainTopologyPreparationBudgetBytes(size_t bytes) { terrain_
 size_t GameView::terrainTopologyPreparationBytes() const noexcept { return terrain_->topologyPreparationBytes(); }
 void GameView::drawCanvas(const std::vector<ViewDrawBatch>& batches, float ox, float oy, void* drawList) { overlays_->drawCanvas(batches, ox, oy, drawList); }
 void GameView::setTiles(const Json& tiles) { if (twoD_) twoD_->setTiles(tiles); }
+void GameView::forgetSprites() { if (twoD_) twoD_->forgetObjects(); }
 bool GameView::hasTiles() const { return twoD_ && twoD_->hasTiles(); }
 bool GameView::isSprite(uint16_t type) const { return twoD_ && twoD_->hasSprite(type); }
 const FogLook& GameView::fogLook() const { return fog_->look(); }
@@ -334,7 +341,7 @@ struct GameView::PreparedSurfaceLease final {
 };
 
 GameView::GameView() : roads_(std::make_unique<roads::RoadView>()), shores_(std::make_unique<GameShoreView>()),groundCover_(std::make_unique<GameGroundCover>()),
-    liquids_(std::make_unique<GameLiquidsView>()) {deformationCache_=std::make_unique<ObjectDeformationCache>();}
+    softGround_(std::make_unique<GameGroundView>()), heat_(std::make_unique<GameHeatView>()), liquids_(std::make_unique<GameLiquidsView>()) {deformationCache_=std::make_unique<ObjectDeformationCache>();}
 GameView::~GameView() { pendingSurfaceLease_.reset(); }
 void GameView::discardPendingSurfaceLease() noexcept {
     pendingSurfaceLease_.reset();
@@ -715,9 +722,9 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     {
         std::vector<std::string> coverWarnings;
         groundCover_->init(dev, parseGroundCover(terrain_->look().groundCover, &coverWarnings), read_);
-        std::vector<std::string> ids;
-        for (const auto& l : terrain_->look().layers) ids.push_back(l.id);
-        groundCover_->setLayers(ids);
+        std::vector<GamePictureStones::Layer> layers;
+        for (const auto& l : terrain_->look().layers) layers.push_back({l.id, l.scale, l.stochastic, l.tint});
+        groundCover_->setLayers(layers);
         for (auto& w : coverWarnings) warnings_.push_back(std::move(w));
         for (const auto& w : groundCover_->warnings()) warnings_.push_back(w);
     }
@@ -801,6 +808,8 @@ void GameView::shutdown(gfx::Device& dev) {
     nereidLegacy_->shutdown(dev);
     nereidSea_->shutdown(dev);
     nereidLegacySignature_.clear();
+    softGround_->shutdown();
+    heat_->shutdown();
     liquids_->shutdown();
     if(liquidZones_)liquidZones_->clear();
     liquidZoneWater_.reset();
@@ -1848,6 +1857,17 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             const auto& look=terrain_->look();
             const auto& material=terrain_->materialLayer();
             const render::float3 eye=r.cameraPos();
+            if(groundCover_->treads()) {
+                auto& bodies=groundCover_->bodies();   // scratch, empty
+                for(size_t i=0;i<s.objects.size();++i) {
+                    const SceneObject& o=s.objects[i];
+                    render::TreadBody body;
+                    if(o.type>=rules_->types.size()||!treadBody(o,rules_->types[o.type],heightAt(grid,o.pos.x,o.pos.z),i,body))continue;
+                    if(EntityFxValues fx;fxFor(o,fx)&&fx.v[EntityFxValues::kLift]>.25f*body.radius)continue;   // in a jump
+                    bodies.push_back(body);
+                }
+                groundCover_->tread(eye.x,eye.z,s.seconds);
+            }
             groundCover_->draw(r,eye.x,eye.z,
                 [&](int cx,int cz){
                     GameGroundCover::Cell c;
@@ -1861,13 +1881,15 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                                      std::fabs(heightAt(grid,x,z+.5f)-heightAt(grid,x,z-.5f)));
                     return c;
                 },
-                [&](float x,float z){return heightAt(grid,x,z);});
+                [&](float x,float z){return heightAt(grid,x,z);},terrain_->drawnTier()>=2);
         });
     });
     surfaceProviders.collect(layers,{time,0.f,frame_});
     layers.append("surface paint",LayerPhase::Effects,[&] {
         paintLayers_->draw(r,*dev_,s.paintLayers,grid,*this,vision,time,s.viewer);
     });
+    if(s.softGround)layers.append("soft ground",LayerPhase::Geometry,[&] { softGround_->draw(r,*dev_,*s.softGround); });
+    if(s.heat)layers.append("heat",LayerPhase::Effects,[&] { heat_->draw(r,*dev_,*s.heat); });
     // LIQUA particle liquids (GameLiquids.h): offscreen surface passes now, composite in the main pass. Camera
     // zones (view-only particles around the camera's ground point) join the simulation's volumes here.
     const LiquidSceneFrame* liquidFrame=s.liquids.get();
@@ -2629,6 +2651,14 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         if (!out.liquids) out.liquids = std::make_shared<LiquidSceneFrame>();
         liquidsFromWorld(w, alpha, sim.tickRate(), *out.liquids);
     } else out.liquids.reset();
+    if (w.countExisting<heat::HeatVolume>() != 0) {
+        if (!out.heat) out.heat = std::make_shared<HeatSceneFrame>();
+        heatFromWorld(w, sim.tick(), *out.heat);
+    } else out.heat.reset();
+    if (w.countExisting<ground::GroundVolume>() != 0) {
+        if (!out.softGround) out.softGround = std::make_shared<GroundSceneFrame>();
+        groundFromWorld(w, *out.softGround);
+    } else out.softGround.reset();
     if (const Surface* surf = gs.grid.surf.get()) { sceneFromSphere(sim, *m, *surf, out, alpha, viewer); return; }   // GamePlanetView.cpp
     out.planetForestMotion.clear();
     const DrivingData* drivingCars = drivingData(sim.world());

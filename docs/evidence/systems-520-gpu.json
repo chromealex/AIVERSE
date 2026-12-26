@@ -1,0 +1,11 @@
+{
+  "sha": "4f1377c85b66a04361804cc0005f73273e5806d2",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; \"$BUILD\"/aiverse_compute_gpu_vulkan 2>&1 | grep -E 'heat:|soft ground:|PASS$|FAIL'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/systems-520-gpu.log.txt",
+  "sha256": "2aabf6e59fbcefd6ba960111016b8c313b5c3980ef23dd377d8c0f487d6ae119"
+}

@@ -62,6 +62,10 @@ Write new small fixed-size nests on members the same way, or use the explicit SI
 | Grid morphology dilate/erode (4/8 neighbours) | `GridSimd.h` `morphRow`, used by `gridMorphology` | per-neighbour loop in `gridMorphology` | `simd_grid` | - (not a twin algorithm) |
 | Grid A* step masks (8 moves, cliff levels and ramps, no corner cutting) | `engine/nav/GridStepMasks.h` `gridStepMasks`, cached per movement layer by `MapGrid::stepMasksFor` and read by `MapGrid::flatSteps` | `gridStepMaskRef` (the `canStep` / `stepOk` tests) | `simd_nav_step_mask` | exempt: rebuilt on small dirty rectangles |
 | Sphere A* step masks (planet maps, neighbour table) | `engine/nav/GridStepMasks.h` `sphereStepMasks` (neighbour planes gathered per direction, 64-cell blocks), cached by `MapGrid::stepMasksFor` and read by `MapGrid::astarSphere` | `sphereStepMaskRef` (`MapGrid::canMoveDir`) | `simd_nav_step_mask` | exempt: rebuilt around reported cells |
+| Slopes of soft ground, load carried by a patch | `engine/world/ground/GroundKernels.inl`, used by `groundSlide`, `GroundField::press` | `slideScalar`, `carryScalar` in `SoftGround.cpp` | `soft_ground` | `engine/world/ground/GpuGround.h` (slopes) |
+| Heat conduction between cells (integer enthalpy) | `engine/world/heat/HeatKernels.inl`, used by `heatTemperatures`, `heatExchange` | the scalar loop in `HeatField.cpp` | `heat_field` | `engine/world/heat/GpuHeat.h` |
+| Contact sound: bank of resonators | `engine/audio/contact/ContactSound.cpp` `resonatorBank` | `bankScalar` | `contact_sound` | exempt: every sample needs the one before it |
+| Contact sound: products of the shape analysis (double) | `engine/audio/contact/ModalShape.cpp` `dot`, `add` | the loops without a vector | `contact_sound` | exempt: a sequential direct solve |
 | Noise interpolation (Q16 value noise) | `libraries/include/aiverselib/algorithms/NoiseSimd.h` (before this rule: SSE2/AVX2/NEON, no WASM yet) | `Noise.h` | `library_noise` | `GpuNoise.h` |
 
 Callers: the full refresh of `TemporalVisibilityCpu` (engine/spatial/TemporalVisibilityTypes.h) uses the batch query; every
@@ -93,6 +97,9 @@ cloud VM (Intel Xeon 2.1 GHz, 4 vCPU, shared, so ±30% noise), GCC 13 `-O2`.
 | gridMorphology dilate, 4 | 512x512, 4 passes | wasm128 (WASM, node 24 (V8)) | 24,167 | 1,158 | 20.87x |
 | gridPropagate, 8 neighbours | 512x512, 16 passes | wasm128 (WASM, node 24 (V8)) | 81,825 | 6,983 | 11.72x |
 | gridMorphology dilate, 8 | 512x512, 4 passes | wasm128 (WASM, node 24 (V8)) | 31,868 | 1,420 | 22.45x |
+| Contact sound resonator bank | 64 modes, 48,000 samples | sse2 (x86-64 GCC 13) | 4,043 | 922 | 4.39x |
+| Soft ground, one move of all slopes | 512x512 cells | avx2 (x86-64 GCC 13) | 1,840 | 380 | 4.84x |
+| Heat conduction, one step | 96x32x96 cells | avx2 (x86-64 GCC 13) | 2,350 | 1,080 | 2.18x |
 
 The grid speedups are large because the scalar reference visits neighbours through a bounds-checked callback per
 cell; the vector rows read eight neighbours with unaligned loads. WASM timings come from the same bench built with

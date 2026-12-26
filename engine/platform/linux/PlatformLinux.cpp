@@ -5,6 +5,7 @@
 #include "../PlatformCommon.h"
 #include "../../pulse/PlatformTiming.h"
 #include "../GraphicsSettings.h"
+#include "GpuOffload.h"
 #include "../WindowPresence.h"
 #include "../../gfx/Gfx.h"
 #if defined(AIVERSE_WITH_VULKAN)
@@ -116,10 +117,8 @@ static void applySizeHints(const AppConfig& c) {
     XFree(h);
 }
 
-int run(const AppConfig& cfgIn, AppCallbacks cb) {
+void resolveContentRoot() {
     auto& S = state();
-    S.cfg = cfgIn; S.cb = std::move(cb);
-    const AppConfig& cfg = S.cfg;   // configure (below) may change it
     if (const char* c = std::getenv("AIVERSE_CONTENT")) S.contentRoot = c;
     else {
         char exe[4096] = {};
@@ -128,6 +127,13 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
         dir = dir.substr(0, dir.find_last_of('/'));
         S.contentRoot = access((dir + "/content").c_str(), F_OK) == 0 ? dir + "/content" : "content";
     }
+}
+
+int run(const AppConfig& cfgIn, AppCallbacks cb) {
+    auto& S = state();
+    S.cfg = cfgIn; S.cb = std::move(cb);
+    const AppConfig& cfg = S.cfg;   // configure (below) may change it
+    resolveContentRoot();
     if (const char* h = std::getenv("HOME")) S.userDir = std::string(h) + "/.local/share/aiverse";
     // AIVERSE_TOUCH_EMULATE=1 (tests): the left button is a finger (TouchBegin / Move / End, no hover) on a touch device,
     // so the mobile input paths can be driven by XTEST on a desktop / Xvfb
@@ -178,6 +184,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
     S.winW = float(cfg.width); S.winH = float(cfg.height);
     S.fbW = cfg.width; S.fbH = cfg.height; S.scale = 1.0f;
 
+    const gfx::GpuPreference gpu = resolveGpuPreference(cfg);
     std::unique_ptr<gfx::Device> device;
 #if defined(AIVERSE_WITH_VULKAN)
     if (wantVulkan(cfg)) {   // GraphicsSettings.h; GL when the machine has no Vulkan
@@ -195,6 +202,9 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
     EGLSurface surf = EGL_NO_SURFACE;
     EGLContext ctx = EGL_NO_CONTEXT;
     if (!vulkan) {
+        const GpuOffload offload = applyGpuOffload(gpu);
+        if (!offload.variable.empty())
+            std::fprintf(stderr, "[gfx] discrete GPU %s (%s=%s)\n", offload.address.c_str(), offload.variable.c_str(), offload.value.c_str());
         ed = eglGetDisplay(reinterpret_cast<EGLNativeDisplayType>(g_dpy));
         eglInitialize(ed, nullptr, nullptr);
         // AIVERSE_GL=desktop: desktop GL 3.3 core through EGL (the GL33 backend used on Windows) - for Mesa

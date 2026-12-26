@@ -9,6 +9,7 @@
 #include <fstream>
 #include "NativeBuildOps.h"
 #include "SimTools.h"
+#include "SoftlockOps.h"
 #include "Workspace.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/PlaytestHost.h"
@@ -54,6 +55,12 @@ Json brief(const Json& summary, const std::vector<Json>& runs, const std::string
     r.set("slots", summary["slots"]);
     r.set("imbalance", summary["imbalance"]);
     r.set("seconds", summary["seconds"]);
+    if (summary.has("softlock")) {
+        Json s = summary["softlock"];
+        if (Json* found = s.find("findings"))
+            for (auto& f : found->itemsMut()) if (f.has("frame")) f.set("frame", Json::string(out + "/" + f.getStr("frame")));
+        r.set("softlock", s);
+    }
     Json list = Json::array();
     for (auto& run : runs) {
         Json j = Json::object();
@@ -145,7 +152,18 @@ Json run(Workspace& ws, const Json& p) {
         writeFile(out / "runs" / (id + ".json"), runJson.dump());
         results.push_back(std::move(runJson));
     }
-    const Json summary = playtest::summarize(results);
+    Json summary = playtest::summarize(results);
+    if (p.getBool("softlock", true)) {   // bots do not explore: whether a player can get stuck is proven, not played
+        try {
+            Json q = Json::object();
+            q.set("frames", Json::fromBool(o.observer.frames));
+            summary.set("softlock", softlockCheckOpenMap(ws, q, out, ""));
+        } catch (const std::exception& e) {
+            Json f = Json::object();
+            f.set("ok", Json::fromBool(false)); f.set("status", Json::string("invalid")); f.set("summary", Json::string(e.what()));
+            summary.set("softlock", f);
+        }
+    }
     writeFile(out / "summary.json", summary.dump());
     writeFile(out / "report.md", playtest::reportMarkdown(summary, results));
     writeFile(out / "report.html", playtest::reportHtml(summary, results));
@@ -174,7 +192,8 @@ void registerPlaytestOps(Workspace& ws) {
         "anywhere), dead ends (a player keeps commanding but nothing of theirs changes), idle players, a frozen world, "
         "matches without a winner and nondeterminism (each replay is re-simulated). Every incident gets a top-down frame; "
         "every run gets a replay (lockstep_replay_verify) and a repro. Also bot-vs-bot balance: win rate per slot with a "
-        "95% interval and an imbalance flag, match length. Writes report.html / report.md / summary.json, frames and "
+        "95% interval and an imbalance flag, match length. Also proves whether a player can get stuck on the map (section "
+        "'softlock', see map_softlock_check). Writes report.html / report.md / summary.json, frames and "
         "replays into the project-relative folder 'out' (default playtest/latest); game data is not changed. Hard crashes "
         "and hangs of the process are caught by tools/playtest/playtest.py over aiverse_headless instead.",
         Json::parse(R"({"type":"object","properties":{"runs":{"type":"integer","description":"1..32, default 4"},"seed":{"type":"integer"},
@@ -182,6 +201,7 @@ void registerPlaytestOps(Workspace& ws) {
             "stuckSeconds":{"type":"number","description":"default 30"},"deadEndSeconds":{"type":"number","description":"default 180"},
             "idleSeconds":{"type":"number","description":"default 240"},"frozenSeconds":{"type":"number","description":"default 90"},
             "frames":{"type":"boolean","description":"incident and timeline frames, default true"},
+            "softlock":{"type":"boolean","description":"add the map_softlock_check verdict, default true"},
             "checkDeterminism":{"type":"boolean","description":"re-simulate each replay, default true"},
             "out":{"type":"string","description":"project-relative output folder, default playtest/latest"}}})"),
         [&ws](const Json& p) { return run(ws, p); }});

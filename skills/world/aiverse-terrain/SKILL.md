@@ -26,11 +26,16 @@ Authority: `docs/terrain.md` (contract and branches), `docs/game-format.md` (key
    structured maps (tiles, bricks) and use the control `noDetile` bit where a cell must repeat exactly.
    Undergrowth, moss, litter and pebbles over the whole map without entities: `terrain_ground_cover {cover}` writes
    game.json `terrain.groundCover` (kinds of patch models with `perCell` per terrain layer id, `maxSlope`, `scale`;
-   presentation only, streamed around the camera; `engine/view/game/GameGroundCover.h`, docs/game-format.md § Ground
+   presentation only, streamed around the camera; `engine/view/game/GameGroundCover.h`; plants bend under walking bodies by themselves (`tread.recover` seconds, per kind
+   `bend` 0..1, set 0 for stones and logs; `engine/render/GroundTread.h`), docs/game-format.md § Ground
    cover). Author many small plants as one patch model per square metre or more, `perCell` below 1.
    In Studio open Terrain → Ground cover. Set radius, chunk size and seed. Add a kind, enter project-relative
    model paths (one per line) and layer IDs with densities, then apply. Re-read after a concurrent edit.
    The same MCP operation reads with no arguments, replaces with {cover} and clears with {cover: null}.
+   Stones that a gravel or soil texture shows get bodies with `terrain_picture_stones {layer}` (or `{layer, height,
+   depth}` with a height map): it finds them, writes `<texture>.stones.json` and adds a `stones` kind to the block
+   (`engine/render/PictureStones.h`, docs/game-format.md § Stones of the ground texture). Try `apply: false` first and
+   look at a close frame; use it on stony layers only. Never scatter random pebbles over a texture that already shows some.
    Winter on scenery models: `terrain.cover "models"` (with `"level": "physis"`) is the mean snowpack of a full snow
    coat; PBR models whiten on upward faces and foliage, movers keep their colour (`terrain_season_set {"modelSnow"}`,
    docs/game-format.md § Season cover).

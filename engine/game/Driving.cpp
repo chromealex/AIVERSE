@@ -735,7 +735,7 @@ static bool drCollide(Simulation& sim, GameCore& m, Entity car, Vec3& pos, auto&
 
 void drivingLoadRace(Simulation& sim, const Json& rules, const Json& map) {
     DrivingData& T = drivingDataOf(sim.world());
-    T.race.reset();
+    if (T.race) T.race.reset();   // a world without driving shares kNone with other threads: do not write it
     if (!map.has("race")) return;
     if (!T.rules.enabled) throw std::runtime_error("map race: the cars are the vehicles of rules \"driving\"");
     T.race = vs::VehicleRace::read(sim.world(), rules, map, T.rules.metersPerCell, sim.tickRate(), T.rules);   // map cells -> metres

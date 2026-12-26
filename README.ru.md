@@ -7,7 +7,7 @@
 
 <p align="center">
   <img alt="Release 5.1.0" src="https://img.shields.io/badge/release-5.1.0-2ea44f">
-  <img alt="343 agent skills" src="https://img.shields.io/badge/agent%20skills-343-d97757">
+  <img alt="354 agent skills" src="https://img.shields.io/badge/agent%20skills-354-d97757">
   <img alt="166 libraries" src="https://img.shields.io/badge/libraries-166-6a3de8">
   <img alt="Deterministic" src="https://img.shields.io/badge/simulation-deterministic-111">
 </p>
@@ -100,7 +100,7 @@ MCP-сервер, через которые с проектом работает
 | **Мультиплеер = вечные рассинхроны.** Достаточно одного `float`, чтобы матч на iPhone и Android разошёлся. | Симуляция побитово одинакова везде: fixed-point вместо float, свой RNG, контрольные суммы. CI на каждом push сверяет матчи на Linux x64/ARM64, Windows и macOS. По сети идут только команды, есть lockstep с откатами, сервер с матчмейкингом и вердиктом по реплею. |
 | **Мобильные GPU слабые, а игра должна быть красивой.** | Каждая дорогая функция — тени, частицы, рельеф, постэффекты — имеет уровни качества и сама подстраивается под GPU: от старых Mali и Adreno до Apple Silicon. |
 | **Выпустить игру на все платформы — отдельный проект.** Подписи, иконки, SDK сторов и рекламы. | `aiversebuild` одной командой делает .app, проект Xcode, Gradle/APK, web и .exe. Иконки и заставки генерируются. Плагины App Store, Google Play, RuStore, Yandex Games, Steam, AdMob, AppLovin и других — в билд попадают только выбранные. |
-| **Каждая новая игра начинается с нуля.** | 30+ играбельных шаблонов, жанровые наборы с чек-листами приёмки, 343 навык для агентов. Новая игра начинается с работающей. |
+| **Каждая новая игра начинается с нуля.** | 30+ играбельных шаблонов, жанровые наборы с чек-листами приёмки, 354 навыка для агентов. Новая игра начинается с работающей. |
 | **Мета и LiveOps переписываются в каждом проекте.** | `aiverse::meta`: магазин, валюты, задания, пассы, ежедневные награды, энергия, кланы, турниры, сундуки с pity — настраивается JSON-ом. |
 
 ---
@@ -245,7 +245,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 - `aiversemcp` — MCP-сервер для агентов — настройка PHYSIS на карте, проверка и Undo/Redo
 - [PULSE](docs/pulse.md) — Поиск медленных кадров по месту, направлению камеры и событиям
 - Мастер «Сделать игру»
-- 343 навык для агентов и жанровые наборы с чек-листами приёмки
+- 354 навыка для агентов и жанровые наборы с чек-листами приёмки
 - Импорт ресурсов старых игр из вашей собственной копии
 
 </td>
@@ -338,7 +338,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [Ландшафт](docs/terrain.md) · [Планеты](docs/planets.md) · [Поиск пути](docs/nav.md) | мир и движение |
 | [Частицы](docs/particles.md) · [Модели](docs/models.md) · [Shader Graph](docs/shader-graph.md) | картинка |
 | [Мета-игра](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [Плагины](docs/plugins.md) | монетизация и сторы |
-| [FPS](docs/fps.md) · [Большие миры](docs/large-worlds.md) | FPS-модуль |
+| [FPS](docs/fps.md) · [Большие миры](docs/large-worlds.md) · [Один мир на нескольких серверах](docs/distributed-world.md) | FPS-модуль |
 | [Герои с видом сверху](docs/direct-control.md) · [Вождение](docs/driving.md) · [Городской трафик](docs/traffic.md) | городские игры: машины, светофоры, пешеходы, службы, жители с работой |
 | [AGENTS.md](AGENTS.md) | правила для агентов, которые меняют сам движок |
 | [Using AIVERSE](docs/agents/using-aiverse.md) | движок из другого проекта: первые шаги, правила, поиск по задаче |

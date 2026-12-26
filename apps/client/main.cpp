@@ -66,6 +66,9 @@ int aiverseMain(int argc, char** argv) {
     argc = int(hostArgs.size());
     hostArgs.push_back(nullptr);
     argv = hostArgs.data();
+#if defined(AIVERSE_CLIENT_ACTOR) || defined(AIVERSE_CLIENT_VOXEL)
+    platform::resolveContentRoot();   // an exported game: its game.json is there, before run() looks for it
+#endif
     if (module.empty()) module = projectModule(project);
 #if defined(AIVERSE_CLIENT_ACTOR)
     if (module == "actor") return actorClientMain(argc, argv);
@@ -93,7 +96,7 @@ int aiverseMain(int argc, char** argv) {
         if (error) { std::fprintf(stderr, "Could not select the project content directory\n"); return 1; }
     }
 #if defined(AIVERSE_SOURCE_DIR)
-    useEngineAssets(platform::resolveEngineDir(AIVERSE_SOURCE_DIR, argv[0]));   // the engine's loading screen art in dev runs on a project folder
+    useEngineAssets(platform::resolveEngineDir(AIVERSE_SOURCE_DIR, argv[0]), platform::hostExecutablePath(argv[0]));   // the engine's loading screen art in dev runs on a project folder
 #endif
     static GameClient client;
     static ClientBoot boot;   // splash / loading screen (ClientSplash.h)
@@ -299,6 +302,8 @@ int aiverseMain(int argc, char** argv) {
         }
         // --gfx vulkan|gl: RHI backend on Windows, Linux, Android (game.json "graphics", GraphicsSettings.h)
         if (a == "--gfx" && i + 1 < argc) cfg.graphics = argv[++i];
+        // --gpu high-performance|low-power|system: which GPU of a two-GPU machine (game.json "gpu", GpuSettings.h)
+        if (a == "--gpu" && i + 1 < argc) cfg.gpu = argv[++i];
     }
     if (!sessionToken.empty() && connectAddress.empty()) { std::fprintf(stderr, "--session-token-file requires --connect\n"); return 2; }
     if (!connectAddress.empty()) {
@@ -330,6 +335,7 @@ int aiverseMain(int argc, char** argv) {
         try {
             const Json game = Json::parse(text);
             platform::applyGraphicsSettings(c, game["graphics"], platform::name());
+            platform::applyGpuSettings(c, game, platform::name());
             const Json& window = game["window"];
             const bool capture = std::getenv("AIVERSE_EXIT_AFTER_FRAMES") != nullptr;
             platform::applyWindowSettings(c, window, platform::name(), sizeFromArgs || capture);

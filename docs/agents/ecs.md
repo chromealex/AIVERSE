@@ -712,7 +712,7 @@ See docs/agent-handoffs/ecs-only-migration-e6-runtime.md for focused checks.
 | `game.cast_lifetime` | `engine/game/Encounters.h` | Allocate and retire cast handles in stable order. Attack evaluation is unchanged. |
 | `game.trigger_registration` | `engine/game/Triggers.h` | Initialize fixed handler slots and read indexed flags. |
 | `game.flash_lifetime` | `engine/view/game/GameFlashLights.h` | Maintain up to 512 live flash handles and submit existing lighting parameters. |
-| `render.model_submission` | `engine/render/Renderer3DSubmission.cpp` | Optional per-draw command diagnostics and sparse cache lifetime checks run on the submitting thread. |
+| `render.model_submission` | `engine/render/Renderer3DSubmissionLog.cpp` | Optional per-draw command diagnostics and sparse cache lifetime checks run on the submitting thread. |
 | `game.attachment_order` | `engine/view/game/EntityHierarchy.h` | Host attachment ordering and cycle rejection depend on the parent chain. |
 | `game.sprite_lifetime` | `engine/view/game/Game2DView.h` | View lifetime decisions precede sprite submission. |
 
@@ -754,3 +754,35 @@ See tests/game/ecs_derived.cpp and the E5 handoff.
 The building, ARCHON, voxel and gameplay helpers move together to `engine/toolkit/`.
 Replace the include prefix only and preserve namespaces, algorithm owners and relative
 includes. Verify the pinned Medical and Hospital sources as well as current consumers.
+
+## Parallel parts of the gameplay tick (2026-12-25)
+
+`Simulation::setWorkers(std::shared_ptr<WorkerPool>)` lends a host's threads to the simulation; `workers()` is null
+without them. The pool belongs to the host and is not part of the state: it can change between ticks, and every
+result is equal for every number of threads. The client and the headless runner attach
+`WorkerPool::recommendedWorkers(kSimulationWorkers)` (headless: `--workers N`); WebAssembly gets none.
+
+Systems still run one after another. The parallel part is inside a system, always in three steps: collect the work,
+compute it from state nobody writes, commit in the order the serial loop has.
+
+| System | On the threads | Committed in order |
+| --- | --- | --- |
+| orders, movement | path searches (`MapGrid::openPath`, `solvePaths`; `GameCore::flushPaths`) | paths handed out in request order |
+| movement | neighbours and avoidance velocities; separation sums | yields and pushes in agent order |
+| targeting | candidate search per seeker | target choice, unless overkill, sensors or detection make seekers depend on each other |
+| vision | cell lists of moved units; one map per side | no shared writes |
+
+Rules for code that runs on a thread:
+
+- Read the World through `tryGetConst` and `resourceConst` only. `get`, `tryGet` and `resource` record changes,
+  detach copy-on-write pools and feed the access audit.
+- Scratch belongs to a lane (`PathSearch`), never to the grid or to a shared `thread_local` buffer.
+- An order whose effect reads a path in the same tick calls `flushPaths` first. `pathsMayWait` in `Units.cpp` lists
+  the order types that need not.
+- Add the case to `tests/game/parallel_tick.cpp` (CTest `parallel_tick`): checksums per tick with 0, 1, 3 and 7
+  workers, after a restore and with the pool attached and removed during a match.
+
+Whole systems are not run side by side. In the declared accesses, no two neighbouring systems of the tick are free
+of conflicts; with `GameState` left out of the comparison only `gameplayClock` and `economy` are. The systems share
+`Unit`, `Transform`, `Orders` and `Owner`, and 24 of 45 change the structure of the World. Splitting `GameState`
+is therefore not a way to parallel systems by itself. Planet movement, separation and vision remain serial.

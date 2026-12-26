@@ -1,0 +1,11 @@
+{
+  "sha": "3eb60d605cdcac5cfcb42aab97b18f2c1d0cd7a5",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; cd \"$BUILD\" && ctest -j3 --output-on-failure -R '^(world_shard|world_shard_processes|world_servers_demo|world_shard_mcp)$' 2>&1 | grep -vE 'Could not find|Looked in|^/|^root/|^Unable|Test project'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/distributed-world-sim-520-r2.log.txt",
+  "sha256": "178dcdcd6ed6e02304ffe8a0187afabca4dde7d5d837f32861c2693ff0c79cfb"
+}

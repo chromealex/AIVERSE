@@ -6,6 +6,7 @@
 // entity index) become half-plane constraints on its velocity; the 2D linear program (RVO2's
 // linearProgram1/2/3) picks the velocity closest to the preferred one. Cost is O(agents * K^2).
 #include "Internal.h"
+#include "engine/core/WorkerPool.h"
 #include "engine/spatial/DenseCellLists.h"
 #include "Driving.h"
 #include "engine/core/SweptShapes.h"
@@ -23,6 +24,7 @@ using Line = nav::OrcaLine;
 Real det(Vec2 a, Vec2 b) { return nav::orcaDet(a, b); }
 Vec2 normalize(Vec2 v) { return nav::orcaNormalize(v); }
 const int kOrcaTwin = compute::computeTwinIndex("nav.orca");
+constexpr size_t kAgentGrain = 32;   // agents per range on the simulation's workers
 } // namespace
 
 void GameCore::OrcaGpuDeleter::operator()(nav::OrcaGpuBatch* p) const { delete p; }
@@ -101,8 +103,9 @@ void GameCore::collectAvoidance(Simulation& sim) {
     if (v.size() != S) {
         const auto t0 = std::chrono::steady_clock::now();
         v.resize(S);
+        forRanges(sim.workers(), S, kAgentGrain, [&](size_t from, size_t to) {
         std::vector<Line> lines;
-        for (uint32_t s = 0; s < S; ++s) {
+        for (size_t s = from; s < to; ++s) {
             const AvoidanceJob::Body& a = job->bodies[s];
             const uint32_t* row = job->table.data() + size_t(s) * (job->k + 1);
             lines.clear();
@@ -113,6 +116,7 @@ void GameCore::collectAvoidance(Simulation& sim) {
             }
             v[s] = nav::orcaSolve(lines, a.speed, a.pref);
         }
+        });
         ++asyncStats_.cpuSolved;
         if (compute_.profiler)
             compute_.profiler->addCall(kOrcaTwin, compute::ComputePath::Cpu,
@@ -217,12 +221,12 @@ void GameCore::moveAgents(Simulation& sim) {
     struct YieldReq { Entity who, mover; Vec2 moverPos, dir; Real clear; };
     std::vector<YieldReq> yields;
     std::vector<Line> lines;
-    std::vector<std::pair<Real, int32_t>> nb;
     // Neighbour lookup: a one-cell grid over the agents (exactly the spatial-hash candidates within `reach`: the
     // hash query covers at least `reach` around the agent), and the distance order is sorted only as far as it
     // is read (the order is total: ties by entity index).
     const bool cellGrid = !genericSeparation;
-    thread_local spatial::DenseCellLists cells;   // SPATIUM one-cell grid (members in ascending agent index)
+    thread_local spatial::DenseCellLists ownCells;   // SPATIUM one-cell grid (members in ascending agent index)
+    spatial::DenseCellLists& cells = ownCells;       // the stepping thread's grid, read by every lane below
     const int gw = std::max(1, g.w), gh = std::max(1, g.h);
     if (cellGrid)
         cells.build(gw, gh, agents.size(), [&](size_t i) {
@@ -234,11 +238,24 @@ void GameCore::moveAgents(Simulation& sim) {
     orcaOnGpu = gpuChosen && orcaOnGpu;
     // pipelined: every tick records the batch (neighbour rows, as for the GPU) and applies last tick's velocities
     const bool orcaBatch = orcaOnGpu || (pipelined && orcaK > 0);
-    std::vector<uint32_t> orcaRow;   // neighbour entries of the agent being processed (GPU path)
     auto nearer = [&](const std::pair<Real, int32_t>& x, const std::pair<Real, int32_t>& y) {
         return x.first != y.first ? x.first < y.first : agents[size_t(x.second)].e.index < agents[size_t(y.second)].e.index;
     };
-    for (auto& a : agents) {
+    // The owners' alliances as a table: Simulation::allied may not be called from the workers.
+    std::vector<uint8_t> owners;
+    std::vector<uint8_t> allies(256 * 256, 0);
+    for (const Agent& a : agents)
+        if (a.owner != 0 && a.owner != kHostileNeutral && std::find(owners.begin(), owners.end(), a.owner) == owners.end()) owners.push_back(a.owner);
+    for (uint8_t x : owners) for (uint8_t y : owners) allies[size_t(x) * 256 + y] = sim.allied(x, y);
+    // One agent reads the others' position, velocity, body and state of this tick and writes its own wish and new
+    // velocity only, so the agents run on the simulation's workers; the yield requests keep the agents' order. The
+    // batch path (GPU, pipelined) appends to shared rows and stays on one thread.
+    const auto avoid = [&](size_t from, size_t to, std::vector<YieldReq>& yields, uint64_t& solveNs) {
+    std::vector<Line> lines;
+    std::vector<std::pair<Real, int32_t>> nb;
+    std::vector<uint32_t> orcaRow;   // neighbour entries of the agent being processed (GPU path)
+    for (size_t ai = from; ai < to; ++ai) {
+        Agent& a = agents[ai];
         a.nv = a.pref;
         if (!a.moving) continue;
         const bool air = a.layer & kLayerAir;
@@ -282,7 +299,7 @@ void GameCore::moveAgents(Simulation& sim) {
             if (ni == sorted) { std::sort(nb.begin() + std::ptrdiff_t(sorted), nb.end(), nearer); sorted = nb.size(); }
             const int32_t bi = nb[ni].second;
             const Agent& b = agents[size_t(bi)];
-            const bool ally = b.owner == a.owner || (b.owner != 0 && a.owner != 0 && b.owner != kHostileNeutral && a.owner != kHostileNeutral && sim.allied(a.owner, b.owner));
+            const bool ally = b.owner == a.owner || allies[size_t(a.owner) * 256 + b.owner] != 0;
             // same flow-field goal: no velocity obstacle between followers (they move the same way; separation keeps
             // bodies apart), and those that already arrived are not asked to yield (arrival contagion stops the mover)
             if (a.goal >= 0 && ally && b.goal == a.goal) continue;
@@ -357,8 +374,15 @@ void GameCore::moveAgents(Simulation& sim) {
         const auto t0 = compute_.profiler ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         a.nv = nav::orcaSolve(lines, a.speed, a.pref);
         if (compute_.profiler)
-            orcaCpuNs += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+            solveNs += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
     }
+    };
+    if (WorkerPool* pool = orcaBatch ? nullptr : sim.workers(); pool && agents.size() >= 4 * kAgentGrain) {
+        struct Part { std::vector<YieldReq> yields; uint64_t ns = 0; };
+        std::vector<Part> parts((agents.size() + kAgentGrain - 1) / kAgentGrain);
+        pool->parallelForRanges(agents.size(), kAgentGrain, [&](size_t from, size_t to) { Part& p = parts[from / kAgentGrain]; avoid(from, to, p.yields, p.ns); });
+        for (Part& p : parts) { yields.insert(yields.end(), p.yields.begin(), p.yields.end()); orcaCpuNs += p.ns; }
+    } else avoid(0, agents.size(), yields, orcaCpuNs);
     if (pipelined && !orcaSolveList.empty()) {
         // record this tick's batch for the next tick, and apply the one recorded last tick (planTick == tick)
         auto job = std::unique_ptr<AvoidanceJob, AvoidanceJobDeleter>(new AvoidanceJob());
@@ -442,7 +466,9 @@ void GameCore::moveAgents(Simulation& sim) {
     }
     else if (orcaCpuNs && compute_.profiler) compute_.profiler->addCall(kOrcaTwin, compute::ComputePath::Cpu, orcaCpuNs);
 
-    // integrate with the grid (slide along walls), advance waypoints, detect being stuck
+    // integrate with the grid (slide along walls), advance waypoints, detect being stuck (the new paths of stuck units
+    // are searched together after the loop: it changes no cell and reads only the unit's own path)
+    pathBatch_.collecting = collectsPaths(sim);
     for (auto& a : agents) {
         if (!a.moving) continue;
         Mobile& m = w.get<Mobile>(a.e);
@@ -495,10 +521,12 @@ void GameCore::moveAgents(Simulation& sim) {
             else {
             m.flow = false;
             unitPath(sim, a.e, m, t, tr.pos, 40000, MapGrid::clearanceFor(t.radius), true, 0);
-            m.moving = !m.path.empty() || m.pathWait;
+            m.moving = !m.path.empty() || m.pathWait || pathBatch_.has(a.e);
             }
         }
     }
+    pathBatch_.collecting = false;
+    flushPaths(sim);
 
     // yield: step to a free side cell away from the mover's line, come back later
     std::sort(yields.begin(), yields.end(), [](const YieldReq& x, const YieldReq& y) { return x.who.index != y.who.index ? x.who.index < y.who.index : x.mover.index < y.mover.index; });

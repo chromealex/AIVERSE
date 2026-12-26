@@ -1,0 +1,12 @@
+    Start  67: world_shard_processes
+    Start  65: world_shard
+    Start 345: world_shard_mcp
+1/4 Test #345: world_shard_mcp ..................   Passed    0.87 sec
+    Start  66: world_servers_demo
+2/4 Test  #66: world_servers_demo ...............   Passed    0.13 sec
+3/4 Test  #65: world_shard ......................   Passed   10.90 sec
+4/4 Test  #67: world_shard_processes ............   Passed   16.16 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =  16.17 sec

@@ -457,6 +457,48 @@ TEST(hosted_recovery_needs_both_checksums_even_after_timeout) {
     CHECK(cp && cp->tick == 260 && cp->hash == 333);
 }
 
+TEST(hosted_lease_expires_while_a_player_is_disconnected) {
+    net::ServerConfig cfg;
+    cfg.udpPort = cfg.wsPort = 0;
+    cfg.log = false;
+    cfg.hostedOnly = true;
+    net::Server srv(cfg);
+    CHECK(srv.allocateMatch(allocation(84)));
+    std::unique_ptr<net::Conn> peers[2];
+    for (int i = 0; i < 2; ++i) {
+        auto [peer, endpoint] = net::makeLoopbackPair();
+        srv.addSecureConnection(std::move(endpoint), claims(84, i ? "u2" : "u1", uint8_t(i+1)));
+        net::HelloMsg hello;
+        hello.gameId = "g";
+        hello.name = i ? "B" : "A";
+        peer->send(net::encode(hello));
+        peers[i] = std::move(peer);
+    }
+    uint64_t now = 0;
+    auto pump = [&](uint64_t duration) {
+        for (auto end = now + duration; now < end; now += 10) {
+            for (auto& p : peers) {
+                p->update(now);
+                net::Bytes message;
+                while (p->recv(message)) {}
+            }
+            srv.update(now);
+        }
+    };
+    pump(3000);
+    auto matches = srv.hostedMatches();
+    CHECK(matches.size() == 1 && matches[0].phase == 1 && matches[0].joined == 2);
+    peers[0]->close();
+    pump(100);
+    matches = srv.hostedMatches();
+    CHECK(matches.size() == 1 && matches[0].phase == 1);   // the server keeps the seat for a reconnect
+    srv.expireHostedLease(84);
+    pump(100);
+    CHECK(peers[1]->state() == net::ConnState::Closed);
+    CHECK(srv.takeReports().empty());
+    for (auto& m : srv.hostedMatches()) CHECK(m.phase == 2);
+}
+
 TEST(hosted_battles_on_a_bad_mobile_link) {
     battle::BattleLoadConfig cfg;
     cfg.matches = 3; cfg.playersPerMatch = 2; cfg.seconds = 15;

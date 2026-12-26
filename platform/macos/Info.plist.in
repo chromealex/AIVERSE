@@ -17,6 +17,7 @@
     <key>LSApplicationCategoryType</key><string>public.app-category.strategy-games</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
+    ${AIVERSE_GPU_PLIST_XML}
     <!-- native plugins (aiversebuild → plugins.cmake) -->
     ${AIVERSE_PLUGIN_PLIST_XML}
 </dict>

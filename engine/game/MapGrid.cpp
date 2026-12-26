@@ -3,7 +3,9 @@
 #include "engine/nav/GridLineOfSight.h"
 #include "engine/gameplay/ConstructionGrid.h"
 #include "../../engine/sim/CommonComponents.h"
+#include "engine/core/WorkerPool.h"
 #include <algorithm>
+#include <atomic>
 #include <climits>
 #include <cstdlib>
 #include <queue>
@@ -189,11 +191,11 @@ void MapGrid::updateClearance() {
     }
 }
 
-bool MapGrid::lineOk(int x, int y) const {
+bool MapGrid::lineOk(const PathSearch& s, int x, int y) const {
     int i = index(x, y);
-    if (i == pathEndA_ || i == pathEndB_) return true;
-    if (pathSoft_ && soft[size_t(i)]) return false;
-    if (pathClear_ > 0 && clearance[size_t(i)] < pathClear_) return false;
+    if (i == s.endA || i == s.endB) return true;
+    if (s.soft && soft[size_t(i)]) return false;
+    if (s.clear > 0 && clearance[size_t(i)] < s.clear) return false;
     return true;
 }
 
@@ -321,14 +323,31 @@ bool MapGrid::lineWalkable(int x0, int y0, int x1, int y1, uint8_t layer) const 
     // clip corners; every continuous route through a diagonal's 2x2 block must be legal (cliff corners).
     return nav::gridLineWalk(x0, y0, x1, y1,
         [&](int x, int y) { return passable(x, y, layer); },
-        [&](int x, int y) { return lineOk(x, y); },
+        [](int, int) { return true; },
         [&](int ax, int ay, int bx, int by) { return canStep(ax, ay, bx, by, layer); });
 }
 
+bool MapGrid::lineWalkable(const PathSearch& s, int x0, int y0, int x1, int y1, uint8_t layer) const {
+    return nav::gridLineWalk(x0, y0, x1, y1,
+        [&](int x, int y) { return passable(x, y, layer); },
+        [&](int x, int y) { return lineOk(s, x, y); },
+        [&](int ax, int ay, int bx, int by) { return canStep(ax, ay, bx, by, layer); });
+}
+
+namespace {
+struct PathTimer {   // MapGrid::pathNs: wall time of the caller
+    MapGrid& g;
+    int64_t t0;
+    explicit PathTimer(MapGrid& grid) : g(grid), t0(grid.clockNs ? grid.clockNs() : 0) {}
+    ~PathTimer() { if (g.clockNs) g.pathNs += g.clockNs() - t0; }
+};
+}
+
 bool MapGrid::findPath(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3>& out, int maxNodes, int clear, bool useSoft) {
+    PathTimer timed(*this);
     MapPathJob j;
     j.from = from; j.to = to; j.layer = layer; j.maxNodes = maxNodes; j.clear = clear; j.soft = useSoft;
-    if (!beginPath(j, &cellSearch_)) stepPath(j, SIZE_MAX);
+    if (!openJob(j)) { solvePath(j, search_); countPath(j); }
     out = std::move(j.out);
     return j.found;
 }
@@ -400,11 +419,11 @@ const uint8_t* MapGrid::sphereStepMasksFor(StepMaskCache* c, uint8_t layer, uint
     return c->mask.data();
 }
 
-// The steps of the flat grid's A* (pathClear_ / pathSoft_ / pathEndB_ of the search in progress).
+// The steps of the flat grid's A* under the rules of one search.
 template <class Relax>
-void MapGrid::flatSteps(int cur, uint8_t layer, Relax&& relax) const {
+void MapGrid::flatSteps(const PathSearch& s, int cur, uint8_t layer, Relax&& relax) const {
     const int cx = cur % w, cy = cur / w;
-    const uint8_t* masks = stepMasksFor(layer);   // the same canStep tests, precomputed (GridStepMasks.h)
+    const uint8_t* masks = s.masks;   // the same canStep tests, precomputed (GridStepMasks.h)
     for (int k = 0; k < 8; ++k) {
         const int nx = cx + nav::kCellDx[k], ny = cy + nav::kCellDy[k];
         if (masks) {
@@ -416,42 +435,39 @@ void MapGrid::flatSteps(int cur, uint8_t layer, Relax&& relax) const {
         }
         const int ni = index(nx, ny);
         uint32_t c = k >= 4 ? 14u : 10u;
-        if (pathClear_ > 0 && clearance[size_t(ni)] < pathClear_) c += 30u * uint32_t(pathClear_ - clearance[size_t(ni)]); // tight spot for a big body
-        if (pathSoft_ && soft[size_t(ni)] && ni != pathEndB_) c += 25u;                                                // route around occupied soft cells
+        if (s.clear > 0 && clearance[size_t(ni)] < s.clear) c += 30u * uint32_t(s.clear - clearance[size_t(ni)]); // tight spot for a big body
+        if (s.soft && soft[size_t(ni)] && ni != s.endB) c += 25u;                                                // route around occupied soft cells
         relax(ni, c);
     }
 }
 
-// findPath in two parts: beginPath runs everything up to the plain A* stage (straight lines, navigation mesh,
-// composite, HPA*, planets) and starts that stage; stepPath continues it with a budget of settled cells, then pulls
-// the string. findPath is beginPath + one unbounded stepPath.
-bool MapGrid::beginPath(MapPathJob& j, nav::CellSearchScratch* scratch) {
-    struct Timed { MapGrid& g; int64_t t0; ~Timed() { if (g.clockNs) g.pathNs += g.clockNs() - t0; } } timed{*this, clockNs ? clockNs() : 0};
+bool MapGrid::openPath(MapPathJob& j) {
+    PathTimer timed(*this);
+    return openJob(j);
+}
+
+// Everything of a search that may write the grid's derived data or that is answered at once: straight lines, the
+// navigation mesh, the composite planner. True: answered.
+bool MapGrid::openJob(MapPathJob& j) {
     const Vec3 from = j.from, to = j.to;
     const uint8_t layer = j.layer;
-    const int maxNodes = j.maxNodes;
     int clear = j.clear;
     std::vector<Vec3>& out = j.out;
     j.found = false;
-    j.scratch = scratch ? scratch : &j.ownScratch;
     out.clear();
-    if (surf) { j.found = findPathSphere(from, to, layer, out, maxNodes, clear, j.soft); return true; }
+    if (surf) return openSphere(j);
     if ((layer & 2) && !airSolid) { out.push_back(to); j.found = true; return true; } // air: straight line (rock-bound fliers search like walkers)
     int sx = cellX(from.x), sy = cellY(from.z), gx = cellX(to.x), gy = cellY(to.z);
     if (!inside(sx, sy) || w == 0) return true;
     if (!passable(sx, sy, layer)) nearestPassable(sx, sy, layer, 3);
     if (!(layer & 1)) clear = 0;   // clearance is computed for ground cells
     if (clear > 0 && clearanceDirty) updateClearance();
-    pathClear_ = clear;
-    pathSoft_ = j.soft && soft.size() == flags.size();
-    pathEndA_ = index(sx, sy);
-    pathEndB_ = inside(gx, gy) ? index(gx, gy) : -1;
-    struct Reset { MapGrid* g; ~Reset() { g->pathClear_ = 0; g->pathSoft_ = false; g->pathEndA_ = g->pathEndB_ = -1; } } reset{this};
     j.sx = sx; j.sy = sy; j.gx = gx; j.gy = gy;
-    j.pathClear = pathClear_; j.pathSoft = pathSoft_; j.endA = pathEndA_; j.endB = pathEndB_;
-    bool goalOk = passable(gx, gy, layer);
-    j.goalOk = goalOk;
-    if (!goalOk && blockedGoalNearest && inside(gx, gy)) {
+    j.pathClear = clear; j.pathSoft = j.soft && soft.size() == flags.size();
+    j.endA = index(sx, sy); j.endB = inside(gx, gy) ? index(gx, gy) : -1;
+    j.masks = nullptr;
+    j.goalOk = passable(gx, gy, layer);
+    if (!j.goalOk && blockedGoalNearest && inside(gx, gy)) {
         // goal inside a structure / obstacle (attacking a building, walking up to it): aim at the free cell around
         // it nearest to the start instead of letting A* search the whole reachable area for the closest cell.
         // Opt-in (rules / map movement.blockedGoals: "nearest"): the classic search picks other cells.
@@ -467,33 +483,88 @@ bool MapGrid::beginPath(MapPathJob& j, nav::CellSearchScratch* scratch) {
                     if (d < bestD) { bestD = d; best = index(x, y); }
                 }
         if (best >= 0) {
-            const bool ok = findPath(from, cellCenter(best % w, best / w), layer, out, maxNodes, clear, j.soft);
-            (void)ok;
-            return true;   // as before: the goal itself is not reachable
+            j.to = cellCenter(best % w, best / w);
+            j.aside = true;   // as before: the goal itself is not reachable
+            const bool answered = openJob(j);
+            j.found = false;
+            return answered;
         }
     }
     if (sx == gx && sy == gy) { out.push_back(to); j.found = true; return true; }
-    if (goalOk && lineWalkable(sx, sy, gx, gy, layer)) { out.push_back(to); j.found = true; return true; }
+    useRules(search_, j);
+    if (j.goalOk && lineWalkable(search_, sx, sy, gx, gy, layer)) { out.push_back(to); j.found = true; return true; }
 
     // navigation mesh (opt-in): any-angle path through merged rectangles; what it can't answer goes to the grid search
     hybridNoRoute_ = false;
-    if (pathMode != kPathGrid && goalOk && !pathSoft_) {
-        const bool ok = pathMode == kPathHybrid ? hybridPath(from, to, sx, sy, gx, gy, layer, maxNodes, clear, out)
-                                                : navPath(from, to, sx, sy, layer, maxNodes, clear, out);
+    if (pathMode != kPathGrid && j.goalOk && !j.pathSoft) {
+        const bool ok = pathMode == kPathHybrid ? hybridPath(search_, from, to, sx, sy, gx, gy, layer, j.maxNodes, clear, out)
+                                                : navPath(from, to, sx, sy, layer, j.maxNodes, clear, out);
         if (ok) { ++navStats[0]; j.found = true; return true; }
         ++navStats[1];
         out.clear();
     }
 
     // long trips on big maps: HPA* route refined with A* (plain A* would run out of nodes)
-    if (bigMap() && goalOk && !hybridNoRoute_ && std::max(std::abs(gx - sx), std::abs(gy - sy)) > 2 * HpaGraph::kC) {
+    j.stage = MapPathJob::Stage::Cells;
+    if (bigMap() && j.goalOk && !hybridNoRoute_ && std::max(std::abs(gx - sx), std::abs(gy - sy)) > 2 * HpaGraph::kC) {
+        hpaRefresh(hpaFor(layer));
+        j.stage = MapPathJob::Stage::Route;
+    }
+    j.masks = stepMasksFor(layer);
+    return false;
+}
+
+void MapGrid::solvePath(MapPathJob& j, PathSearch& s) const {
+    useRules(s, j);
+    if (j.stage == MapPathJob::Stage::Sphere) { solveSphere(j, s); return; }
+    std::vector<int> cells;
+    bool found = false;
+    if (j.stage == MapPathJob::Stage::Route) {
+        found = hpaPath(s, j.sx, j.sy, j.gx, j.gy, j.layer, cells);
+        j.hpa = found ? 1 : 0;
+        if (!found) cells.clear();
+    }
+    if (!found) found = astarCells(s, j.sx, j.sy, j.gx, j.gy, j.layer, j.maxNodes, cells);
+    finishPath(s, j, cells, found);
+}
+
+void MapGrid::solvePaths(const std::vector<MapPathJob*>& jobs, WorkerPool* pool, std::vector<std::unique_ptr<PathSearch>>& lanes) {
+    if (jobs.empty()) return;
+    PathTimer timed(*this);
+    for (MapPathJob* j : jobs) j->masks = stepMasksFor(j->layer);   // the caches may have grown since the job was opened
+    // every lane keeps three words per cell: on huge maps fewer lanes run instead of filling the memory
+    const size_t perLane = std::max<size_t>(1, size_t(w) * size_t(h) * 12);
+    const size_t count = std::min({pool ? pool->lanes() : size_t(1), jobs.size(), std::max<size_t>(1, (size_t(128) << 20) / perLane)});
+    while (lanes.size() < count) lanes.push_back(std::make_unique<PathSearch>());
+    if (count <= 1) for (MapPathJob* j : jobs) solvePath(*j, *lanes[0]);
+    else {
+        std::atomic<size_t> next{0};
+        pool->parallelFor(count, [&](size_t lane) {
+            for (size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) < jobs.size();) solvePath(*jobs[i], *lanes[lane]);
+        });
+    }
+    for (const MapPathJob* j : jobs) countPath(*j);
+}
+
+// findPath with a resumable A* stage: beginPath runs everything up to the plain A* stage (straight lines, navigation
+// mesh, composite, HPA*, planets) and starts that stage; stepPath continues it with a budget of settled cells, then
+// pulls the string.
+bool MapGrid::beginPath(MapPathJob& j, nav::CellSearchScratch* scratch) {
+    PathTimer timed(*this);
+    j.scratch = scratch ? scratch : &j.ownScratch;
+    if (openJob(j)) return true;
+    if (j.aside || j.stage == MapPathJob::Stage::Sphere) { solvePath(j, search_); countPath(j); return true; }
+    const int sx = j.sx, sy = j.sy, gx = j.gx, gy = j.gy;
+    if (j.stage == MapPathJob::Stage::Route) {
+        useRules(search_, j);
         std::vector<int> cells;
-        const bool routed = hpaPath(sx, sy, gx, gy, layer, cells);
-        ++hpaStats[routed ? 0 : 1];
-        if (routed) { finishPath(j, cells, true); return true; }
+        const bool routed = hpaPath(search_, sx, sy, gx, gy, j.layer, cells);
+        j.hpa = routed ? 1 : 0;
+        countPath(j);
+        if (routed) { finishPath(search_, j, cells, true); return true; }
     }
     // plain A*: resumable (stepPath)
-    j.q.begin(*j.scratch, size_t(w * h), index(sx, sy), index(gx, gy), maxNodes, [&](int c) {
+    j.q.begin(*j.scratch, size_t(w * h), index(sx, sy), index(gx, gy), j.maxNodes, [&](int c) {
         const uint32_t dx = uint32_t(std::abs(c % w - gx)), dy = uint32_t(std::abs(c / w - gy));
         return 10 * (dx + dy) - 6 * std::min(dx, dy);
     });
@@ -502,29 +573,29 @@ bool MapGrid::beginPath(MapPathJob& j, nav::CellSearchScratch* scratch) {
 
 bool MapGrid::stepPath(MapPathJob& j, size_t budget) {
     if (j.q.done()) return true;
-    struct Timed { MapGrid& g; int64_t t0; ~Timed() { if (g.clockNs) g.pathNs += g.clockNs() - t0; } } timed{*this, clockNs ? clockNs() : 0};
-    pathClear_ = j.pathClear; pathSoft_ = j.pathSoft; pathEndA_ = j.endA; pathEndB_ = j.endB;
-    struct Reset { MapGrid* g; ~Reset() { g->pathClear_ = 0; g->pathSoft_ = false; g->pathEndA_ = g->pathEndB_ = -1; } } reset{this};
+    PathTimer timed(*this);
+    j.masks = stepMasksFor(j.layer);
+    useRules(search_, j);
     const int gx = j.gx, gy = j.gy;
     const uint8_t layer = j.layer;
     auto heur = [&](int c) {
         const uint32_t dx = uint32_t(std::abs(c % w - gx)), dy = uint32_t(std::abs(c / w - gy));
         return 10 * (dx + dy) - 6 * std::min(dx, dy); // octile, 10/14 costs
     };
-    if (!j.q.step(budget, heur, [&](int cur, auto&& relax) { flatSteps(cur, layer, relax); })) return false;
+    if (!j.q.step(budget, heur, [&](int cur, auto&& relax) { flatSteps(search_, cur, layer, relax); })) return false;
     std::vector<int> cells;
     const bool found = j.q.result(cells);
-    finishPath(j, cells, found);
+    finishPath(search_, j, cells, found);
     return true;
 }
 
 // string pulling: keep only cells needed for line of sight (end cells / clearance / soft of the search set)
-void MapGrid::finishPath(MapPathJob& j, const std::vector<int>& cells, bool found) {
+void MapGrid::finishPath(const PathSearch& s, MapPathJob& j, const std::vector<int>& cells, bool found) const {
     const uint8_t layer = j.layer;
     std::vector<int> pts;
     const size_t window = bigMap() ? 48 : cells.size(); // bounded look-ahead keeps long paths O(n)
     for (size_t k : nav::stringPullIndices(cells.size(), window, [&](size_t i, size_t k2) {
-             return lineWalkable(cells[i] % w, cells[i] / w, cells[k2] % w, cells[k2] / w, layer); }))
+             return lineWalkable(s, cells[i] % w, cells[i] / w, cells[k2] % w, cells[k2] / w, layer); }))
         pts.push_back(cells[k]);
     auto& out = j.out;
     for (size_t k = 0; k < pts.size(); ++k) {
@@ -533,31 +604,32 @@ void MapGrid::finishPath(MapPathJob& j, const std::vector<int>& cells, bool foun
         else out.push_back(cellCenter(pts[k] % w, pts[k] / w));
     }
     if (out.empty()) out.push_back(found && j.goalOk ? j.to : cellCenter(j.sx, j.sy));
-    j.found = found;
+    j.found = found && !j.aside;
 }
 
 nav::CellStepTable MapGrid::pathStepTable(const MapPathJob& j) {
-    pathClear_ = j.pathClear; pathSoft_ = j.pathSoft; pathEndA_ = j.endA; pathEndB_ = j.endB;
-    struct Reset { MapGrid* g; ~Reset() { g->pathClear_ = 0; g->pathSoft_ = false; g->pathEndA_ = g->pathEndB_ = -1; } } reset{this};
-    return nav::bakeCellSteps(size_t(w * h), [&](int cur, auto&& relax) { flatSteps(cur, j.layer, relax); });
+    PathSearch s;
+    useRules(s, j);
+    s.masks = stepMasksFor(j.layer);
+    return nav::bakeCellSteps(size_t(w * h), [&](int cur, auto&& relax) { flatSteps(s, cur, j.layer, relax); });
 }
 
 void MapGrid::finishPathCells(MapPathJob& j, const std::vector<int>& cells, bool found) {
-    pathClear_ = j.pathClear; pathSoft_ = j.pathSoft; pathEndA_ = j.endA; pathEndB_ = j.endB;
-    struct Reset { MapGrid* g; ~Reset() { g->pathClear_ = 0; g->pathSoft_ = false; g->pathEndA_ = g->pathEndB_ = -1; } } reset{this};
+    PathSearch s;
+    useRules(s, j);
     j.out.clear();
-    finishPath(j, cells, found);
+    finishPath(s, j, cells, found);
 }
 
-bool MapGrid::astarCells(int sx, int sy, int gx, int gy, uint8_t layer, int maxNodes, std::vector<int>& cells) {
+bool MapGrid::astarCells(PathSearch& s, int sx, int sy, int gx, int gy, uint8_t layer, int maxNodes, std::vector<int>& cells) const {
     // NAV cellAStar (CellGridSearch.h) with this grid's step rules: octile heuristic, no corner cutting, clearance
     // and soft-cell surcharges.
     auto heur = [&](int c) {
         const uint32_t dx = uint32_t(std::abs(c % w - gx)), dy = uint32_t(std::abs(c / w - gy));
         return 10 * (dx + dy) - 6 * std::min(dx, dy); // octile, 10/14 costs
     };
-    return nav::cellAStar(cellSearch_, size_t(w * h), index(sx, sy), index(gx, gy), maxNodes, heur,
-                          [&](int cur, auto&& relax) { flatSteps(cur, layer, relax); }, cells);
+    return nav::cellAStar(s.cells, size_t(w * h), index(sx, sy), index(gx, gy), maxNodes, heur,
+                          [&](int cur, auto&& relax) { flatSteps(s, cur, layer, relax); }, cells);
 }
 
 int RoadGraph::nodeOf(Entity e) const {
@@ -678,7 +750,7 @@ bool MapGrid::navPath(Vec3 from, Vec3 to, int sx, int sy, uint8_t layer, int max
 // dropped for clusters the HPA* refresh rebuilds and their neighbours. The joined route is string-pulled with the grid
 // line test (look-ahead 48). No route on the abstract graph = unreachable: the grid search then only finds the
 // closest reachable cell.
-bool MapGrid::hybridPath(Vec3 from, Vec3 to, int sx, int sy, int gx, int gy, uint8_t layer, int maxNodes, int clear, std::vector<Vec3>& out) {
+bool MapGrid::hybridPath(PathSearch& s, Vec3 from, Vec3 to, int sx, int sy, int gx, int gy, uint8_t layer, int maxNodes, int clear, std::vector<Vec3>& out) {
     (void)gx; (void)gy; (void)maxNodes;
     const nav::Mesh& m = navFor(layer);
     HpaGraph& G = hpaFor(layer);
@@ -703,11 +775,12 @@ bool MapGrid::hybridPath(Vec3 from, Vec3 to, int sx, int sy, int gx, int gy, uin
     q.maxVisits = size_t(k * k);   // a leg stays in (or next to) one cluster
     auto gridLeg = [&](Vec2 a, Vec2 b, nav::CompositeLeg& leg) {
         // legs are cached: they must not depend on this query's own end cells
-        const int ea = pathEndA_, eb = pathEndB_;
-        pathEndA_ = pathEndB_ = -1;
+        const int ea = s.endA, eb = s.endB;
+        s.endA = s.endB = -1;
+        s.masks = stepMasksFor(layer);
         std::vector<int> seg;
-        const bool ok = astarCells(cellX(a.x), cellY(a.y), cellX(b.x), cellY(b.y), layer, 4 * k * k, seg);
-        pathEndA_ = ea; pathEndB_ = eb;
+        const bool ok = astarCells(s, cellX(a.x), cellY(a.y), cellX(b.x), cellY(b.y), layer, 4 * k * k, seg);
+        s.endA = ea; s.endB = eb;
         if (!ok || seg.empty()) return false;
         leg.points.assign(1, a);
         for (size_t j = 1; j + 1 < seg.size(); ++j) { const Vec3 c = cellCenter(seg[j] % w, seg[j] / w); leg.points.push_back(c.xz()); }
@@ -743,7 +816,7 @@ bool MapGrid::hybridPath(Vec3 from, Vec3 to, int sx, int sy, int gx, int gy, uin
     nav::CompositeQuery cq;
     cq.legBudget = uint32_t(4 * k * k);
     cq.maxVisits = 1u << 20;
-    cq.lineOfSight = [&](Vec2 a, Vec2 b) { return lineWalkable(cellX(a.x), cellY(a.y), cellX(b.x), cellY(b.y), layer); };
+    cq.lineOfSight = [&](Vec2 a, Vec2 b) { return lineWalkable(s, cellX(a.x), cellY(a.y), cellX(b.x), cellY(b.y), layer); };
     Vec3 a3 = cellX(from.x) == sx && cellY(from.z) == sy ? from : cellCenter(sx, sy);
     const nav::CompositePath path = planner.findPath(a3.xz(), to.xz(), cq);
     if (!path.reached) { hybridNoRoute_ = path.abstractUnreachable; return false; }

@@ -87,9 +87,11 @@ void MapGrid::hpaSphereRefresh(SphereHpaGraph& G) {
         [&](int cell, int k) { return surf->neighbor(cell, k); }, [&](int cell, int k) { return canMoveDir(cell, k, layer); });
 }
 
-bool MapGrid::hpaPathSphere(int sc, int gc, uint8_t layer, std::vector<int>& cells) {
-    SphereHpaGraph& G = hpaSphereFor(layer);
-    hpaSphereRefresh(G);
+bool MapGrid::hpaPathSphere(PathSearch& s, int sc, int gc, uint8_t layer, std::vector<int>& cells) const {
+    const SphereHpaGraph* graph = nullptr;
+    for (const auto& g : sphereHpa_) if (g.layer == layer) graph = &g;
+    if (!graph) return false;
+    const SphereHpaGraph& G = *graph;
     const SphereHpaTopo& T = *sphereTopo_;
     const int cs = T.clusterOfCell[size_t(sc)], cg = T.clusterOfCell[size_t(gc)];
     if (cs < 0 || cg < 0 || cs == cg || T.clusters[size_t(cs)].body != T.clusters[size_t(cg)].body) return false;
@@ -111,7 +113,7 @@ bool MapGrid::hpaPathSphere(int sc, int gc, uint8_t layer, std::vector<int>& cel
         for (int n = 0; n < 8 && !adjacent; ++n) adjacent = surf->neighbor(a, n) == b && canMoveDir(a, n, layer);
         if (adjacent) { if (a != b) cells.push_back(b); continue; }
         seg.clear();
-        if (!astarSphere(a, b, layer, 4 * k * k, seg) || seg.empty() || seg.back() != b) return false;
+        if (!astarSphere(s, a, b, layer, 4 * k * k, seg) || seg.empty() || seg.back() != b) return false;
         cells.insert(cells.end(), seg.begin() + 1, seg.end());
     }
     return true;
@@ -126,10 +128,12 @@ uint64_t MapGrid::hpaSphereDigest(uint8_t layer) {
 bool MapGrid::sphereCellPath(int s, int g, uint8_t layer, bool hpa, std::vector<int>& cells, int maxNodes) {
     cells.clear();
     if (!surf || s < 0 || g < 0) return false;
-    if (hpa && hpaPathSphere(s, g, layer, cells)) return true;
+    PathSearch& search = plainSearch(layer);
+    if (hpa) hpaSphereRefresh(hpaSphereFor(layer));
+    if (hpa && hpaPathSphere(search, s, g, layer, cells)) return true;
     if (hpa && sphereTopo_ && sphereTopo_->clusterOfCell[size_t(s)] != sphereTopo_->clusterOfCell[size_t(g)]) return false;
     cells.clear();
-    return astarSphere(s, g, layer, maxNodes, cells);
+    return astarSphere(search, s, g, layer, maxNodes, cells);
 }
 
 } // namespace aiverse::game

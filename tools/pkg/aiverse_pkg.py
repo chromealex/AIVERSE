@@ -138,9 +138,23 @@ def read_json(path: Path, default=None):
 
 def write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + '.tmp')
+    tmp = path.with_name(f'{path.name}.{os.getpid()}.tmp')   # the cache is shared: several copies may write at once
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     os.replace(tmp, path)
+
+
+def open_url(url: str, timeout: float):
+    """urlopen that waits and asks again when the server is busy: CI runners share IPs and read many packages at once."""
+    req = urllib.request.Request(url, headers={'User-Agent': 'aiverse-pkg/1'})
+    for attempt in range(6):
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 502, 503, 504) or attempt == 5:
+                raise
+            retry = e.headers.get('Retry-After') or ''
+            # A busy server may answer "Retry-After: 0": without the growing pause all attempts are spent at once.
+            time.sleep(min(60.0, max(float(retry) if retry.isdigit() else 0.0, 2.0 * 2 ** attempt)))
 
 
 def fetch_bytes(url: str) -> bytes:
@@ -148,30 +162,21 @@ def fetch_bytes(url: str) -> bytes:
         return Path(urllib.parse.urlparse(url).path if url.startswith('file://') else url).read_bytes()
     if offline():
         raise PkgError(f'offline (AIVERSE_PACKAGES_OFFLINE): cannot fetch {url}')
-    req = urllib.request.Request(url, headers={'User-Agent': 'aiverse-pkg/1'})
-    for attempt in range(6):   # GitHub answers 429 when many packages are read at once (CI runners share IPs)
-        try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                return r.read()
-        except urllib.error.HTTPError as e:
-            if e.code not in (429, 502, 503, 504) or attempt == 5:
-                raise
-            retry = e.headers.get('Retry-After', '')
-            time.sleep(min(60.0, float(retry)) if retry.isdigit() else 2.0 * 2 ** attempt)
+    with open_url(url, 60) as r:
+        return r.read()
 
 
 def download(url: str, dest: Path, expect_sha: str, expect_size: int | None, log) -> None:
     if dest.exists() and sha256_file(dest) == expect_sha:
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_name(dest.name + '.part')
+    part = dest.with_name(f'{dest.name}.{os.getpid()}.part')
     if '://' not in url or url.startswith('file://'):
         shutil.copyfile(urllib.parse.urlparse(url).path if url.startswith('file://') else url, part)
     else:
         if offline():
             raise PkgError(f'offline (AIVERSE_PACKAGES_OFFLINE): {dest.name} is not in the cache')
-        req = urllib.request.Request(url, headers={'User-Agent': 'aiverse-pkg/1'})
-        with urllib.request.urlopen(req, timeout=120) as r, open(part, 'wb') as out:
+        with open_url(url, 120) as r, open(part, 'wb') as out:
             total, last = 0, time.time()
             while True:
                 block = r.read(1 << 20)
@@ -186,7 +191,26 @@ def download(url: str, dest: Path, expect_sha: str, expect_size: int | None, log
     if got != expect_sha:
         part.unlink(missing_ok=True)
         raise PkgError(f'{url}: sha256 {got} does not match the index ({expect_sha})')
-    os.replace(part, dest)
+    install_download(part, dest, expect_sha)
+
+
+def install_download(part: Path, dest: Path, expect_sha: str) -> None:
+    """Windows denies replacing a file that another process is replacing or reading: that one may have put the same package there."""
+    for attempt in range(50):
+        try:
+            os.replace(part, dest)
+            return
+        except PermissionError:
+            if attempt == 49:
+                part.unlink(missing_ok=True)
+                raise
+        try:
+            if dest.exists() and sha256_file(dest) == expect_sha:
+                part.unlink(missing_ok=True)
+                return
+        except PermissionError:
+            pass
+        time.sleep(0.1)
 
 
 # ---------------------------------------------------------------- index
@@ -305,9 +329,14 @@ def fetch(pkg: str, spec: str | None = None, log=lambda s: None) -> Path:
         if not manifest or manifest.get('id') != pkg or manifest.get('version') != version:
             raise PkgError(f'{archive.name}: manifest does not describe {pkg}@{version}')
         target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists():
-            shutil.rmtree(target)
-        os.replace(tmp, target)
+        if not (target / MANIFEST).is_file():   # else another process has just installed the same version
+            if target.exists():
+                shutil.rmtree(target)
+            try:
+                os.replace(tmp, target)
+            except OSError:
+                if not (target / MANIFEST).is_file():
+                    raise
     finally:
         if tmp.exists():
             shutil.rmtree(tmp, ignore_errors=True)
@@ -588,7 +617,7 @@ def cached_preview(pkg: str, version: str, url: str) -> str | None:
     except Exception:
         return None
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(dest.suffix + '.part')
+    tmp = dest.with_name(f'{dest.name}.{os.getpid()}.part')
     tmp.write_bytes(data)
     os.replace(tmp, dest)
     return str(dest)

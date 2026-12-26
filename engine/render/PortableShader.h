@@ -123,7 +123,8 @@ inline Stage parse(std::string_view source) {
             }
             std::string name=renamed(parameters(head));
             if(w.size()==2&&w[0]=="void"&&w[1]=="main")name="void shade()";
-            out.body+=name+"{"+renamed(inside)+"}\n";i=k;continue;
+            // The stage lives in thread memory. Metal 4.1 binds a field to a `thread` reference only when the function says so.
+            out.body+=name+(head.find('(')==std::string::npos?"{":" thread{")+renamed(inside)+"}\n";i=k;continue;
         }
         if(w[0]=="precision"){i=j+1;continue;}
         if(w[0]=="uniform") {

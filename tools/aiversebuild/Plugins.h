@@ -43,7 +43,8 @@ struct PluginSet {
     bool voice = false;
     std::string microphoneReason;
     // game.json "camera" (REEL CameraCapture, docs/video.md): camera permission in the manifest / Info.plist.
-    // "camera": true or {"enabled": true, "cameraReason": "..."}; off when absent or enabled is false.
+    // "camera": true or {"enabled": true, "cameraReason": "..."}; off when absent, enabled is false, or the
+    // block only frames the view (pitch, distance ...).
     bool camera = false;
     std::string cameraReason;
 };

@@ -2,7 +2,7 @@
   "id": "2026-12-24-build-gpu-choice",
   "date": "2026-12-24",
   "system": "build",
-  "status": "in-progress",
+  "status": "done",
   "author": "agents",
   "title": "Игры на ноутбуках просят мощную видеокарту",
   "titleEn": "Games on laptops ask for the powerful graphics card",
@@ -20,8 +20,8 @@
   ],
   "verified": "На Linux прошли тесты выбора карты и запуск на OpenGL и Vulkan. В собранном .exe для Windows есть метки, по которым драйверы NVIDIA и AMD включают мощную карту.",
   "verifiedEn": "On Linux the tests of the choice passed, and a client ran on OpenGL and Vulkan. The built Windows .exe carries the marks by which NVIDIA and AMD drivers turn on the powerful card.",
-  "limits": "На настоящем ноутбуке с двумя видеокартами и на Mac ещё не запускали. В готовой Windows-игре на OpenGL ключ --gpu карту не меняет, это делают настройки Windows или драйвера. Выйдет в версии 5.2.0.",
-  "limitsEn": "Not run yet on a real laptop with two graphics cards or on a Mac. In a finished Windows game on OpenGL the --gpu switch does not change the card; Windows or driver settings do. Ships in version 5.2.0.",
+  "limits": "На настоящем ноутбуке с двумя видеокартами и на Mac ещё не запускали. В готовой Windows-игре на OpenGL ключ --gpu карту не меняет, это делают настройки Windows или драйвера.",
+  "limitsEn": "Not run yet on a real laptop with two graphics cards or on a Mac. In a finished Windows game on OpenGL the --gpu switch does not change the card; Windows or driver settings do.",
   "branch": "5.2.0",
   "commit": "78a5eb158",
   "media": [
@@ -34,7 +34,7 @@
   "links": [
     {
       "title": "Which GPU a game uses",
-      "href": "https://github.com/chromealex/AIVERSE/blob/5.2.0/docs/gpu-choice.md"
+      "href": "docs/gpu-choice.md"
     }
   ]
 }

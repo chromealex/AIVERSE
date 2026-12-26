@@ -1,0 +1,54 @@
+Internal ctest changing into directory: $BUILD_ROOT/ef
+Test project $BUILD_ROOT/ef
+      Start 665: physis_climate
+ 1/19 Test #665: physis_climate ...................   Passed    0.00 sec
+      Start 666: physis_environment
+ 2/19 Test #666: physis_environment ...............   Passed    0.01 sec
+      Start 667: physis_snowpack
+ 3/19 Test #667: physis_snowpack ..................   Passed    0.03 sec
+      Start 683: physis_integration
+ 4/19 Test #683: physis_integration ...............   Passed    0.00 sec
+      Start 690: physis_storm
+ 5/19 Test #690: physis_storm .....................   Passed    0.00 sec
+      Start 691: physis_forces
+ 6/19 Test #691: physis_forces ....................   Passed    0.00 sec
+      Start 693: physis_nature_presentation
+ 7/19 Test #693: physis_nature_presentation .......   Passed    0.04 sec
+      Start 694: physis_parallel
+ 8/19 Test #694: physis_parallel ..................   Passed    4.20 sec
+      Start 695: physis_streaming
+ 9/19 Test #695: physis_streaming .................   Passed    0.82 sec
+      Start 696: physis_nature_runtime
+10/19 Test #696: physis_nature_runtime ............   Passed    0.00 sec
+      Start 697: physis_tornado
+11/19 Test #697: physis_tornado ...................   Passed    0.28 sec
+      Start 698: physis_firestorm
+12/19 Test #698: physis_firestorm .................   Passed    0.84 sec
+      Start 699: physis_weather
+13/19 Test #699: physis_weather ...................   Passed    0.20 sec
+      Start 703: physis_spatial_index
+14/19 Test #703: physis_spatial_index .............   Passed    0.01 sec
+      Start 706: physis_project_config
+15/19 Test #706: physis_project_config ............   Passed    0.01 sec
+      Start 714: physis_remote_edit
+16/19 Test #714: physis_remote_edit ...............   Passed    0.01 sec
+      Start 715: physis_live_edit
+17/19 Test #715: physis_live_edit .................   Passed    0.01 sec
+      Start 716: physis_field_runtime
+18/19 Test #716: physis_field_runtime .............   Passed    0.01 sec
+      Start 717: physis_field_assets
+19/19 Test #717: physis_field_assets ..............   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 19
+
+Label Time Summary:
+EDITOR         =   0.01 sec*proc (1 test)
+MACRO          =   0.03 sec*proc (1 test)
+NEREID         =   0.00 sec*proc (1 test)
+NETWORK        =   0.01 sec*proc (1 test)
+PERSISTENCE    =   2.17 sec*proc (5 tests)
+PHYSIS         =   6.49 sec*proc (19 tests)
+TERRAWEAVE     =   0.00 sec*proc (1 test)
+TerraWeave     =   0.03 sec*proc (1 test)
+
+Total Test time (real) =   6.53 sec

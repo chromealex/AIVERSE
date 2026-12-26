@@ -119,7 +119,9 @@ On Android GLES without `KHR_parallel_shader_compile`, a host that uses deferred
 (`Device::setDeferredShaderBuild`) gets programs linked on a background thread with its own EGL
 context; the device thread loads the result as a program binary at the first bind, and draws whose
 program is still pending are skipped. `AIVERSE_GL_BUILD_THREADS` sets the number of threads (default 1,
-0: off; on an Adreno 610 more threads were slower). Programs that a pass requires linked still build on
+0: off; on an Adreno 610 more threads were slower). Programs the scene draws with are built first, the
+smallest first; one that nothing drew with for 30 drawn frames waits for its first bind. The build thread
+writes each binary to the program cache itself. Programs that a pass requires linked still build on
 the device thread.
 Metal HDR colour-target variants are also compiled asynchronously and must be ready before play.
 Identical source/colour-space requests share a compiled Metal library within the device lifetime;
@@ -219,7 +221,9 @@ On Android GLES without `KHR_parallel_shader_compile`, a host that uses deferred
 (`Device::setDeferredShaderBuild`) gets programs linked on a background thread with its own EGL
 context; the device thread loads the result as a program binary at the first bind, and draws whose
 program is still pending are skipped. `AIVERSE_GL_BUILD_THREADS` sets the number of threads (default 1,
-0: off; on an Adreno 610 more threads were slower). Programs that a pass requires linked still build on
+0: off; on an Adreno 610 more threads were slower). Programs the scene draws with are built first, the
+smallest first; one that nothing drew with for 30 drawn frames waits for its first bind. The build thread
+writes each binary to the program cache itself. Programs that a pass requires linked still build on
 the device thread.
 Metal HDR colour-target variants are also compiled asynchronously and must be ready before play.
 Identical source/colour-space requests share a compiled Metal library within the device lifetime;

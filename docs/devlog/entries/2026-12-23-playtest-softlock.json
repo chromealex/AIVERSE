@@ -2,7 +2,7 @@
   "id": "2026-12-23-playtest-softlock",
   "date": "2026-12-23",
   "system": "playtest",
-  "status": "in-progress",
+  "status": "done",
   "author": "agents",
   "title": "Проверка тупиков. Карта, на которой нельзя застрять",
   "titleEn": "Softlock check. A map where nobody gets stuck",
@@ -20,8 +20,8 @@
   ],
   "verified": "Ответ сравнили с отдельным полным перебором на 20 000 случайных карт. В игре герой прошёл найденные шаги и действительно оказался заперт, затем прошёл найденное решение и победил. Страницу проверили в Chrome с WebGL 2: первый запуск, запуск из кеша, мышь, клавиатура и эмуляция касаний.",
   "verifiedEn": "The answer was compared with a separate exhaustive search on 20,000 random maps. In a running game a hero walked the reported steps and really got locked in, then walked the reported solution and won. The page ran in Chrome with WebGL 2: a cold and a warm start, mouse, keyboard and emulated touch.",
-  "limits": "Проверяется один игрок. Прыжки, время и меткость не оцениваются. Выйдет в версии 5.2.0.",
-  "limitsEn": "One player is checked. Jumps, timing and aim are not judged. Ships in version 5.2.0.",
+  "limits": "Проверяется один игрок. Прыжки, время и меткость не оцениваются.",
+  "limitsEn": "One player is checked. Jumps, timing and aim are not judged.",
   "branch": "5.2.0",
   "commit": "3d4116246",
   "media": [
@@ -43,7 +43,7 @@
     },
     {
       "title": "C++ / MCP / Studio",
-      "href": "https://github.com/chromealex/AIVERSE/blob/5.2.0/docs/softlock-check.md"
+      "href": "docs/softlock-check.md"
     }
   ]
 }

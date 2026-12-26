@@ -5,6 +5,7 @@
 #include "GameViewParts.h"
 #include "engine/view/Surface.h"
 #include "../../roads/RoadView.h"
+#include "GameGroundCover.h"
 #include "GameShoreView.h"
 #include "engine/render/OwnerPrepareCommit.h"
 #include <algorithm>
@@ -302,6 +303,7 @@ void GameView::buildTerrainImpl(gfx::Device& dev,const MapGrid& g,
     // on the next draw; remaining off-camera dirty chunks stay lazy.
     if((changed || !hasTerrain_) && !sceneGroundPrepared)
         groundFx_->invalidate();
+    if(changed || !hasTerrain_)groundCover_->groundChanged();
     hasTerrain_ = true;
     // Both full-size map transitions and explicit same-size sculpt cohorts
     // already published the correctly draped Fog Sheet. Only the sparse
