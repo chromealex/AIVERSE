@@ -111,7 +111,9 @@ jobs:
           build/linux-release/aiverse_terraweave_mixed_luma_scene_vulkan_test --require-device
 
       - name: Build
-        run: cmake --build build/linux-release
+        # Ninja starts two jobs more than there are cores. With a warm cache only the big files are left to compile, 3 to 3.6 GB of g++ each,
+        # and six of them filled the 16 GB of the runner, which shut down.
+        run: cmake --build build/linux-release --parallel 4
       - name: Tests (all CTest cases, Xvfb for tests that open a window)
         shell: bash
         run: |

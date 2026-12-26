@@ -3882,10 +3882,6 @@ if(AIVERSE_BUILD_TESTS)
     add_subdirectory(games/bunker-wars/tests)   # a game's own module tests, outside the engine suite
     add_executable(aiverse_tests tests/tests.cpp tests/tests_content.cpp tests/tests_view.cpp tests/tests_model_formats.cpp
         tests/tests_world.cpp tests/tests_script_commands.cpp tests/tests_editor.cpp tests/tests_gameplay_kits.cpp)
-    # A part takes over 3 GB of g++, and Ninja starts them all at once where a compiler cache answers for everything else: six filled
-    # the 16 GB of a hosted runner, which then shut down. Other generators ignore the pool.
-    set_property(GLOBAL APPEND PROPERTY JOB_POOLS aiverse_big_tests=2)
-    set_target_properties(aiverse_tests PROPERTIES JOB_POOL_COMPILE aiverse_big_tests)
     target_link_libraries(aiverse_tests PRIVATE aiverse_game aiverse_i18n aiverse_pack_writer aiverse_models)
     target_link_libraries(aiverse_tests PRIVATE aiverse_postfx_data)   # postfx agent
     # This recording-RHI target compiles Renderer3D directly rather than
