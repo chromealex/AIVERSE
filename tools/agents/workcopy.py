@@ -153,6 +153,21 @@ def build_root():
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "aiverse"
 
 
+def claim(private):
+    """Turn a free copy into a leased one; exactly one agent wins. The lock is for Windows, where two renames of one
+    file at the same moment can both succeed."""
+    if not (private / FREE).exists():
+        return False
+    with open(private / "aiverse-copy.lock", "a+", encoding="utf-8") as lock:
+        if not try_lock(lock):
+            return False
+        try:
+            os.rename(private / FREE, private / LEASE)
+        except FileNotFoundError:
+            return False
+        return True
+
+
 def take(a):
     cwd = Path.cwd()
     for ref in {a.branch, (a.base or "").removeprefix("origin/")} if a.fetch else ():
@@ -167,9 +182,7 @@ def take(a):
         if w["main"] or w["missing"] or root not in w["path"].resolve().parents:
             continue
         private = git_dir(w["path"])
-        try:
-            os.rename(private / FREE, private / LEASE)   # atomic: exactly one agent wins a free copy
-        except FileNotFoundError:
+        if not claim(private):
             continue
         top = w["path"]
         try:

@@ -191,7 +191,26 @@ def download(url: str, dest: Path, expect_sha: str, expect_size: int | None, log
     if got != expect_sha:
         part.unlink(missing_ok=True)
         raise PkgError(f'{url}: sha256 {got} does not match the index ({expect_sha})')
-    os.replace(part, dest)
+    install_download(part, dest, expect_sha)
+
+
+def install_download(part: Path, dest: Path, expect_sha: str) -> None:
+    """Windows denies replacing a file that another process is replacing or reading: that one may have put the same package there."""
+    for attempt in range(50):
+        try:
+            os.replace(part, dest)
+            return
+        except PermissionError:
+            if attempt == 49:
+                part.unlink(missing_ok=True)
+                raise
+        try:
+            if dest.exists() and sha256_file(dest) == expect_sha:
+                part.unlink(missing_ok=True)
+                return
+        except PermissionError:
+            pass
+        time.sleep(0.1)
 
 
 # ---------------------------------------------------------------- index
