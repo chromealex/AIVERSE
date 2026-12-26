@@ -4,6 +4,7 @@
 // {revision, document, undo, redo}, the same shape as models/source/*.model.json. Generated and retargeted clips are
 // written into an authoring model through the existing modeling_edit transaction, so revisions, undo and Studio
 // refresh work as for any other clip edit.
+#include "engine/core/UserData.h"
 #include "MotionDirectorOps.h"
 #include "ShellCommand.h"
 #include "engine/animation/director/ClipBake.h"
@@ -144,10 +145,10 @@ std::map<std::string, std::string> rolesFrom(const Json& j) {
 fs::path providerHome() {
 #ifdef _WIN32
     if (auto path = _wgetenv(L"NEMI_MOTION_PROVIDER_HOME")) return fs::path(path);
-    if (auto path = _wgetenv(L"LOCALAPPDATA")) return fs::path(path) / "Nemi" / "MotionProviders";
+    if (auto path = _wgetenv(L"LOCALAPPDATA")) return userLocalData(fs::path(path), "MotionProviders");
 #else
     if (auto path = std::getenv("NEMI_MOTION_PROVIDER_HOME")) return fs::path(path);
-    if (auto path = std::getenv("HOME")) return fs::path(path) / ".nemi" / "MotionProviders";
+    if (auto path = std::getenv("HOME")) return userData(fs::path(path), "MotionProviders");
 #endif
     return {};
 }

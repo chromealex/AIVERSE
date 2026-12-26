@@ -1,0 +1,42 @@
+// What characters of a group know in common: facts by number, some of them only for a time.
+struct Fact {
+	value: long
+	until: long // it is no longer known at this time; 0 for ever
+}
+
+struct Board {
+	facts: {int: Fact}
+}
+
+fn board() -> Board {
+	return Board { facts: {} }
+}
+
+fn write(b: Board, key: int, value, until: long) {
+	b.facts[key] = Fact { value: value, until: until }
+}
+
+fn read(b: Board, key: int, now: long) -> long? {
+	if !has(b.facts, key)||_gone(b.facts[key], now) { return none }
+	return b.facts[key].value
+}
+
+fn _gone(f: Fact, now: long) -> bool {
+	return f.until!=0&&now>=f.until
+}
+
+// Removes what is no longer known; read gives the same without it.
+fn clean(b: Board, now: long) {
+	for k in keys(b.facts) { if _gone(b.facts[k], now) { remove(b.facts, k) } }
+}
+
+test "facts" {
+	let b = board()
+	write(b, 1, 10, 5)
+	write(b, 2, 20, 0)
+	assert (read(b, 1, 4)??-1)==10
+	assert (read(b, 1, 5)??-1)==-1
+	clean(b, 5)
+	assert len(b.facts)==1
+	assert (read(b, 2, 1000)??-1)==20
+}

@@ -1,0 +1,210 @@
+// Reads the adverts that Bluetooth LE sensors, tags and buttons send without a connection: iBeacon, Eddystone, BTHome 2
+// without encryption, and other formats that a Format describes. Only bytes go in; how they were received is no matter.
+
+use encoding
+
+// Units: percent, millivolts, hundredths of a degree Celsius, hundredths of a percent, beats a minute. A button gives
+// the number of presses or the code of the event.
+enum Kind { Presence, Button, Battery, Millivolts, Temperature, Humidity, Heart, Motion, Fall, Counter }
+
+value struct Reading {
+	kind: Kind
+	value: long
+}
+
+struct Advert {
+	format: str
+	identity: str // "" if the advert does not say who sent it: the address tells then
+	readings: [Reading]
+}
+
+struct Part {
+	kind: int
+	data: str
+}
+
+// The parts of an advert. A broken end is left out.
+fn parts(advert: str) -> [Part] {
+	let list: [Part] = []
+	var i = 0
+	while i<len(advert) {
+		let n = advert[i]
+		if n==0||i+1+n>len(advert) { return list }
+		push(list, Part { kind: advert[i+1], data: advert[i+2..i+1+n] })
+		i += 1+n
+	}
+	return list
+}
+
+// The data of a company (its number as Bluetooth SIG gives it), or none.
+fn company(list: [Part], number: int) -> str? {
+	return _tagged(list, 0xff, number)
+}
+
+// The data of a service with a short number, or none.
+fn service(list: [Part], number: int) -> str? {
+	return _tagged(list, 0x16, number)
+}
+
+fn _tagged(list: [Part], kind: int, number: int) -> str? {
+	for p in list {
+		if p.kind==kind&&len(p.data)>=2&&_little(p.data, 0, 2)==long(number) { return p.data[2..] }
+	}
+	return none
+}
+
+fn _little(s: str, at: int, n: int) -> long {
+	var v = long(0)
+	for i in 0..n { v |= long(s[at+i])<<(8*i) }
+	return v
+}
+
+fn _big(s: str, at: int, n: int) -> long {
+	var v = long(0)
+	for i in 0..n { v = v<<8|long(s[at+i]) }
+	return v
+}
+
+// A number of so many bits with a sign.
+fn _signed(v: long, bits: int) -> long {
+	return v>>(bits-1)&1==1 ? v-(long(1)<<bits) : v
+}
+
+fn _hex(s: str, at: int, n: int) -> str {
+	return encoding.hex(s[at..at+n])
+}
+
+// What an advert says, by the formats built in, or none.
+fn read(advert: str) -> Advert? {
+	let list = parts(advert)
+	if let a = _apple(list) { return a }
+	if let a = _eddystone(list) { return a }
+	return _bthome(list)
+}
+
+fn _apple(list: [Part]) -> Advert? {
+	let d = company(list, 0x4c)??""
+	if len(d)<23||d[0]!=0x02||d[1]!=0x15 { return none }
+	return Advert { format: "ibeacon", identity: $"ibeacon:{_hex(d, 2, 16)}:{_big(d, 18, 2)}:{_big(d, 20, 2)}", readings: [Reading { kind: Presence, value: 1 }] }
+}
+
+fn _eddystone(list: [Part]) -> Advert? {
+	let d = service(list, 0xfeaa)??""
+	if len(d)>=18&&d[0]==0 {
+		return Advert { format: "eddystone-uid", identity: $"eddystone:{_hex(d, 2, 10)}:{_hex(d, 12, 6)}", readings: [Reading { kind: Presence, value: 1 }] }
+	}
+	if len(d)<14||d[0]!=0x20||d[1]!=0 { return none }
+	let a = Advert { format: "eddystone-tlm", identity: "", readings: [] }
+	let volts = _big(d, 2, 2)
+	let warmth = _big(d, 4, 2)
+	if volts!=0 { push(a.readings, Reading { kind: Millivolts, value: volts }) }
+	if warmth!=0x8000 { push(a.readings, Reading { kind: Temperature, value: _signed(warmth, 16)*100/256 }) }
+	push(a.readings, Reading { kind: Counter, value: _big(d, 6, 4) })
+	return a
+}
+
+// Objects of BTHome have no length, so reading ends at the first unknown one.
+fn _bthome(list: [Part]) -> Advert? {
+	let d = service(list, 0xfcd2)??""
+	if len(d)==0||d[0]&1==1||d[0]>>5!=2 { return none }
+	let a = Advert { format: "bthome", identity: "", readings: [] }
+	var i = 1
+	while i<len(d) {
+		let n = match d[i] {
+			0x00|0x01|0x2e|0x3a => 1
+			0x02|0x03|0x0c|0x45 => 2
+			_ => 0
+		}
+		if n==0||i+1+n>len(d) { return a }
+		let v = _little(d, i+1, n)
+		let r = match d[i] {
+			0x00 => Reading { kind: Counter, value: v }
+			0x01 => Reading { kind: Battery, value: v }
+			0x02 => Reading { kind: Temperature, value: _signed(v, 16) }
+			0x03 => Reading { kind: Humidity, value: v }
+			0x0c => Reading { kind: Millivolts, value: v }
+			0x2e => Reading { kind: Humidity, value: v*100 }
+			0x3a => Reading { kind: Button, value: v }
+			_ => Reading { kind: Temperature, value: _signed(v, 16)*10 }
+		}
+		if r.kind!=Button||v!=0 { push(a.readings, r) }
+		i += 1+n
+	}
+	return a
+}
+
+// The heart rate characteristic (0x2a37) of a connected strap or watch, or none.
+fn heart(data: str) -> Reading? {
+	let n = len(data)>0&&data[0]&1==1 ? 2 : 1
+	return len(data)<1+n ? none : Reading { kind: Heart, value: _little(data, 1, n) }
+}
+
+// Where a number is in the data and what it means: bits * scale / divisor + bias.
+struct Field {
+	kind: Kind
+	at: int
+	size: int // 1 to 4 bytes
+	big: bool // the high byte comes first
+	signed: bool // the highest bit of the mask is the sign
+	shift: int
+	mask: long // 0: all bits
+	scale, divisor, bias: long
+	skip_zero: bool // 0 means that there is nothing to tell, as with a button
+}
+
+fn field(kind: Kind, at: int, size: int) -> Field {
+	return Field { kind: kind, at: at, size: size, big: false, signed: false, shift: 0, mask: 0, scale: 1, divisor: 1, bias: 0, skip_zero: false }
+}
+
+// The adverts of a maker.
+struct Format {
+	name: str
+	of_service: bool // number is of a service, else of a company
+	number: int
+	prefix: str // the bytes that the data starts with
+	id_at, id_size: int // which bytes tell who sent it; size 0: none do
+	fields: [Field]
+}
+
+// What an advert of that format says, or none if it is another one or too short.
+fn read_as(f: Format, advert: str) -> Advert? {
+	let found = _tagged(parts(advert), f.of_service ? 0x16 : 0xff, f.number)
+	let d = found??""
+	if found==none||f.id_size>0&&len(d)<f.id_at+f.id_size||!starts_with(d, f.prefix)||any(f.fields, x => len(d)<x.at+x.size) { return none }
+	let a = Advert { format: f.name, identity: f.id_size>0 ? f.name+":"+_hex(d, f.id_at, f.id_size) : "", readings: [] }
+	for x in f.fields {
+		let all = (long(1)<<(8*x.size))-1
+		let mask = x.mask==0 ? all : x.mask
+		var v = (x.big ? _big(d, x.at, x.size) : _little(d, x.at, x.size))>>x.shift&mask
+		if x.signed { v = _signed(v, _width(mask)) }
+		if v!=0||!x.skip_zero { push(a.readings, Reading { kind: x.kind, value: v*x.scale/x.divisor+x.bias }) }
+	}
+	return a
+}
+
+fn _width(mask: long) -> int {
+	var n = 0
+	while mask>>n!=0 { n++ }
+	return n
+}
+
+fn _show(a: Advert?) -> str {
+	let x = a??Advert { format: "none", identity: "", readings: [] }
+	return x.format+x.identity+join(map(x.readings, r => " "+str(r.value)), "")
+}
+
+test "formats" {
+	assert _show(read(encoding.from_hex("0201060916d2fc40016145e6ff")??""))=="bthome 97 -260"
+	assert _show(read(encoding.from_hex("1116aafe20000bb8180000000001000000ff")??""))=="eddystone-tlm 3000 2400 1"
+	assert _show(read("\t junk"))=="none"
+}
+
+test "a format of a maker" {
+	let warmth = field(Temperature, 2, 2)
+	warmth.big = true
+	warmth.signed = true
+	warmth.scale = 10
+	let f = Format { name: "tag", of_service: false, number: 0x0499, prefix: "", id_at: 0, id_size: 2, fields: [warmth, field(Battery, 4, 1)] }
+	assert _show(read_as(f, encoding.from_hex("08ff9904abcdfff663")??""))=="tagtag:abcd -100 99"
+	assert _show(read_as(f, encoding.from_hex("07ff9904abcdfff6")??""))=="none" // too short
+}

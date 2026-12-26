@@ -2,7 +2,7 @@
 // One library behind `nemibuild --migrate`, the MCP operation project_migrate and the Studio wizard: a plan
 // (what would change, file by file) and the same steps applied. Steps only rewrite what they own, as text, so
 // comments and formatting of the user's files survive. This includes nested actor rules, project InputFlow
-// data and CMake link declarations. The project file (<Title>.nemi / .rtsproj) gets
+// data and CMake link declarations. The project file (<Title>.nemi, .aiverse or .rtsproj) gets
 // "format": 5 and the engine version last. A dry run writes nothing.
 #pragma once
 #include <filesystem>
@@ -39,7 +39,7 @@ struct MigrationReport {
     std::string text() const;             // human-readable report (nemibuild)
 };
 
-// Plans (dryRun) or applies every step for the project in `dir` (folder, game.json, .nemi or .rtsproj).
+// Plans (dryRun) or applies every step for the project in `dir` (folder, game.json or project file).
 // `engineVersion` is written into the project file ("engine"). Applying is all-or-nothing per file: each file is
 // written once, after all steps planned their edits on it; a project already at the current format with no
 // pending edits reports no changes.
@@ -66,5 +66,9 @@ MigrationPlan reviewProject(const std::filesystem::path& dir, const std::string&
 bool renameTopLevelKey(std::string& text, const std::string& from, const std::string& to, std::string* err);
 // Replaces the CMake target name `from` with `to` where it stands as a whole identifier. Returns the count.
 int replaceIdentifier(std::string& text, const std::string& from, const std::string& to);
+// The engine's name before 6.0 in native code and build files: namespaces, includes, macros, CMake targets and
+// native plugin classes. Stored identifiers ("aiverse.data", aiverseMacro, com.aiverse.<game>), addresses and
+// prose stay as they are. Returns the count.
+int renameEngine(std::string& text);
 
 } // namespace nemi::migrate

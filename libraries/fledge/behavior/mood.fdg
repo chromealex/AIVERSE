@@ -1,0 +1,74 @@
+// Character: lasting traits, feelings that fade, and the choice of a goal by both: `use behavior/mood`. The game decides
+// what the traits and feelings are; a trait goes from 0 to 1000 with 500 as the middle, a feeling from 0 to 1000.
+use memory
+
+struct Person {
+	traits: [int]
+	feelings: [int] // at `time`
+	recovery: int // how much a feeling fades per tick
+	time: long
+}
+
+fn feelings(p: Person, now: long) -> [int] {
+	let faded = min(max(now-p.time, long(0)), long(1000))*p.recovery
+	return map(p.feelings, f => int(max(f-faded, long(0))))
+}
+
+// An event changes the feelings by `impulse`, -1000 to 1000 each, less so if `confidence` is below 1000.
+fn feel(p: Person, impulse: [int], confidence: int, now: long) {
+	let f = feelings(p, now)
+	p.feelings = map(range(0, len(f)), i => min(max(f[i]+impulse[i]*confidence/1000, 0), 1000))
+	p.time = now
+}
+
+struct Goal {
+	base: long // what it is worth to anybody
+	traits: [int] // weights, -1000 to 1000
+	feelings: [int]
+	topic: int // of the memory that matters, or 0
+	subject: long // or 0 for all
+	memory: int // its weight: below 0 for what one avoids
+	possible: bool
+}
+
+fn score(p: Person, m: memory.Memory, g: Goal, now: long) -> long {
+	let f = feelings(p, now)
+	var s = g.base
+	for i in 0..len(p.traits) { s += (p.traits[i]-500)*g.traits[i]/500 }
+	for i in 0..len(f) { s += f[i]*g.feelings[i]/1000 }
+	if g.memory!=0 {
+		var strongest = 0 // counts once, or many small events would win over a big one
+		for e in m.episodes {
+			if e.topic==g.topic&&(g.subject==0||e.subject==g.subject) { strongest = max(strongest, memory.strength(m, e, now)) }
+		}
+		s += long(strongest)*g.memory/1001000
+	}
+	return s
+}
+
+// The index of the best possible goal, or -1.
+fn choose(p: Person, m: memory.Memory, goals: [Goal], now: long) -> int {
+	var best = -1
+	var most: long = 0
+	for i in 0..len(goals) {
+		if !goals[i].possible { continue }
+		let s = score(p, m, goals[i], now)
+		if best<0||s>most {
+			best = i
+			most = s
+		}
+	}
+	return best
+}
+
+test "mood" {
+	let p = Person { traits: [900], feelings: [0], recovery: 10, time: 0 }
+	let hide = Goal { base: 0, traits: [100], feelings: [1000], topic: 0, subject: 0, memory: 0, possible: true }
+	let work = Goal { base: 300, traits: [0], feelings: [0], topic: 0, subject: 0, memory: 0, possible: true }
+	let m = memory.empty(8, 10, 1)
+	assert choose(p, m, [hide, work], 0)==1
+	feel(p, [800], 500, 100)
+	assert p.feelings[0]==400
+	assert choose(p, m, [hide, work], 100)==0
+	assert choose(p, m, [hide, work], 130)==1
+}

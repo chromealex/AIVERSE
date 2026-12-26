@@ -1,0 +1,113 @@
+// Turns in the order of initiative, with action points and reactions: `use gamerules/turns`. An action waits until it
+// is resolved, and others may react to it first; the last one is resolved first. What an action does is up to the game.
+struct Actor {
+	owner: int // a player
+	initiative: int
+	most: int // action points at the start of a round
+	points: int
+	alive: bool
+}
+
+value struct Action {
+	actor: int
+	target: int // an actor, or -1
+	kind: int // up to the game
+	cost: int
+	reaction: bool
+}
+
+struct Turns {
+	actors: [Actor]
+	order: [int]
+	pending: [Action]
+	round: long // from 1
+	at: int // the place in `order`
+}
+
+// Whether turns from a file can go on.
+fn valid(t: Turns) -> bool {
+	let n = len(t.actors)
+	if n<1||n>1024||t.round<1||len(t.order)!=n||t.at<0||t.at>=n||len(t.pending)>64 { return false }
+	if len(unique(t.order))!=n||!all(t.order, i => i>=0&&i<n) { return false }
+	if !all(t.actors, a => a.points>=0&&a.points<=a.most) { return false }
+	return all(t.pending, a => a.actor>=0&&a.actor<n&&a.target>=-1&&a.target<n&&a.cost>=0)
+}
+
+// Gives all actors their points. `none` if nobody is alive, or for more than 1024 actors or points below 0.
+fn begin(actors: [Actor]) -> Turns? {
+	for a in actors { a.points = a.most }
+	let order = range(0, len(actors))
+	sort_by(order, i => -long(actors[i].initiative))
+	let t = Turns { actors: actors, order: order, pending: [], round: 1, at: 0 }
+	if !valid(t) { return none }
+	for i in 0..len(order) {
+		if actors[order[i]].alive {
+			t.at = i
+			return t
+		}
+	}
+	return none
+}
+
+// Whose turn it is; -1 if it died.
+fn active(t: Turns) -> int {
+	let i = t.order[t.at]
+	return t.actors[i].alive ? i : -1
+}
+
+// The points are paid now, also if the action comes to nothing later. The game checks before what only it knows, such
+// as the range.
+fn queue(t: Turns, player: int, a: Action) -> bool {
+	if a.actor<0||a.actor>=len(t.actors)||a.target<-1||a.target>=len(t.actors)||a.cost<0||len(t.pending)>=64 { return false }
+	let who = t.actors[a.actor]
+	if !who.alive||who.owner!=player||who.points<a.cost { return false }
+	if a.reaction ? len(t.pending)==0 : len(t.pending)>0||a.actor!=active(t) { return false }
+	who.points -= a.cost
+	push(t.pending, a)
+	return true
+}
+
+// The action to carry out now.
+fn resolve(t: Turns) -> Action? {
+	return len(t.pending)==0 ? none : pop(t.pending)
+}
+
+// The next actor alive; after the last one a round begins and all get their points.
+fn end_turn(t: Turns, player: int) -> bool {
+	if len(t.pending)>0||t.actors[t.order[t.at]].owner!=player||!any(t.actors, a => a.alive) { return false }
+	while true {
+		t.at++
+		if t.at==len(t.order) {
+			t.at = 0
+			t.round++
+			for a in t.actors { a.points = a.most }
+		}
+		if active(t)>=0 { return true }
+	}
+	return false
+}
+
+test "turns" {
+
+	if let t = begin([_actor(1, 5), _actor(2, 9), _actor(1, 9)]) {
+		assert active(t)==1
+		assert !queue(t, 1, Action { actor: 2, target: 1, kind: 1, cost: 1, reaction: true })
+		assert queue(t, 2, Action { actor: 1, target: 0, kind: 1, cost: 2, reaction: false })
+		assert queue(t, 1, Action { actor: 0, target: 1, kind: 2, cost: 1, reaction: true })
+		assert !end_turn(t, 2)
+		if let a = resolve(t) { assert a.kind==2 }
+		if let a = resolve(t) { assert a.kind==1 }
+		assert t.actors[1].points==0
+		t.actors[2].alive = false
+		assert end_turn(t, 2)
+		assert active(t)==0
+		assert end_turn(t, 1)
+		assert t.round==2
+		assert t.actors[1].points==2
+		assert valid(t)
+	} else { assert false }
+}
+
+fn _actor(owner, initiative: int) -> Actor {
+	return Actor { owner: owner, initiative: initiative, most: 2, points: 0, alive: true }
+}

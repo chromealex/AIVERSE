@@ -1,3 +1,4 @@
+#include "engine/core/UserData.h"
 #include "StudioPlugin.h"
 #include "engine/core/ApiVersion.h"
 #include "Workspace.h"
@@ -30,10 +31,10 @@ fs::path pluginRoot() {
     // Never resolve a native module relative to the project or current directory.
 #ifdef _WIN32
     if (auto path=_wgetenv(L"NEMI_STUDIO_PLUGIN_HOME")) return fs::path(path);
-    if (auto path=_wgetenv(L"LOCALAPPDATA")) return fs::path(path)/"Nemi"/"StudioPlugins";
+    if (auto path=_wgetenv(L"LOCALAPPDATA")) return nemi::userLocalData(fs::path(path),"StudioPlugins");
 #else
     if (auto path=std::getenv("NEMI_STUDIO_PLUGIN_HOME")) return fs::path(path);
-    if (auto path=std::getenv("HOME")) return fs::path(path)/".nemi"/"StudioPlugins";
+    if (auto path=std::getenv("HOME")) return nemi::userData(fs::path(path),"StudioPlugins");
 #endif
     return {};
 }

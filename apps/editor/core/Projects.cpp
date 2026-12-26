@@ -58,7 +58,7 @@ std::string canonical(const std::string& dir) {
 bool skipped(const fs::path& rel) {
     const std::string top = rel.begin() == rel.end() ? std::string() : rel.begin()->string();
     if (std::distance(rel.begin(), rel.end()) == 1 && isProjectFilePath(top)) return true;   // the new project gets its own
-    return top == "Builds" || top == "dist" || top == "logs" || top == "Logs" || top == ".nemi" || top == ".nemi";
+    return top == "Builds" || top == "dist" || top == "logs" || top == "Logs" || top == ".nemi" || top == ".aiverse";
 }
 
 const char* kEmptyRules = R"({
@@ -167,7 +167,7 @@ std::vector<TemplateInfo> hubTemplates(const std::string& engineDir, bool cached
 
 std::string projectsRegistry() {
     const auto current = home() / ".nemi" / "projects.json";
-    const auto legacy = home() / ".nemi" / "projects.json";
+    const auto legacy = home() / ".aiverse" / "projects.json";
     std::error_code ec;
     if (!fs::exists(current, ec) && fs::exists(legacy, ec)) return legacy.string();
     return current.string();
@@ -282,7 +282,7 @@ std::string createProject(const std::string& engineDir, const std::string& templ
 
         Json m = Json::parseFile((dst / "game.json").string());
         m.set("name", Json::string(title));
-        m.set("id", Json::string("com.aiverse." + slug(name)));
+        m.set("id", Json::string("software.nemi." + slug(name)));
         m.set("version", Json::string("0.1.0"));
         if (!m.has("module")) m.set("module", Json::string("game"));
         if (!m.has("rules")) m.set("rules", Json::string("rules.json"));

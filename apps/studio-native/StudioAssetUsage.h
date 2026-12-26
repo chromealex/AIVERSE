@@ -23,14 +23,14 @@ inline std::vector<StudioTextFile> studioProjectTextFiles(const std::filesystem:
         const std::string name = it->path().filename().string();
         if (it->is_symlink(ec)) { if (it->is_directory(ec)) it.disable_recursion_pending(); continue; }
         if (it->is_directory(ec)) {
-            if (name == "Builds" || name == "Logs" || name == "logs" || name == "dist" || name == ".nemi" ||
+            if (name == "Builds" || name == "Logs" || name == "logs" || name == "dist" || name == ".nemi" || name == ".aiverse" ||
                 name == ".git" || name == "node_modules" || name == ".aiverse-cache")
                 it.disable_recursion_pending();
             continue;
         }
         std::string ext = it->path().extension().string();
         for (auto& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
-        if (ext != ".json" && ext != ".lua" && ext != ".rml" && ext != ".rcss" && ext != ".gltf" && ext != ".nemi") continue;
+        if (ext != ".json" && ext != ".lua" && ext != ".rml" && ext != ".rcss" && ext != ".gltf" && ext != ".nemi" && ext != ".aiverse") continue;
         if (it->file_size(ec) > 32ull * 1024 * 1024) continue;
         std::ifstream in(it->path(), std::ios::binary);
         StudioTextFile f;
@@ -73,7 +73,7 @@ inline StudioRecoveryTextScan studioRecoveryTextScan(const std::filesystem::path
         if(!fs::is_regular_file(stat)){++out.skipped;continue;}
         auto ext=it->path().extension().string();
         for(char& ch:ext)ch=char(std::tolower(static_cast<unsigned char>(ch)));
-        static const std::set<std::string> supported={".json",".lua",".rml",".rcss",".gltf",".nemi",".cpp",".cc",".cxx",".c",".h",".hpp",".cs",".ts",".js",".hlsl",".glsl",".metal",".xml",".yaml",".yml",".toml"};
+        static const std::set<std::string> supported={".json",".lua",".rml",".rcss",".gltf",".nemi",".aiverse",".cpp",".cc",".cxx",".c",".h",".hpp",".cs",".ts",".js",".hlsl",".glsl",".metal",".xml",".yaml",".yml",".toml"};
         if(!supported.count(ext)){++out.skipped;continue;}
         const auto bytes=it->file_size(ec);
         if(ec){out.truncated=true;break;}

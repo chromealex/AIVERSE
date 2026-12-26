@@ -1,0 +1,120 @@
+// A clock and a week for a game: work shifts, also over midnight, sleep and needs. Everything follows from the tick, so
+// pause, save and replay just work. A minute of the day is 0 to 1439; day 0 is the first.
+
+const DAY = 1440 // minutes
+
+struct Clock {
+	day_ticks: long // per day of the game
+	start: int // the minute of day 0 at tick 0
+	weekday: int // of day 0; 0 is the first working day
+	work_days: int // per week, 0 to 7
+}
+
+value struct Moment {
+	day: long
+	minute: int
+	weekday: int // 0 to 6
+}
+
+fn weekday(c: Clock, day: long) -> int {
+	return int(((day+c.weekday)%7+7)%7)
+}
+
+// Minutes since the start of day 0.
+fn minutes(c: Clock, tick: long) -> long {
+	return tick/c.day_ticks*DAY+tick%c.day_ticks*DAY/c.day_ticks+c.start
+}
+
+fn at(c: Clock, tick: long) -> Moment {
+	let m = minutes(c, tick)
+	return Moment { day: m/DAY, minute: int(m%DAY), weekday: weekday(c, m/DAY) }
+}
+
+// The first tick at which the clock shows this, as given by `minutes`.
+fn tick_of(c: Clock, minute: long) -> long {
+	let since = max(minute-c.start, long(0))
+	return since/DAY*c.day_ticks+(since%DAY*c.day_ticks+DAY-1)/DAY
+}
+
+value struct Shift {
+	from, to: int // minutes of the day; to<from goes over midnight, to==from is no work
+}
+
+fn length(s: Shift) -> int {
+	return s.to<s.from ? DAY-s.from+s.to : s.to-s.from
+}
+
+// Whether somebody works on a day. With `rotating` the days off are different for each `person`, for shops that never close.
+fn works(c: Clock, day, person: long, rotating: bool) -> bool {
+	let d = weekday(c, day)
+	return (rotating ? int((d+(person%7+7)%7)%7) : d)<c.work_days
+}
+
+fn on_shift(c: Clock, day: long, minute: int, s: Shift, person: long, rotating: bool) -> bool {
+	if minute>=s.from&&minute<s.from+length(s)&&works(c, day, person, rotating) { return true }
+	return s.to<s.from&&minute<s.to&&works(c, day-1, person, rotating) // since yesterday
+}
+
+// Minutes until the next shift: 0 during one, -1 if there is none within 8 days.
+fn until_shift(c: Clock, day: long, minute: int, s: Shift, person: long, rotating: bool) -> int {
+	if on_shift(c, day, minute, s, person, rotating) { return 0 }
+	if s.from==s.to { return -1 }
+	for d in 0..9 {
+		let start = d*DAY+s.from
+		if start>=minute&&works(c, day+d, person, rotating) { return start-minute }
+	}
+	return -1
+}
+
+value struct Rhythm {
+	wake, sleep: int // minutes of the day
+	rest: int // minutes of sleep after a shift over midnight
+}
+
+// Minutes until bedtime, 0 while asleep.
+fn awake(minute: int, s: Shift, r: Rhythm) -> int {
+	let wake = s.to<s.from ? s.to+r.rest : r.wake
+	return minute<wake ? 0 : max(0, r.sleep-minute)
+}
+
+// How much somebody needs what they last had at minute `had` and want every `period` minutes: 1000 when it is time
+// again, at most `most`. Only `had` has to be saved.
+fn need(now, had, period: long, most: int) -> int {
+	return period<=0 ? most : int(min(max((now-had)*1000/period, long(0)), long(most)))
+}
+
+// The index of the greatest need of at least `least`, or -1.
+fn urgent(needs: [int], least: int) -> int {
+	var best = -1
+	for i in 0..len(needs) { if needs[i]>=least&&(best<0||needs[i]>needs[best]) { best = i } }
+	return best
+}
+
+// Where the day is, 0.0 to 1.0 from midnight, for the sun and the sky.
+fn phase(c: Clock, tick: long) -> f64 {
+	let x = f64(c.start)/1440.0+f64(tick%c.day_ticks)/f64(c.day_ticks)
+	return x-floor(x)
+}
+
+test "clock" {
+	let c = Clock { day_ticks: 1000, start: 480, weekday: 0, work_days: 5 }
+	let m = at(c, 5700)
+	assert m.day==6
+	assert m.minute==48
+	assert m.weekday==6
+	assert at(c, tick_of(c, 3000)).minute==3000%DAY
+	assert phase(c, 0)==1.0/3.0
+}
+
+test "work" {
+	let c = Clock { day_ticks: 1000, start: 480, weekday: 0, work_days: 5 }
+	let night = Shift { from: 1320, to: 360 }
+	assert length(night)==480
+	assert on_shift(c, 5, 100, night, 0, false) // began on day 4
+	assert !on_shift(c, 5, 1400, night, 0, false)
+	assert until_shift(c, 5, 1400, night, 0, false)==1440+1360
+	assert until_shift(c, 5, 1400, Shift { from: 5, to: 5 }, 0, false)==-1
+	assert awake(600, night, Rhythm { wake: 480, sleep: 1320, rest: 360 })==0
+	assert awake(720, night, Rhythm { wake: 480, sleep: 1320, rest: 360 })==600
+	assert urgent([need(100, 0, 200, 2000), need(100, 0, 50, 1500)], 1000)==1
+}

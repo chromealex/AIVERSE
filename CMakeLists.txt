@@ -3173,8 +3173,8 @@ option(NEMI_CLIENT_BUNDLE_CONTENT "Copy the game content next to / into the clie
 
 function(nemi_package_app target)
     nemi_package_notices(${target})
-    # the editor's project file (<Title>.nemi, legacy .nemi) is not game content: dropped from loose dev bundles
-    file(GLOB _nemi_projfiles RELATIVE "${NEMI_CONTENT_DIR}" "${NEMI_CONTENT_DIR}/*.nemi" "${NEMI_CONTENT_DIR}/*.nemi")
+    # the editor's project file (<Title>.nemi, legacy .aiverse / .rtsproj) is not game content: dropped from loose dev bundles
+    file(GLOB _nemi_projfiles RELATIVE "${NEMI_CONTENT_DIR}" "${NEMI_CONTENT_DIR}/*.nemi" "${NEMI_CONTENT_DIR}/*.aiverse" "${NEMI_CONTENT_DIR}/*.rtsproj")
     set(_nemi_rm_exe "")
     foreach(f ${_nemi_projfiles})
         list(APPEND _nemi_rm_exe "$<TARGET_FILE_DIR:${target}>/content/${f}")
@@ -4415,7 +4415,7 @@ if(NEMI_BUILD_TESTS)
 endif()
 
 # ---------------------------------------------------------------------------
-# Project files `<Title>.nemi` (legacy `.nemi`) and opening them from the OS (project-file agent): ProjectFile /
+# Project files `<Title>.nemi` (legacy `.aiverse`, `.rtsproj`) and opening them from the OS (project-file agent): ProjectFile /
 # FileAssoc in the editor core (Linux mime + .desktop, Windows HKCU registry, macOS LaunchServices),
 # the editor's own Info.plist (document type software.nemi.project) and the document icon drawn by
 # nemi_projicon (tools/branding/ProjectIcon.*).

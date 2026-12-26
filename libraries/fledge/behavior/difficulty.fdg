@@ -1,0 +1,86 @@
+// How hard the next match should be, from the results of the last ones: `use behavior/difficulty`. The game asks at a
+// checkpoint, never during a match, and applies the answer itself.
+use director
+
+enum By {
+	Off
+	Level // compared with the level the match is made for
+	Power // of the equipment
+	Wins
+	Rating
+	Failures // only easier
+	Performance
+	Pressure
+	All // the weights of the policy
+}
+
+struct Policy {
+	by: By
+	ease, harden: int // the most easier and harder, 0 to 500
+	step: int // the most at one checkpoint
+	games: int // below this many, wins do not count
+	power_share: int // how much power matters, 0 to 1000
+	power, performance, wins, failures: int // weights for All, together up to 100
+}
+
+struct Results {
+	level, power: int // in percent of what the match is made for
+	rating: int // the player's less the opponent's
+	performance, pressure: int // 0 to 1000
+	wins, games: int
+	failures: int // in a row
+}
+
+struct Advice {
+	loss: int // the share of matches lost that the difficulty aims at, 0 to 1000
+	cue: director.Cue
+	hint, gift, easy: bool // offer a hint, resources, an easier mode
+}
+
+fn _clamp(x, a, b: int) -> int {
+	return min(max(x, a), b)
+}
+
+fn _wanted(p: Policy, r: Results, loss: int) -> int {
+	let more = r.games>=p.games&&r.games>0 ? int(long(r.wins)*1000/r.games)-(1000-loss) : 0 // wins than expected
+	let wins = more>=200 ? 100 : (more>=100 ? 50 : (more<=-200 ? -100 : (more<=-100 ? -50 : 0)))
+	let power = _clamp((r.power-100)*p.power_share/100, -500, 500)
+	let performance = abs(r.performance-500)<=50 ? 0 : (r.performance-500)/2
+	let failures = r.failures>=10 ? -200 : (r.failures>=7 ? -100 : (r.failures>=5 ? -50 : 0))
+	return match p.by {
+		Off => 0
+		Level => (r.level-100)*5
+		Power => power
+		Wins => wins
+		Rating => r.rating/2
+		Failures => failures
+		Performance => performance
+		Pressure => r.pressure>=800 ? -100 : (r.pressure<=200 ? 100 : performance)
+		All => (p.power*power+p.performance*performance+p.wins*wins+p.failures*failures)/100
+	}
+}
+
+// `d.difficulty` is 500 for no change. `loss` is the share the match is made for; `checkpoint` counts up.
+fn advise(p: Policy, d: director.Director, r: Results, loss: int, checkpoint: long) -> Advice {
+	if p.by==By.Off { return Advice { loss: loss, cue: director.Cue.Nothing, hint: false, gift: false, easy: false } }
+	let help = p.by==By.Failures||p.by==By.All&&p.failures>0
+	d.difficulty = _clamp(d.difficulty, 500-p.ease, 500+p.harden)
+	let change = _clamp(_wanted(p, r, loss), -p.ease, p.harden)-(d.difficulty-500)
+	let rules = director.Rules { least: 500-p.ease, most: 500+p.harden, target: 500, band: 0,
+		step: max(1, min(p.step, abs(change))), rest: 800, challenge: 200, interval: 1, pause: 3 }
+	let cue = director.step(rules, d, 500+_clamp(change, -500, 500), p.by==By.Pressure ? r.pressure : 500, checkpoint)
+	return Advice { loss: _clamp(loss+d.difficulty-500, 0, 1000), cue: cue, hint: help&&r.failures>=3,
+		gift: help&&r.failures>=4, easy: help&&r.failures>=10 }
+}
+
+test "advise" {
+	let p = Policy { by: By.Failures, ease: 250, harden: 200, step: 50, games: 10, power_share: 600, power: 20, performance: 20,
+		wins: 15, failures: 5 }
+	let d = director.Director { difficulty: 500, time: -1, cued: -1 }
+	let r = Results { level: 100, power: 100, rating: 0, performance: 500, pressure: 500, wins: 0, games: 0, failures: 7 }
+	let a = advise(p, d, r, 400, 1)
+	assert a.loss==350
+	assert a.hint&&a.gift&&!a.easy
+	assert advise(p, d, r, 400, 2).loss==300
+	assert advise(p, d, r, 400, 3).loss==300
+}
