@@ -1548,6 +1548,19 @@
         "engine/render/PhysicalSky.h"
       ]
     },
+    "terrain-picture-stones": {
+      "requires": [
+        "sediment-stochastic-tiling"
+      ],
+      "roadmap": {
+        "system": "terraweave",
+        "id": "accept-terrain-picture-stones"
+      },
+      "api_paths": [
+        "engine/render/PictureStones.h",
+        "engine/view/game/GamePictureStones.h"
+      ]
+    },
     "sediment-stochastic-tiling": {
       "requires": [],
       "roadmap": {
@@ -2474,6 +2487,7 @@
         "engine/xr/XrHaptics.h"
       ]
     },
+    "mac-fixes-520": {"requires": [], "roadmap": {"system": "build", "id": "mac-fixes-520"}, "api_paths": []},
     "web-stack-size": {"requires": [], "roadmap": {"system": "build", "id": "accept-web-stack-size"}, "api_paths": []},
     "gl-program-build-order": {"requires": [], "roadmap": {"system": "render", "id": "accept-gl-program-build-order"}, "api_paths": []},
     "xr-inspectors": {
@@ -3352,7 +3366,8 @@
     "distributed-world-sim": {"requires": [], "roadmap": {"system": "network", "id": "distributed-world-sim"}, "api_paths": ["engine/net/shard/WorldShard.h", "engine/net/shard/ShardJournal.h"]},
     "shared-work-copies": {"requires": [], "roadmap": {"system": "agents", "id": "shared-work-copies"}, "api_paths": []},
     "msvc-ninja-ccache": {"requires": [], "roadmap": {"system": "build", "id": "msvc-ninja-ccache"}, "api_paths": []},
-    "gpu-choice": {"requires": [], "roadmap": {"system": "build", "id": "gpu-choice"}, "api_paths": ["engine/gfx/GpuPreference.h"]}
+    "gpu-choice": {"requires": [], "roadmap": {"system": "build", "id": "gpu-choice"}, "api_paths": ["engine/gfx/GpuPreference.h"]},
+    "ground-tread": {"requires": [], "roadmap": {"system": "terraweave", "id": "accept-ground-tread"}, "api_paths": ["engine/render/GroundTread.h"]}
   },
   "claims": []
 }

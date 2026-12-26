@@ -273,6 +273,10 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("render.grass_clump", "render", "engine/render/TerraWeaveGrassClump.h", "", Exempt) \
     X("physics.box3d_scene", "physics", "engine/physics/Scene.cpp", "", Exempt) \
     X("render.ground_cover_chunks", "render", "engine/view/game/GameGroundCover.h", "", Exempt) \
+    X("render.picture_stones", "render", "engine/render/PictureStones.h", "", Exempt) \
+    X("render.picture_stone_tiles", "render", "engine/view/game/GamePictureStones.h", "", Exempt) \
+    X("render.ground_tread", "render", "engine/render/GroundTread.h", "", Exempt) \
+    X("render.ground_tread_roots", "render", "engine/render/GroundTreadModel.h", "", Exempt) \
     X("render.scene_history", "render", "engine/view/SceneHistory.h", "", Exempt) \
     X("game.lanes", "game", "engine/game/Lanes.cpp", "", Exempt) \
     X("game.routes", "game", "engine/game/Routes.cpp", "", Exempt) \

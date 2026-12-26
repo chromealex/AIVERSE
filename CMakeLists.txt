@@ -1664,6 +1664,7 @@ add_library(aiverse_models STATIC
     engine/render/Model.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
     engine/render/GlobalGeometryPool.cpp
+    engine/render/PictureStones.cpp   # stones of a ground picture: finder and places
     engine/render/ModelGltf.cpp
     engine/render/Animation.cpp
     engine/render/TextureCodec.cpp
@@ -1779,6 +1780,9 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_macro_material_tests tests/render/macro_material.cpp)
     target_link_libraries(aiverse_macro_material_tests PRIVATE aiverse_macro aiverse_models aiverse_zstd_dec)
     add_test(NAME macro_material COMMAND aiverse_macro_material_tests)
+    add_executable(aiverse_picture_stones_tests tests/render/picture_stones.cpp)
+    target_link_libraries(aiverse_picture_stones_tests PRIVATE aiverse_models)
+    add_test(NAME picture_stones COMMAND aiverse_picture_stones_tests)
     set_tests_properties(macro_material PROPERTIES LABELS "MACRO;Renderer3D;CPU")
     add_executable(aiverse_macro_review_ground_tests tests/render/macro_review_ground.cpp)
     target_link_libraries(aiverse_macro_review_ground_tests PRIVATE aiverse_macro)
@@ -2195,6 +2199,10 @@ if(AIVERSE_BUILD_TESTS)
     target_include_directories(aiverse_ground_cover_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(aiverse_ground_cover_tests PRIVATE aiverse_game_view AIVERSE::View)
     add_test(NAME view_ground_cover COMMAND aiverse_ground_cover_tests)
+    add_executable(aiverse_ground_tread_test tests/ground_tread_test.cpp)
+    target_include_directories(aiverse_ground_tread_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_ground_tread_test PRIVATE aiverse_game_view AIVERSE::View)
+    add_test(NAME view_ground_tread COMMAND aiverse_ground_tread_test)
     add_executable(aiverse_portrait_appearance_api_tests
         tests/view/portrait_appearance_api.cpp)
     target_link_libraries(aiverse_portrait_appearance_api_tests
@@ -3112,7 +3120,7 @@ aiverse_game_module(AIVERSE_GAME_WITH_ROADS "Include the spline road view (map \
     engine/game/disabled/RoadView.cpp TARGET aiverse_roads_view engine/roads/RoadView.cpp)
 
 add_library(aiverse_game_view STATIC engine/view/game/GameView.cpp engine/view/game/GameTerrain.cpp
-    engine/view/game/GameShoreView.cpp engine/view/game/GameGroundCover.cpp engine/view/game/GameLiquids.cpp engine/view/game/GameHeat.cpp engine/view/game/GameGround.cpp
+    engine/view/game/GameShoreView.cpp engine/view/game/GameGroundCover.cpp engine/view/game/GamePictureStones.cpp engine/view/game/GameLiquids.cpp engine/view/game/GameHeat.cpp engine/view/game/GameGround.cpp
     engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/game/GameAnimate.cpp
     engine/view/game/GameViewDraw.cpp engine/view/game/GamePortrait.cpp
     engine/view/game/GameLights.cpp engine/view/game/GameLightsData.cpp engine/view/game/GameGroundFx.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
@@ -4083,7 +4091,7 @@ aiverse_game_module(AIVERSE_GAME_WITH_2D_VIEW "Include the 2D view (sprite types
 target_link_libraries(aiverse_game_view PUBLIC aiverse_render2d)
 if(TARGET aiverse_editor_core)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/TileOps.cpp)
-    target_sources(aiverse_editor_core PRIVATE apps/editor/core/TerrainOps.cpp apps/editor/core/TerrainDetailOps.cpp apps/editor/core/TerrainScatterOps.cpp)   # terrain agent: sculpt, materials, heightmaps
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/TerrainOps.cpp apps/editor/core/TerrainDetailOps.cpp apps/editor/core/PictureStoneOps.cpp apps/editor/core/TerrainScatterOps.cpp)   # terrain agent: sculpt, materials, heightmaps
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/GenOps.cpp)       # terrain-gen agent: map_generate, gen_presets
 endif()
 
@@ -8795,6 +8803,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(aiverse_wind_rig_glsl_test PRIVATE aiverse_glslang aiverse_engine)
         add_test(NAME wind_rig_glsl COMMAND aiverse_wind_rig_glsl_test)
         set_tests_properties(wind_rig_glsl PROPERTIES LABELS "RENDER;WIND;SHADERS")
+        add_executable(aiverse_ground_tread_glsl_test tests/ground_tread_glsl_test.cpp)
+        target_include_directories(aiverse_ground_tread_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(aiverse_ground_tread_glsl_test PRIVATE aiverse_glslang aiverse_engine)
+        add_test(NAME ground_tread_glsl COMMAND aiverse_ground_tread_glsl_test)
+        set_tests_properties(ground_tread_glsl PROPERTIES LABELS "RENDER;SHADERS")
         # Shared light GLSL (static light grid, baked point shadows) on GL 3.3, ES 3.00 and 4.50.
         add_executable(aiverse_light_shaders_glsl_test tests/render/light_shaders_glsl_test.cpp)
         target_include_directories(aiverse_light_shaders_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -9087,6 +9100,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
     add_test(NAME terrain_ground_cover_mcp COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/terrain_ground_cover_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(terrain_ground_cover_mcp PROPERTIES LABELS "MCP;Terrain" TIMEOUT 240)
+    add_test(NAME terrain_picture_stones_mcp COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/terrain_picture_stones_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(terrain_picture_stones_mcp PROPERTIES LABELS "MCP;Terrain" TIMEOUT 240)
     add_test(NAME difficulty_curve_mcp COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/difficulty_curve_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(difficulty_curve_mcp PROPERTIES LABELS "MCP" TIMEOUT 90 ENVIRONMENT "AIVERSE_TEMPLATES_DIR=${AIVERSE_TEMPLATES_DIR}")

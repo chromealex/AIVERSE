@@ -1,0 +1,215 @@
+{
+  "schema": 1,
+  "id": "terrain-picture-stones",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/PictureStoneOps.cpp",
+    "apps/editor/core/PictureStoneOps.h",
+    "apps/editor/core/TerrainDetailOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/panels/TerrainGroundCoverInspector.tsx",
+    "apps/studio-web/tests/terrainGroundCoverForm.mjs",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/game-format.md",
+    "docs/macro.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/render/MacroMaterialBlock.h",
+    "engine/render/PictureStones.cpp",
+    "engine/render/PictureStones.h",
+    "engine/view/game/GameGroundCover.cpp",
+    "engine/view/game/GameGroundCover.h",
+    "engine/view/game/GameGroundCoverConfig.h",
+    "engine/view/game/GamePictureStones.cpp",
+    "engine/view/game/GamePictureStones.h",
+    "engine/view/game/GameTerrain.cpp",
+    "engine/view/game/GameTerrainRender.cpp",
+    "engine/view/game/GameTerrainRender.h",
+    "engine/view/game/GameTerrainShaders.h",
+    "engine/view/game/GameView.cpp",
+    "examples/world/picture-stones/README.md",
+    "examples/world/picture-stones/game.json",
+    "examples/world/picture-stones/maps/bed.json",
+    "examples/world/picture-stones/rules.json",
+    "examples/world/picture-stones/textures/gravel.jpg",
+    "examples/world/picture-stones/textures/gravel.stones.json",
+    "examples/world/picture-stones/textures/gravel_normal.png",
+    "examples/world/picture-stones/textures/soil.jpg",
+    "examples/world/picture-stones/textures/soil.stones.json",
+    "examples/world/picture-stones/textures/soil_height.png",
+    "examples/world/picture-stones/textures/soil_normal.png",
+    "skills/visuals/aiverse-macro/SKILL.md",
+    "skills/world/aiverse-terrain/SKILL.md",
+    "tests/render/macro_material.cpp",
+    "tests/render/picture_stones.cpp",
+    "tests/render/stochastic_tile_test.cpp",
+    "tests/terrain_picture_stones_mcp.py",
+    "tests/view/ground_cover.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Finder, placement and bodies work on the sample; frames show every body on its own picture, the soft far edge and the corrected normals of turned patches.",
+      "evidence": [
+        "engine/render/PictureStones.cpp",
+        "engine/view/game/GamePictureStones.cpp",
+        "docs/evidence/terrain-picture-stones/gravel.jpg",
+        "docs/evidence/terrain-picture-stones/normals-before-after-stones.jpg"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Presentation only, owned by GameGroundCover; repeats StochasticTileSampling lookup, no new shader, pass or solver. Two CPU control paths are listed as exempt in the twin catalog.",
+      "evidence": [
+        "engine/view/game/GameGroundCover.h",
+        "engine/compute/ComputeTwinCatalog.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "findPictureStones, pictureStonesToJson/FromJson, placePictureStones; GroundCoverKind stones, layer, radius, minSize, bury.",
+      "evidence": [
+        "engine/render/PictureStones.h",
+        "docs/evidence/terrain-picture-stones.json"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-terrain and aiverse-macro cover the kinds with stones and the presets.",
+      "evidence": [
+        "skills/world/aiverse-terrain/SKILL.md",
+        "skills/visuals/aiverse-macro/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "terrain_picture_stones on a real aiversemcp process: height and normal maps, saved list and kind.",
+      "evidence": [
+        "tests/terrain_picture_stones_mcp.py",
+        "docs/evidence/terrain-picture-stones.json"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Operation listed for Terrain; form fields of the Ground cover panel checked in Chromium at 240 and 1440 px, tsc clean (see handoff 1). The native Studio window was not opened.",
+      "evidence": [
+        "apps/studio-web/tests/terrainGroundCoverForm.mjs",
+        "docs/agent-handoffs/terrain-picture-stones-initial.md"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Fields of kinds with stones in the Ground cover form; checked in Chromium at 240 and 1440 px.",
+      "evidence": [
+        "apps/studio-web/tests/terrainGroundCoverForm.mjs",
+        "docs/agent-handoffs/terrain-picture-stones-initial.md"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Lists are project files, kinds live in game.json; the MCP test reads both back.",
+      "evidence": [
+        "examples/world/picture-stones/game.json",
+        "docs/evidence/terrain-picture-stones.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph nodes are added.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Only software renderers were available: about 130 ms a frame with 6000 stones against 36 ms without, OpenGL ES 1280x760. No video card was measured.",
+      "evidence": [
+        "docs/agent-handoffs/terrain-picture-stones-frames.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux only, software Vulkan and OpenGL ES. Metal, Windows, phones and WebGL were not run.",
+      "evidence": [
+        "docs/agent-handoffs/terrain-picture-stones-frames.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Finder and placement tests need no window or GPU.",
+      "evidence": [
+        "tests/render/picture_stones.cpp",
+        "docs/evidence/terrain-picture-stones.json"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "The sample runs in the client.",
+      "evidence": [
+        "examples/world/picture-stones/README.md",
+        "docs/evidence/terrain-picture-stones/gravel.jpg"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "picture_stones, view_ground_cover, macro_material, stochastic_tile, terrain_picture_stones_mcp, terrain_ground_cover_mcp passed on Linux.",
+      "evidence": [
+        "docs/evidence/terrain-picture-stones.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Two stages.",
+      "evidence": [
+        "docs/agent-handoffs/terrain-picture-stones-initial.md",
+        "docs/agent-handoffs/terrain-picture-stones-frames.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Ground cover section and MACRO presets.",
+      "evidence": [
+        "docs/game-format.md",
+        "docs/macro.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Nothing is published yet; the roadmap entry stays in progress until it is delivered.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-terrain",
+      "aiverse-macro"
+    ],
+    "mcp_tools": [
+      "terrain_picture_stones",
+      "terrain_ground_cover"
+    ],
+    "studio_panels": [
+      "terrain"
+    ],
+    "studio_methods": [
+      "studio.ops",
+      "studio.op"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/terrain-picture-stones.json"
+  ]
+}

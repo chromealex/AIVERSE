@@ -148,7 +148,7 @@ public:
         const double level=model_.radius+model_.level, high=model_.high(f.eye);
         if (high>level*400) return;
         if (!foamy_) foamy_=foam(dev);
-        waves_.settle(dev,f.eye); survey(dev,f.eye,high);
+        waves_.settle(dev,f.eye,instant_); survey(dev,f.eye,high);
         // Far from any shore there is no water to move or to draw: the widest level reaches past the horizon of a kilometre.
         if (high>1000 || high<0 || instant_) dry_=false;
         else if (++count_%16==0) { dry_=true; for (const auto& l:level_) for (const float h:l.height) if (h<=2) { dry_=false; break; } }

@@ -37,7 +37,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"splats", {"rules_list", "splat_list", "splat_info", "splat_preview", "splat_convert", "splat_proxy", "splat_light", "splat_place"}},
         {"pulse_profiler", {"pulse_summary", "pulse_hotspots", "pulse_situations", "pulse_frame", "pulse_compare", "pulse_experiment_report", "pulse_survey_report", "pulse_reproduction_report"}},
         {"feature_readiness", {"feature_readiness_get", "feature_readiness_query", "feature_readiness_status_get", "feature_readiness_refresh"}},
-        {"terrain", {"terrain_ground_cover", "terrain_season_get", "terrain_season_set", "terraweave_photo_preview", "terraweave_photo_import", "terraweave_clipmap_get", "terraweave_clipmap_set", "map_info", "planet_info", "terrain_sculpt", "terraweave_sparse_paint", "terrain_level", "terrain_height", "terrain_heights", "terrain_paint",
+        {"terrain", {"terrain_ground_cover", "terrain_picture_stones", "terrain_season_get", "terrain_season_set", "terraweave_photo_preview", "terraweave_photo_import", "terraweave_clipmap_get", "terraweave_clipmap_set", "map_info", "planet_info", "terrain_sculpt", "terraweave_sparse_paint", "terrain_level", "terrain_height", "terrain_heights", "terrain_paint",
                      "terraweave_meadow_get", "terraweave_meadow_set", "terrain_paint_material", "terrain_material", "terrain_layer_tiling", "terrain_detail", "heightmap_import", "heightmap_export"}},
         {"caverns", {"terraweave_caverns_paint","terraweave_caverns_pick"}},
         {"water", {"water_types", "water_network", "water_set", "water_delete", "water_shores", "water_bake", "nereid_water_state"}},

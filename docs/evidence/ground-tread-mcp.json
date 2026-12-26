@@ -1,0 +1,13 @@
+{
+  "sha": "08c84ba433268291666d091d44bc37838a79630c",
+  "argv": [
+    "python3",
+    "-B",
+    "tests/terrain_ground_cover_mcp.py",
+    "build-tread/aiversemcp",
+    "."
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/ground-tread-mcp.log.txt",
+  "sha256": "541e95878ddb44e07406c19d6587e1bdec10685d77dabf65659eba11468f6498"
+}

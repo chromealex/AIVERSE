@@ -23,6 +23,7 @@
 #include "../../roads/RoadView.h"
 #include "GameShoreView.h"
 #include "GameGroundCover.h"
+#include "GameTread.h"
 #include "engine/render/OwnerPrepareCommit.h"
 #include "engine/view/CameraModelSnapshot.h"
 #include "../../data/JsonCompose.h"
@@ -74,6 +75,7 @@ void GameView::setMapSurfaceEnabled(bool enabled){terrain_->setMapSurfaceEnabled
 void GameView::setTerrainDetail(const terrain::DetailSurface* d, const std::vector<uint8_t>* splat) {
     framePublication_.invalidate();
     terrain_->setDetail(d, splat);
+    groundCover_->invalidate();
 }
 bool GameView::surfacePresentationMapReady(const MapGrid& grid) const noexcept {
     return terrain_->mapMatches(grid.w,grid.h) &&
@@ -720,9 +722,9 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     {
         std::vector<std::string> coverWarnings;
         groundCover_->init(dev, parseGroundCover(terrain_->look().groundCover, &coverWarnings), read_);
-        std::vector<std::string> ids;
-        for (const auto& l : terrain_->look().layers) ids.push_back(l.id);
-        groundCover_->setLayers(ids);
+        std::vector<GamePictureStones::Layer> layers;
+        for (const auto& l : terrain_->look().layers) layers.push_back({l.id, l.scale, l.stochastic, l.tint});
+        groundCover_->setLayers(layers);
         for (auto& w : coverWarnings) warnings_.push_back(std::move(w));
         for (const auto& w : groundCover_->warnings()) warnings_.push_back(w);
     }
@@ -1855,6 +1857,17 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             const auto& look=terrain_->look();
             const auto& material=terrain_->materialLayer();
             const render::float3 eye=r.cameraPos();
+            if(groundCover_->treads()) {
+                auto& bodies=groundCover_->bodies();   // scratch, empty
+                for(size_t i=0;i<s.objects.size();++i) {
+                    const SceneObject& o=s.objects[i];
+                    render::TreadBody body;
+                    if(o.type>=rules_->types.size()||!treadBody(o,rules_->types[o.type],heightAt(grid,o.pos.x,o.pos.z),i,body))continue;
+                    if(EntityFxValues fx;fxFor(o,fx)&&fx.v[EntityFxValues::kLift]>.25f*body.radius)continue;   // in a jump
+                    bodies.push_back(body);
+                }
+                groundCover_->tread(eye.x,eye.z,s.seconds);
+            }
             groundCover_->draw(r,eye.x,eye.z,
                 [&](int cx,int cz){
                     GameGroundCover::Cell c;
@@ -1868,7 +1881,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                                      std::fabs(heightAt(grid,x,z+.5f)-heightAt(grid,x,z-.5f)));
                     return c;
                 },
-                [&](float x,float z){return heightAt(grid,x,z);});
+                [&](float x,float z){return heightAt(grid,x,z);},terrain_->drawnTier()>=2);
         });
     });
     surfaceProviders.collect(layers,{time,0.f,frame_});

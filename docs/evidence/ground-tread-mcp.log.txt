@@ -1,0 +1,2 @@
+PASS ground cover game.json warnings, read without edit, variants, undo/redo, clear, reopen, season preserved
+PASS ground cover rules.json warnings, read without edit, variants, undo/redo, clear, reopen, season preserved

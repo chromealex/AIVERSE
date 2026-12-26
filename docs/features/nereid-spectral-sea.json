@@ -5,6 +5,7 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/nereid-spectral-sea-2026-12-22.md",
+    "docs/agent-handoffs/nereid-wave-spectrum-steps-2026-12-25.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/entries/2026-12-22-nereid-spectral-sea.json",
     "docs/devlog/live/entries/2026-12-22.json",
@@ -27,6 +28,7 @@
     "engine/render/NereidSea.h",
     "engine/render/NereidSeaGpu.h",
     "engine/render/NereidSeaHeight.h",
+    "engine/render/NereidSeaSpectrum.h",
     "engine/render/NereidSeaWaves.h",
     "engine/render/PortableShader.h",
     "engine/render/Renderer3D.h",
@@ -56,12 +58,13 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Opt-in spectral mode of the one infinite NEREID body: wind waves and swell by a GPU transform, surf, bed seen through water, view from below. The default wave mesh is untouched.",
+      "note": "Opt-in spectral mode of the one infinite NEREID body: wind waves and swell by a GPU transform, surf, bed seen through water, view from below. The default wave mesh is untouched. Another wind is worked out a step a frame, the old sea stands until then.",
       "evidence": [
         "engine/render/NereidSea.h",
         "engine/render/NereidSeaWaves.h",
         "engine/world/NereidSeaScene.h",
-        "engine/world/NereidWaterManifest.h"
+        "engine/world/NereidWaterManifest.h",
+        "engine/render/NereidSeaSpectrum.h"
       ]
     },
     "architecture": {
@@ -115,15 +118,16 @@
     },
     "performance": {
       "status": "pass",
-      "note": "M3 Ultra, Metal, 2560x1440 HDR: best frame 4.0 to 4.5 ms with the spectral sea, 1.3 to 1.6 ms with the wave mesh, 0.9 ms without water. Weak mobile GPUs get 128 points, half the sectors, waves every second frame; NOT measured on a phone.",
+      "note": "M3 Ultra, Metal, 2560x1440 HDR: best frame 4.0 to 4.5 ms with the spectral sea, 1.3 to 1.6 ms with the wave mesh, 0.9 ms without water. Weak mobile GPUs get 128 points, half the sectors, waves every second frame; NOT measured on a phone. Another wind, CPU, shared Linux x86-64: 107 ms in one frame before, about 30 ms over 19 frames now.",
       "evidence": [
         "docs/nereid/spectral-sea.md",
-        "docs/agent-handoffs/nereid-spectral-sea-2026-12-22.md"
+        "docs/agent-handoffs/nereid-spectral-sea-2026-12-22.md",
+        "docs/agent-handoffs/nereid-wave-spectrum-steps-2026-12-25.md"
       ]
     },
     "platforms": {
       "status": "pass",
-      "note": "Metal on M3 Ultra, Vulkan and GLES 3.2 on Linux software rasterisers. Phones and Windows not run on a device.",
+      "note": "Metal on M3 Ultra, Vulkan and GLES 3.2 on Linux software rasterisers. Phones and Windows not run on a device. The spectrum in steps ran on Linux x86-64 and WebAssembly (CPU) only.",
       "evidence": [
         "tests/render/nereid_sea_renderer.cpp",
         "docs/agent-handoffs/nereid-spectral-sea-2026-12-22.md"
@@ -154,7 +158,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Shader rewriter, SIMD bit equality, manifest, underwater owner; Renderer3D frames LDR and HDR with CPU heights against GPU sheets; earlier NEREID tests unchanged.",
+      "note": "Shader rewriter, SIMD bit equality, manifest, underwater owner; Renderer3D frames LDR and HDR with CPU heights against GPU sheets; earlier NEREID tests unchanged. Spectrum in steps against the whole and the former numbers.",
       "evidence": [
         "tests/ecs_nereid_spectral_sea_test.cpp",
         "tests/render/nereid_sea_renderer.cpp"
@@ -165,7 +169,8 @@
       "note": "Dated handoff and the NEREID log.",
       "evidence": [
         "docs/agent-handoffs/nereid-spectral-sea-2026-12-22.md",
-        "docs/nereid/HANDOFF.md"
+        "docs/nereid/HANDOFF.md",
+        "docs/agent-handoffs/nereid-wave-spectrum-steps-2026-12-25.md"
       ]
     },
     "documentation": {
@@ -192,6 +197,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/nereid-spectral-sea-linux-20261224-1.json"
+    "docs/evidence/nereid-spectral-sea-linux-20261224-1.json",
+    "docs/evidence/nereid-wave-spectrum-steps-linux-20261225-1.json"
   ]
 }
