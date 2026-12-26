@@ -12,6 +12,7 @@
 // (SeaHost) and once a frame the eye, the lens and the pictures of the ground (SeaFrame). NereidSeaScene.h is the host of a
 // Renderer3D scene. Presentation only.
 #include "NereidSeaWaves.h"
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -179,6 +180,7 @@ public:
 
 private:
     struct Open { float share=1, east=0, north=0; };                          // of the waves of an open sea; the way to it
+    static constexpr int kNearLevels=2;                                       // of 2 and 8 m: as far as the picture of a beach goes
     static constexpr int kCells=128, kLevels=6, kBlock=32, kRings=1200;       // the bed around the eye: levels of cells 2 m to 2 km; the grid by blocks of sectors
     static constexpr double kFine=2, kHalf=52;                                // metres of the finest cell; cells to the side that are always there
     static constexpr int kIcy=4; static constexpr double kCalm=300;            // the finest level that knows the ice; metres of whole ice that leave a third of the waves
@@ -199,6 +201,8 @@ private:
             auto& l=level_[std::size_t(k)]; const double c=cell(k); const std::size_t at=std::size_t(wrap(j)*kCells+wrap(i));
             const float h=exact || k==kLevels-1 ? sound(double(i)*c,double(j)*c,c) : coarse(k+1,double(i)*c,double(j)*c);
             const auto was=std::exchange(l.of[at],std::pair{i,j}); const bool step=was!=l.of[at];
+            // By the water another ground has come than the one learnt here: the levels around the eye are told anew at once, see sweep().
+            if (!step && k<kNearLevels && std::fabs(h-l.height[at])>.25f && std::min(h,l.height[at])<4 && std::max(h,l.height[at])>-1.5f && !sweep_[std::size_t(k)]) sweep_[std::size_t(k)]=kCells*kCells;
             if (h!=l.height[at]) { l.height[at]=h; if (step) fresh[std::size_t(k)]=true; else news(k); }
             if (step) { l.due=std::min(l.due+4,kCells*kCells); l.open[at]=k==kLevels-1 ? Open{} : openOf(k+1,double(i)*c,double(j)*c); if (!l.ice.empty()) l.ice[at]=exact ? frozen(double(i)*c,double(j)*c) : iceNear(double(i)*c,double(j)*c,1e9); } };
         const auto enter=[&](int k) {                                       // what the step of the eye has brought in
@@ -210,8 +214,21 @@ private:
             l.x=x; l.y=y;
             for (int j=0;j<kCells;++j) for (int i=0;i<kCells;++i) if (l.of[std::size_t(wrap(y+j)*kCells+wrap(x+i))]!=std::pair{x+i,y+j}) {
                 if (!late && !instant_) late=spent()>.004;
-                ask(k,x+i,y+j,!late);
+                ask(k,x+i,y+j,!late); if (late && k<kNearLevels) sweep_[std::size_t(k)]=kCells*kCells;
             } };
+        // The picture of a beach lies on the learnt ground. While part of that is old and part new it stood up between the two as a jagged wall of water, taller than a man, and learnt a
+        // few rows a frame that lasted for seconds. So a few places are asked in every frame, and where one has changed all of them, outwards from the eye; until that is
+        // done there is no such picture, and the water simply ends at the ground.
+        const auto sweep=[&] {
+            if (order_.empty()) { order_.resize(kCells*kCells); for (std::size_t i=0;i<order_.size();++i) order_[i]=std::uint16_t(i);
+                std::sort(order_.begin(),order_.end(),[](int a, int b) { const auto far=[](int i) { const int x=2*(i%kCells)-kCells+1, y=2*(i/kCells)-kCells+1; return x*x+y*y; }; return far(a)!=far(b) ? far(a)<far(b) : a<b; }); }
+            const auto cellAt=[&](int k, int i) { const auto& l=level_[std::size_t(k)]; if (!l.height.empty()) ask(k,l.x+i%kCells,l.y+i/kCells,true); };
+            for (int k=0;k<kNearLevels;++k) for (int i=0;i<24;++i) { probe_=(probe_+5167)%(kCells*kCells); cellAt(k,probe_); }
+            const auto from=std::chrono::steady_clock::now(); bool on=false; int n=0;
+            for (int k=0;k<kNearLevels;++k) for (int& left=sweep_[std::size_t(k)];left>0;) {
+                if (n++%32==0 && std::chrono::duration<double>(std::chrono::steady_clock::now()-from).count()>.0025) { on=true; break; }
+                cellAt(k,order_[order_.size()-std::size_t(left--)]); }
+            const double dt=std::clamp(std::chrono::duration<double>(from-swept_).count(),0.,.1); swept_=from; unsure_=on ? 1 : std::max(0.,unsure_-dt*2); };
         const auto again=[&](int k) {                                       // tiles of the ground arrive: ask again, a little at a time
             auto& l=level_[std::size_t(k)]; const double c=cell(k); const std::int64_t x=l.x, y=l.y; auto& f=fresh[std::size_t(k)];
             for (int i=0;i<(instant_ ? 0 : 256);++i) { l.next=(l.next+1)%(kCells*kCells); ask(k,x+l.next%kCells,y+l.next/kCells,true); }
@@ -227,6 +244,7 @@ private:
                 const Open o=fetch(k,double(a)*c,double(b)*c); if (std::fabs(o.share-l.open[at].share)+std::fabs(o.east-l.open[at].east)+std::fabs(o.north-l.open[at].north)>.01f) { l.open[at]=o; f=true; }
             } };
         for (int k=kLevels-1;k>=0;--k) if (seen(k)) { enter(k); if (instant_) again(k); }
+        if (instant_ || !host_.heights) { sweep_={}; unsure_=0; } else if (seen(0)) sweep();
         // The levels take turns: one a frame where all is known, and as many as go into two milliseconds where something is new.
         if (!instant_) for (int i=0, turn=turn_++%kLevels;i<kLevels;++i) if (const int k=(turn+i)%kLevels; seen(k) && (i==0 || level_[std::size_t(k)].due>0)) { if (i>0 && spent()>.002) { turn_=k; break; } again(k); }
         for (int k=0;k<kLevels;++k) if (fresh[std::size_t(k)]) {
@@ -298,7 +316,7 @@ private:
         const Vec a=normalize(waves_.east()-up*dot(waves_.east(),up)), b=cross(up,a);
         std::copy(f.clip.m,f.clip.m+16,u_.clip); std::copy(f.wide,f.wide+4,u_.lens);
         u_.depth={float(f.zNear*f.zFar/(f.zFar-f.zNear)),float(f.zNear/(f.zFar-f.zNear)),0,float(f.unit)};
-        u_.x=pack(f.x); u_.y=pack(f.y); u_.z=pack(f.z); u_.rows={f.rowsDown ? 1.f : 0.f,host_.heights ? 0.f : 1.f,0,0};
+        u_.x=pack(f.x); u_.y=pack(f.y); u_.z=pack(f.z); u_.rows={f.rowsDown ? 1.f : 0.f,host_.heights ? 0.f : 1.f,float(unsure_),0};
         const double pixel=2*f.wide[1]/f.height, gap=std::max(std::fabs(high-wave),.02);
         u_.up=pack(up,high); u_.a=pack(a,R); u_.b=pack(b,pixel); u_.sun=pack(f.sun,dot(up,f.sun));
         // Rings: each wider than the last by as much as a sector is wide. They end behind the horizon.
@@ -373,6 +391,7 @@ private:
     SeaHost host_; bool phone_=false, instant_=false, shown_=false, foamy_=false, under_=false, set_=false; double aside_=0;
     int sectors_=512, blocks_=16, rings_=8, drawn_=0; double skyFor_=-9, sunHigh_=0, thin_=0, over_=0; SeaWater water_; static constexpr double kClearSight=45; bool dry_=false, icy_=false; int count_=0, turn_=0;      // no water up to the horizon
     SeaModel model_; SeaWaves waves_; Vec origin_{}; std::array<Level,kLevels> level_;
+    std::array<int,kNearLevels> sweep_{}; std::vector<std::uint16_t> order_; int probe_=0; double unsure_=0; std::chrono::steady_clock::time_point swept_{};      // cells still to be told anew; 1 while the learnt ground is old in part
     gfx::TextureHandle bed_, sky_, foam_, none_; gfx::BufferHandle grid_; gfx::ShaderHandle shader_; gfx::PipelineHandle pipeline_;
     Program drawSky_, drawFoam_, dim_, haze_; std::string error_;
 
@@ -412,7 +431,7 @@ void main(){ int r=gl_VertexID/33, s=gl_VertexID%33+(int(uGrid.w)+gl_InstanceID)
   float l=length(p), space=max(arc*uGrid.x,.02), nearer=0.; vec3 m=vec3(0.); vSand=0.;
   if(l<2e4&&uMore.z>0.){ vec2 q=seaQ(p); float lv=bedOf(q,space), d=-bedAt(q,lv), dc=20.; vec2 rise=vec2(0.); if(d<20.&&space<8.){ vec3 b=bedSoft(q,min(lv+1.,5.)); dc=-b.x; rise=b.yz; } vec2 open=d<.3?beachOpen(q,lv,rise,-d):seaOpen(q,lv,rise); m=seaMove(q,d,dc,space,open,length(rise))*smoothstep(2e4,8e3,l);
     // Up the sand, as far as a wave runs, the mesh lies close over the ground: what the water does there is worked out for the ground itself.
-    if(d<.9&&space<8.&&uMore.x>0.){ float b=length(rise), top=2.6*seaReach(b,open.y)*smoothstep(16.,9.,l*l*uB.w/max(uUp.w,.3)), z=-d; if(top>.01&&z<top){ float on=smoothstep(.4,.1,d); vSand=smoothstep(.7,.4,d); m.xy*=1.-on; m.z=max(m.z,z+(.08+space*(.03+.6*min(b,.3)))*on); nearer=mix(.5*smoothstep(.9,.5,d),1.,on)*min(.3+.02*l,.3*l); } } }
+    if(d<.9&&space<8.&&uMore.x>0.){ float b=length(rise), top=(1.-uRows.z)*2.6*seaReach(b,open.y)*smoothstep(16.,9.,l*l*uB.w/max(uUp.w,.3)), z=-d; if(top>.01&&z<top){ float on=smoothstep(.4,.1,d); vSand=smoothstep(.7,.4,d); m.xy*=1.-on; m.z=max(m.z,z+(.08+space*(.03+.6*min(b,.3)))*on); nearer=mix(.5*smoothstep(.9,.5,d),1.,on)*min(.3+.02*l,.3*l); } } }
   vStill=p; vPos=p+wEast.xyz*m.x+wNorth.xyz*m.y+up*m.z; vec3 g=place(vPos*(1.-nearer/max(length(vPos),1e-3))/uClip.w);       // nearer along its own ray: the drawn sand has small forms the bed around the eye does not know
   gl_Position=uClipOf*vec4(g,1.);
   gl_Position.z-=gl_Position.w*8e-7*smoothstep(800.,3000.,l);
@@ -452,11 +471,13 @@ vec3 seaBed(vec3 rgb,vec3 Ed){ return seaScene(rgb); }
 vec3 murkOf(vec4 s){ return vec3(.108,.107,.072); }
 )";
     static constexpr const char* kLight=R"(
-// How the waves gather the light at a depth dw under a place of the surface; foot: size of a pixel there.
-float seaCaustic(vec2 q,float dw,float foot){ vec2 c0=q, cq=q; float bend=.25*min(dw*2.,7.)*wState.x; vec2 lod=vec2(log2(max(foot*wTurn[2].z,dw*.05+.5)),log2(max(foot*wTurn[3].z,dw*.4+.5))); mat2 G=mat2(1.);
+// How the waves gather the light at a depth dw under a place of the surface; foot: size of a pixel there. Light bent by a slope lands a quarter of the depth times that slope aside.
+// A short wave brings its light together a little way under itself; below that its rays have crossed and lie even. So the deeper the bed, the longer the shortest wave that still draws
+// on it: with all of them the place on the surface a ray came through is no longer one, and the net tears into bright sheets with hard folds.
+float seaCaustic(vec2 q,float dw,float foot){ vec2 c0=q, cq=q; float bend=.25*min(dw,40.)*wState.x, wide=max(foot,dw*.03); vec2 lod=vec2(log2(max(wide*wTurn[2].z,1.)),log2(max(wide*wTurn[3].z,1.))); mat2 G=mat2(1.);
   for(int k=0;k<3;k++) cq=c0+bend*(textureLod(SEA_SLOPE,vec3(seaUv(cq,2),2.),lod.x).xy+textureLod(SEA_SLOPE,vec3(seaUv(cq,3),3.),lod.y).xy);    // where on the surface the light of this place came through
-  for(int i=2;i<4;i++){ float l=max(lod[i-2],0.), e=(i==2?58.7:9.31)/170.*exp2(l); vec2 a=textureLod(SEA_SLOPE,vec3(seaUv(cq,i),float(i)),l).xy, b=textureLod(SEA_SLOPE,vec3(seaUv(cq+vec2(e,0.),i),float(i)),l).xy, c=textureLod(SEA_SLOPE,vec3(seaUv(cq+vec2(0.,e),i),float(i)),l).xy; G-=mat2(b-a,c-a)*(bend/e); }
-  return .42+.62*min(1./(max(foot*2.,0.)+abs(G[0][0]*G[1][1]-G[0][1]*G[1][0])+.13),5.); }
+  for(int i=2;i<4;i++){ float l=lod[i-2], e=(i==2?58.7:9.31)/170.*exp2(l); vec2 a=textureLod(SEA_SLOPE,vec3(seaUv(cq,i),float(i)),l).xy, b=textureLod(SEA_SLOPE,vec3(seaUv(cq+vec2(e,0.),i),float(i)),l).xy, c=textureLod(SEA_SLOPE,vec3(seaUv(cq+vec2(0.,e),i),float(i)),l).xy; G-=mat2(b-a,c-a)*(bend/e); }
+  return .42+.62*min(1./(max(foot*2.,0.)+abs(G[0][0]*G[1][1]-G[0][1]*G[1][0])+.13),4.); }
 // The star's light under water, from the body: bent towards the vertical.
 vec3 sunUnder(vec3 up){ float mu=dot(up,uSun.xyz); vec3 s=(uSun.xyz-up*mu)*.75; return normalize(s+up*sqrt(max(1.-dot(s,s),.05))); }
 vec3 daylight(float r,float mu){ return airSun(r,mu)*max(mu,0.)*.95+airSky(mu); }
@@ -482,7 +503,10 @@ vec3 fromBelow(vec3 up,vec3 V,vec3 M,float dist,float rough){
   for(int i=0;i<5;i++){ vec3 N=normalize(M+side*(float(i)-2.)*rough*.8); r=refract(d,-N,1.333); vec3 l=under; if(dot(r,r)>.5){ float ci=max(dot(d,N),0.), ct=dot(r,N), a=(1.333*ci-ct)/(1.333*ci+ct), b=(1.333*ct-ci)/(1.333*ct+ci), F=clamp(.5*(a*a+b*b),0.,1.), cs=max(dot(r,uSun.xyz),0.);
     vec3 S=skyAt(r,up,1.)+airSun(uA.w,dot(up,uSun.xyz))*.3183*(pow(cs,900.)*60.+pow(cs,60.)*2.6+pow(cs,8.)*.3); l=mix(S*1.07,under,F); } L+=l*.2; }
   return L*exp(-uLost.rgb*dist)+waterGlow(d,dist,uKd.w,up,E0); }
-void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)+vStill); float dist=length(vPos), pix=dist*uB.w; vec2 uv=gl_FragCoord.xy/uSize.xy, q=seaQ(vStill);
+void main(){ vec3 vP=vPos, calm=vStill, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)+vStill); vec2 uv=gl_FragCoord.xy/uSize.xy;
+  // Between the sand and the sea the mesh comes down from the bank like a sheet of glass before the water. What is seen through it is the water where the ray meets the still sea.
+  float mesh=length(vPos); if(vSand>0.&&uLost.w<.5){ float t=min(uUp.w/max(dot(up,V),.002),groundFar(uv,-V)); if(t>mesh){ float s=smoothstep(0.,.25,vSand); vP=-V*mix(mesh,t,s); calm=mix(vStill,-V*t,s); } }
+  float dist=length(vP), pix=dist*uB.w; vec2 q=seaQ(calm);
   bool below=uLost.w>.5; float mu=dot(up,uSun.xyz), r=uA.w;
   // Near and flat to the water the depth comes from the bed around the eye, from above from the ground's sheet: it is finer there.
   // Where the picture shows no ground (a small island on an endless sea), the bed is the one the host told.
@@ -498,11 +522,14 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   // The last way of a wave, on the sand itself: a film of water with its foam, going up and back, and the wet sand it leaves.
   float sand=0.; vec4 run=vec4(0.); if(!below&&uMore.x>0.&&uMore.z>0.&&!none&&vSand>0.&&shore>-.17){ float t=groundFar(uv,-V); vec2 g=seaQ(-V*t), slip, slope; float gp=t*uB.w, lv=bedOf(g,gp); slope=bedSoft(g,min(max(lv,.5)+1.,5.)).yz;
     float h=mix(shore,bedAt(g,lv),.8); vec4 w=seaSwash(g,h,slope,beachOpen(g,lv,slope,h).y,gp,slip);      // mostly the bed: every ripple of the sand would cut a tooth into the edge
-     sand=smoothstep(-.17,.03,shore)*smoothstep(0.,.3,vSand); if(sand>0.) run=beach(g-slip,slope+sl.xy*.12*min(w.x*12.,1.),w,gp,V,up,mu,dist); run*=smoothstep(8.5,5.,dist*dist*uB.w/max(uUp.w,.3)); if(sand>=1.){ if(run.a<=.002) discard; o=run; return; } }
+     sand=smoothstep(-.17,.03,shore)*smoothstep(0.,.3,vSand); if(sand>0.) run=beach(g-slip,slope+sl.xy*.12*min(w.x*12.,1.),w,gp,V,up,mu,dist); run*=smoothstep(8.5,5.,mesh*mesh*uB.w/max(uUp.w,.3)); if(sand>=1.){ if(run.a<=.002) discard; o=run; return; } }
   if(below){ o=vec4(seaOut(fromBelow(up,V,M,dist,sqrt((sl.z+sl.w)*.5)+.01)),1.); return; }
   // The sheet may have half the points of the picture: from orbit the water reaches one of them over the shore, for the ground leaves it a gap there.
   float cov=1.; if(uMore.x>0.){ float w=clamp(fwidth(shore)*.6,.02,30.); float edge=shore; if(dist>3e4){ vec2 z=1.2/vec2(textureSize(tex6,0)); for(int i=0;i<4;i++){ float e=shoreAt(uv+z*vec2(i<2?1.:-1.,(i&1)==0?1.:-1.)); if(e>-60.5) edge=min(edge,e); } w=clamp(w,.02,8.); }
-    cov=mix(1.,smoothstep(w,-w,edge),smoothstep(500.,2600.,dist)); if(cov<=0.) discard; }
+    cov=mix(1.,smoothstep(w,-w,edge),smoothstep(500.,2600.,dist));
+    // Close by the ground itself cuts the water, a pixel at a time: its last pixel is half water, told by how far behind it the ground lies.
+    if(dist<500.&&!none){ float gap=groundFar(uv,-V)-dist, g=fwidth(gap); if(textureSize(tex5,0).x>=int(uSize.x*.9)) cov*=mix(smoothstep(0.,max(g,1e-4),gap),1.,smoothstep(300.,500.,dist)); }
+    if(cov<=0.){ if(run.a*sand<=.002) discard; o=run*sand; return; } }
   float var=sl.z+sl.w+1e-5, sg=sqrt(var*.5), nv=dot(M,V); vec3 E=airSun(r,mu), skyE=airSky(mu)+seaLamp(vP,up); float sh=smoothstep(-.02,.02,mu);
   // Seen edge-on, the slopes that lean to the eye fill the view: the mirror looks higher into the sky than flat water would.
   vec3 Vh=V-up*dot(V,up); Vh/=max(length(Vh),1e-4); float lean=var*.5/(max(nv,0.)+sg*.8+1e-4); vec3 W=normalize(M+Vh*(lean+max(.01-nv,0.)*1.1)); nv=clamp(dot(W,V),.004,1.);
@@ -515,7 +542,7 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   // Silt: blue goes first now, and what comes back is the colour of the mud. The losses of clear and of thick water are led over by their logarithms.
   float murk=uMore.y>0.?textureLod(tex7,uv,0.).g:0.; k*=exp(vec3(.9,2.5,4.1)*murk); deepC=mix(deepC,murkOf(sheet),murk);
 #endif
-  float swell=dot(vP-vStill,up), crest=clamp((swell+.25)*1.1,0.,1.6)*wState.x; vec3 thin=vec3(.004,.034,.026)*crest*(pow(max(dot(-V,normalize(uSun.xyz-up*mu+1e-4)),0.),3.)*1.1+.12)*(1.-.6*nv);
+  float swell=dot(vP-calm,up), crest=clamp((swell+.25)*1.1,0.,1.6)*wState.x; vec3 thin=vec3(.004,.034,.026)*crest*(pow(max(dot(-V,normalize(uSun.xyz-up*mu+1e-4)),0.),3.)*1.1+.12)*(1.-.6*nv);
 #ifdef SEA_MURK
   thin*=1.-murk;
 #endif
@@ -542,7 +569,7 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
     vec3 Nf=normalize(mix(up,M,1.3)); float thick=mix(.85,.58+.45*w*w+.20*t2*t3+.12*t1,smoothstep(.15,.03,pix)); L=mix(L,vec3(.62,.64,.65)*thick*(E*max(dot(Nf,uSun.xyz)*.72+.28,0.)*sh+skyE)/3.14159,c*.94); }
   L=mix(L,vec3(.62,.68,.72)*Ed/3.14159,ice*smoothstep(.5,4.,pix)); L+=seaLampShine(vP,M,clamp(1./var,12.,400.)); vec3 hL,hT;
   // Between the points of a coarse mesh the surface sags by a hundred metres and the air over it grows thicker: from orbit that is a net over the sea.
-  float sag=r<5e8?(r-length(uUp.xyz*(uUp.w+r)+vStill))/max(dot(up,V),.12)*smoothstep(2e4,1e5,dist):0.;     // a plane does not sag
+  float sag=r<5e8?(r-length(uUp.xyz*(uUp.w+r)+calm))/max(dot(up,V),.12)*smoothstep(2e4,1e5,dist):0.;     // a plane does not sag
   airHaze(-V,max(dist-sag,dist*.5),hL,hT); L=L*hT+hL;
   o=mix(vec4(seaOut(L)*cov,cov),run,sand); }
 )";
@@ -550,7 +577,7 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
     static constexpr const char* kDim=R"(
 in vec2 vUv;
 void main(){ vec3 d=lensRay(vUv); float t=min(groundFar(seaRows(vUv),d),1e4); vec3 p=d*t; float z=max(uKd.w-dot(p,uUp.xyz),0.), foot=t*uB.w, cau=1.; vec3 s=sunUnder(uUp.xyz), n=cross(dFdx(p),dFdy(p)); n*=(dot(n,d)>0.?-1.:1.)/max(length(n),1e-9); float face=dot(n,uUp.xyz), lit=dot(n,s);     // the light net lies on what looks up and to the light, not on the underside of a boat or the far wall of a berg
-  if(z>.05&&z<60.&&t<200.) cau=mix(1.,seaCaustic(seaQ(p+s*(z/max(dot(s,uUp.xyz),.35))),z,foot),smoothstep(0.,.4,z)*exp(-z*.05)*smoothstep(.6,.15,foot)*smoothstep(.02,.2,uSun.w)*smoothstep(-.2,.3,face)*smoothstep(0.,.25,lit));
+  if(z>.05&&z<60.&&t<200.) cau=mix(1.,seaCaustic(seaQ(p+s*(z/max(dot(s,uUp.xyz),.35))),z,foot),smoothstep(0.,.4,z)*exp(-z*(.03+.15*uLost.y))*smoothstep(.6,.15,foot)*smoothstep(.02,.2,uSun.w)*smoothstep(-.2,.3,face)*smoothstep(0.,.25,lit));
   o=vec4(rtsEncodeScene(exp(-uLost.rgb*t-uKd.rgb*z)*cau),1.); }
 )";
     static constexpr const char* kHaze=R"(
