@@ -174,7 +174,7 @@ def main():
 
         def busy(req, timeout):
             if codes:
-                raise pkg.urllib.error.HTTPError(req.full_url, codes.pop(0), 'busy', {}, None)
+                raise pkg.urllib.error.HTTPError(req.full_url, codes.pop(0), 'busy', {'Retry-After': '0'}, None)
             return io.BytesIO(b'archive')
         pkg.urllib.request.urlopen, sleep, pkg.time.sleep = busy, pkg.time.sleep, waits.append
         try:

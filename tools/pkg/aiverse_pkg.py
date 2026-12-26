@@ -153,7 +153,8 @@ def open_url(url: str, timeout: float):
             if e.code not in (429, 502, 503, 504) or attempt == 5:
                 raise
             retry = e.headers.get('Retry-After') or ''
-            time.sleep(min(60.0, float(retry)) if retry.isdigit() else 2.0 * 2 ** attempt)
+            # A busy server may answer "Retry-After: 0": without the growing pause all attempts are spent at once.
+            time.sleep(min(60.0, max(float(retry) if retry.isdigit() else 0.0, 2.0 * 2 ** attempt)))
 
 
 def fetch_bytes(url: str) -> bytes:
