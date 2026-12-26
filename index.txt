@@ -1,0 +1,15 @@
+windows/AIVERSE-5.2.0-6ee31771-windows.zip
+macos/AIVERSE-5.2.0-6ee31771-macos.zip
+linux/AIVERSE-5.2.0-6ee31771-linux.zip
+windows/AIVERSE-5.1.0-2634f4c3-windows.zip
+macos/AIVERSE-5.1.0-2634f4c3-macos.zip
+linux/AIVERSE-5.1.0-2634f4c3-linux.zip
+windows/AIVERSE-5.0.0-dd994f3c-windows.zip
+macos/AIVERSE-5.0.0-dd994f3c-macos.zip
+linux/AIVERSE-5.0.0-dd994f3c-linux.zip
+windows/AIVERSE-4.2.0-5d29655d-windows.zip
+macos/AIVERSE-4.2.0-5d29655d-macos.zip
+linux/AIVERSE-4.2.0-5d29655d-linux.zip
+windows/AIVERSE-4.1.0-5c16a62d-windows.zip
+macos/AIVERSE-4.1.0-5c16a62d-macos.zip
+linux/AIVERSE-4.1.0-5c16a62d-linux.zip
