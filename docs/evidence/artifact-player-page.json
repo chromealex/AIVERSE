@@ -1,0 +1,12 @@
+{
+  "sha": "335617139f6135f9362f9cb9075ab2d9143d32b0",
+  "argv": [
+    "node",
+    "demos/artifact-player/check.cjs",
+    "http://localhost:8520/artifact-player/",
+    "/tmp"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/artifact-player-page.log.txt",
+  "sha256": "428c718b796b591fe31fec2ad320217b3da9c0dd9afe9c733bdff74083040dd4"
+}

@@ -2,7 +2,7 @@
 // cloth Batch now run on it too).
 //
 // Persistent worker threads; the calling thread is a lane too. The pool is owned by a host (presentation host, world
-// integration, cloth batch), never by the simulation World and never global. Tasks of one dispatch must be
+// integration, cloth batch), lent to a Simulation (setWorkers), never by the World and never global. Tasks of one dispatch must be
 // independent: results do not depend on the number of lanes.
 //
 //   parallelFor(n, fn(i))                 each index once (MotionWeave); after an error the other indices still run
@@ -203,6 +203,13 @@ template<class F> inline void runOnThreads(size_t lanes, F&& worker) {
     for (size_t i = 1; i < lanes; ++i) threads.emplace_back([&worker, i] { worker(i); });
     worker(size_t(0));
     for (auto& t : threads) t.join();
+}
+
+// Ranges of `grain` items on an optional pool: fn(begin, end) with begin a multiple of grain, or one call for all
+// items without workers. Per-range outputs indexed by begin / grain keep the item order.
+template<class F> inline void forRanges(WorkerPool* pool, size_t count, size_t grain, F&& fn) {
+    if (pool && pool->workerCount()) pool->parallelForRanges(count, grain, fn);
+    else if (count) fn(size_t(0), count);
 }
 
 } // namespace aiverse

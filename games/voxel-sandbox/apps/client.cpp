@@ -3,7 +3,6 @@
 //   AiverseGame [--project DIR] [--listen | --connect udp://host:27200]
 // Controls: mouse look (click to capture), WASD, Space jump / swim, Shift sprint, Ctrl sneak, LMB dig / hit,
 // RMB place, 1-9 or wheel pick a hotbar slot, F3 debug, Esc release the mouse.
-#include "engine/platform/TemplatesDir.h"
 #include "games/voxel-sandbox/native/VoxelSession.h"
 #include "games/voxel-sandbox/native/Project.h"
 #include "games/voxel-sandbox/native/view/VoxelView.h"
@@ -36,9 +35,9 @@ struct App{
     bool breakHeld=false,placeHeld=false,jumpQueued=false,debug=false;int selected=0;double accumulated=0,fpsTime=0;int frames=0,fps=0;
     void init(gfx::Device& device){
         renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);renderer.lighting.tonemap=false;
-        gui.init(device,"engine/assets/fonts/ui.ttf",17);
+        gui.init(device,"engine/fonts/ui.ttf",17);
         render::MeshBuilder b;b.color(render::rgba(255,255,255)).box({0,0.5f,0},{1,1,1});cube=b.upload(device);
-        lang.load([](const auto& path,auto& out){return platform::readContentFile(path,out);},"en",{"engine/assets/lang"});
+        lang.load([](const auto& path,auto& out){return platform::readContentFile(path,out);},"en",{"engine/lang"});
     }
     void releaseInput(){platform::setPointerLock(false);keys.clear();breakHeld=placeHeld=jumpQueued=false;}
     void event(const platform::Event& e){
@@ -135,10 +134,9 @@ struct App{
 int voxelClientMain(int argc,char** argv){
     try{
         App app;auto engineRoot=platform::resolveEngineDir(AIVERSE_SOURCE_DIR,argv[0]);
-        std::string project=aiverse::platform::templatesDir(engineRoot)+"/voxel_sandbox",connect;
-        for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--project"&&i+1<argc)project=argv[++i];else if(a=="--connect"&&i+1<argc)connect=argv[++i];else if(a=="--listen")app.listen=true;
+        std::string project=platform::contentRoot(),connect;   // an exported game; --project otherwise
+        for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--project"&&i+1<argc)project=std::filesystem::absolute(argv[++i]).string();else if(a=="--connect"&&i+1<argc)connect=argv[++i];else if(a=="--listen")app.listen=true;
             else throw std::runtime_error("usage: AiverseGame [--project DIR] [--listen | --connect udp://host:27200]");}
-        project=std::filesystem::absolute(project).string();std::filesystem::current_path(engineRoot);
         if(app.listen&&!connect.empty())throw std::runtime_error("choose --listen or --connect");
         auto data=voxelgame::readProject([&](const auto& file,auto& text){return platform::readContentFile(project+"/"+file,text);});
         app.rules=data.rules;app.map=data.map;app.content=voxelgame::readContent(app.rules);
@@ -151,7 +149,7 @@ int voxelClientMain(int argc,char** argv){
         }else{auto conn=net::connectTo(connect);if(!conn)throw std::runtime_error("invalid server address");app.client=std::make_unique<voxelgame::Client>(app.rules,app.map,std::move(conn));}
         platform::AppConfig cfg;cfg.title=data.manifest.getStr("name","AIVERSE Blocks");cfg.width=1280;cfg.height=720;
         // The shared loading screen (game.json "splash"; apps/client/HostBoot.h) shows while the app loads.
-        client::useEngineAssets(engineRoot);
+        client::useEngineAssets(engineRoot,platform::hostExecutablePath(argv[0]));
         platform::AppCallbacks cb;client::HostBoot boot;boot.install(cb,app,data.manifest["splash"],project);
         return platform::run(cfg,cb);
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}

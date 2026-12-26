@@ -207,6 +207,10 @@ inline render::mat4 authoredPoseFrame(const SceneObject& o, float facingYaw, ren
 
 struct LiquidSceneFrame;
 class GameLiquidsView;
+class GameHeatView;
+struct HeatSceneFrame;
+class GameGroundView;
+struct GroundSceneFrame;
 class GameLiquidCameraZones;
 
 struct GameScene {
@@ -258,6 +262,8 @@ struct GameScene {
     bool gameplayOverlays=true; // authoring Scene opts out; native game hosts retain module HUD
     // LIQUA particle liquids of this frame (sceneFromSim; null = the world has no LiquaVolume). GameLiquids.h
     std::shared_ptr<LiquidSceneFrame> liquids;
+    std::shared_ptr<GroundSceneFrame> softGround; // map section "ground" (GameGround.h); null = none
+    std::shared_ptr<HeatSceneFrame> heat;     // map section "heat" (GameHeat.h); null = none
 };
 
 // Things the view noticed this frame, for sound and particles: clip events ("step", "hit"),
@@ -1088,6 +1094,7 @@ public:
     // The map's "tiles" block (null = none); takes effect at the next buildTerrain().
     void setTiles(const Json& tiles);
     bool hasTiles() const;
+    void forgetSprites();   // a new match: no death clips or corpses of the last one
     // Screen-space hit test for sprite objects (they are drawn above their ground point).
     // drawn as a 2D sprite (grounded by Rts2DView's own projected blobs / sun-shadow casters)
     bool isSprite(uint16_t type) const;
@@ -1602,6 +1609,8 @@ private:
     std::unique_ptr<roads::RoadView> roads_;   // spline roads: map roadNetwork (engine/roads/RoadView.cpp)
     std::unique_ptr<GameShoreView> shores_; // water shores: map waterNetwork (GameShoreView.cpp, docs/water.md)
     std::unique_ptr<GameGroundCover> groundCover_; // terrain.groundCover plants around the camera (GameGroundCover.h)
+    std::unique_ptr<GameGroundView> softGround_; // snow, mud and sand with tracks (GameGround.cpp, docs/soft-ground.md)
+    std::unique_ptr<GameHeatView> heat_;       // melting and freezing matter (GameHeat.cpp, docs/heat.md)
     std::unique_ptr<GameLiquidsView> liquids_; // LIQUA particle liquids (GameLiquids.cpp, docs/liqua.md)
     // LIQUA "zone": {"follow": "camera"} volumes, view-only around the camera (GameLiquids.h); built lazily once the
     // map's water and ground are known (liquidZoneMap_ from setTerrainDetail, rebuilt when the water changes)

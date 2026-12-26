@@ -62,7 +62,7 @@ merge (pushes every 3-10 minutes, a full run takes about two hours including run
 - `ci.yml` ignores pushes/PRs that touch only `site/**` or media files.
 - Linux, MinGW, Android and Steam-plugin jobs restore a ccache cache (`hendrikmuhs/ccache-action`);
   only `main` saves it, PRs read it. CMakeLists already uses ccache as the launcher when it is on PATH.
-  Windows MSVC (Visual Studio generator) and Web are not cached.
+  Windows MSVC: see the next section. Web is not cached.
 - `aiverse-postmerge-full-validation.yml` runs nightly (02:00 UTC) and on demand, no longer per push.
 - Flake hunting: dispatch `ci.yml` with `repeat_tests=<ctest regex>` to repeat those tests up to 50
   times on Windows MSVC (open case: `render_model_parallel_jobs` exits 0xc0000409 on Windows only).
@@ -88,3 +88,39 @@ merge (pushes every 3-10 minutes, a full run takes about two hours including run
   against a baseline kept in the runner workspace (`$RUNNER_WORKSPACE/perf-baseline`, outside the checkout).
   The baseline changes only on dispatch with `update_baseline`. Frame times are noisy while the Mac quick gate
   runs on the same machine; re-run before treating a lone timing failure as real.
+
+
+## Windows MSVC on Ninja and ccache (2026-12-24, 5.2.0)
+
+Roadmap `build/msvc-ninja-ccache`. The Windows job was the longest of CI and the only native one without a cache.
+
+`aiverse_headless` and `aiverse_client`, 1198 objects, hosted `windows-2022`, 4 cores, second build in a new tree:
+
+| Setup | First build | Second build |
+|---|---|---|
+| Visual Studio generator, shared PCH | 3070 s | no cache |
+| Ninja, shared PCH | 2235 s | no cache |
+| Ninja, shared PCH, ccache | 2972 s | 44 s |
+| Ninja, shared PCH, ccache, depend mode | 1787 s | 29 s |
+
+The whole Windows job, with Studio and Vulkan as on `main` (cache: run 51634781760; before: run 51512270196):
+
+| Step | Visual Studio | Ninja, empty cache | Ninja, saved cache (3544 of 3544 hits) |
+|---|---|---|---|
+| Build | 121 min | 109 min | 6 min |
+| Package (aiversebuild) | 21 min | 20 min | 44 s |
+
+Each row ran once on its own runner, so differences of some 20 % between the first builds may be noise; the
+second builds are not. Runs: 51625506175, 51634781760, 51646754542.
+
+- sccache 0.16 does not cache MSVC units that create or use a precompiled header (`/Yc`, `/Yu`, `/Fp`). On Linux
+  (36 objects) it equals ccache: 63 s and 6.2 s against 65 s and 5.1 s. One tool for every platform: ccache.
+- ccache needs `CCACHE_SLOPPINESS=pch_defines,time_macros` for the PCH. Depend mode
+  (`CCACHE_DEPEND=true`) is not used: a whole job with it built in 134 min, so its gain in the table is not proven.
+- `.github/scripts/msvc-env.ps1` gives later steps the Visual C++ environment. The preset is `windows-msvc-ninja`
+  (Ninja Multi-Config, so the outputs stay in `Release/`); `windows-msvc` still makes a Visual Studio solution.
+- `aiversebuild` on Windows uses Ninja when `CMAKE_GENERATOR` starts with `Ninja`, from a Visual C++ prompt.
+- The whole tree needs 1.0 GB of cache. Caches of one repository share 10 GB on GitHub: with this one a `main` push
+  writes about 8 GB, so do not raise limits without looking at the hit rates of the other jobs.
+- Android: 2 GB instead of 1. Its host, NDK and Gradle builds evicted each other (7 % hits on `main`, 712 cleanups).
+- `tools/ecs/check_ecs.py` runs in every engine build, also in an empty one: 1.3 s instead of 5.

@@ -21,4 +21,4 @@ exports.run=async(visits,scenario)=>{
     }
   }finally{await browser.close()}
 };
-exports.main=(visits,scenario,passed)=>exports.run(process.argv[4]?process.argv[4].split(","):visits,scenario).then(()=>console.log("PASS",passed)).catch(e=>{console.error(e.message);process.exitCode=1});
+exports.main=(visits,scenario,passed)=>exports.run(process.argv[4]?process.argv[4].split(","):visits,scenario).then(()=>console.log("PASS",passed)).catch(e=>{console.error(e.stack);process.exitCode=1});

@@ -1952,6 +1952,12 @@ Stage 20A: material-family authoring defaults and real directional synthetic app
 | polishedMetal / glass | Off | Existing PBR only |
 | concrete / rust | Granular | Isotropic |
 | fabric | Colour only, cap 1 | FibresV |
+| fineSand / soil | Granular, dense layout 10 | SedimentLight / SedimentDark |
+
+`sand` is a coarse river sand: separate rounded grains of .14 to .42 mm standing on a plane, which up close can read as
+pebbles. `fineSand` (.15 to .3 mm) and `soil` (.08 to .2 mm) overlap their grains at uneven heights, so the ground reads
+as one fine surface. Use them for the ground between stones; for stones that the texture shows see
+[Stones of the ground texture](game-format.md#stones-of-the-ground-texture).
 
 Explicit authored mode, metric scales, grain and appearance parameters override preset defaults. `tileMetres` remains required for enabled profiles. Preset dimensions are artistic starting values, not measured physical material constants. Orientation is along the existing canonical UV axes; arbitrary direction maps, geometry-specific fibres/pores/fractures, layered wetness/coating, and transmission/microfacet refinement are future work. MACRO1/2/3 remain common logical detail tiers, not material family names. No new mesh, persistent element, texture, UBO size or rendering pass.
 

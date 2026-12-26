@@ -31,6 +31,8 @@ struct SunVsmReceiverFeedbackStats {
 inline constexpr size_t kSunVsmFeedbackKeyCount=
     size_t(kSunVsmLevels)*kSunVsmPagesPerLevel*kSunVsmPagesPerLevel;
 inline constexpr uint64_t kSunVsmMaxFeedbackAgeFences=8;
+// A browser may answer later than that. What an old picture asked for is still the best guess there is.
+inline constexpr uint64_t kSunVsmOwnFeedbackAgeFences=60;
 inline bool sunVsmFeedbackFresh(uint64_t captured,uint64_t current){
     return captured&&current>=captured&&current-captured<=kSunVsmMaxFeedbackAgeFences;
 }
@@ -221,22 +223,27 @@ public:
     static constexpr int maxWidth=960,maxHeight=540;
     static constexpr size_t targetBytes=size_t(maxWidth)*maxHeight*8;
     static constexpr size_t readbackBytes=size_t(maxWidth)*maxHeight*4;
-    bool initialize(gfx::Device& d) {
+    // A host with its own shaders (SunVirtualShadows) passes the point of a
+    // depth sample as shader source and may ask for a smaller target.
+    bool initialize(gfx::Device& d,int width=maxWidth,int height=maxHeight,const SunVsmReceiverPoint* point=nullptr) {
         if(attempted_)return ready_;
         attempted_=true;
-        if(!d.supportsPersistentDepthAtlas()||!d.gpuHealthy())return false;
+        if(!d.supportsPersistentDepthAtlas()||!d.gpuHealthy()||
+           width<1||height<1||width>maxWidth||height>maxHeight)return false;
+        width_=width;height_=height;own_=point!=nullptr;
+        if(own_)maxAge_=kSunVsmOwnFeedbackAgeFences;
         auto budget=d.acquireGpuAllocationBudget();
-        constexpr size_t bytes=targetBytes+6*sizeof(float)+3*sizeof(uint16_t);
+        const size_t bytes=ownTargetBytes()+6*sizeof(float)+3*sizeof(uint16_t);
         if(!budget||!budget->reserve(bytes))return false;
         gpu_=&d;budget_=std::move(budget);charged_=bytes;
-        stats_.targetBytesEstimate=targetBytes;stats_.readbackBytesPerCapture=readbackBytes;
+        stats_.targetBytesEstimate=ownTargetBytes();stats_.readbackBytesPerCapture=ownTargetBytes()/2;
         auto cfg=sunVsmFeedbackConfig();
-        cfg.maxReadbackPixels=size_t(maxWidth)*maxHeight;
+        cfg.maxReadbackPixels=size_t(width_)*size_t(height_);
         gfx::VirtualTexturePrefetchConfig prefetch;
         prefetch.tilesX=prefetch.tilesY=kSunVsmPagesPerLevel;
         prefetch.mipLevels=1;prefetch.virtualLayers=kSunVsmLevels;
-        if(!pass_.initialize(d,maxWidth,maxHeight,cfg,prefetch,8,true))return false;
-        const auto glsl=sun_vsm_feedback_shader::glsl(),msl=sun_vsm_feedback_shader::metal();
+        if(!pass_.initialize(d,width_,height_,cfg,prefetch,8,true))return false;
+        const auto glsl=sun_vsm_feedback_shader::glsl(point),msl=sun_vsm_feedback_shader::metal(point);
         gfx::ShaderDesc s;s.glslVertex=sun_vsm_feedback_shader::vs;
         s.glslFragment=glsl.c_str();s.msl=msl.c_str();s.textureSlots=1;s.uniformSlots=1;
         s.requireLinkedProgram=true;s.label="sun VSM receiver feedback";
@@ -281,7 +288,7 @@ public:
         if(pass_.pending()||pass_.readyToSubmit())return false;
         tracker_.invalidate();frame_={};capturedFrame_={};consumedFrame_={};
         regions_.clear();requests_.clear();stats_={};nextPhase_=0;
-        stats_.targetBytesEstimate=targetBytes;stats_.readbackBytesPerCapture=readbackBytes;
+        stats_.targetBytesEstimate=ownTargetBytes();stats_.readbackBytesPerCapture=ownTargetBytes()/2;
         return true;
     }
 private:
@@ -294,7 +301,7 @@ private:
         const auto fence=gpu_->gpuSubmissionFence();
         stats_.feedbackAgeFences=fence>=stats_.consumedFence&&stats_.consumedFence?
             fence-stats_.consumedFence:0;
-        const bool expire=stats_.consumedFence&&!stats_.expired&&!sunVsmFeedbackFresh(stats_.consumedFence,fence);
+        const bool expire=stats_.consumedFence&&!stats_.expired&&(fence<stats_.consumedFence||fence-stats_.consumedFence>maxAge_);
         if(expire){
             regions_.clear();consumedFrame_={};stats_.expired=true;++stats_.expiredCaptures;
         }
@@ -312,6 +319,24 @@ public:
     // views rotate deterministic sub-cell samples; coverage is approximate.
     // Never read or interrupt the active main pass.
     bool capture(gfx::TextureHandle depth,const mat4& viewProj,float3 eye) {
+        return !own_&&encode(depth,[&](const gfx::TextureInfo& info,int w,int h,unsigned phase,SunVsmFeedbackUniforms& out){
+            return sunVsmMakeFeedbackUniforms(tracker_.projection(),frame_,viewProj,eye,info.width,info.height,
+                                              gpu_->info().clipDepthZeroToOne,out,w,h,phase);
+        });
+    }
+    // For initialize() with a receiver point: the axes and origin of that
+    // point in the world of prepare(), and metres per pixel at one metre.
+    bool capture(gfx::TextureHandle depth,const mat4& viewProj,const SunVsmReceiverSpace& space,float unit) {
+        return own_&&encode(depth,[&](const gfx::TextureInfo& info,int w,int h,unsigned phase,SunVsmFeedbackUniforms& out){
+            return sunVsmMakeFeedbackUniforms(tracker_.projection(),frame_,viewProj,{},info.width,info.height,
+                                              gpu_->info().clipDepthZeroToOne,out,w,h,phase)&&
+                sunVsmPackReceiverSpace(space,unit,out);
+        });
+    }
+private:
+    size_t ownTargetBytes()const{return size_t(width_)*size_t(height_)*8;}
+    template<class Make>
+    bool encode(gfx::TextureHandle depth,Make&& make) {
         if(!ready_||!gpu_||!frame_.valid()||!depth.valid()||
            pass_.pending()||pass_.readyToSubmit())return false;
         auto& d=*gpu_;
@@ -320,11 +345,10 @@ public:
         gfx::TextureInfo info{};
         if(!d.textureInfo(depth,info)||info.format!=gfx::PixelFormat::Depth||
            info.sampleCount!=1||!info.depthReplay||info.width<1||info.height<1)return false;
-        const int w=std::min(info.width,maxWidth),h=std::min(info.height,maxHeight);
+        const int w=std::min(info.width,width_),h=std::min(info.height,height_);
         const unsigned phase=nextPhase_&3u;
         SunVsmFeedbackUniforms uniforms;
-        if(!sunVsmMakeFeedbackUniforms(tracker_.projection(),frame_,viewProj,eye,info.width,info.height,
-                                       d.info().clipDepthZeroToOne,uniforms,w,h,phase))return false;
+        if(!make(info,w,h,phase,uniforms))return false;
         if(!pass_.renderAndCapture([&](gfx::Device& gpu){
             gpu.setViewport({0,0,w,h});gpu.setScissor({0,0,w,h});
             if(!gpu.setPipelineChecked(pipe_))return false;
@@ -338,6 +362,7 @@ public:
         stats_.feedbackWidth=w;stats_.feedbackHeight=h;stats_.downsampled=w<info.width||h<info.height;
         return true;
     }
+public:
     // Host-owned snapshot after prepare; capture is asynchronous and demand
     // remains advisory. No references into reusable feedback scratch escape.
     bool snapshotDemand(SunVsmViewDemand& out)const{
@@ -382,6 +407,9 @@ private:
     SunVsmReceiverFeedbackStats stats_;
     SunVsmRequestScratch scratch_;
     unsigned nextPhase_=0;
+    int width_=maxWidth,height_=maxHeight;
+    bool own_=false;
+    uint64_t maxAge_=kSunVsmMaxFeedbackAgeFences;
     bool attempted_=false,ready_=false;
 };
 } // namespace aiverse::render

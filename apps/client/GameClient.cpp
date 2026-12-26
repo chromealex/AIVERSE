@@ -856,6 +856,8 @@ void GameClient::natureUpdate(float dt) {
     if (!sim_ || !nature_->configured()) return;
     world::PhysisNatureRuntime::View v;
     v.focusX = cam_.target.x; v.focusY = cam_.target.y; v.focusZ = cam_.target.z;
+    const auto eye = cam_.eye();
+    v.haveEye = true; v.eyeX = eye.x; v.eyeY = eye.y; v.eyeZ = eye.z;
     v.dt = dt;
     v.secondsPerTick = 1.0 / double(std::max<uint32_t>(1, sim_->tickRate()));
     v.sourceToken = uint64_t(uintptr_t(sim_.get()));

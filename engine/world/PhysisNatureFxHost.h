@@ -44,9 +44,15 @@ public:
     // Tornado funnels + flying debris (every render frame; `since` = seconds
     // since the frame's tick, for smooth extrapolation).
     void updateTornadoes(fx::ParticleSystem& ps, const NaturePresentationFrame& frame,
-                         float since, double secondsPerTick) {
+                         float since, double secondsPerTick, bool funnels = true) {
         if (std::all_of(std::begin(layerFx_), std::end(layerFx_), [](int id) { return id < 0; })) return;
-        applyTornado(ps, tornado_.plan(frame, since, secondsPerTick));
+        auto commands = tornado_.plan(frame, since, secondsPerTick);
+        // PRISMA draws the funnel as a volume: particles keep the debris, embers and scars.
+        if (!funnels) std::erase_if(commands, [](const auto& c) {
+            return c.layer == TornadoFxLayer::Funnel || c.layer == TornadoFxLayer::FireFunnel ||
+                   c.layer == TornadoFxLayer::Spray;
+        });
+        applyTornado(ps, commands);
     }
     std::size_t activeFunnels() const { return layer(TornadoFxLayer::Funnel).size(); }
     std::size_t activeDebris() const { return layer(TornadoFxLayer::Debris).size(); }

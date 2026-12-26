@@ -1,0 +1,28 @@
+5.2.0
+351 entries, 0 errors
+9 README files checked, 0 problem(s)
+51907628405	CI	1b5a0b86204ce3a2276cac5ad6ecb43439f38d48	success
+Plugins (Android SDKs)	success
+Linux arm64 gcc	success
+Genre libraries, native exports and local sessions	success
+Windows MinGW (cross, Wine)	success
+Linux x64 clang	success
+Plugins (Steam, Linux)	success
+Layer dependencies	success
+Web (Emscripten) + Chromium	success
+Plugins (iOS SDKs)	success
+Windows MSVC	success
+Android APK + emulator	success
+Linux x64 gcc	success
+Web WebGPU pack and twins (Emscripten) + Chromium	success
+macOS + iOS	success
+Determinism across platforms	success
+51907625713	Release	1b5a0b86204ce3a2276cac5ad6ecb43439f38d48	success
+info	success
+engine-macos	success
+android	success
+engine-linux	success
+engine-windows	success
+ios	success
+web	success
+publish	success

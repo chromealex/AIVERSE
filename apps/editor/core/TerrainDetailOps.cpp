@@ -12,6 +12,7 @@
 #include "TerrainOps.h"
 #include "engine/view/game/GameGroundCoverConfig.h"
 #include "FieldOps.h"
+#include "PictureStoneOps.h"
 #include "engine/view/game/GameTerrainDetail.h"
 #include "engine/view/game/GameTerrainSurface.h"
 #include "engine/world/TerrainBrush.h"
@@ -285,8 +286,10 @@ void registerTerrainDetailOps(Workspace& ws) {
     add("terrain_ground_cover",
         "Ground cover of the visual terrain (game.json / rules.json terrain.groundCover, docs/game-format.md § Ground cover): small "
         "models (undergrowth, moss, litter) scattered around the camera by terrain layer, presentation only. Omit cover to read the "
-        "block and its parse warnings; cover = the whole block ({radius, chunk, seed, kinds: [{id, model, perCell: {layerId: n}, scale, "
-        "maxSlope, sink, castShadow}]}) or null to remove. Saved immediately; undoable through project history.",
+        "block and its parse warnings; cover = the whole block ({radius, chunk, seed, tread: {enabled, recover}, kinds: [{id, model, perCell: {layerId: n}, scale, "
+        "maxSlope, sink, castShadow, bend}]}; a kind with {stones, layer, radius, minSize, bury} instead of perCell stands bodies on the "
+        "stones of the layer's picture, see terrain_picture_stones) or null to remove. Plants bend under bodies that walk through them and rise "
+        "again after tread.recover seconds; bend 0..1 per kind (0: stones). Saved immediately; undoable through project history.",
         R"({"properties": {"cover": {"type": ["object", "null"]}}})",
         [w, needMap](const Json& p) {
             needMap();
@@ -307,8 +310,10 @@ void registerTerrainDetailOps(Workspace& ws) {
                 e.set("id", str(k.id));
                 e.set("models", Json::number(int64_t(k.models.size())));
                 Json per = Json::object();
+                if (k.pictured()) { e.set("stones", str(k.stones)); e.set("layer", str(k.layer)); }
                 for (size_t i = 0; i < k.layerIds.size(); ++i) per.set(k.layerIds[i], Json::number(double(k.perCell[i]), 3));
                 e.set("perCell", per);
+                if (!k.pictured()) e.set("bend", Json::number(double(k.bend), 3));
                 kinds.push(e);
             }
             for (auto& m : warnings) warn.push(str(m));
@@ -316,9 +321,24 @@ void registerTerrainDetailOps(Workspace& ws) {
             r.set("source", str(inManifest ? "game.json" : "rules.json"));
             r.set("cover", cover);
             r.set("kinds", kinds);
+            Json tread = Json::object();
+            tread.set("enabled", Json::fromBool(c.tread));
+            tread.set("recover", Json::number(double(c.recover), 3));
+            r.set("tread", tread);
             r.set("warnings", warn);
             return r;
         });
+
+    add("terrain_picture_stones",
+        "Give the stones that a terrain layer's texture shows a body: finds them in the picture (engine/render/PictureStones.h), writes "
+        "<texture>.stones.json into the project and adds a stones kind to terrain.groundCover, so rocks of the same size, direction and "
+        "colour stand on their own picture near the camera. layer: id or index of terrain.layers. height: project path of a height map "
+        "of the texture (white is high); without it the heights are integrated from the layer's normal map. depth: world units between "
+        "black and white of the height map. minSize / maxSize: long axis of a stone in world units. apply false only counts. "
+        "stones: the number found; none are written when the picture shows none.",
+        R"({"properties": {"layer": {"type": ["string", "integer"]}, "height": {"type": "string"}, "depth": {"type": "number"},
+            "minSize": {"type": "number"}, "maxSize": {"type": "number"}, "castShadow": {"type": "boolean"}, "apply": {"type": "boolean"}}, "required": ["layer"]})",
+        [w, needMap](const Json& p) { needMap(); return pictureStones(*w, visualTerrain(*w), p); });
 
     add("terrain_paint_material",
         "Paint a terrain material layer (index 0..3 of the visual terrain.layers) at detail resolution: soft brush at x, y (world units, "

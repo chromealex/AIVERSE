@@ -94,6 +94,7 @@ if (const auto* c = scene.ecs().tryGetConst<aiverse::physics::Collider>(entity))
 | `density`, `friction`, `restitution` | Плотность (1000), трение (0.5), упругость (0) |
 | `linearDamping`, `angularDamping` | Затухание (0.05) |
 | `sleep`, `bullet`, `sensor` | Сон (true), CCD bullet (false), датчик (false) |
+| `hitEvents`, `sound` | Сообщать об ударах в `Scene::hits()` (false); материал для звука удара, трения и качения ([contact-sound.md](contact-sound.md)), включает `hitEvents` |
 | `color` | RGB 0..1, только отображение примера |
 
 Ограничения (`engine/physics/JointJson.h`, общий код `World` и `Scene`): `kind` — `distance`, `hinge`, `slider`,

@@ -61,4 +61,31 @@ int main() {
         p.stop();
         AIVERSE_TEST_CHECK(built == 1 && a->done() && b->state.load() == ProgramBuildJob::Claimed);
     }
+    {
+        // Wanted jobs go first, the smallest fragment source first. One nobody wants waits, once the
+        // scene is drawn, until somebody wants it. Frames before anything is wanted do not count.
+        std::atomic<bool> release{false};
+        std::string order;   // written by the one worker, read after wait() or stop()
+        ProgramBuildPool p;
+        AIVERSE_TEST_CHECK(p.start(1, [] { return true; }, [&](ProgramBuildJob& j) {
+                                       while (!release) std::this_thread::sleep_for(1ms);
+                                       order += j.vs;
+                                   }) == 1);
+        const auto frames = [&] { for (uint32_t i = 0; i <= ProgramBuildPool::kAheadFrames; ++i) p.frame(); };
+        auto first = p.submit("1", "f");
+        while (first->state.load() != ProgramBuildJob::Running) std::this_thread::sleep_for(1ms);
+        auto unwanted = p.submit("u", "f");
+        auto big = p.submit("b", "ffff"), small = p.submit("s", "ff");
+        p.want(big);
+        p.want(small);
+        frames();
+        auto loading = p.submit("l", "f");
+        frames();   // a loading screen
+        release = true;
+        p.wait(*loading);
+        AIVERSE_TEST_CHECK(order == "1sbl" && unwanted->state.load() == ProgramBuildJob::Queued);
+        p.want(unwanted);
+        p.wait(*unwanted);
+        AIVERSE_TEST_CHECK(order == "1sblu");
+    }
 }

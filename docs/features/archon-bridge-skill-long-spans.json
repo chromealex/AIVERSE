@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "id": "archon-bridge-skill-long-spans",
+  "owner": "world",
+  "changed_paths": [
+    "skills/world/aiverse-bridge-engineering/SKILL.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/devlog/live/site.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Scheme choice, limits, a function for bridges over 320 m, clearances, grades, cost and traps.",
+      "evidence": [
+        "skills/world/aiverse-bridge-engineering/SKILL.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Documentation only. The generator and its owners are unchanged.",
+      "evidence": [
+        "skills/world/aiverse-bridge-engineering/SKILL.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Extends the existing bridge skill instead of adding a second one. The strict path audit passed.",
+      "evidence": [
+        "docs/evidence/archon-bridge-skill-long-spans.json"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No dependency added.",
+      "evidence": [
+        "skills/world/aiverse-bridge-engineering/SKILL.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "The C++ function in the skill was compiled and run for a 1000 m bridge. The export command was run with two spans.",
+      "evidence": [
+        "docs/agent-handoffs/archon-bridge-skill-long-spans.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Strict skill audit recorded. The catalog test and the bridge generator test were run by hand, see the handoff.",
+      "evidence": [
+        "docs/evidence/archon-bridge-skill-long-spans.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Checks, method of the numbers and what was not run are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/archon-bridge-skill-long-spans.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Numbers come from the generator at the base commit.",
+      "evidence": [
+        "skills/world/aiverse-bridge-engineering/SKILL.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-bridge-engineering"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/archon-bridge-skill-long-spans.json"
+  ]
+}

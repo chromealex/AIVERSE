@@ -42,12 +42,13 @@ def verify(server, engine, game, source):
         assert before["source"] == source and before["cover"] == baseline
         assert before["warnings"] and not before["kinds"] and history() == version
         season = call("terrain_season_get")
-        cover = {"radius": 12.5, "chunk": 4, "seed": 9, "kinds": [
+        cover = {"radius": 12.5, "chunk": 4, "seed": 9, "tread": {"enabled": True, "recover": 20}, "kinds": [
             {"id": "fern", "model": ["a.glb", "b.glb"], "perCell": {"moss": 0.25, "sand": 0.5},
-             "castShadow": True, "scale": [0.5, 2], "maxSlope": 0.7, "sink": 0.1}]}
+             "castShadow": True, "scale": [0.5, 2], "maxSlope": 0.7, "sink": 0.1, "bend": 0.5}]}
         after = call(cover=cover)
         assert after["ok"] and not after["warnings"] and after["cover"] == cover
-        assert after["kinds"] == [{"id": "fern", "models": 2, "perCell": cover["kinds"][0]["perCell"]}]
+        assert after["kinds"] == [{"id": "fern", "models": 2, "perCell": cover["kinds"][0]["perCell"], "bend": 0.5}]
+        assert after["tread"] == {"enabled": True, "recover": 20}
         assert json.loads(target.read_text())["terrain"]["groundCover"] == cover
         for direction, state in [("undo", before), ("redo", after)]:
             call("project_history_step", direction=direction, expectedVersion=history())

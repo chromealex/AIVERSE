@@ -3,6 +3,7 @@
 #include "PluginJson.h"
 #include "Plugins.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <memory>
@@ -479,6 +480,14 @@ static bool readOwnContentFile(const std::string& rel, std::string& out) {
         if (state().packs.read(rel, out)) return true;
         detail::requestChunkFor(rel);
         if (state().packs.read(rel, out)) return true;
+        // Actor and voxel hosts name project files by full path: under the content root they are in the pack.
+        const std::string& root = contentRootFor();
+        if (rel.size() > root.size() + 1 && rel.compare(0, root.size(), root) == 0 &&
+            (rel[root.size()] == '/' || rel[root.size()] == '\\')) {
+            std::string inside = rel.substr(root.size() + 1);
+            std::replace(inside.begin(), inside.end(), '\\', '/');
+            if (readOwnContentFile(inside, out)) return true;
+        }
     }
     // Protected build: content comes only from its own encrypted pack — no loose files that could replace it.
     if (pack::isProtectedBuild()) return false;

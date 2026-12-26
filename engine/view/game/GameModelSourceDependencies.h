@@ -155,6 +155,9 @@ private:
                 for(const auto& [name,child]:value.members()) {
                     if(keys.contains(name) && child.isString())
                         add(child.str(),ModelSourceKind::Texture,type);
+                    if(name=="neural")                        // compressed maps: the originals stay out of the build
+                        for(const auto& file:child["features"].items())
+                            add(file.str(),ModelSourceKind::Texture,type);
                     walk(child);
                 }
             } else if(value.isArray()) {

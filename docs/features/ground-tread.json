@@ -1,0 +1,182 @@
+{
+  "schema": 1,
+  "id": "ground-tread",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/TerrainDetailOps.cpp",
+    "apps/studio-web/src/panels/TerrainGroundCoverInspector.tsx",
+    "apps/studio-web/tests/terrainGroundCoverForm.mjs",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/game-format.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/render/GroundTread.h",
+    "engine/render/GroundTreadModel.h",
+    "engine/view/game/GameGroundCover.cpp",
+    "engine/view/game/GameGroundCover.h",
+    "engine/view/game/GameGroundCoverConfig.h",
+    "engine/view/game/GameTread.h",
+    "engine/view/game/GameView.cpp",
+    "skills/world/aiverse-terrain/SKILL.md",
+    "tests/ground_tread_glsl_test.cpp",
+    "tests/ground_tread_test.cpp",
+    "tests/terrain_ground_cover_mcp.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Plants of terrain.groundCover bend under every body on the ground and rise again. Seen in the Linux client: a walking animal and a person in a meadow, off and on.",
+      "evidence": [
+        "docs/evidence/ground-tread-meadow.jpg"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Presentation only: TreadField lives in GameGroundCover, reads SceneObject, writes nothing back. No simulation state, hash or save. The field and the shader know no game types. GPU-TWIN and SIMD exemptions are stated in GroundTread.h and GroundTreadModel.h.",
+      "evidence": [
+        "engine/render/GroundTread.h",
+        "docs/agent-handoffs/ground-tread-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "render::TreadField, treadGraph(), TreadBody; game::treadBody(); GroundCoverConfig::tread, recover, GroundCoverKind::bend.",
+      "evidence": [
+        "engine/render/GroundTread.h",
+        "engine/view/game/GameTread.h",
+        "engine/view/game/GameGroundCoverConfig.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-terrain describes tread and bend.",
+      "evidence": [
+        "skills/world/aiverse-terrain/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "terrain_ground_cover reads and writes tread and bend, reports the effective values; round trip with undo, redo and reopen in both storage layouts.",
+      "evidence": [
+        "apps/editor/core/TerrainDetailOps.cpp",
+        "docs/evidence/ground-tread-mcp.json"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Form fields added and checked in Chromium with a test bridge. Not opened in the native Studio on a Mac or a PC.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Actual React form in Chromium at 240 and 1440 px, English and Russian.",
+      "evidence": [
+        "apps/studio-web/tests/terrainGroundCoverForm.mjs",
+        "docs/evidence/ground-tread-form.json"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Settings are saved in game.json or rules.json and reopened by the MCP test. Trails are a picture and are not saved on purpose.",
+      "evidence": [
+        "tests/terrain_ground_cover_mcp.py",
+        "docs/evidence/ground-tread-mcp.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph to author. The material program is engine-owned like the wind rig.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Software renderer only, no real video card. Costs by design: one 256x257 RGBA8 texture, upload of the touched rows at most 20 times a second, up to seven texel reads a vertex.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "GLSL compiled for GL 3.3, ES 3.00 and 4.50, drawn with OpenGL on Mesa llvmpipe. Metal, Vulkan, web and phones not run.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new third-party code.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Presentation only; headless builds have no GameView.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Every project with terrain.groundCover has it without changes; docs show the settings.",
+      "evidence": [
+        "docs/game-format.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "view_ground_tread, ground_tread_glsl, view_ground_cover, terrain_ground_cover_mcp.",
+      "evidence": [
+        "docs/evidence/ground-tread-cover.json",
+        "docs/evidence/ground-tread-form.json",
+        "docs/evidence/ground-tread-glsl.json",
+        "docs/evidence/ground-tread-mcp.json",
+        "docs/evidence/ground-tread-native.json",
+        "docs/evidence/ground-tread-twins.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff with results and limits.",
+      "evidence": [
+        "docs/agent-handoffs/ground-tread-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/game-format.md Ground cover.",
+      "evidence": [
+        "docs/game-format.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Devlog entry and web demo after the merge into the release line.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-terrain"
+    ],
+    "mcp_tools": [
+      "terrain_ground_cover"
+    ],
+    "studio_panels": [
+      "terrain"
+    ],
+    "studio_methods": [
+      "studio.ops",
+      "studio.op"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/ground-tread-cover.json",
+    "docs/evidence/ground-tread-form.json",
+    "docs/evidence/ground-tread-glsl.json",
+    "docs/evidence/ground-tread-mcp.json",
+    "docs/evidence/ground-tread-native.json",
+    "docs/evidence/ground-tread-twins.json"
+  ]
+}

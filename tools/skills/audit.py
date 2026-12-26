@@ -12,6 +12,7 @@ Missing paths are errors; unknown tool names are errors with --strict, warnings 
 """
 import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -35,7 +36,7 @@ REG_LOOP = re.compile(
     r'\s*\}\s*\)\s*\{?\s*add\s*\(\s*\1\s*,', re.M
 )
 # snake_case words that are CMake targets or test names, not MCP tools
-NOT_TOOLS = {'game_meta', 'game_meta_rpc', 'game_client', 'road_network_geometry_and_decks', 'traffic_drives_spline_roads', 'animation_assets', 'animation_budget_policy', 'animation_ecs_presentation', 'animation_generic_retarget', 'animation_graphs', 'animation_inertialization', 'animation_montage', 'animation_motion_warp', 'animation_physical_pose', 'animation_playback', 'simulation_profiler', 'studio_metal_lighting', 'world_explorer', 'world_persistence', 'world_processes'}
+NOT_TOOLS = {'game_meta', 'game_meta_rpc', 'game_client', 'gpu_command_ms', 'road_network_geometry_and_decks', 'traffic_drives_spline_roads', 'animation_assets', 'animation_budget_policy', 'animation_ecs_presentation', 'animation_generic_retarget', 'animation_graphs', 'animation_inertialization', 'animation_montage', 'animation_motion_warp', 'animation_physical_pose', 'animation_playback', 'simulation_profiler', 'studio_metal_lighting', 'world_explorer', 'world_persistence', 'world_processes'}
 TOOL = re.compile(r'^([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?:\s*\{.*\})?$')
 
 
@@ -75,7 +76,13 @@ def exists(root, token):
         return all(exists(root, m.group(1) + part + m.group(3)) for part in m.group(2).split(','))
     if any(c in t for c in '*?['):
         return any(root.glob(t))
-    return (root / t).exists()
+    return (root / t).exists() or tracked(root, t)
+
+
+def tracked(root, path):
+    """A lean working copy (tools/agents/workcopy.py) does not show archives that the repository does have."""
+    p = subprocess.run(['git', 'ls-files', '--', path], cwd=root, capture_output=True, text=True)
+    return p.returncode == 0 and bool(p.stdout.strip())
 
 
 def audit(root=ROOT, only=None, strict=False):

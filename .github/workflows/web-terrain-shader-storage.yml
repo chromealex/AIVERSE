@@ -49,6 +49,11 @@ jobs:
             "$RUNNER_TEMP/terrain-probe" "$RUNNER_TEMP/$2.bin"
           }
 
+          # `packed` is a reserved word in GLSL ES, so the shared feedback encoder
+          # names that variable `bits` now. Only this rename is carried into the
+          # old tree; any other difference still fails.
+          sed -i -E 's/\bpacked\b/bits/g' "$base/engine/gfx/VirtualTextureFeedback.h"
+
           # Original stage 23 output vs current factories using stage 23 lighting.
           probe "$base" baseline
           git archive "$stage23" engine/render/LightShaders.h engine/render/Shaders.h | tar -xf - -C "$current"

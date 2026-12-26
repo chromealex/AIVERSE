@@ -1,0 +1,42 @@
+Internal ctest changing into directory: BUILD
+Test project BUILD
+      Start 557: nereid_sea_renderer
+      Start 887: nereid_sea_gles
+ 1/14 Test #887: nereid_sea_gles .......................   Passed   69.97 sec
+      Start 434: ecs_nereid_ocean_lod_test
+ 2/14 Test #434: ecs_nereid_ocean_lod_test .............   Passed    0.17 sec
+      Start 437: ecs_nereid_review_fixes_test
+ 3/14 Test #437: ecs_nereid_review_fixes_test ..........   Passed    0.02 sec
+      Start 432: ecs_nereid_renderer_contract_test
+ 4/14 Test #432: ecs_nereid_renderer_contract_test .....   Passed    0.01 sec
+      Start 435: ecs_nereid_spectral_sea_test
+ 5/14 Test #435: ecs_nereid_spectral_sea_test ..........   Passed    0.00 sec
+      Start 436: ecs_nereid_confluence_contract_test
+ 6/14 Test #436: ecs_nereid_confluence_contract_test ...   Passed    0.00 sec
+      Start 423: ecs_nereid_surface_mesh_test
+ 7/14 Test #423: ecs_nereid_surface_mesh_test ..........   Passed    0.00 sec
+      Start 433: game_water_nereid_test
+ 8/14 Test #433: game_water_nereid_test ................   Passed    0.00 sec
+ 9/14 Test #557: nereid_sea_renderer ...................   Passed   86.46 sec
+      Start 878: nereid_gles_mobile_lite_image
+10/14 Test #878: nereid_gles_mobile_lite_image .........   Passed    6.59 sec
+      Start 881: nereid_gles_foam_lod_image
+11/14 Test #881: nereid_gles_foam_lod_image ............   Passed    2.32 sec
+      Start 879: nereid_gles_wake_budget_image
+12/14 Test #879: nereid_gles_wake_budget_image .........   Passed    1.65 sec
+      Start 877: nereid_gles_refraction_reuse
+13/14 Test #877: nereid_gles_refraction_reuse ..........   Passed    1.30 sec
+      Start 888: gles_capture_lens_prisma
+14/14 Test #888: gles_capture_lens_prisma ..............   Passed    0.95 sec
+
+100% tests passed, 0 tests failed out of 14
+
+Label Time Summary:
+GLES      =  82.77 sec*proc (6 tests)
+GPU       = 169.23 sec*proc (7 tests)
+LENS      =   0.95 sec*proc (1 test)
+NEREID    = 169.23 sec*proc (7 tests)
+PRISMA    = 157.37 sec*proc (3 tests)
+Render    =  86.46 sec*proc (1 test)
+
+Total Test time (real) =  99.62 sec

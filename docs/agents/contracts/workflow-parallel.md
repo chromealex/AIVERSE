@@ -85,6 +85,12 @@ the commit message; prefer adding a new file over editing a shared one.
 `agent-...` or `codex/...`; those in the area table below are existing branches and keep their names.
 The worktree folder follows the branch: `.worktrees/feature/aiv142_city_traffic`.
 
+**Few and small copies.** Take, slim and hand back worktrees with `tools/agents/workcopy.py`
+(`skills/workflow/aiverse-work-copies/SKILL.md`, `docs/agents/work-copies.md`). Reading, search and review need no copy.
+One task has one copy, whatever the number of agents on it, and one writer at a time. Never clone next to an existing
+repository. Release the copy when the branch is pushed and the handoff is written. Copies the tool creates live in
+`$BUILD_ROOT/worktrees/<branch>` when a build volume exists.
+
 **Never prune other agents' worktrees.** Cloud sessions reach the repository through a mounted copy, so a
 worktree they create is registered under a session path (`/sessions/...`) that does not exist on the Mac;
 `git worktree list` shows it as `prunable` while its folder and work are alive. Do not run

@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "id": "lease-expiry-dropped-player",
+  "owner": "network",
+  "changed_paths": [
+    "engine/net/server/ServerHosted.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "expireHostedLease closes only connections that exist.",
+      "evidence": [
+        "docs/agent-handoffs/lease-expiry-dropped-player-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Same guard as the other loops over clients in the server.",
+      "evidence": [
+        "docs/agent-handoffs/lease-expiry-dropped-player-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API change.",
+      "evidence": [
+        "docs/agent-handoffs/lease-expiry-dropped-player-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Not measured: one pointer test per client when a lease expires.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Run: Linux x64 clang with ASan + UBSan and with ThreadSanitizer. Not run: other platforms.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/lease-expiry-dropped-player-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "The change does not touch the simulation.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "No recorded test report in the repository. The new test in aiverse_battle_tests fails before and passes after; see the handoff.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/lease-expiry-dropped-player-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The code comment at the change states the rule.",
+      "evidence": [
+        "docs/agent-handoffs/lease-expiry-dropped-player-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No capture or web demo was made for this fix.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

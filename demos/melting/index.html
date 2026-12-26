@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Melting and freezing · AIVERSE</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="stage.css">
+<style>aside p{margin:0;font-size:13px;color:#cfc7ba}#now{font-size:16px;font-weight:600;color:#ffb35c;min-height:2.6em}.seg{flex-wrap:wrap}.seg button{white-space:normal}
+#lava{background:#ff7a3c;color:#141210}@media(max-width:700px){#hint,#what,#license{display:none}}</style></head><body>
+<canvas id="canvas" tabindex="0"></canvas>
+<header><b>AIVERSE</b><h1 id="page"></h1><a id="lang"></a></header>
+<aside>
+<p id="now" aria-live="off"></p>
+<p id="what"></p>
+<div class="seg" id="figures"></div>
+<div class="seg" id="tools"></div>
+<div class="seg"><button id="again" disabled></button><button id="lava" disabled></button></div>
+<p id="hint"></p>
+<a id="license" href="THIRD_PARTY_NOTICES.txt"></a>
+</aside>
+<div id="busy" role="status"></div>
+<script src="stage.js"></script>
+<script>
+"use strict";
+// Buttons and text only. Heat, melting, flow and the picture belong to the engine.
+texts({page:["Плавится и застывает","It melts and freezes"],what:["Тепло идёт по материалу. На плавление уходит энергия, расплав стекает и застывает там, где остыл.","Heat travels through the matter. Melting costs energy, the melt runs down and sets where it cools."],
+  again:["Заново","Again"],lava:["Лава на лёд","Lava on ice"],license:["Лицензии","Licences"],
+  hint:["Нажмите на фигуру, чтобы направить туда пламя или холод. Время ускорено.","Click the figure to point the flame or the frost there. Time runs faster than in nature."]});
+const button=(box,text)=>{const b=Object.assign(document.createElement("button"),{textContent:t(...text),disabled:true});$(box).append(b);return b};
+const names=[["Лёд","Ice"],["Воск","Wax"],["Шоколад","Chocolate"],["Золото","Gold"],["Железо","Iron"]];
+const figures=names.map(x=>button("figures",x)),tools=[["Пламя","Flame"],["Холод","Frost"],["Выключить","Off"]].map(x=>button("tools",x));
+window.heatStatus=(which,tool,solid,liquid,melted,frozen,hottest,steam)=>{
+  Object.assign(document.body.dataset,{which,tool,solid,liquid,melted,frozen,steam:steam.toFixed(3)});
+  figures.forEach((b,i)=>b.setAttribute("aria-pressed",i===which));tools.forEach((b,i)=>b.setAttribute("aria-pressed",i===tool));
+  $("now").textContent=`${which<0?t("Лава и лёд","Lava and ice"):t(...names[which])}: ${t("до","up to")} ${Math.round(hottest)} °C, ${t("жидкого","liquid")} ${Math.round(100*liquid/Math.max(1,solid+liquid))} %`;
+};
+engine(()=>{figures.forEach((b,i)=>widget(b,0,()=>i));tools.forEach((b,i)=>widget(b,1,()=>i));widget($("again"),2,()=>0);widget($("lava"),3,()=>0)});
+</script>
+<script src="index.js"></script></body></html>

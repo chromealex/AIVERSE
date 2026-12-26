@@ -3,6 +3,10 @@
 # byte-identical frames. Used for the render/renderer3d-split stages (docs/agent-handoffs/agent-50-renderer-webgpu.md).
 #
 #   tests/render/renderer3d_split_parity.sh BASE BUILD_DIR [JOBS]
+#   BASE_BUILD_DIR=DIR tests/render/renderer3d_split_parity.sh BASE BUILD_DIR [JOBS]
+#
+# With BASE_BUILD_DIR the frames of BASE come from an existing build of that commit (its own worktree) and nothing is
+# checked out here: use it when code outside engine/render follows the change, so BASE's renderer alone cannot build.
 #
 # Builds the Metal fixtures at HEAD, runs them through CTest (plus aiverse_tests, whose recording-device cases call
 # Renderer3D::render), dumps their frames, then checks out engine/render and CMakeLists.txt of BASE, rebuilds the
@@ -28,7 +32,8 @@ build() {   # build <label> <targets...>
     echo "build $label: exit $rc"
     [ $rc = 0 ] || { tail -20 "$P/$label-build.log" | sed "s#$PWD/##; s#$B#\$BUILD_DIR#g"; return 1; }
 }
-bin() { find "$B" -type f -perm -u+x -name "$1" | head -1; }
+from="$B"
+bin() { find "$from" -type f -perm -u+x -name "$1" | head -1; }
 dumps() {
     local d="$P/$1" rc
     "$(bin aiverse_selection_outline_metal)" --dump "$d/outline.raw" > "$d/outline.txt" 2>&1; rc=$?
@@ -46,13 +51,21 @@ ctest --test-dir "$B" -R '^(selection_outline_metal|selection_window_metal|addit
     -j 2 > "$P/ctest.log" 2>&1 || fail=1
 grep -E "Test +#|tests passed|tests failed" "$P/ctest.log" | sed -E 's/ +Test +#[0-9]+:/ /'
 dumps head
-echo "== BASE $base (engine/render and CMakeLists.txt)"
-git checkout "$base" -- engine/render CMakeLists.txt
-build base $targets; brc=$?
-[ $brc = 0 ] && dumps base
-# Files that exist only at HEAD stay (git checkout <rev> -- path never deletes); restore HEAD exactly.
-git checkout HEAD -- engine/render CMakeLists.txt
-git status --porcelain
+if [ -n "${BASE_BUILD_DIR:-}" ]; then
+    echo "== BASE $base (existing build)"
+    from=$BASE_BUILD_DIR; brc=0
+    [ "$(git -C "$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$from/CMakeCache.txt")" rev-parse HEAD)" = "$(git rev-parse "$base^{commit}")" ] ||
+        { echo "BASE_BUILD_DIR is not a build of $base"; exit 1; }
+    dumps base
+else
+    echo "== BASE $base (engine/render and CMakeLists.txt)"
+    git checkout "$base" -- engine/render CMakeLists.txt
+    build base $targets; brc=$?
+    [ $brc = 0 ] && dumps base
+    # Files that exist only at HEAD stay (git checkout <rev> -- path never deletes); restore HEAD exactly.
+    git checkout HEAD -- engine/render CMakeLists.txt
+    git status --porcelain
+fi
 [ $brc = 0 ] || exit 1
 echo "== frames, HEAD vs BASE"
 n=0 diff=0

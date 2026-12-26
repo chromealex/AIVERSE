@@ -93,8 +93,8 @@ bool Renderer3D::strataSpatialDiagnosticPass(const gfx::Device& device,
     strata::GpuPassConfig config{};
     if(pass==GpuIndexedPass::MainOpaque){
         config.viewProjection=viewProj_;config.width=sceneW_;config.height=sceneH_;
-    }else if(pass==GpuIndexedPass::SunShadow&&quality_!=ShadowQuality::Off){
-        config.viewProjection=lightViewProj_;config.width=shadowSize_;config.height=shadowSize_;
+    }else if(pass==GpuIndexedPass::SunShadow&&sunShadow_.quality_!=ShadowQuality::Off){
+        config.viewProjection=sunShadow_.lightViewProj_;config.width=sunShadow_.shadowSize_;config.height=sunShadow_.shadowSize_;
     }else return false;
     if(config.width<=0||config.height<=0||config.width>32768||config.height>32768)
         return false;
@@ -114,12 +114,12 @@ void Renderer3D::previewStrataModel(
     }
     strata::PreviewContext context{};
     context.mainViewProjection = viewProj_;
-    context.sunViewProjection = lightViewProj_;
+    context.sunViewProjection = sunShadow_.lightViewProj_;
     context.mainWidth = sceneW_;
     context.mainHeight = sceneH_;
-    context.sunWidth = shadowSize_;
-    context.sunHeight = shadowSize_;
-    context.sunEnabled = quality_ != ShadowQuality::Off;
+    context.sunWidth = sunShadow_.shadowSize_;
+    context.sunHeight = sunShadow_.shadowSize_;
+    context.sunEnabled = sunShadow_.quality_ != ShadowQuality::Off;
     context.clipDepthZeroToOne = dev_->info().clipDepthZeroToOne;
     const auto p = strata::previewModelDraw(draw, staged, pooled,
                                            sourceKey, context);

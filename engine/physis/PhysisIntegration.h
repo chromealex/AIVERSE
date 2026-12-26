@@ -9,6 +9,8 @@
 #include "PhysisStorm.h"
 #include "PhysisTornado.h"
 #include "PhysisTornadoAccess.h"
+#include "PhysisWeather.h"
+#include "PhysisLightning.h"
 #include "PhysisForces.h"
 #include "PhysisNatureSampling.h"
 #include "PhysisNatureStress.h"
@@ -114,6 +116,20 @@ inline void io(Archive& a, StormEvent& v) {
       v.updraft, v.precipitationBoost, v.pressureDrop, v.startTick,
       v.durationTicks, v.clockwise, v.enabled);
 }
+inline void io(Archive& a, WeatherAir& v) {
+    a(v.kind, v.gravity, v.density, v.viscosity, v.soundSpeed, v.dropMillimetres,
+      v.dropDensity, v.dropSkin, v.downpourMmPerHour, v.rainFloorMeters, v.dustWind,
+      v.naturalFog, v.dropSpeed, v.flakeSpeed);
+}
+inline void io(Archive& a, WeatherBank& v) {
+    a(v.kind, v.center, v.driftPerTick, v.radiusMeters, v.heightMeters, v.strength,
+      v.startTick, v.durationTicks, v.rampTicks, v.cloudBaseMeters,
+      v.strikesPerMinute, v.igniteChance, v.enabled);
+}
+inline void io(Archive& a, LightningStrike& v) {
+    a(v.id, v.kind, v.tick, v.from, v.to, v.seed, v.flashes, v.power, v.ignited);
+}
+inline void io(Archive& a, LightningField& v) { a(v.strikes, v.nextId, v.keepTicks); }
 inline void io(Archive& a, ForceReceiver& v) {
     a(v.position, v.velocity, v.massKg, v.dragCoefficient,
       v.areaSqMeters, v.airDensity, v.gravityScale, v.enabled);
@@ -147,7 +163,8 @@ inline void registerPersistence(Simulation& simulation, bool disasters = false,
                                 bool natureContacts = false,
                                 bool natureStress = false,
                                 bool fractureOutbox = false,
-                                bool tornadoes = false) {
+                                bool tornadoes = false,
+                                bool weather = false) {
     // Must be called during GameModule::setup before the registry is sealed.
     simulation.registerPersistentComponent<Cell>("physis.cell", 1);
     simulation.registerPersistentComponent<Atmosphere>("physis.atmosphere", 1);
@@ -177,6 +194,12 @@ inline void registerPersistence(Simulation& simulation, bool disasters = false,
         simulation.registerPersistentComponent<TornadoNature>("physis.tornado_nature", 1);
         simulation.registerPersistentResource<TornadoEmberField>("physis.tornado_embers", 1);
         simulation.registerPersistentResource<GroundScourField>("physis.ground_scour", 1);
+    }
+    // Air, fog / dust / thunderstorm banks and lightning (PhysisWeather.h).
+    if (weather) {
+        simulation.registerPersistentResource<WeatherAir>("physis.weather_air", 1);
+        simulation.registerPersistentComponent<WeatherBank>("physis.weather_bank", 1);
+        simulation.registerPersistentResource<LightningField>("physis.lightning", 1);
     }
     if (forces) {
         simulation.registerPersistentComponent<ForceReceiver>("physis.force_receiver", 1);
@@ -220,6 +243,11 @@ struct InstallOptions {
     // Cell edge (metres) of the ground scour field tornadoes write
     // (GroundScourField). Map: "physis.scourCellMeters". 1..64.
     std::int32_t scourCellMeters = 1;
+    // Air of the body, fog / dust / thunderstorm banks and lightning
+    // (PhysisWeather.h, PhysisLightning.h); read it with weatherAt().
+    // Map: "physis.weather". Off: schema and climate stay as they were.
+    bool enableWeather = false;
+    WeatherAir weatherAir{};
     bool enableForces = false;
     // Publish read-only per-entity weather/gravity/storm snapshots after
     // each climate tick. Defaults off for strict older-save compatibility.
@@ -268,6 +296,7 @@ inline void install(Simulation& simulation, const InstallOptions& options = {}) 
         throw std::invalid_argument("invalid PHYSIS flood authority");
     if (options.externalSnowIce && options.enableSnowpack)
         throw std::invalid_argument("PHYSIS snowIce external excludes the snowpack model");
+    const WeatherAir weatherAir = options.enableWeather ? prepareWeatherAir(options.weatherAir) : WeatherAir{};
     if (options.enableNatureStress &&
         (!options.enableForces || !options.enableNatureContacts))
         throw std::invalid_argument(
@@ -294,7 +323,8 @@ inline void install(Simulation& simulation, const InstallOptions& options = {}) 
                         options.enableWindZones, options.enableGravityFields,
                         options.enableStorms, options.enableForces,
                         options.enableNatureContacts, options.enableNatureStress,
-                        options.enableFractureOutbox, options.enableTornadoes);
+                        options.enableFractureOutbox, options.enableTornadoes,
+                        options.enableWeather);
     if(options.enableSnowpack)registerSnowpackPersistence(simulation,snowConfig);
     if (options.enableTornadoes) {
         simulation.world().setResource<TornadoDebrisField>(TornadoDebrisField{});
@@ -302,6 +332,10 @@ inline void install(Simulation& simulation, const InstallOptions& options = {}) 
         GroundScourField scour;
         scour.cellMeters = options.scourCellMeters;
         simulation.world().setResource<GroundScourField>(std::move(scour));
+    }
+    if (options.enableWeather) {
+        simulation.world().setResource<WeatherAir>(weatherAir);
+        simulation.world().setResource<LightningField>(LightningField{});
     }
     if (options.streamingChunkCells != 0) {
         enableStreaming(simulation.world(), options.streamingChunkCells);
@@ -328,14 +362,19 @@ inline void install(Simulation& simulation, const InstallOptions& options = {}) 
     // advanceSurface probes for optional snow even in a dry project.
     if (options.enableSnowpack) environmentAccess.write<SnowpackLayer>().writeResource<SnowpackState>();
     else environmentAccess.readResource<SnowpackState>();
-    if (options.enableStorms || options.enableTornadoes) environmentAccess.write<StormEvent>();
+    if (options.enableStorms || options.enableTornadoes || options.enableWeather) environmentAccess.write<StormEvent>();
+    if (options.enableWeather) environmentAccess.write<WeatherBank>();
     if (options.enableDisasters) environmentAccess.read<QuakeEvent>().write<HazardCell>().writeResource<DisasterState>();
     simulation.addSystem(std::move(environmentAccess),
         [hazards=options.enableDisasters,
-         storms=options.enableStorms || options.enableTornadoes,
+         storms=options.enableStorms || options.enableTornadoes, weather=options.enableWeather,
          flood=options.floodMode, lanes](Simulation& sim) {
             ScopedCellExecutor parallel(lanes.get());
-            if (storms && hazards) advanceEnvironmentWithStormsAndDisasters(sim.world(), flood);
+            if (weather) {
+                advanceEnvironmentWithWeather(sim.world());
+                if (hazards) advanceDisasters(sim.world(), flood);
+            }
+            else if (storms && hazards) advanceEnvironmentWithStormsAndDisasters(sim.world(), flood);
             else if (storms) advanceEnvironmentWithStorms(sim.world());
             else if (hazards) advanceEnvironmentWithDisasters(sim.world(), flood);
             else advanceEnvironment(sim.world());
@@ -366,6 +405,15 @@ inline void install(Simulation& simulation, const InstallOptions& options = {}) 
             (void)advanceTornadoes(sim.world(), hooks);
         });
     }
+    // Strokes after the climate tick moved the banks; may light dry cells.
+    if (options.enableWeather)
+        simulation.addSystem(SystemAccess::named("physis.lightning")
+            .read<WeatherBank, Cell, Surface>()
+            .write<HazardCell>()
+            .readResource<State, WeatherAir, DisasterState>()
+            .writeResource<LightningField>(), [](Simulation& sim) {
+            (void)advanceLightning(sim.world(), std::uint32_t(std::max<std::int64_t>(1, sim.tickRate())));
+        });
     // Optional published ECS force output; this does NOT integrate motion.
     if (options.enableForces)
         simulation.addSystem(SystemAccess::named("physis.forces")

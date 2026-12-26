@@ -107,8 +107,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("game.flash_lifetime", "game", "engine/view/game/GameFlashLights.h", "", Exempt) \
     X("game.native_archive", "game", "engine/game/NativeSystem.h", "", Exempt) \
     X("render.sun_shadow_fit", "render", "engine/render/SunShadowFit.h", "", Exempt) \
+    X("render.sun_virtual_shadows", "render", "engine/render/SunVirtualShadows.h", "", Exempt) \
     X("render.motion_frame", "render", "engine/render/MotionFrame.h", "", Exempt) \
-    X("render.model_submission", "render", "engine/render/Renderer3DSubmission.cpp", "", Exempt) \
+    X("render.model_submission", "render", "engine/render/Renderer3DSubmissionLog.cpp", "", Exempt) \
     X("render.strata_archive_name", "render", "engine/render/StrataDiskPages.cpp", "", Exempt) \
     X("game.attachment_order", "game", "engine/view/game/EntityHierarchy.h", "", Exempt) \
     X("game.sprite_lifetime", "game", "engine/view/game/Game2DView.h", "", Exempt) \
@@ -200,6 +201,25 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("audio.note_render", "audio", "engine/audio/gen/NoteRender.h", "engine/audio/gen/GpuNoteRender.h", Tolerance) \
     X("audio.effect_describe", "audio", "engine/audio/gen/SoundDescribe.h", "", Exempt) \
     X("audio.effect_synth", "audio", "engine/audio/Synth.h", "", Exempt) \
+    X("render.neural_surface", "render", "engine/render/neural/NeuralSurface.h", "", Exempt) \
+    X("net.world_shard", "net", "engine/net/shard/WorldShard.h", "", Exempt) \
+    X("world.ground_slide", "world", "engine/world/ground/SoftGround.h", "engine/world/ground/GpuGround.h", BitExact) \
+    X("world.soft_body", "world", "engine/world/ground/SoftBody.cpp", "", Exempt) \
+    X("world.ground_prints", "world", "engine/world/ground/GroundEcs.cpp", "", Exempt) \
+    X("render.ground_surface", "render", "engine/render/GroundSurface.h", "", Exempt) \
+    X("world.heat_conduct", "world", "engine/world/heat/HeatField.h", "engine/world/heat/GpuHeat.h", BitExact) \
+    X("world.heat_sources", "world", "engine/world/heat/HeatEcs.cpp", "", Exempt) \
+    X("world.heat_map_walls", "world", "engine/game/HeatMap.cpp", "", Exempt) \
+    X("render.heat_surface", "render", "engine/render/HeatSurface.h", "", Exempt) \
+    X("audio.contact_modes", "audio", "engine/audio/contact/ModalShape.h", "", Exempt) \
+    X("audio.contact_sound", "audio", "engine/audio/contact/ContactSound.h", "", Exempt) \
+    X("audio.sound_field", "audio", "engine/audio/propagation/SoundSpace.h", "", Exempt) \
+    X("audio.sound_propagation", "audio", "engine/audio/propagation/SoundPropagation.cpp", "", Exempt) \
+    X("audio.game_acoustics", "audio", "engine/view/game/GameAcoustics.cpp", "", Exempt) \
+    X("view.ground_pick", "view", "engine/view/game/GroundPick.h", "", Exempt) \
+    X("physis.lightning", "physis", "engine/physis/PhysisLightning.h", "", Exempt) \
+    X("physis.weather", "physis", "engine/physis/PhysisWeather.h", "", Exempt) \
+    X("audio.contact_scene", "audio", "engine/audio/contact/PhysicsSound.cpp", "", Exempt) \
     X("audio.spatial_mix", "audio", "engine/audio/AudioMixer.h", "", Exempt) \
     X("neural.gemm", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
     X("neural.conv", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
@@ -233,6 +253,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("net.replica_prefab", "net", "engine/net/replica/ReplicaPrefab.h", "", Exempt) \
     X("net.world_replica", "net", "engine/net/replica/WorldReplica.h", "", Exempt) \
     X("playtest.observer", "playtest", "engine/playtest/Playtest.cpp", "", Exempt) \
+    X("playtest.softlock", "playtest", "engine/playtest/SoftlockCheck.cpp", "", Exempt) \
+    X("playtest.softlock_map", "playtest", "engine/game/SoftlockMap.cpp", "", Exempt) \
     X("i18n.text_direction", "i18n", "engine/i18n/TextDirection.h", "", Exempt) \
     X("i18n.font_set", "i18n", "engine/i18n/FontSet.h", "", Exempt) \
     X("i18n.project_tables", "i18n", "engine/i18n/ProjectLocalization.h", "", Exempt) \
@@ -251,6 +273,10 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("render.grass_clump", "render", "engine/render/TerraWeaveGrassClump.h", "", Exempt) \
     X("physics.box3d_scene", "physics", "engine/physics/Scene.cpp", "", Exempt) \
     X("render.ground_cover_chunks", "render", "engine/view/game/GameGroundCover.h", "", Exempt) \
+    X("render.picture_stones", "render", "engine/render/PictureStones.h", "", Exempt) \
+    X("render.picture_stone_tiles", "render", "engine/view/game/GamePictureStones.h", "", Exempt) \
+    X("render.ground_tread", "render", "engine/render/GroundTread.h", "", Exempt) \
+    X("render.ground_tread_roots", "render", "engine/render/GroundTreadModel.h", "", Exempt) \
     X("render.scene_history", "render", "engine/view/SceneHistory.h", "", Exempt) \
     X("game.lanes", "game", "engine/game/Lanes.cpp", "", Exempt) \
     X("game.routes", "game", "engine/game/Routes.cpp", "", Exempt) \

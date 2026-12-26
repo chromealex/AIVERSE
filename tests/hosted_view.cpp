@@ -6,6 +6,7 @@
 #include <fstream>
 #include <string>
 #include "engine/platform/Platform.h"
+#include "engine/pack/PackWriter.h"
 #ifdef AIVERSE_TEST_HOSTED_CLIENT
 #include "apps/client/HostedClient.h"
 #include "apps/editor/ClientHost.h"
@@ -152,6 +153,18 @@ int aiverseMain(int, char**) {
     platform::setHostedView(nullptr);
     CHECK(platform::hostedView() == nullptr && platform::windowWidth() == w0 && platform::framebufferWidth() == fb0);
     CHECK(!platform::readContentFile("engine/ui/x.rml", text));
+    // An exported actor or voxel game: the client reads game.json before run() and names project files by full path;
+    // both are in content.rpak.
+    fs::create_directories(root / "export", ec);
+    pack::PackWriter packed;
+    CHECK(packed.addData("game.json", "{\"module\": \"actor\"}") && packed.addData("maps/a.json", "map"));
+    CHECK(packed.write((root / "export" / "content.rpak").string(), {}));
+    setenv("AIVERSE_CONTENT", (root / "export").string().c_str(), 1);
+    platform::resolveContentRoot();
+    CHECK(platform::contentRoot() == (root / "export").string());
+    CHECK(platform::readContentFile("game.json", text) && text.find("actor") != std::string::npos);
+    CHECK(platform::readContentFile(platform::contentRoot() + "/maps/a.json", text) && text == "map");
+    CHECK(!platform::readContentFile(platform::contentRoot() + "/maps/b.json", text));
     fs::remove_all(root, ec);
     std::printf(g_failed ? "hosted view: %d FAILED\n" : "hosted view: all passed\n", g_failed);
     return g_failed ? 1 : 0;

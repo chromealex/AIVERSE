@@ -1665,15 +1665,23 @@ int TerrainRenderer::tierFor0() const {
 }
 
 int TerrainRenderer::tierFor(const Renderer3D& r) const {
+    // a detail surface on a GL backend keeps its maps in the cliff normal unit: no normal-map tier
+    const int cap = detailOn_ && detailSharesUnits() ? 1 : 2;
     if (const char* e = std::getenv("AIVERSE_TERRAIN")) {
         std::string v = e;
-        return capTerrainTier(dev_, v == "low" ? 0 : v == "medium" ? 1 : 2, detailOn_);
+        return std::min(capTerrainTier(dev_, v == "low" ? 0 : v == "medium" ? 1 : 2, detailOn_), cap);
     }
     // the renderer's model material tier, capped by the device default (weak Mali / Adreno / PowerVR
     // get vertex colours, other phones splat without normal maps) - one quality switch for both
     auto tier = [](MaterialQuality q) { return q == MaterialQuality::Low ? 0 : q == MaterialQuality::Medium ? 1 : 2; };
     const int deviceTier = dev_ ? tier(Renderer3D::defaultMaterialQualityFor(*dev_, platform::isTouchDevice())) : 2;
-    return capTerrainTier(dev_, std::min(tier(r.materialQuality()), deviceTier), detailOn_);
+    return std::min(capTerrainTier(dev_, std::min(tier(r.materialQuality()), deviceTier), detailOn_), cap);
+}
+
+bool TerrainRenderer::detailSharesUnits() const {
+    if (!dev_) return false;
+    const gfx::Backend b = dev_->info().backend;
+    return b == gfx::Backend::GL33 || b == gfx::Backend::GLES3;   // their setTexture serves units 0..15
 }
 
 gfx::PipelineHandle TerrainRenderer::pipeline(gfx::Device& dev, int variant, bool dynamicGi, bool compactGi) {
@@ -1689,7 +1697,8 @@ gfx::PipelineHandle TerrainRenderer::pipeline(gfx::Device& dev, int variant, boo
             (compactGi ? "\n#define DYNAMIC_GI_TERRAIN_COMPACT 1" : "") +
             "\n#define TERRAIN_GL_NORMAL_ATLAS " +
             std::to_string(layerNormalAtlas_.valid() && dev.info().backend ==
-                           gfx::Backend::GL33 ? 1 : 0) + "\n";
+                           gfx::Backend::GL33 ? 1 : 0) +
+            "\n#define TERRAIN_DETAIL_SHARED_UNITS " + (detailSharesUnits() ? "1" : "0") + "\n";
         const std::string vs = def + shaders::kTerrainVS, fs = def + shaders::kTerrainFS, msl = def + shaders::kTerrainMSL;
         gfx::ShaderDesc sd;
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
@@ -1940,7 +1949,8 @@ TerrainRenderer::prepareFrameVisible(
         if(shaderFailed_[slot])continue;
         const std::string def="#define TERRAIN_TIER "+
             std::to_string(tier)+"\n#define TERRAIN_DETAIL "+
-            std::to_string(detailOn_?1:0)+"\n"+
+            std::to_string(detailOn_?1:0)+"\n#define TERRAIN_DETAIL_SHARED_UNITS "+
+            (detailSharesUnits()?"1":"0")+"\n"+
             (singleCompare?"#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n":"")+
             (dynamicGi?"#define DYNAMIC_GI 1\n#define DYNAMIC_GI_TERRAIN 1\n":"")+
             (compactGi?"#define DYNAMIC_GI_TERRAIN_COMPACT 1\n":"")+
@@ -2619,6 +2629,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     for (int i=6;i<13;++i) if (pipes_[i].valid() && pipes_[i]==pipe)
         giPipeline=true;
     const bool compactGi=giPipeline && pipes_[12].valid() && pipe==pipes_[12];
+    drawnTier_=effectiveTier;
     TU0 u{};
     u.pbr[0]=look_.pbr ? 1.0f:0.0f;
     u.pbr[1]=look_.pbrRoughness;
@@ -2685,7 +2696,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
         gfx::TextureHandle cell,dynamic,splat,vision,detailNormal,detailSplat;
         gfx::TextureHandle cliff,cliffNormal,layerNormalAtlas;
         std::array<gfx::TextureHandle,4> layer{},layerNormal{};
-        bool detail=false;
+        bool detail=false,detailShared=false;
     };
     GpuBindings bindings{};
     bindings.layerNormalAtlas=layerNormalAtlas_;
@@ -2698,6 +2709,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     bindings.cliff=cliffTex_.valid()?cliffTex_.tex:gray_;
     bindings.cliffNormal=cliffNrm_.valid()?cliffNrm_.tex:flatN_;
     bindings.detail=detailOn_;
+    bindings.detailShared=detailOn_ && detailSharesUnits();
     for(int i=0;i<4;++i) {
         bindings.layer[size_t(i)]=layerTex_[i].valid()?layerTex_[i].tex:white_;
         bindings.layerNormal[size_t(i)]=layerNrm_[i].valid()?layerNrm_[i].tex:flatN_;
@@ -2711,16 +2723,16 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     } else r.setHeightField({});
     const auto singlePipe=pipe==pipes_[0]?pipes_[singleCompareSlot]:gfx::PipelineHandle{};
     gfx::PipelineHandle vsmPipe{};
-    if(terrainVsm&&r.sunVsmColourRequested_){
+    if(terrainVsm&&r.virtualShadows_.sunVsmColourRequested()){
         for(int i=0;i<6;++i)if(pipes_[i].valid()&&pipes_[i]==pipe){
-            vsmPipe=sunVsmTerrainReceiverPipeline(dev,i,r.sunVsmSplitRequested_);break;
+            vsmPipe=sunVsmTerrainReceiverPipeline(dev,i,r.virtualShadows_.sunVsmSplitRequested());break;
         }
     }
     auto colour=[&r, items, u, pipe, singlePipe, apron, bindings, giPipeline, compactGi, vsmPipe, terrainVsm](gfx::Device& d) {
         bool virtualReceiver=false;
-        if(vsmPipe.valid()&&r.sunVsmColourResourcesCurrent()&&d.setPipelineChecked(vsmPipe)){
+        if(vsmPipe.valid()&&r.virtualShadows_.sunVsmColourResourcesCurrent(r)&&d.setPipelineChecked(vsmPipe)){
             r.bindLitFrame();
-            virtualReceiver=r.bindSunVsmReceiverTextures();
+            virtualReceiver=r.virtualShadows_.bindSunVsmReceiverTextures(r);
         }
         if(!virtualReceiver){
             d.setPipeline(singlePipe.valid() && r.mobileSingleCompare()?singlePipe:pipe);
@@ -2741,8 +2753,8 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
         d.setTexture(14, bindings.cliffNormal);
         d.setTexture(15, bindings.vision);
         if (bindings.detail) {
-            d.setTexture(16, bindings.detailNormal);
-            d.setTexture(17, bindings.detailSplat);
+            d.setTexture(bindings.detailShared ? 14 : 16, bindings.detailNormal);
+            d.setTexture(bindings.detailShared ? 4 : 17, bindings.detailSplat);
         }
         if (bindings.layerNormalAtlas.valid()) d.setTexture(9,bindings.layerNormalAtlas);
         if (giPipeline)
@@ -2755,16 +2767,16 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
             d.setIndexBuffer(l.ib);
             if(virtualReceiver){
                 if(d.drawIndexedChecked(l.indexCount,0,0,1,true)&&d.gpuHealthy()){
-                    ++r.sunVsmLightingStats_.terrainDraws;return;
+                    r.virtualShadows_.countTerrainDraw(true);return;
                 }
                 // Failed checked encoding is not counted as a VSM draw.
-                ++r.sunVsmLightingStats_.pipelineFallbacks;
+                r.virtualShadows_.countReceiverFallback();
                 virtualReceiver=false;d.setPipeline(pipe);r.bindLitFrame();
                 d.setUniforms(0,&uu,sizeof uu);
                 d.setVertexBuffer(l.vb);d.setIndexBuffer(l.ib);
             }
             d.drawIndexed(l.indexCount);
-            if(terrainVsm)++r.sunVsmLightingStats_.conventionalTerrainDraws;
+            if(terrainVsm)r.virtualShadows_.countTerrainDraw(false);
         };
         if (apron.indexCount) drawLod(apron, 1e9f, 2e9f);
         for (const auto& it : *items) drawLod(it.lod, it.morph.start, it.morph.end);

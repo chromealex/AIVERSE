@@ -43,6 +43,10 @@ Optional `"graphics"`: the RHI backend on Windows, Linux and Android — `"gl"` 
 or per platform `{"windows": "vulkan", "android": "gl"}`. Vulkan falls back to GL when the machine has no
 driver; `--gfx` and `AIVERSE_GFX` override it (docs/vulkan.md). macOS / iOS use Metal, the web WebGL2.
 
+Optional `"gpu"`: which GPU the game asks for on computers with two, such as laptops: `"high-performance"` (default),
+`"low-power"` or `"system"`, or per platform `{"macos": "low-power"}` (`windows`, `linux`, `macos`, `web`). `--gpu` and
+`AIVERSE_GPU` override it. See docs/gpu-choice.md.
+
 Optional `"window"` block: how the game window opens on desktops (macOS, Windows, Linux; phones and
 tablets are always fullscreen, the web build fills the page). Editor: **Сборка → Окно игры** (window «Сборка»).
 
@@ -497,6 +501,7 @@ values fail loading with `map players[i].ai...`. Only decisions change, never st
   "roads": [["base_a", "village_1"]],                                 // by entity id (Mushroom Wars)
   "roadsOnly": false,
   "areas": {"relic": [26, 4, 4, 4]},                                  // named rectangles [x, z, w, h] for triggers
+  "softlock": {"goals": ["relic"]},                                   // for the softlock check only: doors, keys, links and goals that live in scripts (docs/softlock-check.md)
   "waves": [{"time": 60, "player": 2, "at": [60, 24], "spread": 3, "spawn": [{"type": "zombie", "count": 10}],
              "every": 45, "growth": 1.3, "repeats": 10}],
   "victory": {"mode": "survive", "seconds": 900},                     // overrides rules.victory
@@ -504,6 +509,17 @@ values fail loading with `map players[i].ai...`. Only decisions change, never st
   "triggers": []
 }
 ```
+
+### Soft ground (map `ground`)
+
+Fields of snow, mud, sand or clay that keep the tracks of units, and soft bodies: `"ground": {"fields": [{"at": [4, 0, 4], "size": [16, 10], "is": "snow",
+"depth": 0.4}], "loads": {"tank": {"kind": "tracks", "mass": 40000}}}` ([soft-ground.md](soft-ground.md)).
+
+### Heat (map `heat`)
+
+Matter that melts, freezes, runs and boils, and what warms it: `"heat": {"volumes": [{"at": [10, 0, 14], "size": [6, 3, 1], "walls": true, "drains": true,
+"matter": [{"is": "ice", "size": [6, 3, 1], "temperature": -10}]}], "sources": [{"at": [13, 1, 15.5], "temperature": 900}]}`. A wall of
+ice stops walkers until it has melted ([heat.md](heat.md)).
 
 ### Per-map rules overrides (map `rules`)
 
@@ -602,7 +618,7 @@ a sound can override them and add `air` / `reverb` multipliers (below).
 
 | key | meaning |
 |---|---|
-| `file` / `files` / `synth` / `generate` | exactly one. Files: WAV, OGG Vorbis, MP3, FLAC, paths relative to the game folder; `files` = variations, a random one per play, never the same twice in a row |
+| `file` / `files` / `synth` / `generate` / `contact` | exactly one. Files: WAV, OGG Vorbis, MP3, FLAC, paths relative to the game folder; `files` = variations, a random one per play, never the same twice in a row |
 | `bus` | `sfx` (default), `ambient`, `voice`, `ui`, `music` |
 | `spatial` | attenuated and panned around the camera when the event has a position; default true for `sfx` / `ambient`, false otherwise (announcements are heard anywhere) |
 | `volume` | 0..4 (1) |
@@ -641,6 +657,15 @@ array of layers that are mixed:
 `generate` — a sound made from a description (see "Sound generation" below): `"generate": "heavy
 explosion, distant"` or an object `{"text", "variations", "seed", "duration", "provider"}`. Each take is
 a variation (like `files`). A looping sound or one on the `ambient` bus is generated as ambience.
+
+`contact` — the sound of an object that hits, scrapes or rolls, computed from its material, shape and speed
+([contact-sound.md](contact-sound.md)): `"contact": {"material": "glass", "shape": {"cylinder": [0.035, 0.1], "wall": 0.002},
+"speed": [0.5, 4], "variations": 4}`.
+
+### propagation
+
+Which objects are walls for sound: `"propagation": {"cell": 0.5, "structures": "stone", "types": {"fence": false}}`. Sounds then
+bend around corners, come through doors and get dull behind walls ([sound-propagation.md](sound-propagation.md)).
 
 ### groups
 
@@ -2267,22 +2292,67 @@ cells steeper than a kind's `maxSlope` get none. Without the block nothing chang
     "radius": 30,                          // world units around the camera at High materials (x0.7 Medium, x0.45 Low as the QualityGovernor steps down)
     "chunk": 8,                            // cells per chunk side (placements of a chunk are built once, <= 6 chunks a frame)
     "seed": 909,
+    "tread": {"enabled": true, "recover": 45},   // plants bend under walking bodies and stand again after so many seconds; false = off
     "kinds": [
       {"id": "fern", "model": ["models/fern_0.glb", "models/fern_1.glb"],   // one picked per placement
        "perCell": {"moss": 0.25, "litter": 0.1},   // expected placements per cell on each terrain.layers id
        "scale": [0.8, 1.2], "maxSlope": 0.7,       // rise per cell unit
        "sink": 0.01,                               // world units below the ground (x scale)
-       "castShadow": false}                        // default: receives shadows, casts none
+       "castShadow": false,                        // default: receives shadows, casts none
+       "bend": 1}                                  // 0..1: how far it gives way to a body (default 1; 0 for stones and logs)
     ]
   }
 }
 ```
+
+Plants give way to bodies: whatever stands on the ground and can move there (a unit, an animal, the player, a vehicle,
+a moving body of a native module) presses the plants under it down and to the sides, along the way it goes, over its
+`radius`. They lie for a while and rise slowly within `tread.recover` seconds; a plant higher than the body is only
+pushed aside. Objects that fly, structures and objects the viewer does not see leave no trail. The trail is a picture:
+it is not part of the simulation, the checksum or a save, and it covers up to 64 world units around the camera. It
+needs nothing from the model: the loader finds the plants of a patch (parts that hang together; a leaf or a flower that
+touches no ground goes with the nearest part that does) and the shader turns each about its own root, so patches bend
+blade by blade. A patch whose texture coordinates go past 4 repeats, or a tilted part, bends vertex by vertex. A material with its own shader graph (a wind rig, an authored graph) keeps it and its plant leans as a whole.
+Code: `engine/render/GroundTread.h` (`TreadField`, `treadGraph`, no game types, any host can use it),
+`engine/view/game/GameTread.h` (which scene objects press); tests `tests/ground_tread_test.cpp`,
+`tests/ground_tread_glsl_test.cpp`. TerraWeave grass meadows (`GrassPatchRenderer`) do not read the field yet.
 
 A kind with many small plants is best authored as a patch model (a square metre or more of plants) with `perCell`
 below 1, so a frame draws hundreds of instances rather than thousands. Code: `engine/view/game/GameGroundCover.h`
 (`parseGroundCover`, `groundCoverCell`), drawn from `GameView` as the "ground cover" surface layer; test
 `tests/view/ground_cover.cpp`. Sample: the Bear demo (`taiga/game.json`, patches baked from its original three.js
 `forest.js`).
+
+#### Stones of the ground texture
+
+Gravel, soil and regolith textures show stones that turn flat when the camera comes down to them. A kind with `stones`
+instead of `perCell` stands a rock on every stone of a layer's texture: same place, size, direction and colour, partly
+underground. The texture stays as it is and carries on where the bodies end.
+
+```jsonc
+{"id": "gravel-stones",
+ "stones": "textures/gravel.stones.json",      // the list of stones, written by terrain_picture_stones
+ "layer": "gravel",                            // the terrain.layers id that shows the texture
+ "radius": 8,                                  // world units around the camera (x0.6 Medium, x0.3 Low), 1..64
+ "minSize": 0,                                 // world units, long axis: smaller stones stay picture
+ "bury": 0.35,                                 // share of a body below the ground, 0..0.9
+ "maxSlope": 0.7, "castShadow": false,
+ "model": ["models/rock.glb"]}                 // optional: own models, scaled to the stone; default built-in rocks
+```
+
+Get the list with the MCP tool `terrain_picture_stones {layer}` (Studio: Terrain). It reads the heights from a height
+map (`height`, `depth` = world units between black and white) or, without one, from the normal map of the layer, green
+up or down; it writes `<texture>.stones.json` and adds the kind. Swells, cracks and long thin shapes are not stones.
+Look at the result: a texture without stones gives a few wrong ones or none, use the tool on stony layers only.
+
+How it works: `engine/render/PictureStones.h` (`findPictureStones`, `placePictureStones`) repeats the lookup of the
+terrain shader, for plainly repeating layers and for `stochastic` ones on the High tier, so no shader changes. A stone
+is drawn up to 250 of its own sizes away, about 4 pixels of a 1080p picture, and goes down into the ground over the last
+quarter of that way. At most 6000 are drawn a frame: when more are near, stones of every size end nearer to the camera.
+`engine/view/game/GamePictureStones.h` streams them around the camera and follows edits of the ground. Limits: on the
+High tier a layer without `stochastic` mixes a second, turned copy of the texture at 35 %, whose stones get no body;
+planets and block worlds have no ground cover. Tests `picture_stones`, `view_ground_cover`,
+`terrain_picture_stones_mcp`; sample `examples/world/picture-stones`.
 
 ### Season cover
 

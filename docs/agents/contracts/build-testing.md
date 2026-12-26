@@ -14,6 +14,9 @@ build/linux-release/aiverse_tests                                   # all must p
 build/linux-release/aiverse_headless --project $T/skirmish --seed 3   # must end with a winner
 build/linux-release/aiverse_headless --project $T/mushrooms --seed 3
 
+# Windows: from an x64 Native Tools prompt; ccache is used when installed (docs/agents/build-monitor.md)
+cmake --preset windows-msvc-ninja && cmake --build build/windows-msvc-ninja --config Release
+
 # macOS (Xcode generator) / iOS
 cmake --preset macos && cmake --build build/macos --config Release
 build/linux-release/aiversebuild macos --project $T/skirmish      # packaged .app in dist/
@@ -74,7 +77,7 @@ couldn't be compiled are listed in the commit message as unverified.
 - Before building, identify the changed CMake targets and the tests or consumer that actually exercise them. Build those targets and their test executables first with `cmake --build <build-dir> --target <targets> --parallel <N>`, then run the corresponding CTest selection. For a Studio change, build the Studio target and verify the relevant UI; for a headless simulation change, build the affected test targets and headless runner. Include every affected integration, not just the smallest library. The `aiverse_studio` target rebuilds the HTML5 bundle (`apps/studio-web` → `AIVERSE_STUDIO_WEB_DIST`, target `aiverse_studio_web_bundle`, npm required) whenever a web source changes; `-DAIVERSE_STUDIO_WEB_BUILD=OFF` stages a prebuilt bundle unchanged, so then run `npm run build` yourself.
 - Keep one external build tree per source worktree, generator, configuration, architecture and toolchain. Reuse it for subsequent local edits: CMake retains object files and static libraries and rebuilds changed dependencies. Do not share a CMake cache between worktrees, switch architecture/configuration in place, delete a useful tree merely to start a new stage, or treat a stale binary as evidence for changed source. Record the exact source SHA, command and result.
 - On Apple Silicon, a separate `arm64`-only development tree can avoid the two-architecture compilation of the `macos` preset (`arm64;x86_64`). Use the required architecture matrix for platform acceptance and release checks; an `arm64` build alone does not prove `x86_64` works.
-- A compiler cache such as `ccache` may be enabled through `CMAKE_C_COMPILER_LAUNCHER` and `CMAKE_CXX_COMPILER_LAUNCHER` when installed. Put its cache on the designated external drive and verify it is actually used. It supplements the retained CMake objects; never rely on cache hits as test evidence.
+- A compiler cache such as `ccache` may be enabled through `CMAKE_C_COMPILER_LAUNCHER` and `CMAKE_CXX_COMPILER_LAUNCHER` when installed. Put its cache on the designated external drive and verify it is actually used: `eval "$(python3 tools/agents/workcopy.py env)"` sets one cache for all copies, which hits when each build tree is `<copy>/build/<configuration>`. Queue whole-tree builds with `tools/agents/workcopy.py slot full-build -- <command>`. It supplements the retained CMake objects; never rely on cache hits as test evidence.
 - Disable unrelated `AIVERSE_BUILD_*` options only in a dedicated focused-build tree. Keep required consumers and tests enabled for the verification being claimed. `./run-tests.sh --quick --build-dir $BUILD_ROOT/<branch>/all-tests` must pass on the exact merged Mac tree before `main` unless the exception below applies. Focused builds and filtered CTest cannot replace a required run.
 
 ### Documentation and site metadata only

@@ -13,6 +13,9 @@ PHYSIS is the **genre-independent** nature simulation for Nemi Engine. Weather, 
 | `engine/physis/PhysisWind.h` | 3D wind zones, deterministic gusts, shelter attenuation and `windAt` |
 | `engine/physis/PhysisGravity.h` | World gravity baseline, additive/priority gravity fields, `gravityAt` |
 | `engine/physis/PhysisStorm.h` | Opt-in hurricane/tornado vortex, storm tracks, climate rain/pressure forcing |
+| `engine/physis/PhysisWeather.h` | Air of the body (water, methane, acid, dust, none), fog / dust / thunderstorm banks, `weatherAt`: mm/h, snow share, fall speed, visibility, thunder |
+| `engine/physis/PhysisLightning.h` | Strokes to the ground, inside the cloud and along it; thunder with its delay; the crooked channel from a seed |
+| `engine/physis/PhysisWeatherAssets.h` | Map block `physis.weather`, one parser for runtime, MCP and Studio |
 | `engine/physis/PhysisForces.h` | Quadratic wind drag, force receiver/output ECS and pure force sampling |
 | `engine/physis/PhysisPresentation.h` | Unified read-only `NatureFieldSample` for native Terrain/FX/Physics hosts |
 | `engine/physics/PhysisBox3D.h` | **Optional Box3D** physics::Scene adapter; does not modify PHYSIS core |
@@ -98,10 +101,11 @@ a `physis` block. What each part does:
 | Vegetation wind | TerraWeave through `WorldScene::setVegetationWind` + `setVegetationWindField` | region-mean PHYSIS wind (cm/s, gust by speed) and a bounded spatial lattice (`windFieldNodes`, ≤64², equal spacing) incl. WindZone/WindShelter/storms; only republished when it changes; authored wind restored on stop | `presentation.vegetationWind`, `windFieldNodes` |
 | Water wind | NEREID through `WorldScene::setNereidVisualWind` (`NereidPhysisWindBridge.h`) | PHYSIS wind at the camera focus drives NEREID's visual waves/ripples; authored NEREID wind zones are not touched | `presentation.waterWind` |
 | Sky | PRISMA physical sky via `PhysisSkyBridge.h` | humidity/precipitation → cloud coverage, haze, extinction; cloud drift by wind. Only when the map already enabled the physical sky; authored sky restored on stop | `presentation.sky` |
+| Rain, snow, fog, dust, lightning, funnels, hurricane | PRISMA `WeatherVolumes` via `PhysisWeatherPresentation.h` | see "Drawing the weather" below. Off unless the map asks for it | `presentation.weather` (default `false`) |
 
 ```json
 "physis": { "...": "...", "presentation": { "fx": true, "audio": true, "vegetationWind": true,
-  "waterWind": true, "sky": true, "radiusMeters": 160, "maxRegionCells": 96,
+  "waterWind": true, "sky": true, "weather": false, "radiusMeters": 160, "maxRegionCells": 96,
   "fxWindScale": 0.35, "windFieldNodes": 16 } }
 ```
 `"presentation": false` keeps the simulation and switches all presentation off. Grass burn
@@ -138,6 +142,86 @@ Test `physis_streaming`; bench `aiverse_physis_streaming_test bench 1024 10`.
 on Linux x64, Linux arm64, macOS and Windows MSVC, and builds the core tests with Emscripten and
 runs them in Node. Before this, the hand-written target list missed `physis_nature_presentation`
 / `physis_nature_cues`, and the workflow failed on main with ctest exit 8 (run 44956413363).
+
+## Weather and lightning (2026-12-23) — `engine/physis/PhysisWeather.h`, `PhysisLightning.h`
+
+Rain and snow stay what the climate cells say (`Atmosphere::rain`, `snow`, 0..1). This layer says what that means in the
+air of a body and adds what cells alone cannot hold. It is on when the map has a `weather` object (or
+`InstallOptions::enableWeather`); without it saves, checksums and systems are unchanged.
+
+`weatherAt(world, position)` answers for one point and tick: millimetres an hour, share of flakes, speed and size of what
+falls, fog, dust, thunder, loss of light per kilometre, visibility in metres, wind with storms. It is read-only: AI sight,
+vehicles, sound and rendering can all ask it.
+
+| Part | Rule |
+|---|---|
+| Air | `WeatherAir`: kind, gravity, density, viscosity, speed of sound, drop. Presets: `water` (Earth), `methane` (Titan), `acid` (Venus, dries up 30 km over the ground), `dust` (Mars, nothing falls), `none` |
+| Fall speed | weight against the drag of Schiller and Naumann, flattened large drops; 2 mm: within 8 % of Gunn and Kinzer (1949); 9.5 mm on Titan: about 1.6 m/s (Lorenz 1993) |
+| Visibility | rain `.365 R^.63` per km (Marshall and Palmer 1948), snow about ten times more, full fog 150 m, full dust 400 m |
+| Fog | by itself in moist calm cells short of rain (`naturalFog`), or a `Fog` bank; torn by wind over 5 m/s |
+| Dust | dry bare ground from `dustWind` on, or a `Dust` bank; washed out by rain |
+| Wall of dust | a `DustFront` bank: goes along its `drift`, the head first, with a lobed edge that leans back; clear before it, full `strength` within a fifth of a kilometre or so behind it |
+| Thunderstorm | a bank that rains into the climate below it (wets the ground, puts out fires) and makes lightning |
+| Lightning | 1/4 to the ground (the highest of three places near the foot), 1/2 inside the cloud, 1/4 along its underside; `igniteChance` lights dry cells when disasters are on. Records in `LightningField`, kept 1800 ticks, at most 256 |
+| Thunder | `thunderAt(strike, listener, soundSpeed, ticksPerSecond)`: arrival tick, length, loudness, silent beyond 20 km |
+| Channel | `lightningBolt(strike)`: 33 points and 2 to 4 branches, the same on every machine |
+
+Order in a tick: climate with storms and banks, disasters, tornadoes, lightning, forces. Persistent and hashed:
+`physis.weather_air`, `physis.weather_bank`, `physis.lightning`. The dice depend only on grid seed, tick and bank.
+
+```json
+"weather": {
+  "air": "water",
+  "banks": [
+    { "id": "squall", "kind": "Thunderstorm", "center": [400, 300], "drift": [4, 0, 1], "radiusMeters": 2500,
+      "heightMeters": 9000, "cloudBaseMeters": 900, "strikesPerMinute": 8, "igniteChance": 0.1,
+      "startSeconds": 60, "durationSeconds": 900, "rampSeconds": 60 },
+    { "id": "mist", "kind": "Fog", "center": [100, 100], "radiusMeters": 300, "heightMeters": 40 }
+  ]
+}
+```
+
+`kind` is `Fog`, `Dust`, `Thunderstorm` or `DustFront`. A `DustFront` is a storm of dust one sees coming and is then
+swallowed by: `{ "id": "haboob", "kind": "DustFront", "center": [0, -30000], "drift": [0, 0, 12], "radiusMeters": 20000,
+"heightMeters": 1500 }`. `radiusMeters` is half its width across the way, its depth from edge to edge is about the same;
+it needs a `drift` along the ground and a radius of at least four heights. `dustFrontInside(bank, position)` gives the
+metres behind its edge at the foot (below zero: still outside), `dustFrontAt(bank, position, tick)` the share of dust,
+and `weatherAt()` counts it in like any other dust. It adds no wind of its own: the climate or a storm does that.
+
+`weather` may override the preset: `gravity`, `airDensity`, `viscosity`,
+`soundSpeed`, `dropMillimetres`, `dropDensity`, `dropSkin`, `downpourMmPerHour`, `rainFloorMeters`, `dustWind`,
+`naturalFog`. Unknown fields are refused. At most 64 banks.
+
+A storm of kind `MeasuredHurricane` has the wind of a real hurricane: calm eye, fiercest at `eyeRadiusMeters`, then dying
+away as distance to the power of -0.62 (within a quarter of Holland 1980 out to 7.5 radii), and no rain in the eye.
+`Hurricane` keeps its old linear profile.
+
+### Drawing the weather (2026-12-23)
+
+`"presentation": { "weather": true }` in the map `physis` block makes the game client draw this layer. It needs the HDR
+frame of PRISMA. `engine/world/PhysisWeatherPresentation.h` reads the committed tick and fills a `render::WeatherView`
+(`engine/render/WeatherVolumes.h`); `Prisma::setWeather()` takes the same structure from a host without PHYSIS.
+
+| Seen | From | How |
+|---|---|---|
+| Veil of rain, snow, fog, dust | `weatherAt` at the camera, extinction without that of clear air | Beer's law over the depth, one colour of the air; brown by the share of dust |
+| Drops and flakes | the same: rain, snow share, fall speed, wind | lines in a box of 26 m round the eye, fixed in the world; at most 3000 at Medium, 6000 at High |
+| Lightning | `LightningField`, `lightningBolt` | the four nearest strokes that light up now; strokes inside a cloud only lighten the air |
+| Tornado, waterspout, fire whirl | `StormEvent`, `TornadoTrack`, `TornadoNature` | ray march through the four nearest; the SpectraFX funnel, its fire and spray are not started then, debris, embers and scars stay |
+| Wall of dust | the nearest `DustFront` bank | ray march with the outline PHYSIS computes, billows that rise as it goes; brown on Mars air, sand elsewhere. Behind its edge the veil round the eye takes its place, with sand in the wind and dusk; its shadow runs ahead of it when the star stands behind |
+| Hurricane | the nearest `StormEvent` of the kinds `Hurricane` and `MeasuredHurricane` | ray march: eye, wall, two arms; the whole cloud from 33 m/s of wind on |
+
+Everything turns, falls and drifts by speeds summed up over frame time, so a pause stops it and a change of wind makes
+nothing jump. The steps: 72 a ray at PRISMA quality High, 40 at Medium. At Low there is no HDR frame, so nothing of
+this is drawn and the SpectraFX funnel stays. A map without the flag draws nothing new and builds no shader.
+
+Limits: the weather of the camera's cell stands for the whole view, so rain in the distance is not seen as a curtain.
+Volumes cast no shadows and light nothing; lightning does not light the ground. The clouds of the physical sky do not
+join the funnel. One wall of dust is drawn at a time, on flat ground at the height of its centre, and it is laid over
+funnels and the hurricane without regard to which is nearer; the ground inside it keeps its daylight. On a software
+rasterizer it takes up to twice the time of a hurricane; no real GPU has timed it. `GameModule::environmentDamage` is
+not called for strokes, thunder and rain have no sound cue yet: read new records of `LightningField` by `id`. Tests: `physis_weather_presentation`, `weather_volumes` (no device), `weather_frame_gles3`,
+`weather_frame_vulkan`. Metal has the same body of the shader, not run yet.
 
 ## Tornadoes (2026-11-22) — `engine/physis/PhysisTornado.h`
 

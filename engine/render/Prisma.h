@@ -27,6 +27,7 @@
 #include "PrismaLensWater.h"
 #include "PhysicalSky.h"
 #include "LocalFog.h"
+#include "WeatherVolumes.h"
 #include "PostFxData.h" // legacy aliases used by existing clients and editor
 #include "PrismaVolumes.h"
 #include "PrismaRenderGraph.h" // GPU-free post-pass graph planner; executor follows later
@@ -62,6 +63,7 @@ struct PrismaStats {
     float requestedRenderScale = 1.0f;
     bool temporalResolved = false, temporalJittered = false;
     bool physicalSkyEncoded = false; // actual successful atmosphere draw, not recipe request
+    bool weatherEncoded = false;    // weather volumes or lines drawn in this frame
     // CPU-side admission of the canonical history, not GPU accepted pixels.
     bool macroTemporalHistoryEligible=false,macroTemporalHistoryRejected=false;
     bool macroRigidMotionUsed=false; // depth-based previous object projection encoded with history
@@ -417,6 +419,10 @@ public:
     // texture alive for the frames that use it; configure() clears it. Invalid mask = masked volumes unmasked.
     void setLocalFogMask(FogFieldMask m) { fogMask_=m; }
     const FogFieldMask& localFogMask() const { return fogMask_; }
+    // Weather one can see (WeatherVolumes.h). A game may fill it itself or let PhysisNatureRuntime do it from PHYSIS.
+    void setWeather(WeatherView v) { weather_=std::move(v); }
+    void clearWeather() { weather_={}; }
+    const WeatherView& weather() const { return weather_; }
     LocalFogScene& localFog() { return fogScene_; }
     const LocalFogScene& localFog() const { return fogScene_; }
     void setPhysicalSky(PhysicalSkySettings s) { skySettings_=sanitizePhysicalSky(s); }
@@ -831,6 +837,8 @@ private:
     LocalFog fog_;
     LocalFogSettings fogSettings_;
     LocalFogScene fogScene_;
+    WeatherVolumes weatherVolumes_;
+    WeatherView weather_;
     FogFieldMask fogMask_;
     PhysicalSky sky_;
     PhysicalSkySettings skySettings_;

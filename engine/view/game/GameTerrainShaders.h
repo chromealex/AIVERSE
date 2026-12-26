@@ -158,9 +158,24 @@ uniform sampler2D tex12;
 uniform sampler2D tex13;
 uniform sampler2D tex14;
 uniform mediump sampler2D tex15;
+#ifndef TERRAIN_GL_NORMAL_ATLAS
+#define TERRAIN_GL_NORMAL_ATLAS 0
+#endif
+#ifndef TERRAIN_DETAIL_SHARED_UNITS
+#define TERRAIN_DETAIL_SHARED_UNITS 0
+#endif
 #if TERRAIN_DETAIL
+#if TERRAIN_DETAIL_SHARED_UNITS
+// GL backends bind 16 texture units: the detail maps take the units of the cell splat map (unused with a
+// detail surface) and of the cliff normal map (the terrain then stays below the normal-map tier)
+#define texDetailN tex14
+#define texDetailW tex4
+#else
 uniform sampler2D tex16;   // detail normals: rg = n.xz, b = cavity, a = macro variation
 uniform sampler2D tex17;   // detail splat weights
+#define texDetailN tex16
+#define texDetailW tex17
+#endif
 #endif
 
 #if TERRAIN_TIER >= 1
@@ -261,7 +276,8 @@ vec4 terrainSplatNormal(sampler2D t,int layer,vec2 uv,vec2 dx,vec2 dy) {
 #else
             vec4 r=textureGrad(t,c.uv[i],sdx,sdy);
 #endif
-            vec3 tn=unpackN(r);tn.xy=avStochasticNormalXY(tn.xy,c.turn[i]);
+            // Green points against v here (planarNormal), which turns the way back into the way there.
+            vec3 tn=unpackN(r);tn.xy=avStochasticTurn(tn.xy,c.turn[i]);
             v+=c.weight[i]*vec4(tn,r.a);
         }
         v.xy*=c.gain;
@@ -276,7 +292,7 @@ vec4 terrainSplatNormal(sampler2D t,int layer,vec2 uv,vec2 dx,vec2 dy) {
 }
 #endif
 
-void main() {
+)" R"(void main() {
     vec3 n = normalize(v_nrm);
     vec3 albedoS = v_col;
     vec3 geoN = n;
@@ -288,7 +304,7 @@ void main() {
     vec2 outD = max(max(-v_wpos.xz, v_wpos.xz - t_lod.zw), vec2(0.0));
     float outF = clamp(max(outD.x, outD.y) * 0.5, 0.0, 1.0);
     float outB = outF * 7.0;
-    vec4 dn = texture(tex16, v_wpos.xz * t_detail.xy + t_detail.zw, outB);
+    vec4 dn = texture(texDetailN, v_wpos.xz * t_detail.xy + t_detail.zw, outB);
     vec2 nxz = dn.rg * 2.0 - 1.0;
     vec3 dN = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
     bool wall = n.y < 0.3 && min(min(v_wpos.x, v_wpos.z), min(t_lod.z - v_wpos.x, t_lod.w - v_wpos.z)) < 0.02;
@@ -306,7 +322,7 @@ void main() {
 #if TERRAIN_TIER >= 1
     if (t_mode.y > 0.5) {
 #if TERRAIN_DETAIL
-        vec4 w = texture(tex17, v_wpos.xz * t_detail.xy + t_detail.zw, outB);
+        vec4 w = texture(texDetailW, v_wpos.xz * t_detail.xy + t_detail.zw, outB);
 #else
         vec4 w = texture(tex4, v_wpos.xz / t_lod.zw);
 #endif
@@ -634,7 +650,7 @@ static float4 terrainSplatNormal(texture2d<float> t,sampler s,int layer,float ma
         float4 v=float4(0.0);
         for(int i=0;i<3;++i) {
             float4 r=t.sample(s,c.uv[i],gradient2d(avStochasticTurn(dx,c.turn[i]),avStochasticTurn(dy,c.turn[i])));
-            float3 tn=unpackN(r);tn.xy=avStochasticNormalXY(tn.xy,c.turn[i]);
+            float3 tn=unpackN(r);tn.xy=avStochasticTurn(tn.xy,c.turn[i]);  // green against v, as above
             v+=c.weight[i]*float4(tn,r.a);
         }
         v.xy*=c.gain;

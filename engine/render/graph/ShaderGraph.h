@@ -27,7 +27,7 @@ struct Program {
 // Host context: sg_uv/sg_screen (vec2), sg_input/sg_color/sg_particle (vec4),
 // sg_world/sg_object/sg_normal/sg_view (vec3), sg_time (float). Domains expose
 // only their supported data. Particle data = age, lifetime, stable random, unused.
-// Samplers: SG_SAMPLE(uv), SG_TEXTURE<n>(uv), SG_TEXTURE_LOD<n>(uv,lod).
+// Samplers: SG_SAMPLE(uv), SG_TEXTURE<n>(uv), SG_TEXTURE_LOD<n>(uv,lod); SG_TEXTURE_GRAD<n>(uv,dx,dy) in the surface shader only.
 // Material sampleRadiance/sampleRadianceLod use these same slots; @radiance is an explicit session source.
 // vertexGlsl/vertexMsl contain only ancestors of vertexOffset/vertexNormal.
 // No user source strings are copied into shader code (the expression node is parsed and re-emitted).

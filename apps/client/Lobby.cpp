@@ -423,6 +423,7 @@ void GameClient::startNetMatch() {
         if (!netMatchData(rules, map, mapText, terr)) throw std::runtime_error(terr);   // the same data the desync replay uses
         mapCamera_ = map["camera"];   // per-map top-down framing (directControlConfigure)
         sim_ = std::make_unique<Simulation>(net_->simConfig(), std::make_unique<GameCore>());
+        sim_->setWorkers(simWorkers());
         sim_->setup(rules, map);
         attachNoticeEvents(true);
         // The match payload already identifies spectators (slot zero) before human_ is updated.
@@ -454,6 +455,7 @@ void GameClient::startNetMatch() {
         if (sl != human_) bots_.emplace_back(sl, m.seed, AIConfig{});
     mapIndex_ = 0;
     for (size_t i = 0; i < maps_.size(); ++i) if (maps_[i].file == m.map.file) mapIndex_ = i;
+    view_->forgetSprites();
     try { view_->setTerrainDetail(Json::parse(mapText)); } catch (...) {}
     const Json* gm = mod().generatedMap();   // generated maps: world / material of the map the sim was built from
     if (gm) view_->setTerrainMaterial((*gm)["terrainMaterial"], mod().state(*sim_).grid.w, mod().state(*sim_).grid.h);

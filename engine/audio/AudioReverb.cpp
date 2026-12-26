@@ -1,5 +1,6 @@
 #include "AudioReverb.h"
 #include <algorithm>
+#include <cmath>
 
 namespace aiverse::audio {
 
@@ -18,7 +19,16 @@ void Reverb::configure(int sampleRate, float size, float damping) {
         for (int i = 0; i < kCombs; ++i) comb_[ch][i] = Comb{std::vector<float>(size_t((kCombLen[i] + ch * kStereoSpread) * scale) + 1, 0.0f)};
         for (int i = 0; i < kAllpasses; ++i) allpass_[ch][i] = Allpass{std::vector<float>(size_t((kAllpassLen[i] + ch * kStereoSpread) * scale) + 1, 0.0f)};
     }
+    setSize(size, damping);
+}
+void Reverb::setSize(float size, float damping) {
     feedback_ = 0.7f + 0.28f * std::clamp(size, 0.0f, 1.0f);
+    damp_ = 0.4f * std::clamp(damping, 0.0f, 1.0f);
+}
+
+void Reverb::tune(float seconds, float damping) {
+    constexpr float kComb = 1234.f / 44100;                      // seconds, the middle of the combs
+    feedback_ = std::clamp(std::pow(10.f, -3 * kComb / std::max(seconds, .05f)), 0.f, .985f);
     damp_ = 0.4f * std::clamp(damping, 0.0f, 1.0f);
 }
 

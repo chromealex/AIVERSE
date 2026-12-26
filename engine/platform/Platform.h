@@ -69,6 +69,8 @@ struct AppConfig {
     bool allowFullscreen = true;    // F11, Alt+Enter (Windows) and the green button (macOS) switch fullscreen
     // RHI backend on Windows, Linux, Android: "" / "gl" or "vulkan" (GraphicsSettings.h; AIVERSE_GFX wins).
     std::string graphics;
+    // GPU on machines with two: "" / "high-performance", "low-power" or "system" (GpuSettings.h; AIVERSE_GPU wins).
+    std::string gpu;
 };
 
 struct AppCallbacks {
@@ -144,6 +146,9 @@ float softKeyboardHeight();
 // Content (rules, maps, textures) shipped with the app: bundle Resources on Apple, APK assets on
 // Android, preloaded virtual FS on web, folder next to the executable elsewhere.
 std::string contentRoot();
+// Desktop: sets the content root (AIVERSE_CONTENT, content/ of the app, ./content). run() does this too; a client
+// that reads game.json to choose its host needs it earlier.
+void resolveContentRoot();
 bool readContentFile(const std::string& relativePath, std::string& out);
 // Folder with the engine's assets (the repository's engine/assets or a package's content/engine). Content
 // paths "engine/x" that the content root does not hold resolve to <dir>/x, so the engine's own art (the

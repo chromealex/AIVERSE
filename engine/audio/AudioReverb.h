@@ -12,6 +12,9 @@ public:
     void configure(int sampleRate, float size, float damping);
     // Adds `wet` x reverb of `in` (mono, n frames) into `outStereo` (interleaved).
     void process(const float* in, float* outStereo, int n, float wet);
+    // Changes the tail while it sounds: `seconds` until it is 60 dB quieter.
+    void tune(float seconds, float damping);
+    void setSize(float size, float damping);   // the same as in configure(), keeps the tail
     void clear();
 
 private:

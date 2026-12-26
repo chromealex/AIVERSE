@@ -1,0 +1,19 @@
+    Start  38: playtest_test
+1/6 Test  #38: playtest_test ....................   Passed    0.06 sec
+    Start  39: softlock_check_test
+2/6 Test  #39: softlock_check_test ..............   Passed    2.01 sec
+    Start  40: softlock_map_test
+3/6 Test  #40: softlock_map_test ................   Passed    0.08 sec
+    Start  43: softlock_demo
+4/6 Test  #43: softlock_demo ....................   Passed    0.04 sec
+    Start 857: playtest_mcp
+5/6 Test #857: playtest_mcp .....................   Passed   11.69 sec
+    Start 858: softlock_mcp
+6/6 Test #858: softlock_mcp .....................   Passed    0.14 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Label Time Summary:
+MCP    =  11.83 sec*proc (2 tests)
+
+Total Test time (real) =  14.05 sec

@@ -1,0 +1,11 @@
+{
+  "sha": "1b5a0b86204ce3a2276cac5ad6ecb43439f38d48",
+  "argv": [
+    "bash",
+    "-ec",
+    "python3.15 -B tools/release/release_assets.py version --tag v5.2.0; python3.15 -B tools/site/build.py check; python3.15 -B tools/readme/check.py; for r in 51907628405 51907625713; do gh api repos/chromealex/AIVERSE/actions/runs/$r --jq \"[.id,.name,.head_sha,.conclusion]|@tsv\"; gh api \"repos/chromealex/AIVERSE/actions/runs/$r/jobs?per_page=100\" --jq \".jobs[]|[.name,.conclusion]|@tsv\"; done"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/engine-release-520.log.txt",
+  "sha256": "026d1dc68e7e0873b9ddaefc80b1b8cd6ea62d72c54d48754ee7938dfbf22af6"
+}

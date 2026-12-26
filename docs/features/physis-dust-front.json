@@ -1,0 +1,186 @@
+{
+  "schema": 1,
+  "id": "physis-dust-front",
+  "owner": "PHYSIS",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/PhysisOps.cpp",
+    "apps/studio-web/src/panels/PhysisDiagnosticsPanel.tsx",
+    "docs/agent-handoffs/physis-dust-front.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/features/physis-dust-front.json",
+    "docs/features/physis-weather-drawing.json",
+    "docs/features/physis-weather.json",
+    "docs/physis.md",
+    "engine/physis/PhysisWeather.h",
+    "engine/physis/PhysisWeatherAssets.h",
+    "engine/render/WeatherVolumeShaders.h",
+    "engine/render/WeatherVolumes.cpp",
+    "engine/render/WeatherVolumes.h",
+    "engine/world/PhysisWeatherPresentation.h",
+    "skills/visuals/aiverse-prisma/references/atmosphere.md",
+    "skills/world/aiverse-physis/SKILL.md",
+    "tests/physis_weather_presentation_test.cpp",
+    "tests/physis_weather_test.cpp",
+    "tests/render/weather_frame.cpp",
+    "tests/render/weather_volumes.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Bank kind DustFront in PHYSIS, a wall in the weather march of PRISMA, the bridge between them.",
+      "evidence": [
+        "engine/physis/PhysisWeather.h",
+        "engine/render/WeatherVolumes.h",
+        "engine/render/WeatherVolumes.cpp",
+        "engine/world/PhysisWeatherPresentation.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "PHYSIS owns place, size and dust; the renderer knows nothing of PHYSIS and draws what the bridge gives it.",
+      "evidence": [
+        "engine/physis/PhysisWeather.h",
+        "engine/render/WeatherVolumes.h",
+        "engine/world/PhysisWeatherPresentation.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "WeatherBankKind::DustFront, dustFrontInside, dustFrontAt, WeatherView::front, WeatherFall::grains.",
+      "evidence": [
+        "engine/physis/PhysisWeather.h",
+        "engine/render/WeatherVolumes.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-physis and the atmosphere reference of aiverse-prisma name it.",
+      "evidence": [
+        "skills/world/aiverse-physis/SKILL.md",
+        "skills/visuals/aiverse-prisma/references/atmosphere.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "A bank kind of the map physis block that physis_set writes; not tried through the MCP binary.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "The diagnostics panel has a colour for it; the panel was not opened.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "No inspector field.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "No new field in the persistent bank; round trip of a map and of a save in the test of the weather.",
+      "evidence": [
+        "tests/physis_weather_test.cpp"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No authored graph is involved.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Bounded: at most 150 steps a ray, one front, no texture or target of its own. On llvmpipe up to twice the time of a hurricane. Never timed on a real GPU.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux GCC; OpenGL ES 3 on llvmpipe and Vulkan on lavapipe run and are checked by pictures. Metal text is generated but was not compiled or run; Mac, Windows, web and phones not run.",
+      "evidence": [
+        "tests/render/weather_frame.cpp",
+        "docs/evidence/physis-dust-front.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new library.",
+      "evidence": [
+        "engine/render/WeatherVolumes.cpp"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "physis_weather, physis_weather_presentation and weather_volumes need no device.",
+      "evidence": [
+        "tests/physis_weather_test.cpp",
+        "tests/physis_weather_presentation_test.cpp",
+        "tests/render/weather_volumes.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "A bank in the documentation, a full host in the frame test.",
+      "evidence": [
+        "docs/physis.md",
+        "tests/render/weather_frame.cpp"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Outline, growth, lean, movement and validation; the outline drawn against the outline computed; pictures on GLES3 and Vulkan.",
+      "evidence": [
+        "tests/physis_weather_test.cpp",
+        "tests/physis_weather_presentation_test.cpp",
+        "tests/render/weather_volumes.cpp",
+        "tests/render/weather_frame.cpp",
+        "docs/evidence/physis-dust-front.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "What is done, checked and open.",
+      "evidence": [
+        "docs/agent-handoffs/physis-dust-front.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Sections Weather and lightning, Drawing the weather.",
+      "evidence": [
+        "docs/physis.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Frames for a devlog entry exist; the entry is not written.",
+      "evidence": [
+        "docs/evidence/physis-dust-front/far.jpg",
+        "docs/evidence/physis-dust-front/foot.jpg"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-physis",
+      "aiverse-prisma"
+    ],
+    "mcp_tools": [
+      "physis_get",
+      "physis_set",
+      "physis_validate"
+    ],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/physis-dust-front.json"
+  ]
+}

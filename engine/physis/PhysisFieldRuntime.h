@@ -83,7 +83,7 @@ inline bool validRuntimeField(const AuthoredField& a) {
         case AuthoredFieldKind::Storm: {
             if (!std::holds_alternative<StormEvent>(a.data)) return false;
             const auto& v=std::get<StormEvent>(a.data);
-            return (v.kind==StormKind::Tornado || v.kind==StormKind::Hurricane) &&
+            return (v.kind==StormKind::Tornado || v.kind==StormKind::Hurricane || v.kind==StormKind::MeasuredHurricane) &&
                    vec(v.center,-1000000,1000000) &&
                    vec(v.driftPerTick,-1000,1000) &&
                    in(v.eyeRadiusMeters,1,100000) &&
@@ -389,6 +389,7 @@ inline bool installEditableFromMap(Simulation& sim,const Json& map) {
        sim.world().resourceConst<FieldRuntimeState>())
         throw std::logic_error("PHYSIS authored field registry already installed; choose exactly one runtime");
     const auto initial=parseFieldAssets(map["physis"],*options);
+    const auto weather=parseWeather(map["physis"],sim.tickRate());
     // Validate the serializable authored identity BEFORE any ECS installation.
     // Serialization errors must not leave a partially spawned editable World.
     FieldRuntimeState registry;
@@ -406,6 +407,8 @@ inline bool installEditableFromMap(Simulation& sim,const Json& map) {
         registry.byId.emplace(asset.id,FieldRuntimeEntry{
             entity,asset.kind,fingerprints.at(asset.id)});
     }
+    // Weather banks are not editable fields: they keep their authored life.
+    if(weather)for(const auto& bank:weather->banks)(void)addWeatherBank(sim.world(),bank.second);
     sim.world().setResource<FieldRuntimeState>(std::move(registry));
     sim.world().setResource<AuthoredFieldInstallMode>(AuthoredFieldInstallMode{AuthoredFieldMode::Editable});
     return true;

@@ -1,0 +1,23 @@
+gpu preference: ok
+TAP version 13
+# Subtest: the powerful card is the default; unknown values fall back to it
+ok 1 - the powerful card is the default; unknown values fall back to it
+  ---
+  duration_ms: 0.73471
+  type: 'test'
+  ...
+# Subtest: phones have one GPU and get no setting
+ok 2 - phones have one GPU and get no setting
+  ---
+  duration_ms: 0.15867
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 115.987715

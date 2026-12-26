@@ -15,6 +15,7 @@
 #include "Audio.h"
 #include "AudioFeed.h"
 #include "AudioReverb.h"
+#include "propagation/SoundSpace.h"
 
 namespace aiverse::audio {
 
@@ -78,7 +79,7 @@ float farWeight(float t, float from);   // 0 = all near variant, 1 = all far var
 
 struct MixCmd {
     enum Kind : uint8_t { Play, Stop, StopAll, SetPos, SetListener, SetEnv, SetGains, Music, StopMusic, SetIntensity, SetGroups,
-                        SetVoice, PauseVoice, SeekVoice, MusicGain };
+                        SetVoice, PauseVoice, SeekVoice, MusicGain, SetField };
     enum Role : uint8_t { Single, Near, Far };   // near/far: the two halves of a "far" pair
     Kind kind = Play;
     VoiceId id = kNoVoice;
@@ -86,6 +87,7 @@ struct MixCmd {
     std::shared_ptr<const Clip> clip;
     std::shared_ptr<PcmFeed> feed;          // Play: a live stream instead of a clip (AudioEngine::playFeed)
     std::shared_ptr<const Playlist> playlist;
+    std::shared_ptr<const SoundField> field; // SetField: how sound travels through the level
     float volume = 1, pitch = 1, x = 0, y = 0, z = 0, fade = 0;
     Bus bus = Bus::Sfx;
     int priority = 0, maxInstances = 0;
@@ -161,6 +163,10 @@ private:
         float pan = 0;                 // script stereo balance
         float soundVolume = 1;         // the sound's own volume (SetVoice replaces only the play volume)
         bool paused = false;
+        SoundPath way;                 // through the level, follows its target smoothly
+        SoundPath wayTo;
+        float wayAt[6] = {};           // source and ear `wayTo` was asked for
+        bool wayKnown = false;
     };
     struct Layer {
         StreamDecoder dec;
@@ -192,6 +198,7 @@ private:
     int readTrack(Stream& s, float* out, int n);
     void startMusic(MixCmd& c);
     int64_t framesToNext(const Stream& s, Quantize q) const;
+    const SoundPath* travel(Voice& v, int n);
     void mixVoices(float* buf, float* send, int n);
     void mixStream(Stream& s, float* buf, int n);
     void limit(float* buf, int n);
@@ -213,6 +220,8 @@ private:
     Environment env_;
     bool reverbAllowed_ = true;
     Reverb reverb_;
+    std::shared_ptr<const SoundField> field_;
+    float roomSend_ = 0;                      // reverb of the room the ear is in
     float gains_[size_t(Bus::Count)] = {1, 1, 1, 1, 1};
     float master_ = 1, masterCur_ = 1;
     float limEnv_ = 0, limGain_ = 1;   // master limiter: peak envelope and applied gain

@@ -6,7 +6,7 @@ Using the engine externally? Start [here](docs/agents/using-aiverse.md).
 
 Before edits read this file, then the binding [feature contract](docs/agents/feature-contract.md), [workflow skill](skills/workflow/aiverse-new-feature/SKILL.md), [architecture](docs/agents/contracts/architecture-common.md), [Git](docs/agents/contracts/workflow-parallel.md), [build](docs/agents/contracts/build-testing.md), [release](docs/agents/contracts/release-site.md), applicable rules below and latest handoff. Cross-system work starts with `skills/workflow/aiverse-orchestrator/SKILL.md` and catalog search.
 
-- Own branch/worktree from synced target. Branch from `origin/X.Y.Z` for releases and target `X.Y.Z`. Only MAIN integrates versions, tags and publishes releases. Preserve others’ work, never force-push or prune others’ trees. Finish or hand back work before exceeding five active areas.
+- Own branch/worktree from synced target. Take and hand back copies with [aiverse-work-copies](skills/workflow/aiverse-work-copies/SKILL.md); reading needs no copy. Branch from `origin/X.Y.Z` for releases and target `X.Y.Z`. Only MAIN integrates versions, tags and publishes releases. Preserve others’ work, never force-push or prune others’ trees. Finish or hand back work before exceeding five active areas.
 - Reuse shared owners. No genre splits or parallel solvers. ECS only, one authority, explicit dependencies, deterministic ticks. Every scene object is an entity. Follow architecture for GPU twins, SIMD, parity, benchmarks and exemptions.
 - All physical controls use [InputFlow](docs/enhanced-input.md) and its [skill](skills/ui/aiverse-input/SKILL.md). Hosts only forward normalized input. Extend shared APIs first, migrate touched bypasses and regression-test.
 
@@ -19,7 +19,7 @@ Read all matching contracts in full. Keep stage notes in area docs or handoffs.
 
 Under `docs/agents/` read each matching `<name>.md`:
 
-- GI/sky/fog/LENS → lighting · particles/FX graphs → spectrafx · textures/uploads/batching/pools → render-resources · virtual geometry/LOD/culling → strata
+- GI/sky/fog/LENS → lighting · particles/FX graphs → spectrafx · textures/uploads/batching/pools → render-resources · virtual geometry/LOD/culling → strata · Renderer3D passes/state → renderer3d-modules
 - gameplay/persistence/authority → ecs · scene adapters/inspector → editor-unification · bindings → inputflow · CI → build-monitor
 - water → nereid · weather/fire/quake → physis · caves/SDF → caverns · terrain/foliage/shore/ecology → terraweave · fluids → liqua
 - animation/VIVID/View → motionweave · climbing/legs → surface-locomotion · fracture/debris → destruction · XR/AR → xr

@@ -1,5 +1,6 @@
 #include "../CollectEvents.h"
 #include "engine/audio/GameAudio.h"
+#include "GameAcoustics.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -54,6 +55,9 @@ SoundId GameAudio::resolve(const Json& name, const std::string& where) {
     return s;
 }
 
+GameAudio::GameAudio() = default;
+GameAudio::~GameAudio() = default;
+
 bool GameAudio::init(audio::AudioEngine& engine, const Rules& rules, const Json& bank, std::string* error) {
     stopConstructionLoops();
     lastWeapon_.clear();
@@ -66,6 +70,8 @@ bool GameAudio::init(audio::AudioEngine& engine, const Rules& rules, const Json&
     auto fail = [&](const std::string& m) { if (error) *error = "audio: " + m; return false; };
     for (const char* section : {"events", "types", "weapons", "abilities"})
         if (!bank[section].isNull() && !bank[section].isObject()) return fail(std::string("\"") + section + "\" must be an object");
+
+    try { acoustics_ = GameAcoustics::make(bank, rules); } catch (const std::exception& e) { return fail(e.what()); }
 
     notEnoughRes_.assign(rules.resources.size(), kNoSound);
     for (auto& [key, v] : bank["events"].members()) {
@@ -208,6 +214,7 @@ void GameAudio::attach(Simulation& sim, uint8_t viewer, const std::string& map) 
     played_ = 0;
     map_ = std::filesystem::path(map).stem().string();
     if (!engine_) return;
+    if (acoustics_) acoustics_->attach(*engine_, sim, map_);
     engine_->setMusicIntensity(0);
     if (engine_->scripted()) return;   // the game's scripts own the music
     if (!engine_->playMusic(musicName("match"))) engine_->stopMusic(1.0f);
@@ -226,6 +233,7 @@ void GameAudio::stopConstructionLoops() {
 void GameAudio::detach() {
     stopConstructionLoops();
     lastWeapon_.clear();
+    if (acoustics_) acoustics_->detach();
     if (collector_) collector_->enabled = false;
     collector_.reset();
 }
@@ -362,6 +370,7 @@ void GameAudio::update(Simulation& sim, double dt) {
         stopConstructionLoops();
         lastWeapon_.clear();
     }
+    if (acoustics_) acoustics_->update(sim, dt);
     updateConstructionLoops(sim);
     std::vector<SimEvent> events;
     events.swap(collector_->events);

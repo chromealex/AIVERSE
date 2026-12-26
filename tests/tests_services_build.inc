@@ -48,6 +48,7 @@ TEST(aiversebuild_ios_sdk_plugins_plist_and_skadnetwork) {
     CHECK(cm.find("\"AppTrackingTransparency\"") != std::string::npos);
     const std::string pods = build::podfile(set, "15.0");
     CHECK(pods.find("pod 'GA-SDK-IOS', '~> 5.0'") != std::string::npos && pods.find("pod 'FBSDKCoreKit', '~> 18.0'") != std::string::npos);
+    CHECK(pods.find("= '15.0' if asked && Gem::Version.new(asked) < Gem::Version.new('15.0')") != std::string::npos);   // no pod below the app
 
     // only what is listed: GameAnalytics alone brings no tracking prompt, no ad network ids, no Facebook keys
     build::PluginSet ga = build::loadPlugins(engine, out / "project", game, "ios", "gameanalytics");
@@ -105,6 +106,13 @@ TEST(aiversebuild_camera_permission_continuity) {
     CHECK(ios.find("NSCameraUseContinuityCameraDeviceType") == std::string::npos);
     const std::string none = readText(build::writePluginsCMake(build::loadPlugins(engine, out / "project", "{}", "macos", ""), out / "n"));
     CHECK(none.find("NSCamera") == std::string::npos);
+    // The same block frames the view: a look without "enabled" or "cameraReason" asks for nothing.
+    for (const char* view : {R"({"camera": {"pitch": 50, "distance": 30}})", R"({"camera": {"enabled": false, "cameraReason": "Mocap"}})"}) {
+        CHECK(!build::loadPlugins(engine, out / "project", view, "ios", "").camera);
+        const auto android = build::androidPlaceholders(build::loadPlugins(engine, out / "project", view, "android", ""));
+        CHECK(android.at("@PLUGIN_MANIFEST_ROOT@").find("android.permission.CAMERA") == std::string::npos);
+    }
+    CHECK(build::loadPlugins(engine, out / "project", R"({"camera": {"enabled": true, "pitch": 50}})", "android", "").camera);
     fs::remove_all(out);
 }
 

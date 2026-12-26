@@ -1,0 +1,135 @@
+{
+  "schema": 1,
+  "id": "engine-release-520",
+  "owner": "build",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/release-520-candidate.md",
+    "docs/agent-handoffs/release-520-preview.json",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/features/engine-release-520.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "The CMake project declares 5.2.0.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Only existing project version metadata changes.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Version metadata only. No new runtime, editor or content capability.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Version metadata only. No new runtime, editor or content capability.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Version metadata only. No new runtime, editor or content capability.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Version metadata only. No new runtime, editor or content capability.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Version metadata only. No new runtime, editor or content capability.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Version metadata only. No new runtime, editor or content capability.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Version metadata only. No new runtime, editor or content capability.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Version metadata only. No new runtime, editor or content capability.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_applicable",
+      "note": "Version metadata only. No new runtime, editor or content capability.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependencies or targets.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Version metadata only. No new runtime, editor or content capability.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Version metadata only. No new runtime, editor or content capability.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "CI 51907628405 and the package dry run 51907625713 passed at 1b5a0b8620. The Mac quick suite passed at c8f3f881a2, before the site merge and the version bump.",
+      "evidence": [
+        "docs/evidence/engine-release-520.json",
+        "docs/agent-handoffs/release-520-candidate.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Recorded the version commit and next validation steps.",
+      "evidence": [
+        "docs/agent-handoffs/release-520-candidate.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Release scope and exclusions are documented.",
+      "evidence": [
+        "docs/agent-handoffs/release-520-candidate.md",
+        "docs/agent-handoffs/release-520-preview.json"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Version metadata only. No new runtime, editor or content capability.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/engine-release-520.json"
+  ]
+}

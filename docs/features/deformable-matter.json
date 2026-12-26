@@ -1,0 +1,218 @@
+{
+  "schema": 1,
+  "id": "deformable-matter",
+  "owner": "agents",
+  "changed_paths": [
+    "apps/editor/core/GroundOps.cpp",
+    "demos/soft-ground/.gitattributes",
+    "demos/soft-ground/Beds.cpp",
+    "demos/soft-ground/Beds.h",
+    "demos/soft-ground/README.md",
+    "demos/soft-ground/View.cpp",
+    "demos/soft-ground/build.sh",
+    "demos/soft-ground/check.cjs",
+    "demos/soft-ground/index.html",
+    "docs/agent-handoffs/deformable-matter.md",
+    "docs/devlog/entries/2026-12-23-physics-soft-ground.json",
+    "docs/devlog/media/2026-12-23-physics-soft-ground/blocks.jpg",
+    "docs/devlog/media/2026-12-23-physics-soft-ground/steps.jpg",
+    "docs/devlog/media/2026-12-23-physics-soft-ground/wheel.jpg",
+    "docs/features/deformable-matter.json",
+    "docs/soft-ground.md",
+    "engine/core/simd/Int32Kernels.inl",
+    "engine/data/SectionReader.h",
+    "engine/game/GroundMap.cpp",
+    "engine/game/GroundMap.h",
+    "engine/render/GroundSurface.h",
+    "engine/view/game/GameGround.cpp",
+    "engine/view/game/GameGround.h",
+    "engine/view/game/GameGroundCanvas.cpp",
+    "engine/view/game/GameGroundCanvas.h",
+    "engine/view/game/GameGroundCover.cpp",
+    "engine/view/game/GameGroundCover.h",
+    "engine/view/game/GameGroundCoverConfig.h",
+    "engine/view/game/GameGroundFx.cpp",
+    "engine/view/game/GameGroundFx.h",
+    "engine/view/game/GameGroundFxShaders.h",
+    "engine/world/ground/GpuGround.h",
+    "engine/world/ground/GroundEcs.cpp",
+    "engine/world/ground/GroundEcs.h",
+    "engine/world/ground/GroundKernels.inl",
+    "engine/world/ground/SoftBody.cpp",
+    "engine/world/ground/SoftBody.h",
+    "engine/world/ground/SoftGround.cpp",
+    "engine/world/ground/SoftGround.h",
+    "skills/world/aiverse-soft-ground/SKILL.md",
+    "tests/ground/ground_map.cpp",
+    "tests/ground/ground_mcp.py",
+    "tests/ground/soft_body.cpp",
+    "tests/ground/soft_ground.cpp",
+    "tests/ground/soft_ground_demo.cpp",
+    "tests/render/compute_gpu_ground_fixture.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Fields of snow, mud, sand and clay that give way until they carry the load, sliding slopes, and soft bodies that spring back or keep a dent.",
+      "evidence": [
+        "engine/world/ground/SoftGround.h",
+        "engine/world/ground/SoftBody.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Fields and walkers are components of the simulation; the moving slopes have a GPU twin, bit for bit.",
+      "evidence": [
+        "docs/soft-ground.md",
+        "engine/world/ground/SoftGround.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Example in the document.",
+      "evidence": [
+        "engine/world/ground/SoftGround.h",
+        "docs/soft-ground.md"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Routing, steps and traps.",
+      "evidence": [
+        "skills/world/aiverse-soft-ground/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Operations ground_materials, ground_preview, ground_set, with a test over MCP.",
+      "evidence": [
+        "apps/editor/core/GroundOps.cpp",
+        "tests/ground/ground_mcp.py"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "The operations are in the panel `physis`; the Studio tests check that a panel shows them.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h",
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Edited through typed fields of the panel, built from the schema of the operation.",
+      "evidence": [
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "The map section `ground`; tracks are in saves and replays.",
+      "evidence": [
+        "docs/soft-ground.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph uses it.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "SIMD kernels for the slopes; a field holds at most 1,048,576 cells.",
+      "evidence": [
+        "docs/soft-ground.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Run on Linux x64 with gcc, the GPU twin on lavapipe Vulkan, the page in Chrome. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
+      "evidence": [
+        "tests/ground/ground_map.cpp",
+        "docs/evidence/deformable-matter-520.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Existing engine modules, no new third-party code.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "ground_preview runs a section without a game.",
+      "evidence": [
+        "tests/ground/ground_map.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "demos/soft-ground and the map block in the document.",
+      "evidence": [
+        "demos/soft-ground/README.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "CTest ground and the operations over MCP; Studio web tests and typecheck.",
+      "evidence": [
+        "tests/ground/ground_map.cpp",
+        "tests/ground/ground_mcp.py",
+        "tests/ground/soft_body.cpp",
+        "docs/evidence/deformable-matter-520.json",
+        "docs/evidence/systems-520-studio.json",
+        "docs/evidence/systems-520-gpu.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "State, checks, limits.",
+      "evidence": [
+        "docs/agent-handoffs/deformable-matter.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Guide for the format, native use, checks and limits.",
+      "evidence": [
+        "docs/soft-ground.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Bilingual devlog entry with frames of the engine's renderer; page checked in Chrome cold, warm and with touch.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-23-physics-soft-ground.json",
+        "docs/devlog/media/2026-12-23-physics-soft-ground/blocks.jpg"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-soft-ground"
+    ],
+    "mcp_tools": [
+      "ground_materials",
+      "ground_preview",
+      "ground_set"
+    ],
+    "studio_panels": [
+      "physis"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/deformable-matter-520.json",
+    "docs/evidence/systems-520-studio.json",
+    "docs/evidence/systems-520-gpu.json"
+  ]
+}

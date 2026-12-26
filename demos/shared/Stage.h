@@ -48,6 +48,11 @@ public:
     double time = 0;
     std::function<void(float3 from, float3 direction)> tap; // a click or a touch on the picture that did not turn the view
 
+    bool ownView = false; // the host moves the camera and binds the input: no orbit, no room for a page panel
+    std::function<void(double dt)> prepare; // with ownView: runs the game and moves the camera, before the frame begins
+    std::function<void()> effects; // drawn over the lit scene, before the last picture effects
+
+    bool settled = true; // false while a host loads: its slow frames say nothing about the device
     int economy = 0; // 0 full picture .. 3 for a weak or software GPU; a demo thins its grass by it
 
     // A slow device gets a cheaper picture. It never goes back, so the picture does not flicker.
@@ -55,12 +60,17 @@ public:
         const auto now = std::chrono::steady_clock::now(); // the frame clock of the platform is clamped
         const double seconds = std::chrono::duration<double>(now - last_).count();
         last_ = now;
-        if (++frames_ < 3 || economy == 3) return; // the first frames compile shaders
+        if (!settled || ++frames_ < 3 || economy == 3) return; // the first frames compile shaders
         slow_ = seconds > .045 ? slow_ + 1 : std::max(0, slow_ - 1);
-        if (seconds > (frames_ < 9 ? 1.5 : .4)) economy = 3;
+        stalls_ = seconds > .4 ? stalls_ + 1 : 0;
+        // With ownView one stall is a page that was hidden, not a weak device.
+        if (ownView ? stalls_ > 2 : seconds > (frames_ < 9 ? 1.5 : .4)) economy = 3;
         else if (slow_ > 24) ++economy;
         else return;
         slow_ = 0;
+        if (!ownView || economy == 3) cheapen(); // other qualities are other shaders: a hitch in a running game
+    }
+    void cheapen() { // the picture of this economy
         renderer.setShadowQuality(economy > 1 ? render::ShadowQuality::Low : render::ShadowQuality::Medium);
         renderer.setMaterialQuality(render::MaterialQuality::Medium);
         prisma_.setQuality(economy > 2 ? render::PrismaQuality::Off : render::PrismaQuality::Low);
@@ -137,12 +147,15 @@ public:
     }
     void begin(double dt) {
         time += dt;
+        if (ownView && prepare) prepare(dt);
+        const int w = std::max(1, platform::framebufferWidth()), h = std::max(1, platform::framebufferHeight());
+        renderer.setPresentationTime(float(time));
+        if (ownView) { renderer.beginScene(camera, w, h); return; }
         input_.update(float(dt));
         const auto value = [&](const char* name) { const auto* s = input_.state(name); return s ? s->value.x : 0.f; };
         orbit.yaw -= value("Turn") * .006f + value("TurnKeys") * float(dt) * 1.4f;
         orbit.pitch = std::clamp(orbit.pitch + value("Tilt") * .005f, orbit.lowest, orbit.highest);
         orbit.distance = std::clamp(orbit.distance * std::exp(-value("Zoom") * .11f - value("Pinch") - value("ZoomKeys") * float(dt) * 1.2f), orbit.nearest, orbit.farthest);
-        const int w = std::max(1, platform::framebufferWidth()), h = std::max(1, platform::framebufferHeight());
         camera.target = orbit.target; camera.yaw = orbit.yaw; camera.pitch = orbit.pitch;
         // The page covers the left side with its panel, a narrow page the lower half. The scene stands in the free part
         // and moves away until its width fits there.
@@ -153,7 +166,6 @@ public:
         const float covered = 0;
 #endif
         camera.distance = orbit.distance * std::max(1.f, 1.28f * float(h) / (float(w) * (1 - covered)));
-        renderer.setPresentationTime(float(time));
         renderer.beginScene(camera, w, h);
     }
     void finish() {
@@ -161,6 +173,7 @@ public:
         const auto& sky = renderer.lighting.fogColor;
         pass.clearColor[0] = sky.x; pass.clearColor[1] = sky.y; pass.clearColor[2] = sky.z;
         renderer.render(pass, &prisma_);
+        if (effects) effects();
         renderer.resolvePrisma();
     }
     // Sway of leaves and grass: tip offset in metres, phase, gust.
@@ -196,7 +209,7 @@ private:
     gfx::Device* device_ = nullptr;
     render::Prisma prisma_;
     flow::InputFlow input_;
-    int frames_ = 0, slow_ = 0;
+    int frames_ = 0, stalls_ = 0, slow_ = 0;
     std::chrono::steady_clock::time_point last_{};
     int held_ = 0; float x_ = 0, y_ = 0, moved_ = 0;
     std::vector<Touch> touches_;
@@ -205,6 +218,7 @@ private:
 // Soil with grass on it. One grass patch is generated and drawn many times.
 class Meadow {
 public:
+    bool plain = false; // one even colour instead of soil with grass in it
     float hills = 1, sink = 0; // height of the hills, and how far below zero the ground is drawn (a paved place lies on it)
     // `radius` in metres; an empty `preset` leaves the ground without grass; `dirt` 0..1 is the share of bare soil in the colour of the ground.
     void init(gfx::Device& dev, float radius, std::string_view preset, float dirt, int grassHeightCm = 0) {
@@ -217,9 +231,13 @@ public:
             const float x = std::cos(a) * d, z = std::sin(a) * d;
             const float n = .55f * noise(x, z, 420, 1) + .30f * noise(x, z, 95, 2) + .15f * noise(x, z, 24, 3);
             const float bare = std::clamp(dirt + (n - .5f) * 1.3f, 0.f, 1.f), shade = .78f + .44f * noise(x, z, 38, 4);
+            if (plain) {
+                const float v = .88f + .12f * noise(x, z, 160, 4);
+                soil.addVertex({x, height(x, z), z}, soilNormal(x, z, d), render::rgbaf({v, v, v, 1}));
+                continue;
+            }
             const float4 grass{.215f, .315f, .110f, 1}, earth{.330f, .290f, .165f, 1};
-            const float e = .5f + d * .02f;
-            soil.addVertex({x, height(x, z), z}, render::normalize({height(x - e, z) - height(x + e, z), 2 * e, height(x, z - e) - height(x, z + e)}), render::rgbaf({(grass.x + (earth.x - grass.x) * bare) * shade, (grass.y + (earth.y - grass.y) * bare) * shade,
+            soil.addVertex({x, height(x, z), z}, soilNormal(x, z, d), render::rgbaf({(grass.x + (earth.x - grass.x) * bare) * shade, (grass.y + (earth.y - grass.y) * bare) * shade,
                 (grass.z + (earth.z - grass.z) * bare) * shade, 1}));
         }
         for (int r = 0; r < kRings; ++r) for (int s = 0; s < kSectors; ++s) {
@@ -266,6 +284,10 @@ public:
     }
 
 private:
+    float3 soilNormal(float x, float z, float d) const {
+        const float e = .5f + d * .02f;
+        return render::normalize({height(x - e, z) - height(x + e, z), 2 * e, height(x, z - e) - height(x, z + e)});
+    }
     static float noise(float x, float z, int64_t period, uint64_t salt) {
         return float(terraweave::grassdetail::valueNoise(7, int64_t(std::floor(x * 100)), int64_t(std::floor(z * 100)), period, salt)) * .001f;
     }
@@ -280,6 +302,7 @@ struct Hooks {
     std::function<void(gfx::Device&)> init;
     std::function<void(gfx::Device&, double)> frame;            // between Stage::begin and Stage::finish
     std::function<void(int device, int widget, float value)> control;
+    std::function<void(const platform::Event&)> event = {};     // replaces the input of the stage
 };
 
 // Browser: runs for ever. Native: `demo PREFIX command...`, where a command is `widget=value`, `shot:name` or `wait:frames`.
@@ -296,8 +319,11 @@ inline int run(Stage& stage, const char* title, Hooks hooks, int argc, char** ar
     (void)argc; (void)argv;
 #endif
     platform::AppCallbacks cb;
-    cb.init = [&stage](gfx::Device& dev) { stage.init(dev); h.init(dev); };
-    cb.event = [&stage](const platform::Event& e) { stage.event(e); };
+    cb.init = [&stage](gfx::Device& dev) {
+        if (stage.ownView) dev.setDeferredShaderBuild(true); // the driver builds the shaders of a frame side by side, in the background
+        stage.init(dev); h.init(dev);
+    };
+    cb.event = [&stage](const platform::Event& e) { h.event ? h.event(e) : stage.event(e); };
     cb.frame = [&stage](gfx::Device& dev, double dt) {
         if (!script.empty()) {
             dt = .1;

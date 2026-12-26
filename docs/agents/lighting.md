@@ -461,6 +461,18 @@ Explicit `requestLocalVsmCasterPages` before draws with a complete finite-world 
 
 `Renderer3D::requestLocalVsmSurfaceLighting` is a distinct opt-in before submissions, with the existing complete caster envelope/world/alpha epochs, High shadows/light quality and active post depth feedback. Metal/Vulkan only; requires fragment texture slots 25..27 and 3936-byte U3. All submitted ordinary point/spot lights (max eight) are packed into one current-fence packet; no partial truncation, area/static-grid refusal. Complete sampled maps are qualified by exact owner/key/lifetime/projection; missing taps fall back to the existing selected conventional spot compare at world position, or ordinary unshadowed 3D attenuation for other sources. Receiver computes full 3D diffuse/specular contribution instead of `dynamicLightAmbient`, preserves interior ambient and sun shading. The ordinary map is still rendered for nonadmitted material/draw paths; no RGBA8 subtraction or extra direct contribution. Only ordinary opaque Mesh draws with shadow reception and without water/glossy implicit puddles are admitted. PBR ModelDraw, custom, temporal, G-buffer, MACRO replay, capture, combined directional VSM colour and unsupported resources stay ordinary. This changes the selected receiver's lighting approximation intentionally, not bit-identical radiance. Stats are encoded draw counts, not actual PCF hits. Tests added, not run.
 
+## Virtual sun shadows for a host's own shaders (2026-12-22)
+
+`SunVirtualShadows.h` is a second host of the existing sun VSM, not a second solver: `SunShadowClipmap`,
+`SunShadowDepthAtlas` layout, `VirtualShadowPageCache`, the page table, `SunShadowReceiverFeedback` and the filter of
+`SunShadowSamplingShaders.h` are reused; changes of the filter or the lattice belong there. It adds an anchor in
+doubles, two views (sun step, anchor step), regions drawn by a callback and copied into the atlas, and a merged atlas
+for moving casters. Contract for hosts: [docs/virtual-sun-shadows.md](../virtual-sun-shadows.md).
+Renderer3D's own `requestSunVsm*` stay refused on GL (`vsmBackend`), although the GL device now reports a persistent
+depth atlas. `SunShadowReceiverFeedback` takes an own size, a depth-to-point snippet and an age limit; Renderer3D keeps
+the defaults. `GPU-TWIN: exempt — presentation only, the page choice already runs on the GPU`.
+CTest `sun_virtual_shadows_{gles,vulkan,metal}`.
+
 ## GPU lightmap baker (2026-12-12, compute-gpu-twins stage 8)
 
 `engine/bake/GpuBaker.h` runs the baker's per-texel integration on Vulkan / GLES 3.1 / Metal through
