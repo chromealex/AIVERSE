@@ -11,7 +11,19 @@ origin = 'https://' + (out / 'CNAME').read_text().strip()
 languages = {p.stem for p in (Path(__file__).resolve().parents[1] / 'site/i18n').glob('*.json')}
 files = {'/' + p.relative_to(out).as_posix() for p in out.rglob('*') if p.is_file()}
 pages = {p for p in files if p.endswith('.html') and not p.startswith(('/demos/', '/media/'))}
+redirects = {p: re.findall(r'location\.replace\("([^"]+)"', (out / p[1:]).read_text(encoding='utf-8'))
+             for p in pages if 'name="nemi-redirect"' in (out / p[1:]).read_text(encoding='utf-8')}
+pages -= redirects.keys()
 assert pages and '/index.html' in pages
+# Addresses published before the extensionless URLs: links in releases and READMEs still use them.
+for old, target in redirects.items():
+    assert len(target) == 1 and (target[0] + 'index.html' if target[0].endswith('/') else target[0] + '.html') in pages, old
+for lang in languages:
+    prefix = '/' if lang == 'en' else f'/{lang}/'
+    for name in ('blog', 'plugins', 'docs-packages', 'devblog-render', 'system-terraweave'):
+        assert f'{prefix}{name}.html' in redirects, prefix + name
+for name in ('index', 'releases', 'catalog', 'docs-packages'):
+    assert f'/en/{name}.html' in redirects, name
 errors = {}
 targets = set()
 articles = 0

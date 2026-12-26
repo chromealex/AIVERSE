@@ -55,6 +55,10 @@ KEEP = [
     r'\bAIVERSE-PACKAGES\b', r'\bAIVERSE-SDK-\w+', r'\bAIVERSE-(?:Vision|Simulation)-SDK\b', r'\baiverse-packages\b(?!/)',
     r'aiverseengine', r'\baiverse-play\b(?!-)', r'\baiverse-mac\b', r'\bvars\.AIVERSE_\w+',
     r'\bAIVERSE-(?:(?:EN|RU)\.pdf|\{\{)', r'\bAIVERSE\.zip',
+    # progress of players of artifact games
+    r'Item\("aiverse\."(?= \+ key)',
+    # a published web demo, named with its checksum in site/manifest.json
+    r'"aiverse\.js"(?=: "[0-9a-f]{64}")',
     # shared build disk of the maintainers' machines
     r'\bAIVERSE-builds\b', r'\.config/aiverse\b', r'\baiverse/build-volume\b',
     # releases before 6.0 carried the old name
@@ -77,11 +81,16 @@ KEEP = [
     r'\baiverse\\\.plugin\b',
     r'\baiverse-(?:asset|type|panel):',
     r'\baiverse:(?=wind-|ground-)',
-    r'\baiverse(?:Macro|Lods|Subsurface|SurfaceProxy|Relay|Grant|GrantError)\b',
+    # glTF extras and other JSON keys
+    r'\baiverse(?:Macro|MacroParticleMix|Lods|Subsurface|SurfaceProxy|ShadowDiffusion|ThinTransmission|Blend|Eye|Relay|Grant|'
+    r'GrantError)\b',
+    # header of the telemetry server, signed text of the agent bridge
+    r'X-Aiverse-Telemetry-Key', r'\bAIVERSE-BRIDGE-PROPOSAL-1\b',
     r'\bAIVERSE-WGSL\b',
     # entry points of installed Studio plugins
     r'\baiverse(?:StudioV1|StudioPluginV1|MedicalV1|BindV1)\b', r'\baiverse_native_module_abi_v1\b',
     # font family stored inside the font files
+    r"(?<=glob\(')aiverse_\*\.\*",
     r'\baiverse_(?:core|cyr|digits|full|lat|mono)(?!\w)(?:-[a-z-]+)?', r'\bAIVERSE (?:Display|Mono)\b',
 ]
 

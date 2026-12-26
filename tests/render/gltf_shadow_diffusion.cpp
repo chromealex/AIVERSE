@@ -21,13 +21,13 @@ static float importedRadius(const std::string& extras) {
 
 int main() {
     NEMI_TEST_CHECK(importedRadius("{}") == 0);
-    NEMI_TEST_CHECK(importedRadius(R"({"nemiShadowDiffusion":0})") == 0);
-    NEMI_TEST_CHECK(importedRadius(R"({"nemiShadowDiffusion":1})") == 1);
-    NEMI_TEST_CHECK(std::abs(importedRadius(R"({"nemiShadowDiffusion":0.112})") - .112f) < .0001f);
+    NEMI_TEST_CHECK(importedRadius(R"({"aiverseShadowDiffusion":0})") == 0);
+    NEMI_TEST_CHECK(importedRadius(R"({"aiverseShadowDiffusion":1})") == 1);
+    NEMI_TEST_CHECK(std::abs(importedRadius(R"({"aiverseShadowDiffusion":0.112})") - .112f) < .0001f);
     for (const auto* value : {"-0.1", "1.1", "true", "null", R"("0.1")"}) {
         bool rejected = false;
-        try { importedRadius(std::string(R"({"nemiShadowDiffusion":)") + value + "}"); }
-        catch (const std::exception& e) { rejected = std::string(e.what()).find("nemiShadowDiffusion") != std::string::npos; }
+        try { importedRadius(std::string(R"({"aiverseShadowDiffusion":)") + value + "}"); }
+        catch (const std::exception& e) { rejected = std::string(e.what()).find("aiverseShadowDiffusion") != std::string::npos; }
         NEMI_TEST_CHECK(rejected);
     }
     std::cout << "glTF receiver diffusion PASS\n";

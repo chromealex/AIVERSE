@@ -6,14 +6,14 @@
 </p>
 
 <p align="center">
-  <img alt="Release 5.1.0" src="https://img.shields.io/badge/release-5.1.0-2ea44f">
+  <img alt="Release 5.2.0" src="https://img.shields.io/badge/release-5.2.0-2ea44f">
   <img alt="354 agent skills" src="https://img.shields.io/badge/agent%20skills-354-d97757">
   <img alt="166 libraries" src="https://img.shields.io/badge/libraries-166-6a3de8">
   <img alt="Deterministic" src="https://img.shields.io/badge/simulation-deterministic-111">
 </p>
 
 <p align="center">
-  <a href="https://nemi.software/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-nemi.software-2ea44f?style=for-the-badge"></a>
+  <a href="https://nemi.software/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-nemi.software-2ea44f?style=for-the-badge"></a>
 </p>
 
 <h3 align="center">Игровой движок для любого жанра, в котором игру собирает AI-агент — из данных, а не из кода</h3>

@@ -393,7 +393,7 @@ def make_handler(store: Store, ingest_keys: set, read_token: str):
         def do_POST(self) -> None:  # noqa: N802 (http.server API)
             if urlparse(self.path).path != "/v1/report":
                 return self.reply(404, {"error": "unknown path"})
-            if ingest_keys and self.headers.get("X-Nemi-Telemetry-Key", "") not in ingest_keys:
+            if ingest_keys and self.headers.get("X-Aiverse-Telemetry-Key", "") not in ingest_keys:
                 return self.reply(401, {"error": "unknown ingest key"})
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > MAX_BODY:

@@ -150,7 +150,7 @@ A small mobile starting point for the node field is
   MeshOps.cpp. The bake and its GPU twin use the same maps as single ends.
 - `shadowDiffusion` (metres, 0–1, default 0) softens the received sun shadow
   on medium and high shadow tiers. Start at 0.003 for a full-size coat. GLB
-  stores the radius in `extras.nemiShadowDiffusion` on each affected material.
+  stores the radius in `extras.aiverseShadowDiffusion` on each affected material.
   Patches with different radii retain shared maps and separate material factors.
   Raised triangles cast shadows even at radius zero when shadow rendering is on.
 - `occlusion` (0–1, default 0) estimates light blocked by neighbouring locks in the

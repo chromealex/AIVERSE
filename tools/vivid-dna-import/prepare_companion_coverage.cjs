@@ -15,7 +15,7 @@ const head=r.listNodes().find(n=>n.getName()==='vivid_face_head');if(!head)throw
 for(const m of r.listMaterials()){
  if(/^MID_M_/.test(m.getName()))m.setMetallicFactor(0).setRoughnessFactor(.85).setMetallicRoughnessTexture(null).setNormalScale(.35);
 
- if(/MI_Eye[LR]_Baked/.test(m.getName()))m.setExtras({...m.getExtras(),nemiEye:{version:1,optics:[.5,.5,.14,.012],ior:1.376,tearFilm:.4}}).setRoughnessFactor(.3);
+ if(/MI_Eye[LR]_Baked/.test(m.getName()))m.setExtras({...m.getExtras(),aiverseEye:{version:1,optics:[.5,.5,.14,.012],ior:1.376,tearFilm:.4}}).setRoughnessFactor(.3);
  // Exported eye shell is an Unreal shader mask, not a standard clear cornea.
  if(m.getName()==='MI_Face_EyeShell')m.setBaseColorFactor([1,1,1,0]).setAlphaMode('MASK').setAlphaCutoff(.5);
 }

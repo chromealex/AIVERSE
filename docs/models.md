@@ -252,7 +252,7 @@ remaining inline entries. Double-click a material file in Assets to edit it.
 
 `shadowDiffusion` adds receiver-side sun-shadow smoothing to a model material.
 Set it through the library, `material_set`, Studio's **Shadow diffusion (world units)**
-field, glTF material `extras.nemiShadowDiffusion`, or native `render::Material::shadowDiffusion`. Zero preserves the old lookup.
+field, glTF material `extras.aiverseShadowDiffusion`, or native `render::Material::shadowDiffusion`. Zero preserves the old lookup.
 The supported range is 0..1 world units; with metre-scale content, start around
 0.005–0.03 for subtle fabric effects. These are artistic suggestions, not measured
 physical material properties. The renderer combines the ordinary penumbra and
@@ -1800,7 +1800,7 @@ modes use the transparent pass with depth testing, no depth writes and no ordina
 shadow casting. They remain scene-linear in HDR rendering.
 
 MDX/MDL Additive layers import as additive-unweighted and AddAlpha layers as
-additive. glTF materials can declare `extras.nemiBlend` with either spelling;
+additive. glTF materials can declare `extras.aiverseBlend` with either spelling;
 Nemi model export preserves it alongside the portable BLEND alphaMode fallback.
 FX `model.materials[]` accepts the same `blend` setting; omitting it inherits the
 imported material, and colour tracks retain an authored additive mode.

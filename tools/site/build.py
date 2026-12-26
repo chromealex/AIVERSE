@@ -641,6 +641,46 @@ def check_footer_sources():
     return errors
 
 
+REDIRECT_MARK = '<meta name="nemi-redirect">'
+
+
+def old_pages(out):
+    """Former page addresses -> current ones, both relative to the site root and without a leading slash.
+
+    Released builds, release notes, READMEs and other sites link to them (also through the redirect from
+    chromealex.github.io/AIVERSE/), so every address the site has ever published must keep working."""
+    out, moved = Path(out), {}
+    for lang in LANGS:
+        root = '' if lang == ROOT_LANG else f'{lang}/'
+        old = {'blog': 'devlog', 'plugins': 'catalog/plugins'}
+        old.update({f'docs-{p.stem}': f'docs/{p.stem}' for p in (out / root / 'docs').glob('*.html')})
+        old.update({f'devblog-{p.stem}': f'devlog/topics/{p.stem}' for p in (out / root / 'devlog/topics').glob('*.html')})
+        for p in (out / root / 'systems').rglob('*.html'):
+            route = p.relative_to(out / root / 'systems').with_suffix('').as_posix()
+            old['system-' + route.replace('/', '-')] = f'systems/{route}'
+        moved.update({f'{root}{name}.html': root + target for name, target in old.items()})
+        if lang == ROOT_LANG:  # English was published in en/ before it moved to the root
+            moved.update({f'en/{name}.html': target for name, target in old.items()})
+            moved.update({f'en/{p.name}': '' if p.stem == 'index' else p.stem for p in out.glob('*.html')})
+    return moved
+
+
+def write_redirects(out):
+    moved = old_pages(out)
+    for name, target in moved.items():
+        page = Path(out) / name
+        if page.exists():
+            sys.exit(f'{name}: a redirect would replace a page')
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(
+            f'<!doctype html><meta charset="utf-8">{REDIRECT_MARK}<title>Nemi Engine</title>'
+            f'<link rel="canonical" href="/{target}">'
+            f'<script>location.replace("/{target}"+location.search+location.hash)</script>'
+            f'<meta http-equiv="refresh" content="0;url=/{target}">'
+            f'<a href="/{target}">Nemi Engine</a>', encoding='utf-8')
+    return len(moved)
+
+
 def check_built_footers(out, layout=None):
     """Every generated page (excluding demo builds) shows exactly the canonical footer."""
     footers = canonical_footers(layout or (SITE / '_layout.html').read_text(encoding='utf-8'))
@@ -651,6 +691,8 @@ def check_built_footers(out, layout=None):
             continue
         lang = rel[0] if len(rel) > 1 and rel[0] in LANGS else ROOT_LANG
         text = page.read_text(encoding='utf-8')
+        if REDIRECT_MARK in text:
+            continue
         seen += 1
         feet = FOOTER_RE.findall(text)
         if len(feet) != 1:
@@ -671,7 +713,7 @@ def brand_font_zips(fonts):
     if not fonts.is_dir():
         return
     groups = {}
-    for f in sorted(fonts.glob('nemi_*.*')):
+    for f in sorted(fonts.glob('aiverse_*.*')):
         if f.suffix in ('.ttf', '.woff2'):
             groups.setdefault(f.name.split('-', 1)[0], []).append(f)
     for name, files in groups.items():
@@ -1003,7 +1045,8 @@ def cmd_build(args):
         for err in footer_errors:
             print('error:', err)
         return 1
-    print(f'{out}: {len(LANGS)} languages, {pages} pages, {len(entries)} entries, {len(copied)} media files')
+    redirects = write_redirects(out)
+    print(f'{out}: {len(LANGS)} languages, {pages} pages, {redirects} redirects, {len(entries)} entries, {len(copied)} media files')
     return 0
 
 

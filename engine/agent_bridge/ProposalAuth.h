@@ -46,7 +46,7 @@ inline bool validOptions(const std::vector<std::string>& o) noexcept {
 }
 inline std::string proposalAuthMessage(const AuthenticatedProposal& p) {
     const auto& e=p.envelope;
-    return "Nemi-BRIDGE-PROPOSAL-1\n"+p.feedback+"\n"+e.scope.buildSha+"\n"+
+    return "AIVERSE-BRIDGE-PROPOSAL-1\n"+p.feedback+"\n"+e.scope.buildSha+"\n"+
         e.scope.projectHash+"\n"+e.scope.sessionId+"\n"+std::to_string(e.scope.runtimeEpoch)+"\n"+
         e.patchId+"\n"+e.payloadSha256+"\n"+std::to_string(e.baseRevision)+"\n"+
         std::to_string(e.tick)+"\n"+std::string(kindName(e.kind))+"\n"+e.target+"\n"+std::to_string(p.expires)+

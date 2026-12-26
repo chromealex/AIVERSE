@@ -123,7 +123,7 @@ def generate(folder):
         elif name not in ("direct-a","plain-a"):
             gradient = name == "gradient"
             fraction = 1 if gradient else .5 if name=="mix-seed" else int(name.split("-")[1])/100
-            model["materials"][0].setdefault("extras",{})["nemiMacroParticleMix"] = {
+            model["materials"][0].setdefault("extras",{})["aiverseMacroParticleMix"] = {
                 "version":1,"material":1,"fraction":fraction,"weightSource":"COLOR_0.a" if gradient else "constant",
                 "cellMetres":.00055,"seed":513133 if name=="mix-seed" else 12345}
         write_json(folder/(name+".gltf"), model)

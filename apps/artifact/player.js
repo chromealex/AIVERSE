@@ -229,8 +229,8 @@ const NEMI = (() => {
     over(o) { if (!playing) return; playing = false; const { delay = 0, ...rest } = o; const show = () => { g.pause(); panel({ button: spec.texts?.again ?? words.again, ...rest, onButton: () => { guard(() => o.onButton?.()); begin(); } }); }; delay ? g.after(delay, show) : show(); },
     get playing() { return playing; },
     restart() { begin(); },
-    load(key, def) { try { return JSON.parse(localStorage.getItem("nemi." + key)) ?? def; } catch { return def; } },
-    save(key, value) { try { localStorage.setItem("nemi." + key, JSON.stringify(value)); } catch { /* the page keeps nothing here */ } },
+    load(key, def) { try { return JSON.parse(localStorage.getItem("aiverse." + key)) ?? def; } catch { return def; } },
+    save(key, value) { try { localStorage.setItem("aiverse." + key, JSON.stringify(value)); } catch { /* the page keeps nothing here */ } },
   };
   function sky(s = {}) {
     check(s, "sun side night horizon top sunColor power ambient fog".split(" "), "sky");

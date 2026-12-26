@@ -2036,7 +2036,7 @@ highlights. Medium/high evaluate up to eight actual point/spot-light directions 
 low keeps directional/environment reflection and skips point glints/parallax. This is a bounded real-time approximation,
 not a ray-traced volumetric cornea or a claim of Unreal visual parity.
 
-Material glTF `extras.nemiEye` v1 stores `optics:[u,v,radius,depth]`, `ior` and
+Material glTF `extras.aiverseEye` v1 stores `optics:[u,v,radius,depth]`, `ior` and
 `tearFilm`; import bounds invalid values and falls back with a warning. Export
 and character assembly preserve these settings plus portable PBR colour textures.
 The appended GPU uniform participates in material equality/hash and merge checks.

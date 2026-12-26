@@ -95,9 +95,10 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "CI 51882173989 and the Mac quick suite passed at c8f3f881a2, before the version bump. The package dry run is still to come.",
+      "status": "pass",
+      "note": "CI 51907628405 and the package dry run 51907625713 passed at 1b5a0b8620. The Mac quick suite passed at c8f3f881a2, before the site merge and the version bump.",
       "evidence": [
+        "docs/evidence/engine-release-520.json",
         "docs/agent-handoffs/release-520-candidate.md"
       ]
     },
@@ -128,5 +129,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/engine-release-520.json"
+  ]
 }

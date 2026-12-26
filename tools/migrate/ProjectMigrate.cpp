@@ -211,7 +211,8 @@ int renameEngine(std::string& text) {
     // Keys and entry points that keep the name because project files or installed plugins hold it.
     static constexpr std::string_view kept[] = {
         "aiverseMacro", "aiverseLods", "aiverseSubsurface", "aiverseSurfaceProxy", "aiverseRelay", "aiverseGrant",
-        "aiverseGrantError", "aiverseStudioV1", "aiverseStudioPluginV1", "aiverseMedicalV1", "aiverseBindV1",
+        "aiverseGrantError", "aiverseMacroParticleMix", "aiverseShadowDiffusion", "aiverseThinTransmission", "aiverseBlend",
+        "aiverseEye", "aiverseStudioV1", "aiverseStudioPluginV1", "aiverseMedicalV1", "aiverseBindV1",
         "aiverse_native_module_abi_v1"};
     static constexpr struct { std::string_view from, to; } packages[] = {
         {"com.aiverse.platform", "software.nemi.platform"}, {"com/aiverse/platform", "software/nemi/platform"},
