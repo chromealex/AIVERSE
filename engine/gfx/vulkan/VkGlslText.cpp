@@ -64,6 +64,33 @@ std::string layoutWithoutBinding(const std::string& in) {
     return out;
 }
 
+// "uniform sampler2D tex1, tex2;" -> one declaration per name: each texture slot has a binding of its own, and a
+// layout(binding) in front of a list would give the first one to all of them. Other declarations stay byte for byte
+// (their text is the key of the offline WGSL pack).
+std::string splitSamplerLists(const std::string& s) {
+    std::string out;
+    size_t copied = 0;
+    for (size_t p = s.find("uniform"); p != std::string::npos; p = s.find("uniform", p + 7)) {
+        if ((p > 0 && identChar(s[p - 1])) || (p + 7 < s.size() && identChar(s[p + 7]))) continue;
+        size_t q = skipSpace(s, p + 7);
+        std::string type = identAt(s, q);
+        if (type == "lowp" || type == "mediump" || type == "highp") { q = skipSpace(s, q + type.size()); type = identAt(s, q); }
+        if (type.find("sampler") == std::string::npos) continue;
+        const size_t names = q + type.size(), end = s.find(';', names);
+        if (end == std::string::npos) break;
+        const std::string head = "; " + s.substr(p, names - p) + " ";
+        for (size_t a = names, comma; (comma = s.find(',', a)) < end; a = comma + 1) {
+            out.append(s, copied, comma - copied);
+            out += head;
+            copied = comma + 1;
+        }
+        p = end - 7;
+    }
+    if (!copied) return s;
+    out.append(s, copied, std::string::npos);
+    return out;
+}
+
 // Gives every uniform block and sampler an explicit set 0 binding.
 std::string bindResources(const std::string& src, uint32_t* shadowSlots) {
     std::string s = src, out;
@@ -111,19 +138,27 @@ std::string bindResources(const std::string& src, uint32_t* shadowSlots) {
     return out;
 }
 
-// void main() -> void aiverse_user_main(); a new main() calls it and remaps clip z.
-std::string wrapVertexMain(const std::string& s) {
+// Renames every definition of main(): a body may hold one per preprocessor branch. Returns whether there was any.
+bool renameMain(std::string& s, const char* name) {
+    bool any = false;
     for (size_t p = s.find("main"); p != std::string::npos; p = s.find("main", p + 4)) {
         if ((p > 0 && identChar(s[p - 1])) || (p + 4 < s.size() && identChar(s[p + 4]))) continue;
         size_t v = p;
         while (v > 0 && std::isspace(static_cast<unsigned char>(s[v - 1]))) --v;
         if (v < 4 || s.compare(v - 4, 4, "void") != 0) continue;
-        if (skipSpace(s, p + 4) >= s.size() || s[skipSpace(s, p + 4)] != '(') continue;
-        std::string out = s;
-        out.replace(p, 4, "aiverse_user_main");
-        out += "\nvoid main() {\n    aiverse_user_main();\n    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n}\n";
-        return out;
+        const size_t open = skipSpace(s, p + 4);
+        if (open >= s.size() || s[open] != '(') continue;
+        s.replace(p, 4, name);
+        p += std::strlen(name) - 4;
+        any = true;
     }
+    return any;
+}
+
+// void main() -> void aiverse_user_main(); a new main() calls it and remaps clip z.
+std::string wrapVertexMain(std::string s) {
+    if (renameMain(s, "aiverse_user_main"))
+        s += "\nvoid main() {\n    aiverse_user_main();\n    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n}\n";
     return s;
 }
 
@@ -163,16 +198,7 @@ std::string scaleUByte4Inputs(const std::string& body, uint32_t locations) {
             scale += "#ifdef " + tag + "\n    " + tag + "\n#endif\n";
     }
     if (scale.empty()) return s;
-    for (size_t p = s.find("main"); p != std::string::npos; p = s.find("main", p + 4)) {
-        if ((p > 0 && identChar(s[p - 1])) || (p + 4 < s.size() && identChar(s[p + 4]))) continue;
-        size_t v = p;
-        while (v > 0 && std::isspace(static_cast<unsigned char>(s[v - 1]))) --v;
-        if (v < 4 || s.compare(v - 4, 4, "void") != 0) continue;
-        if (skipSpace(s, p + 4) >= s.size() || s[skipSpace(s, p + 4)] != '(') continue;
-        s.replace(p, 4, "aiverse_ub4_main");
-        s += "\nvoid main() {\n" + scale + "    aiverse_ub4_main();\n}\n";
-        break;
-    }
+    if (renameMain(s, "aiverse_ub4_main")) s += "\nvoid main() {\n" + scale + "    aiverse_ub4_main();\n}\n";
     return s;
 }
 
@@ -180,7 +206,7 @@ std::string translateGlsl(const std::string& body, bool vertex, bool linearTarge
     std::string s = stripComments(body);
     replaceWord(s, "gl_VertexID", "gl_VertexIndex");
     replaceWord(s, "gl_InstanceID", "gl_InstanceIndex");
-    s = bindResources(s, shadowSlots);
+    s = bindResources(splitSamplerLists(s), shadowSlots);
     if (vertex) s = wrapVertexMain(s);
     return "#version 450\n#define AIVERSE_VULKAN 1\n" + colorShaderPrefix(false, linearTarget) + s;
 }

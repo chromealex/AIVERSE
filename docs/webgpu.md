@@ -170,7 +170,7 @@ ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use
 - **Result.** The game client (`?gfx=webgpu&map=0&spectate`, pack of 107 programs recorded from it, 4.1 MB)
   draws the whole match on headless Chromium WebGPU (SwiftShader): terrain, buildings, units, sun shadows,
   trees, water edge, particles, RmlUi and minimap, with no pack misses and no WebGPU validation errors.
-- **Still to do:** cube/array/3D textures and views (the engine falls back while `supportsTextureDimension`
+- **Still to do** (then; arrays came with W6f, 3D textures and views on 2026-12-26)**:** cube/array/3D textures and views (the engine falls back while `supportsTextureDimension`
   says no), `readTextureAsync`, `copyColor`; building the pack in the normal build (W3).
 
 ## W3 result (2026-12-13): the pack ships with the build
@@ -407,6 +407,38 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   `pages rendered/published` are per-frame counters: 0 on a steady frame whose pages are all resident.
   Tint warns "code is unreachable" in the Hi-Z indirect partition kernel (harmless).
 - **Not yet:** Safari, Firefox, Chrome on Android; the game client's VSM entry stays Metal/Vulkan only.
+
+## 3D textures, compressed arrays, views and samplers (2026-12-26)
+
+- **3D textures.** `Texture3D` for uncompressed colour formats: `createTexture` with all slices, the full chain for
+  8-bit formats with `mipmaps` (box filter on the CPU, as GL generates it), boxes through `updateTextureRegion`
+  (`z`, `depth`, `slicePitchBytes`) and slices as colour attachments (`arrayLayer` is the depth plane, Gfx.h). On in every
+  tier: `supportsTextureDimension(Texture3D)`.
+- **2D arrays.** Block-compressed payloads (the layers of a level one after another, as GL and Vulkan take them) and
+  generated chains for 8-bit formats. Still advertised only with more than 16 texture slots (W6f).
+- **Views and samplers.** `createTextureView` (mips and layers of a 2D, array or 3D texture), `createSampler`
+  (addressing, LOD range, anisotropy, comparison; no LOD bias, no border colour) and `bindTextureView`. `setTexture`
+  on the slot ends the binding.
+- **Not yet:** cube and cube array textures, Texture1D, storage 3D textures, compressed 3D textures.
+- **Order of updates.** Queue writes run before every command of the open frame, while GL and Vulkan apply an update
+  in call order. `updateBuffer` on a vertex or index buffer that recorded draws read now leaves them the old buffer
+  and gives the rest of the frame a new one; large or storage buffers, and textures, split the frame's commands into
+  another submit instead. Inside a render pass textures and storage buffers cannot be split: such an update still
+  comes first.
+- **Uniform blocks** up to 16 KiB per slot (4 KiB before; the rest was cut off). `maxUniformBytes()` still reports
+  4096 as GLES does: the renderer writes an instance count from it into shaders, and so into the keys of packs.
+- **GLSL text** (`VkGlslText.cpp`, shared with Vulkan). `uniform sampler2D tex1, tex2;` gives each name the binding of
+  its own slot, and every `main()` of a body with one per preprocessor branch is wrapped. Bodies without either keep
+  their text and pack key. CTest `webgpu_glsl_text`.
+- **Varyings by name.** glslang numbers the varyings of each stage in the order that stage declares them. The `pair`
+  mode of `aiverse_glsl_webgpu_spv` now gives a fragment input the location of the vertex output of the same name, as
+  GL links them. The native Vulkan compiler still relies on equal order (`VkShaderCompiler::compileProgram`).
+- **The pack's address** goes through `Module.locateFile`, as the wasm's does, for pages that keep the build in a folder.
+- **Limit to know:** core WebGPU carries 16 variables from vertex to fragment stage, WebGL2 usually more.
+- **Smoke.** `aiverse_webgpu_smoke` draws both slices and the generated level of a 2x2x2 volume through a view and
+  moves its quad away after drawing it (order of updates); `tools/webgpu/smoke.mjs` reads the texels back.
+  `AIVERSE_WEBGPU_SWIFTSHADER=1` runs it on the software Vulkan stack, as `record_misses.mjs` does: with the default
+  flags a container without a GPU may show an empty canvas though the frame itself is right.
 
 ## W7 result (2026-12-13): Studio, MCP, skill, devlog
 
