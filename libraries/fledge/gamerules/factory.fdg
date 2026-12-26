@@ -1,0 +1,90 @@
+// Factories and belts, as in Factorio: `use gamerules/factory`. In a tick every node makes its recipe once if it has
+// the inputs and room for the outputs; then links carry goods one node further. The order is always the same.
+use gamerules
+
+struct Node {
+	stock, capacity: [long] // of each resource
+}
+
+struct Recipe {
+	node: int
+	inputs, outputs: [gamerules.Amount]
+}
+
+struct Link {
+	from, to: int // nodes
+	resource: int
+	rate: long // at most this much per tick
+}
+
+struct Factory {
+	nodes: [Node]
+	recipes: [Recipe]
+	links: [Link] // the first ones take first
+}
+
+fn valid(f: Factory) -> bool {
+	let n = len(f.nodes)
+	if n<1||n>4096||len(f.recipes)>4096||len(f.links)>16384 { return false }
+	let kinds = len(f.nodes[0].stock)
+	if kinds<1||kinds>64 { return false }
+	for node in f.nodes {
+		if len(node.stock)!=kinds||len(node.capacity)!=kinds { return false }
+		for i in 0..kinds { if node.stock[i]<0||node.stock[i]>node.capacity[i] { return false } }
+	}
+	for l in f.links {
+		if l.from==l.to||l.from<0||l.from>=n||l.to<0||l.to>=n||l.resource<0||l.resource>=kinds||l.rate<=0 { return false }
+	}
+	return all(f.recipes, r => r.node>=0&&r.node<n&&len(r.outputs)>=1&&_valid(r.inputs, kinds)&&_valid(r.outputs, kinds))
+}
+
+fn _valid(items: [gamerules.Amount], kinds: int) -> bool {
+	let total = array(kinds, long(0))
+	for i in items {
+		if i.resource<0||i.resource>=kinds||i.amount<=0||i.amount>9223372036854775807-total[i.resource] { return false }
+		total[i.resource] += i.amount
+	}
+	return len(items)<=64
+}
+
+// One tick of a valid factory.
+fn step(f: Factory) {
+	for r in f.recipes {
+		let node = f.nodes[r.node]
+		let stock = copy(node.stock)
+		if gamerules.pay(stock, r.inputs)&&_store(stock, node.capacity, r.outputs) { node.stock = stock }
+	}
+	// What arrives now cannot leave now, and what leaves makes room for the next tick.
+	let there = map(f.nodes, n => copy(n.stock))
+	let room = map(f.nodes, n => map(range(0, len(n.stock)), i => n.capacity[i]-n.stock[i]))
+	for l in f.links {
+		let k = l.resource
+		let amount = min(l.rate, min(there[l.from][k], room[l.to][k]))
+		there[l.from][k] -= amount
+		room[l.to][k] -= amount
+		f.nodes[l.from].stock[k] -= amount
+		f.nodes[l.to].stock[k] += amount
+	}
+}
+
+fn _store(stock, capacity: [long], items: [gamerules.Amount]) -> bool {
+	for i in items {
+		if i.amount>capacity[i.resource]-stock[i.resource] { return false }
+		stock[i.resource] += i.amount
+	}
+	return true
+}
+
+test "a factory" {
+	let amount = gamerules.Amount { resource: 0, amount: 2 }
+	let made = gamerules.Amount { resource: 1, amount: 1 }
+	let f = Factory { nodes: [Node { stock: [10, 0], capacity: [10, 1] }, Node { stock: [0, 0], capacity: [5, 5] }],
+		recipes: [Recipe { node: 0, inputs: [amount], outputs: [made] }], links: [Link { from: 0, to: 1, resource: 1, rate: 3 }] }
+	assert valid(f)
+	step(f)
+	assert f.nodes[0].stock[0]==8
+	assert f.nodes[1].stock[1]==1
+	for _ in 0..9 { step(f) }
+	assert f.nodes[0].stock[0]==0
+	assert f.nodes[1].stock[1]==5
+}

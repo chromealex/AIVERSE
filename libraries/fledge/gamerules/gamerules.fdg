@@ -1,0 +1,105 @@
+// Small rules many games share: paying with several resources, goals that count events, and jobs for workers.
+struct Amount {
+	resource: int // an index
+	amount: long
+}
+
+// Takes all of `price` from the stock, or nothing. The same resource may be there several times.
+fn pay(stock: [long], price: [Amount]) -> bool {
+	let need = array(len(stock), long(0))
+	for p in price {
+		if p.resource<0||p.resource>=len(stock)||p.amount<0||p.amount>stock[p.resource]-need[p.resource] { return false }
+		need[p.resource] += p.amount
+	}
+	for i in 0..len(stock) { stock[i] -= need[i] }
+	return true
+}
+
+struct Goal {
+	event: int
+	target: long
+	done: long // events so far
+}
+
+// Counts an event; gives the indexes of the goals that it completes.
+fn happened(goals: [Goal], event: int) -> [int] {
+	let completed: [int] = []
+	for i in 0..len(goals) {
+		let g = goals[i]
+		if g.event!=event||g.done>=g.target { continue }
+		g.done++
+		if g.done==g.target { push(completed, i) }
+	}
+	return completed
+}
+
+enum Status { Waiting, Active, Done }
+
+struct Job {
+	priority: long
+	status: Status
+	worker: int // -1 for none
+}
+
+// The job of this worker: the one it has, or else the waiting one of the highest priority that `able` allows; -1 if
+// there is none.
+fn claim(jobs: [Job], worker: int, able: fn(int) -> bool) -> int {
+	var best = -1
+	for i in 0..len(jobs) {
+		let j = jobs[i]
+		if j.status==Status.Active&&j.worker==worker { return i }
+	}
+	for i in 0..len(jobs) {
+		if jobs[i].status!=Status.Waiting||best>=0&&jobs[i].priority<=jobs[best].priority { continue }
+		if able(i) { best = i }
+	}
+	if best>=0 {
+		jobs[best].worker = worker
+		jobs[best].status = Status.Active
+	}
+	return best
+}
+
+fn finish(j: Job, worker: int) -> bool {
+	if j.status!=Status.Active||j.worker!=worker { return false }
+	j.worker = -1
+	j.status = Status.Done
+	return true
+}
+
+// Its jobs wait for others.
+fn release(jobs: [Job], worker: int) {
+	for j in jobs {
+		if j.status==Status.Active&&j.worker==worker {
+			j.worker = -1
+			j.status = Status.Waiting
+		}
+	}
+}
+
+test "pay" {
+	let stock: [long] = [5, 2]
+	assert !pay(stock, [Amount { resource: 0, amount: 3 }, Amount { resource: 0, amount: 3 }])
+	assert pay(stock, [Amount { resource: 0, amount: 3 }, Amount { resource: 1, amount: 2 }])
+	assert stock[0]==2
+	assert stock[1]==0
+	assert !pay(stock, [Amount { resource: 2, amount: 0 }])
+}
+
+test "goals" {
+	let goals = [Goal { event: 1, target: 2, done: 0 }, Goal { event: 1, target: 1, done: 0 }]
+	assert happened(goals, 1)[0]==1
+	assert happened(goals, 1)[0]==0
+	assert len(happened(goals, 1))==0
+}
+
+test "jobs" {
+	let jobs = map([1, 5, 5], p => Job { priority: long(p), status: Status.Waiting, worker: -1 })
+	assert claim(jobs, 7, i => true)==1
+	assert claim(jobs, 7, i => true)==1
+	assert claim(jobs, 8, i => i!=2)==0
+	assert finish(jobs[1], 7)
+	assert !finish(jobs[0], 7)
+	release(jobs, 8)
+	assert claim(jobs, 7, i => true)==2
+}

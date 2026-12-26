@@ -1,0 +1,68 @@
+// Who a character has seen, where and when: `use behavior/senses`. The game reports only what it may see.
+struct Sighting {
+	who: long
+	x, y, z: long
+	threat: long
+	at: long
+}
+
+struct Senses {
+	capacity: int
+	lifetime: long // a sighting counts for this many ticks
+	known: [Sighting]
+}
+
+// Gives false for old news, or if the memory is full of newer sightings.
+fn see(s: Senses, o: Sighting) -> bool {
+	var oldest = 0
+	for i in 0..len(s.known) {
+		let k = s.known[i]
+		if k.who==o.who {
+			if o.at<k.at { return false }
+			s.known[i] = o
+			return true
+		}
+		if _older(k, s.known[oldest]) { oldest = i }
+	}
+	if len(s.known)>=s.capacity {
+		if s.capacity<1||_older(o, s.known[oldest]) { return false }
+		remove(s.known, oldest)
+	}
+	push(s.known, o)
+	return true
+}
+
+fn _older(a, b: Sighting) -> bool {
+	return a.at<b.at||a.at==b.at&&a.who<b.who
+}
+
+fn forget(s: Senses, now: long) {
+	s.known = filter(s.known, k => now-k.at<s.lifetime)
+}
+
+fn worst(s: Senses, now: long) -> Sighting? {
+	var found: Sighting? = none
+	for k in s.known {
+		if k.at>now||now-k.at>=s.lifetime { continue }
+		if let f = found { if k.threat<f.threat||k.threat==f.threat&&k.who>f.who { continue } }
+		found = k
+	}
+	return found
+}
+
+fn _seen(who, threat, at: long) -> Sighting {
+	return Sighting { who: who, x: 0, y: 0, z: 0, threat: threat, at: at }
+}
+
+test "senses" {
+	let s = Senses { capacity: 2, lifetime: 100, known: [] }
+	assert see(s, _seen(1, 5, 10))
+	assert !see(s, _seen(1, 5, 9))
+	assert see(s, _seen(2, 9, 20))
+	assert !see(s, _seen(3, 9, 5))
+	assert see(s, _seen(3, 7, 30))
+	if let w = worst(s, 40) { assert w.who==2 } else { assert false }
+	if let w = worst(s, 125) { assert w.who==3 } else { assert false }
+	forget(s, 125)
+	assert len(s.known)==1
+}
