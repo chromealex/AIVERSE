@@ -4,9 +4,9 @@
     python3 tools/rename/nemi_rename.py            apply to the tracked files of this repository
     python3 tools/rename/nemi_rename.py --check    list old names that are not on the keep list; exit 1 if any
 
-The rename is a pure function of the tree. To move it onto a newer base, do not merge: check the base out, add
-this script, run it, commit, then cherry-pick the hand-written follow-up commits (readers of old projects and
-user folders, docs). The script refuses to run over those, because it would rename the old names they look for.
+The rename is a pure function of the tree. docs/nemi-migration.md says how to move a branch with the old names
+onto 6.0.0. The script refuses to run over a tree that has the hand-written follow-up (readers of old projects
+and user folders), because it would rename the old names they look for.
 The keep list holds what must stay readable for projects, saves, packages and services made before 6.0
 (docs/nemi-migration.md). History is not rewritten.
 """
@@ -181,7 +181,7 @@ def main() -> int:
     a = ap.parse_args()
     files = tracked()
     if not a.check and FOLLOW_UP in files:
-        ap.error(f'{FOLLOW_UP} exists: the tree is already renamed; see the description of the replay above')
+        ap.error(f'{FOLLOW_UP} exists: the tree is already renamed; it says how to move a branch that is not')
     keep = keep_pattern(files)
     left = changed = 0
     digests: dict[str, tuple[bytes, bytes]] = {}
