@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class Tier : uint8_t { Low, Medium, High, Ultra };
 enum class Trace : uint8_t { None, Screen, DistanceField, Hardware, Probe };
 struct Capabilities {
@@ -33,4 +33,4 @@ constexpr Plan makePlan(Tier tier, Capabilities c, bool thermalPressure = false)
     p.probeUpdates = c.radianceProbes && tier >= Tier::High ? 16 : 0;
     return p;
 }
-} // namespace aiverse::render::hybrid
+} // namespace nemi::render::hybrid

@@ -2,7 +2,7 @@
 #pragma once
 #include "engine/render/PhysicalSky.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 struct SkyNightNumber {
     const char* name;
     float render::PhysicalSkySettings::*member;

@@ -1,12 +1,12 @@
 @echo off
-rem AIVERSE Agent Bridge: one-click start on Windows (double-click). Usage: start-bridge.cmd [GAME_FOLDER]
+rem Nemi Agent Bridge: one-click start on Windows (double-click). Usage: start-bridge.cmd [GAME_FOLDER]
 rem Needs Python 3.10+ (py launcher) and openssl (Git for Windows) or the "cryptography" package.
 setlocal
 set "HERE=%~dp0"
-if "%AIVERSE_ENGINE_DIR%"=="" (set "REPO=%HERE%..\..") else (set "REPO=%AIVERSE_ENGINE_DIR%")
+if "%NEMI_ENGINE_DIR%"=="" (set "REPO=%HERE%..\..") else (set "REPO=%NEMI_ENGINE_DIR%")
 set "BR=%REPO%\tools\agent_bridge"
-if "%AIVERSE_BRIDGE_HOME%"=="" (set "HOMEDIR=%USERPROFILE%\.aiverse\agent-bridge") else (set "HOMEDIR=%AIVERSE_BRIDGE_HOME%")
-if "%AIVERSE_BRIDGE_PORT%"=="" (set "PORT=8443") else (set "PORT=%AIVERSE_BRIDGE_PORT%")
+if "%NEMI_BRIDGE_HOME%"=="" (set "HOMEDIR=%USERPROFILE%\.nemi\agent-bridge") else (set "HOMEDIR=%NEMI_BRIDGE_HOME%")
+if "%NEMI_BRIDGE_PORT%"=="" (set "PORT=8443") else (set "PORT=%NEMI_BRIDGE_PORT%")
 if not exist "%HOMEDIR%" mkdir "%HOMEDIR%"
 set "PROJECT=%~1"
 if "%PROJECT%"=="" if exist "%HOMEDIR%\launcher.txt" set /p PROJECT=<"%HOMEDIR%\launcher.txt"

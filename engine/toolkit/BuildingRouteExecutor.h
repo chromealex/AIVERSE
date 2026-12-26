@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 
 enum class BuildingRoutePhase : uint8_t {
     Idle, Walk, TraverseStairs, CallLift, WaitLift, BoardLift,
@@ -268,4 +268,4 @@ private:
     bool boarded_=false;
     std::string error_;
 };
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

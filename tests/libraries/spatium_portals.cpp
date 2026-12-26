@@ -4,7 +4,7 @@
 #include <iostream>
 #include <random>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 using V=PortalGraph::Vec3;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM portals failure: "<<what<<"\n";std::exit(1);}}
 constexpr int W=8,H=6;constexpr double S=10,Z=3;

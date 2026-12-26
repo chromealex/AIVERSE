@@ -1,6 +1,6 @@
 #pragma once
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline constexpr char hybridTextureFootprintMath[]=R"S(
 float hybridTextureMip(float originWidth,float coneSlope,float distance,float uvPerWorld,float grazing,float extent,float bias,float finestResident,float coarsestResident){
  if(!(originWidth>=0.0&&originWidth<=1e20&&coneSlope>=0.0&&coneSlope<=1e6&&distance>=0.0&&distance<=1e20&&uvPerWorld>0.0&&uvPerWorld<=1e20&&grazing>=0.0&&grazing<=1.0&&extent>=1.0&&extent<=65536.0&&abs(bias)<=16.0&&finestResident>=0.0&&coarsestResident>=finestResident&&coarsestResident<=32.0))return -1.0;

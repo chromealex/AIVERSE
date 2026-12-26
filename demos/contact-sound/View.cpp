@@ -3,8 +3,8 @@
 #include "Workshop.h"
 #include "demos/shared/ShapeView.h"
 
-using namespace aiverse;
-using namespace aiverse::contactdemo;
+using namespace nemi;
+using namespace nemi::contactdemo;
 namespace {
 audio::AudioEngine sound;
 demo::Stage stage;
@@ -109,4 +109,4 @@ void frame(gfx::Device&, double dt) {
 } // namespace
 DEMO_API void cancelInput() { stage.cancelInput(); }
 DEMO_API void control(int device, int widget, float value) { command(device, widget, value); }
-int aiverseMain(int argc, char** argv) { return demo::run(stage, "AIVERSE · Contact sound", {init, frame, command}, argc, argv); }
+int nemiMain(int argc, char** argv) { return demo::run(stage, "Nemi · Contact sound", {init, frame, command}, argc, argv); }

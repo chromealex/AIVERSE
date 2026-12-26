@@ -2,7 +2,7 @@
 #pragma once
 #include "apps/studio-native/StudioPlanetProcessOverlays.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct PlanetGravityHandle {
     std::string id,body;
     int bodyIndex=-1;
@@ -67,4 +67,4 @@ inline std::optional<Json> planetGravityEditPayload(const editor::MapDoc& doc,
     Json request=Json::object();request.set("op",Json::string("physis_set"));request.set("params",std::move(input));
     return request;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

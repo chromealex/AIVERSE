@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 int main() {
     const auto soil=[](int64_t,int64_t) {
@@ -23,10 +23,10 @@ int main() {
     old.totalInitialUnits=200;
     old.water={{0,0,200}};
     std::string wire;
-    aiverse::Archive writer(&wire);
+    nemi::Archive writer(&wire);
     io(writer,old);
     assert(writer.ok());
-    aiverse::Archive reader(wire);
+    nemi::Archive reader(wire);
     ForestDeadwoodResource migrated;
     io(reader,migrated);
     assert(reader.ok() && reader.remaining()==0);
@@ -159,10 +159,10 @@ int main() {
     assert(negative.water.empty() && negative.microWater.size()==2);
     assert(deadwoodLedgerBalanced(negative));
     std::string negativeWire;
-    aiverse::Archive negativeWriter(&negativeWire);
+    nemi::Archive negativeWriter(&negativeWire);
     io(negativeWriter,negative);
     assert(negativeWriter.ok());
-    aiverse::Archive negativeReader(negativeWire);
+    nemi::Archive negativeReader(negativeWire);
     ForestDeadwoodResource negativeRestored;
     io(negativeReader,negativeRestored);
     assert(negativeReader.ok() && negativeReader.remaining()==0);

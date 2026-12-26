@@ -261,8 +261,8 @@
     "libraries/CMakeLists.txt",
     "libraries/catalog.json",
     "skills/catalog.json",
-    "skills/gameplay/aiverse-battle-royale/SKILL.md",
-    "skills/gameplay/aiverse-last-standing/SKILL.md",
+    "skills/gameplay/nemi-battle-royale/SKILL.md",
+    "skills/gameplay/nemi-last-standing/SKILL.md",
     "tests/fps/last_standing.inc",
     "tests/fps/royale.inc",
     "tests/fps/tests.cpp",
@@ -295,16 +295,16 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Headers/types renamed (LastStanding*); package id last-standing, target AIVERSE::lib_last_standing with AIVERSE::lib_battle_royale kept as an alias.",
+      "note": "Headers/types renamed (LastStanding*); package id last-standing, target NEMI::lib_last_standing with NEMI::lib_battle_royale kept as an alias.",
       "evidence": [
         "docs/agent-handoffs/last-standing-naming-initial.md"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "Skill aiverse-last-standing; catalogs regenerated.",
+      "note": "Skill nemi-last-standing; catalogs regenerated.",
       "evidence": [
-        "skills/gameplay/aiverse-last-standing/SKILL.md"
+        "skills/gameplay/nemi-last-standing/SKILL.md"
       ]
     },
     "mcp": {
@@ -394,7 +394,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-action-bots"
+      "nemi-action-bots"
     ],
     "mcp_tools": [],
     "studio_panels": [],

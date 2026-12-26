@@ -111,7 +111,7 @@
     "engine/character/vivid/HumanAppearance.h",
     "engine/character/vivid/HumanFaceShape.cpp",
     "engine/character/vivid/HumanMaterials.cpp",
-    "skills/editor/aiverse-human-creator/SKILL.md",
+    "skills/editor/nemi-human-creator/SKILL.md",
     "tests/vivid/human_appearance.cpp",
     "tests/vivid/human_face_shape.cpp",
     "tests/vivid/portrait_mcp.py"
@@ -160,7 +160,7 @@
       "status": "pass",
       "note": "Actor roles and optional content workflow.",
       "evidence": [
-        "skills/editor/aiverse-human-creator/SKILL.md",
+        "skills/editor/nemi-human-creator/SKILL.md",
         "docs/evidence/vivid-portrait-detail-mac.log.txt"
       ]
     },
@@ -325,7 +325,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-human-creator"
+      "nemi-human-creator"
     ],
     "mcp_tools": [
       "human_look_schema",

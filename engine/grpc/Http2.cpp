@@ -1,7 +1,7 @@
 #include "Http2.h"
 #include <algorithm>
 
-namespace aiverse::grpc::h2 {
+namespace nemi::grpc::h2 {
 namespace {
 
 constexpr char kPreface[] = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
@@ -380,4 +380,4 @@ bool Connection::onFrame(uint8_t type, uint8_t flags, uint32_t sid, std::string_
     }
 }
 
-} // namespace aiverse::grpc::h2
+} // namespace nemi::grpc::h2

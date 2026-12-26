@@ -1,11 +1,11 @@
 #include "engine/character/vivid/HumanWardrobe.h"
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include "engine/render/Animation.h"
 #include "engine/character/vivid/HumanPreviewAnimation.h"
 #include "tools/branding/BrandImage.h"
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 int main(){try{
  Model idleRig;for(const auto* name:{"root","spine_01","clavicle_l","lowerarm_l","hand_l","foot_l"}){Node n;n.name=name;idleRig.nodes.push_back(n);}idleRig.finalize();

@@ -9,7 +9,7 @@ Previous agent handoff:
 ## Confirmed Mac Studio results
 
 The user ran in the QA worktree
-`~/Projects/AIVERSE-terraweave-qa-fix`, with build directory
+`~/Projects/Nemi-terraweave-qa-fix`, with build directory
 `build/terraweave-place-perf` from the optimized Debug command
 in the previous handoff. The new pasted output DOES NOT contain
 `git rev-parse HEAD`, `CMakeCache.txt` or a source commit hash;
@@ -18,8 +18,8 @@ do not assert the exact tested SHA without checking locally.
 ### Replica regression suite
 
 ```text
-Start 16: aiverse_replica_tests
-1/1 Test #16: aiverse_replica_tests ............ Passed 2.35 sec
+Start 16: nemi_replica_tests
+1/1 Test #16: nemi_replica_tests ............ Passed 2.35 sec
 100% tests passed, 0 tests failed out of 1
 Total Test time (real) = 2.36 sec
 ```
@@ -72,7 +72,7 @@ The earlier Mac workload's test result is not an exact
 controlled A/B against one isolated compiler setting:
 the PHYSIS Stage100 backport included batched
 `Server::setFields`, allocation-free `setViewer` and
-explicit `AIVERSE_PLACE_FAST_DEBUG=ON`, which passes `-O2`
+explicit `NEMI_PLACE_FAST_DEBUG=ON`, which passes `-O2`
 to the selected Place/network/Box3D targets in Debug
 while preserving assertions. Therefore do not claim
 this improvement is solely from an algorithmic change
@@ -104,12 +104,12 @@ prediction checks were **not weakened or reduced**.
 
 Use a clean QA worktree, capture its SHA and preserve logs.
 The `build/terraweave-place-perf` directory was configured for
-`CMAKE_BUILD_TYPE=Debug` and `AIVERSE_PLACE_FAST_DEBUG=ON`,
+`CMAKE_BUILD_TYPE=Debug` and `NEMI_PLACE_FAST_DEBUG=ON`,
 but until the local CMake cache is inspected do not assume those
 flags survived other reconfigurations:
 
 ```bash
-cd ~/Projects/AIVERSE-terraweave-qa-fix
+cd ~/Projects/Nemi-terraweave-qa-fix
 git status --short
 git rev-parse HEAD
 git fetch origin feature/terraweave
@@ -118,10 +118,10 @@ git switch --detach origin/feature/terraweave
 
 cmake -S . -B build/terraweave-place-perf \
   -DCMAKE_BUILD_TYPE=Debug \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_ENABLE_PHYSICS=ON \
-  -DAIVERSE_BUILD_PHYSICS_DEMO=OFF \
-  -DAIVERSE_PLACE_FAST_DEBUG=ON
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_ENABLE_PHYSICS=ON \
+  -DNEMI_BUILD_PHYSICS_DEMO=OFF \
+  -DNEMI_PLACE_FAST_DEBUG=ON
 
 set -euo pipefail
 cmake --build build/terraweave-place-perf --parallel 4 \

@@ -31,7 +31,7 @@
 #include "SystemAccess.h"
 #include "SystemRegistration.h"
 
-namespace aiverse {
+namespace nemi {
 
 namespace net { class RollbackSession; }
 class WorkerPool;
@@ -416,7 +416,7 @@ public:
     const std::vector<SystemAccessViolation>& accessViolations() const { return accessViolations_; }
     void clearAccessViolations() { accessViolations_.clear(); }
     // Access discovery (tools; never changes the simulation): while on, step() records the World access of every
-    // system, declared or not, by system name. AIVERSE_ECS_ACCESS_DISCOVERY=<file> turns it on for every Simulation
+    // system, declared or not, by system name. NEMI_ECS_ACCESS_DISCOVERY=<file> turns it on for every Simulation
     // and appends one JSON line per system to <file> when the Simulation ends (tools/ecs/declare_access.py).
     void setAccessDiscovery(bool on) { accessDiscovery_.on = on; }
     bool accessDiscovery() const { return accessDiscovery_.on; }
@@ -509,7 +509,7 @@ private:
     WorldAccessAudit accessAuditScratch_;
     struct AccessDiscoveryLog {
         bool on = false;
-        std::string file;   // AIVERSE_ECS_ACCESS_DISCOVERY: written by the destructor
+        std::string file;   // NEMI_ECS_ACCESS_DISCOVERY: written by the destructor
         std::map<std::string, DiscoveredAccess> systems;
         std::map<AccessId, const char*> names;
         AccessDiscoveryLog();
@@ -571,4 +571,4 @@ private:
     bool networkLiveEdits_ = false, liveEditHold_ = false;
 };
 
-} // namespace aiverse
+} // namespace nemi

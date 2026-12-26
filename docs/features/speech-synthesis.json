@@ -54,8 +54,8 @@
     "engine/assets/ui/hud.rml",
     "engine/assets/lang/en.json",
     "engine/assets/lang/ru.json",
-    "platform/android/template/app/src/main/java/com/aiverse/platform/SystemSpeech.java",
-    "platform/android/template/app/src/main/java/com/aiverse/platform/AiverseActivity.java",
+    "platform/android/template/app/src/main/java/software/nemi/platform/SystemSpeech.java",
+    "platform/android/template/app/src/main/java/software/nemi/platform/NemiActivity.java",
     "engine/platform/android/PlatformAndroid.cpp",
     "engine/assets/ui/menu.rml",
     "tools/speech/bake_lines.py",
@@ -63,7 +63,7 @@
     "apps/editor/core/SpeechOps.h",
     "apps/studio-web/src/panels/SpeechPanel.tsx",
     "apps/studio-web/src/panels/SpeechPanel.css",
-    "skills/ui/aiverse-speech/SKILL.md",
+    "skills/ui/nemi-speech/SKILL.md",
     "tests/speech/speech_mcp.py",
     "tests/speech/fake_tts_provider.py",
     "demos/voce-speech/game.json",
@@ -204,7 +204,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-speech"
+      "nemi-speech"
     ],
     "mcp_tools": [
       "speech_voices",

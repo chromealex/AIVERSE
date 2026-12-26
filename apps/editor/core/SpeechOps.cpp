@@ -26,10 +26,10 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
-namespace speech = aiverse::audio::speech;
+namespace speech = nemi::audio::speech;
 
 constexpr size_t kMaxPreviewBytes = 8u * 1024u * 1024u;
 
@@ -143,7 +143,7 @@ Json voiceJson(const audio::SpeechVoiceDef& d) {
 }
 
 std::string pythonExe() {
-    if (const char* p = std::getenv("AIVERSE_PYTHON")) return p;
+    if (const char* p = std::getenv("NEMI_PYTHON")) return p;
 #if defined(_WIN32)
     return "python";
 #else
@@ -180,13 +180,13 @@ Json runBake(const Workspace& ws, const Json& p, bool dryRun) {
 #else
     std::FILE* pipe = shellOpen(cmd);
 #endif
-    if (!pipe) throw std::runtime_error("cannot start Python (set AIVERSE_PYTHON)");
+    if (!pipe) throw std::runtime_error("cannot start Python (set NEMI_PYTHON)");
     std::string out;
     char buf[4096];
     while (size_t n = std::fread(buf, 1, sizeof buf, pipe)) out.append(buf, n);
     shellClose(pipe);
     const size_t brace = out.rfind("\n{") != std::string::npos ? out.rfind("\n{") + 1 : (out.rfind('{', 0) == 0 ? 0 : std::string::npos);
-    if (brace == std::string::npos) throw std::runtime_error("bake_lines.py failed (is Python 3 installed? set AIVERSE_PYTHON): " + out.substr(0, 2000));
+    if (brace == std::string::npos) throw std::runtime_error("bake_lines.py failed (is Python 3 installed? set NEMI_PYTHON): " + out.substr(0, 2000));
     try { return Json::parse(out.substr(brace)); }
     catch (const std::exception&) { throw std::runtime_error("bake_lines.py failed: " + out.substr(0, 2000)); }
 }
@@ -358,7 +358,7 @@ void registerSpeechOps(Workspace& ws) {
         "Lines of the open game's \"baked\" voices: audio/speech_lines.json ({voice: [line, ...]}) plus every literal "
         "sound.say(\"...\", {voice = \"x\"}) in its Lua. Each line has its file key and status: kept (file exists), pending "
         "(a provider will make it), no-provider (add the voice to audio/speech_providers.json). Lines without a file are "
-        "synthesized by the game. Needs Python 3 (AIVERSE_PYTHON).",
+        "synthesized by the game. Needs Python 3 (NEMI_PYTHON).",
         R"({"properties":{"voice":{"type":"string"}},"additionalProperties":false})", [w](const Json& p) {
             needProject(*w);
             Json r = runBake(*w, p, true);
@@ -383,4 +383,4 @@ void registerSpeechOps(Workspace& ws) {
         });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

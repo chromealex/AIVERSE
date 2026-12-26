@@ -9,7 +9,7 @@
 #include <limits>
 #include <set>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM stage 44 failure: "<<what<<"\n";std::exit(1);}}
 
 namespace {

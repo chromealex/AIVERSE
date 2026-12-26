@@ -12,7 +12,7 @@
 #include <functional>
 #include <string>
 
-namespace aiverse::heat {
+namespace nemi::heat {
 
 struct HeatVolume {
     HeatField field;
@@ -48,4 +48,4 @@ struct HeatScene { std::vector<HeatVolume> volumes; std::vector<HeatSource> sour
 HeatScene parseHeat(const Json& j, uint32_t tickRate, const std::string& path = "heat");
 void spawnHeat(Simulation& sim, HeatScene scene);
 
-} // namespace aiverse::heat
+} // namespace nemi::heat

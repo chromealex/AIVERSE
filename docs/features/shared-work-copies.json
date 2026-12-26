@@ -27,12 +27,12 @@
     "docs/evidence/shared-work-copies-tool.log.txt",
     "docs/features/shared-work-copies.json",
     "skills/catalog.json",
-    "skills/workflow/aiverse-agent-branch/SKILL.md",
-    "skills/workflow/aiverse-work-copies/SKILL.md",
+    "skills/workflow/nemi-agent-branch/SKILL.md",
+    "skills/workflow/nemi-work-copies/SKILL.md",
     "tests/tools/workcopy_test.py",
     "tools/agents/workcopy.py",
     "tools/env/file_lock.py",
-    "tools/pkg/aiverse_pkg.py",
+    "tools/pkg/nemi_pkg.py",
     "tools/pkg/fetch_templates.py",
     "tools/skills/audit.py",
     "tools/skills/catalog.py"
@@ -67,9 +67,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-work-copies, linked from AGENTS.md and aiverse-agent-branch.",
+      "note": "nemi-work-copies, linked from AGENTS.md and nemi-agent-branch.",
       "evidence": [
-        "skills/workflow/aiverse-work-copies/SKILL.md"
+        "skills/workflow/nemi-work-copies/SKILL.md"
       ]
     },
     "mcp": {
@@ -128,7 +128,7 @@
       "status": "pass",
       "note": "Worked commands in the skill.",
       "evidence": [
-        "skills/workflow/aiverse-work-copies/SKILL.md"
+        "skills/workflow/nemi-work-copies/SKILL.md"
       ]
     },
     "tests": {
@@ -163,7 +163,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-work-copies"
+      "nemi-work-copies"
     ],
     "mcp_tools": [],
     "studio_panels": [],

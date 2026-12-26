@@ -7,7 +7,7 @@
 #include "Workspace.h"
 #include "../../../engine/view/game/GameWater.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 void registerWaterOps(Workspace& ws);
 
@@ -19,4 +19,4 @@ game::water::ShoreTypes types(const Workspace& ws);   // rules "shoreTypes" over
 Json bake(Workspace& ws, game::water::Network n);
 
 } // namespace waterops
-} // namespace aiverse::editor
+} // namespace nemi::editor

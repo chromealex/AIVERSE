@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfExcavation.h"
 #include <unordered_map>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline bool sameSdfVolume(const SdfVolumeEdit& a,const SdfVolumeEdit& b){
  auto eq=[](SdfVec3 x,SdfVec3 y){return x.x==y.x&&x.y==y.y&&x.z==y.z;};
  return a.entity==b.entity&&a.generation==b.generation&&a.revision==b.revision&&

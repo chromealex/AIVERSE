@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::animation::director {
+namespace nemi::animation::director {
 
 inline float bakeFrameTime(size_t frame, float duration, float fps) { return std::min(duration, float(double(frame) / fps)); }
 
@@ -139,4 +139,4 @@ inline bool clipFromAuthoringJson(const Json& j, const render::Model& m, float d
     return true;
 }
 
-} // namespace aiverse::animation::director
+} // namespace nemi::animation::director

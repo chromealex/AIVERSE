@@ -41,7 +41,7 @@
     "engine/core/FixedCurves.h",
     "examples/animation/motion-provider/sway.provider.json",
     "examples/animation/motion-provider/sway_provider.py",
-    "skills/gameplay/aiverse-motionweave/SKILL.md",
+    "skills/gameplay/nemi-motionweave/SKILL.md",
     "tests/animation/motion_director_core.cpp",
     "tests/animation/motion_director_external.cpp",
     "tests/animation/motion_director_flag_off.py",
@@ -62,7 +62,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "All stages G0-G7 implemented: core document/path/sampling, MotionProvider + director.stub, ClipBake, motion_* ops + retarget, Studio sequencer panel, top/side drag gizmos via InputFlow, GPU twin of frame evaluation, neural.locomotion + external-process providers with host audit. Flag AIVERSE_MOTION_DIRECTOR ON by default in 4.1.0.",
+      "note": "All stages G0-G7 implemented: core document/path/sampling, MotionProvider + director.stub, ClipBake, motion_* ops + retarget, Studio sequencer panel, top/side drag gizmos via InputFlow, GPU twin of frame evaluation, neural.locomotion + external-process providers with host audit. Flag NEMI_MOTION_DIRECTOR ON by default in 4.1.0.",
       "evidence": [
         "docs/evidence/motion-director-41-linux.json",
         "docs/agent-handoffs/motion-director-g7.md"
@@ -85,15 +85,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-motionweave skill documents the Motion Director headers, operations, workflow and rules; skills audit --strict passes.",
+      "note": "nemi-motionweave skill documents the Motion Director headers, operations, workflow and rules; skills audit --strict passes.",
       "evidence": [
-        "skills/gameplay/aiverse-motionweave/SKILL.md",
+        "skills/gameplay/nemi-motionweave/SKILL.md",
         "docs/evidence/motion-director-g3-on-linux.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "With AIVERSE_MOTION_DIRECTOR=ON the built aiversemcp lists all 11 motion_* tools (audit_registry --feature-manifest: registered, tools/list == mcp_registry) and motion_director_ops.py runs every operation end to end through the headless Workspace with native reopen, revision conflicts, undo/redo, model writes and error paths. With the flag OFF the tools are absent by design.",
+      "note": "With NEMI_MOTION_DIRECTOR=ON the built nemimcp lists all 11 motion_* tools (audit_registry --feature-manifest: registered, tools/list == mcp_registry) and motion_director_ops.py runs every operation end to end through the headless Workspace with native reopen, revision conflicts, undo/redo, model writes and error paths. With the flag OFF the tools are absent by design.",
       "evidence": [
         "docs/evidence/motion-director-g3-on-linux.json",
         "tests/animation/motion_director_ops.py"
@@ -145,7 +145,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "engine/ includes no libraries/ (layer check); editor links aiverse_neural_motion only with the flag; external providers run out of process, never from project files.",
+      "note": "engine/ includes no libraries/ (layer check); editor links nemi_neural_motion only with the flag; external providers run out of process, never from project files.",
       "evidence": [
         "docs/evidence/motion-director-41-linux.json"
       ]
@@ -167,7 +167,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "5.1 Mac repeat covers the updated capture catalog, compute profile and policy, Motion Director, and 580 Studio web tests. Earlier checks follow. Mac arm64 retest on ba603e94ab covered core, stub, external providers, modeling CLI, on/off registration, Metal and Studio web (580 passed). Older Linux checks follow. Flag ON (default): core, stub, external adapter, motion_director_ops (incl. neural/external providers and audit), GPU twin Vulkan+GLES, Studio web tests, MCP registry audit with the motion_director family. Flag OFF: aiversemcp lists no motion_* tools (G3 evidence, flag_off test).",
+      "note": "5.1 Mac repeat covers the updated capture catalog, compute profile and policy, Motion Director, and 580 Studio web tests. Earlier checks follow. Mac arm64 retest on ba603e94ab covered core, stub, external providers, modeling CLI, on/off registration, Metal and Studio web (580 passed). Older Linux checks follow. Flag ON (default): core, stub, external adapter, motion_director_ops (incl. neural/external providers and audit), GPU twin Vulkan+GLES, Studio web tests, MCP registry audit with the motion_director family. Flag OFF: nemimcp lists no motion_* tools (G3 evidence, flag_off test).",
       "evidence": [
         "docs/evidence/motion-catalog-e7b52ff9.json",
         "docs/agent-handoffs/pr654-catalog-consumers.md",
@@ -196,11 +196,11 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "User guide docs/motion-director.md (sequence, Studio, providers, writing an external provider, MCP, native API), area rules in docs/agents/motionweave.md and the aiverse-motionweave skill.",
+      "note": "User guide docs/motion-director.md (sequence, Studio, providers, writing an external provider, MCP, native API), area rules in docs/agents/motionweave.md and the nemi-motionweave skill.",
       "evidence": [
         "docs/motion-director.md",
         "docs/agents/motionweave.md",
-        "skills/gameplay/aiverse-motionweave/SKILL.md"
+        "skills/gameplay/nemi-motionweave/SKILL.md"
       ]
     },
     "publishing": {
@@ -214,7 +214,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-motionweave"
+      "nemi-motionweave"
     ],
     "mcp_tools": [
       "motion_create",

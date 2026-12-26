@@ -28,7 +28,7 @@ apps/
   headless/  bot matches and replay checks without graphics
   modelview/ viewer for models, clips, materials and every type of a game
 tools/mcp/      MCP server through which AI agents work with the editor
-tools/aiversebuild/  packager: exe / app / Xcode project / Gradle project / web
+tools/nemibuild/  packager: exe / app / Xcode project / Gradle project / web
 templates/
   skirmish/  "Iron and Gold" — a Warcraft/Red Alert-style sample
   mushrooms/ "Mushroom Clash" — a Mushroom Wars-style sample
@@ -45,7 +45,7 @@ tools and brushes (terrain, paint, tiles, fields, objects, roads, rivers), Play 
 Agent panel drives the project with Claude Code, Publish builds. Since 5.0 Studio is the only editor; the
 ImGui editor was removed (Linux runs the same Studio in a GTK shell).
 
-On **Windows** the same Studio runs as `AiverseStudio.exe` (WebView2 UI, Vulkan Scene and Game views):
+On **Windows** the same Studio runs as `NemiStudio.exe` (WebView2 UI, Vulkan Scene and Game views):
 `studio_windows.cmd [project]` builds and opens it (Visual Studio 2022, CMake, Node.js; at run time the
 WebView2 Runtime, built into Windows 11, and a Vulkan driver). Both shells are thin: everything else is the
 shared `apps/studio-native/StudioHost` (`mac/Main.mm` Cocoa + Metal, `win/Main.cpp` Win32 + Vulkan).
@@ -54,33 +54,33 @@ Floating panel windows and drag-and-drop from Explorer are macOS-only for now.
 ```bash
 ./studio_mac.command
 cmake --build build/mac -j 8
-open build/mac/AiverseGame.app                                # game
-./build/mac/aiverse_tests
+open build/mac/NemiGame.app                                # game
+./build/mac/nemi_tests
 ```
 
-Another game in the editor: `./studio_mac.command ~/.aiverse/packages/templates/mushrooms`.
-To make the game start with a different data set, pass `-DAIVERSE_CONTENT_DIR=~/.aiverse/packages/templates/mushrooms`.
+Another game in the editor: `./studio_mac.command ~/.nemi/packages/templates/mushrooms`.
+To make the game start with a different data set, pass `-DNEMI_CONTENT_DIR=~/.nemi/packages/templates/mushrooms`.
 
 ### Several editors at once
 
 Each editor process can open its own project with `--project <folder>`.
 Without `--listen` the first instance takes MCP port `47321`; if the port is busy, the OS assigns
 a free one. The actual port is shown in the status bar; the **Agent** window adds it to the connection
-config (`aiversemcp --port <port>`). An automatically assigned port may change after the editor restarts.
+config (`nemimcp --port <port>`). An automatically assigned port may change after the editor restarts.
 `--listen <port>` pins an exact port (on conflict MCP does not start), `--listen 0` disables MCP.
 The link is authenticated with a per-session token file next to the port
-(`~/.aiverse/agent-link/<port>.token`, owner-only); see [mcp-agent-link.md](mcp-agent-link.md).
+(`~/.nemi/agent-link/<port>.token`, owner-only); see [mcp-agent-link.md](mcp-agent-link.md).
 Existing MCP clients do not switch between windows on their own.
 
-## Building for platforms — aiversebuild
+## Building for platforms — nemibuild
 
 ```bash
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target macos     # Builds/macos/<Name>.app (ad-hoc signed)
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target ios       # Builds/ios/xcode/AIVERSE.xcodeproj + simulator build
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target android   # Builds/android/<Name>-release.apk when SDK/NDK and gradle are present
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target web       # Builds/web (requires emsdk)
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target windows   # .exe via mingw-w64 (brew install mingw-w64) or sources + build.bat
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target all
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target macos     # Builds/macos/<Name>.app (ad-hoc signed)
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target ios       # Builds/ios/xcode/NEMI.xcodeproj + simulator build
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target android   # Builds/android/<Name>-release.apk when SDK/NDK and gradle are present
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target web       # Builds/web (requires emsdk)
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target windows   # .exe via mingw-w64 (brew install mingw-w64) or sources + build.bat
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target all
 ```
 
 Output goes to `<project>/Builds/<platform>/` — only finished builds and the size report. Everything
@@ -97,11 +97,11 @@ Identifier, name, version, orientation and icon (`icon.png`, 1024×1024; generat
 
 ### Build toolchains: check and automatic install
 
-Before building, `aiversebuild` checks what the platform needs and looks for it beyond `PATH` (an editor
+Before building, `nemibuild` checks what the platform needs and looks for it beyond `PATH` (an editor
 launched from Finder only sees `/usr/bin:/bin:/usr/sbin:/sbin`): Homebrew (`/opt/homebrew/bin`,
 `/usr/local/bin`), `~/.local/bin`, `~/Library/Python/*/bin`, `~/emsdk`, `$EMSDK`, `ANDROID_HOME` /
 `ANDROID_SDK_ROOT`, `~/Library/Android/sdk`, `~/Android/Sdk`, `%LOCALAPPDATA%\Android\Sdk`, `JAVA_HOME`,
-`/usr/libexec/java_home`, Visual Studio (vswhere) and its own folder `~/.aiverse/toolchains`. Found folders
+`/usr/libexec/java_home`, Visual Studio (vswhere) and its own folder `~/.nemi/toolchains`. Found folders
 are added to `PATH` for child processes.
 
 | Platform | Needs | Installed automatically |
@@ -114,20 +114,20 @@ are added to `PATH` for child processes.
 | linux | C++ compiler, CMake | CMake |
 
 ```bash
-aiversebuild --check-toolchain web            # what is present and what is missing (--json for the editor and MCP)
-aiversebuild --install-toolchain web          # install what is missing (or one id: emsdk, cmake, jdk, android-ndk, gradle, ...)
-aiversebuild --project ... --target web --install-missing   # install and build right away
+nemibuild --check-toolchain web            # what is present and what is missing (--json for the editor and MCP)
+nemibuild --install-toolchain web          # install what is missing (or one id: emsdk, cmake, jdk, android-ndk, gradle, ...)
+nemibuild --project ... --target web --install-missing   # install and build right away
 ```
 
 Without `--install-missing`, missing tools stop the build with exit code 3 and the line
-`AIVERSE_MISSING_TOOLCHAIN web: emsdk` (the editor recognizes it). In the editor, the **Build** window shows for
+`NEMI_MISSING_TOOLCHAIN web: emsdk` (the editor recognizes it). In the editor, the **Build** window shows for
 the selected platform what was found (paths, versions) and what is missing, with an **Install automatically**
 button and an "Install missing tools automatically" checkbox; progress is in the **Console** (text can be selected
 and copied; "Open logs folder" opens `<engine>/logs`). Agents do the same over MCP: `toolchain_check`,
 `toolchain_install`, `build_start {"installMissing": true}`.
 
-Everything is installed into `~/.aiverse/toolchains` (Windows: `%USERPROFILE%\.aiverse\toolchains`; another folder —
-the `AIVERSE_TOOLCHAINS_DIR` variable) without `sudo` and without system changes: `emsdk/`, `py/` (a venv with cmake and
+Everything is installed into `~/.nemi/toolchains` (Windows: `%USERPROFILE%\.nemi\toolchains`; another folder —
+the `NEMI_TOOLCHAINS_DIR` variable) without `sudo` and without system changes: `emsdk/`, `py/` (a venv with cmake and
 ninja), `cmake/`, `ninja/`, `jdk-17/`, `android-sdk/`, `gradle-8.10.2/`. Re-running is safe (finished parts are
 skipped). To remove everything installed, delete that folder. Exceptions: Command Line Tools are installed by
 Apple's installer, and if the user's Android SDK is found, `sdkmanager` installs the missing packages into it.
@@ -141,10 +141,10 @@ files in the folder, so without a pack (during development) everything works as 
 mounts a pack on top (patch, DLC). Every build prints a size report and writes it to `dist/<platform>/size-report.txt`.
 
 ```bash
-aiversebuild ... --no-pack          # ship folders as is (debugging)
-aiversebuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
+nemibuild ... --no-pack          # ship folders as is (debugging)
+nemibuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
 
-assetpipe pack -o content.rpak ~/.aiverse/packages/templates/skirmish engine/assets=engine   # build a pack by hand
+assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # build a pack by hand
 assetpipe list content.rpak       # files, sizes, compression
 assetpipe verify content.rpak     # unpack everything and check hashes
 assetpipe extract content.rpak out/
@@ -192,13 +192,13 @@ world, streaming, collision and vehicle libraries remain available.
 Actor project manifests, native project code, generated maps, partial actor
 markers and unknown maps retain this module conservatively. Older explicit
 module lists keep required newly introduced progression and actor modules.
-Direct packaged CMake builds can use `-DAIVERSE_GAME_WITH_ACTOR_SYSTEMS=OFF`;
+Direct packaged CMake builds can use `-DNEMI_GAME_WITH_ACTOR_SYSTEMS=OFF`;
 an attempt to start a world-space match in that build fails explicitly.
 The optional `voxel-systems` module supplies the authoritative block-world
 match host and its desktop presentation. It is selected by a `voxelGame`
 rules block or the voxel project manifest. Reusable voxel world, light,
 mesh, generation and query libraries are not disabled by the match-host
-gate. `-DAIVERSE_GAME_WITH_VOXEL_SYSTEMS=OFF` rejects voxel matches explicitly.
+gate. `-DNEMI_GAME_WITH_VOXEL_SYSTEMS=OFF` rejects voxel matches explicitly.
 Unreadable or unknown rules/maps and native project code conservatively
 retain the newly gated hosts, progression, built-in AI, roads and the 2D view. Existing module
 lists retain those modules whenever evidence requires them.
@@ -223,7 +223,7 @@ uncaught exceptions. It increases binary size and may increase startup
 cost on older devices. The JS-based `-fexceptions` mode is not exposed.
 Native targets are unchanged. Repackaging without the setting resets the
 cached Web exception mode. Direct CMake builds can use
-`-DAIVERSE_WEB_EXCEPTIONS=wasm`.
+`-DNEMI_WEB_EXCEPTIONS=wasm`.
 
 A target-specific
 `packaging.targets.web.engineModules` or similar overrides the shared list.
@@ -251,11 +251,11 @@ to GLB before packaging. Host conversion tools retain OBJ support.
 Declare `blp` if the client reads BLP textures, including BLP images referenced
 by model files. Without it, convert those textures before packaging. Host
 conversion tools retain BLP support.
-Declare `city-client` if the game uses the `AIVERSE_CITY` server connection.
-With the module excluded, setting `AIVERSE_CITY` produces an error when a match starts.
+Declare `city-client` if the game uses the `NEMI_CITY` server connection.
+With the module excluded, setting `NEMI_CITY` produces an error when a match starts.
 Declare the simulation systems the data uses (or use `auto`). Each excluded
 system is replaced by an adapter in `engine/game/disabled/` (CMake
-`aiverse_game_module`, options `AIVERSE_GAME_WITH_*`). The adapter keeps the
+`nemi_game_module`, options `NEMI_GAME_WITH_*`). The adapter keeps the
 system inactive, so games that do not use it run, hash and save exactly as
 with the full module; data that needs it fails at match start with a readable
 error (Web builds do not catch C++ exceptions, so there it stops the client
@@ -264,11 +264,11 @@ Lua tables `encounters`, `commerce` and `career` keep only `active()` (false);
 `game.traffic_*` queries return nil. These switches are for packaged clients
 only; the editor, tests, headless runner, servers and HTML5 Studio always
 build every system.
-Measured Web Release `index.wasm` (Emscripten 3.1.50, `~/.aiverse/packages/templates/skirmish`,
+Measured Web Release `index.wasm` (Emscripten 3.1.50, `~/.nemi/packages/templates/skirmish`,
 2026-11-21): legacy defaults 17.22 MB (brotli 4.10 MB); the eleven
 earlier switches off 15.43 MB (brotli 3.62 MB); `[]` including `traffic` off
 14.95 MB (brotli 3.50 MB); every module off, including the simulation systems,
-14.00 MB (brotli 3.27 MB). With the default `-Oz` + LTO (`AIVERSE_WEB_OPTIMIZE_SIZE`):
+14.00 MB (brotli 3.27 MB). With the default `-Oz` + LTO (`NEMI_WEB_OPTIMIZE_SIZE`):
 traffic off 8.34 MB (brotli 2.41 MB), every module off 7.99 MB (brotli 2.29 MB).
 A `"module": "scene"` project (docs/game-format.md) ships about 150 KB.
 The content pack leaves out `engine/roads/markings.png` (328 KB, stored
@@ -276,7 +276,7 @@ uncompressed) when the project has no `roads/` folder, rules `roadTypes` or map
 `roadNetwork`; the road view then draws its generated paint atlas.
 It also leaves out `engine/materials` (only the checkerboard terrain the editor's
 empty project copies): the terrain and vegetation PBR libraries are catalog packages
-installed into the project's own `materials/` (`tools/pkg/aiverse_pkg.py add terrain-pbr`,
+installed into the project's own `materials/` (`tools/pkg/nemi_pkg.py add terrain-pbr`,
 docs/packages.md) and the runtime never reads `engine/materials`. A project whose data
 names an `engine/materials/` path keeps the folder.
 This selection affects the executable, not the content pack. Core client,
@@ -284,7 +284,7 @@ renderer, and gameplay modules still follow their C++ dependency graph.
 
 Optionally a build can be split: the app carries only a base pack with what is needed to start, the rest goes into
 parts (`content.001.rpkc`, …) of a given size that the game downloads from any source. The game author decides
-everything, in `game.json` (shared settings and per platform) or with `aiversebuild` flags:
+everything, in `game.json` (shared settings and per platform) or with `nemibuild` flags:
 
 ```json
 "packaging": {
@@ -302,7 +302,7 @@ everything, in `game.json` (shared settings and per platform) or with `aiversebu
 ```
 
 ```bash
-aiversebuild --project templates/x --target web --split --chunk-size 4MB --base-size 15MB   # flags override game.json
+nemibuild --project templates/x --target web --split --chunk-size 4MB --base-size 15MB   # flags override game.json
 ```
 
 Parts are placed next to the build (`dist/<platform>/chunks/`) and published at the address from `sources`
@@ -335,7 +335,7 @@ assetpipe unpackers check                           # check all plugins
 ```
 
 Every command has `--json` — that is how the MCP server calls them. `game.json` can list `"imports"`, and
-`aiversebuild` unpacks them into the pack during the build (`"optional": true` — if the file is missing on this
+`nemibuild` unpacks them into the pack during the build (`"optional": true` — if the file is missing on this
 machine, the build goes on without it). A pack with imported third-party content is flagged "external": such
 builds are for personal use only and must not be committed or distributed.
 
@@ -344,8 +344,8 @@ builds are for personal use only and must not be committed or distributed.
 An importer turns your copy of a classic game into a game folder for the engine. Dune II and Total Annihilation are available now:
 
 ```bash
-python3 tools/importers/dune2/import.py --source "~/Downloads/Dune II" --out ~/AiverseGames/dune2
-aiversebuild --project ~/AiverseGames/dune2 --target macos
+python3 tools/importers/dune2/import.py --source "~/Downloads/Dune II" --out ~/NemiGames/dune2
+nemibuild --project ~/NemiGames/dune2 --target macos
 ```
 
 The result is a 2D game in the engine's format (`docs/game-format.md`, "2D games"): a top-down camera, 66 campaign
@@ -361,7 +361,7 @@ The folder is marked `"external": true` — it must not be committed or distribu
 `hpi` unpacker: header cipher, LZ77 and zlib chunks) or an extracted folder:
 
 ```bash
-python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/AiverseGames/ta
+python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/NemiGames/ta
 ```
 
 Units (`units/*.fbi`) become types with costs, worker / build time, health, speed, sight, radar / sonar / jammers,
@@ -374,11 +374,11 @@ spots, wind and tide. `.3do` models and `.gaf` textures are copied next to them 
 Scale: 1 cell = 16 TA pixels. Not converted: unit scripts (`.cob`; use `procedural` animation), sounds, campaign
 missions, the metal map of tiles (metal spots come from metal features). The folder is marked `"external": true`.
 
-## Project file .aiverse
+## Project file .nemi
 
 A project is a folder anywhere on disk (`game.json`, `rules.json`, `maps/`, ...). Its root holds the project file
-**`<Name>.aiverse`** — opened with a double click, like `.uproject` in Unreal or `project.godot`. `game.json`
-stays the game manifest (read by the client, aiversebuild, packs); `.aiverse` only marks the folder as a project
+**`<Name>.nemi`** — opened with a double click, like `.uproject` in Unreal or `project.godot`. `game.json`
+stays the game manifest (read by the client, nemibuild, packs); `.nemi` only marks the folder as a project
 and stores editor information:
 
 ```json
@@ -388,22 +388,22 @@ and stores editor information:
 - It is created with the project (hub "New project", MCP `create_project`); an older project without it gets one
   on first open in the editor. Templates in `templates/*/` already have one (it is not copied into a new project:
   that gets its own).
-- Everywhere the editor accepts a project path, both `.aiverse` and the folder work: `AiverseStudio.exe --project "My Strategy.aiverse"`, `--project`, "Open…" in the hub (shows `.aiverse` and project folders), recent projects,
-  MCP `open_game`, `aiversebuild --project x.aiverse`. `.aiverse` does not go into a build.
+- Everywhere the editor accepts a project path, both `.nemi` and the folder work: `NemiStudio.exe --project "My Strategy.nemi"`, `--project`, "Open…" in the hub (shows `.nemi` and project folders), recent projects,
+  MCP `open_game`, `nemibuild --project x.nemi`. `.nemi` does not go into a build.
 - Legacy projects keep their `<Name>.rtsproj`: it opens the same way everywhere, is rewritten
-  in place and is never renamed; when a folder has both, `.aiverse` wins.
+  in place and is never renamed; when a folder has both, `.nemi` wins.
 - **HTML5 Studio**
-  - **macOS HTML Studio:** Finder can open both project extensions with AiverseStudioHTML5.app.
-    Choose Studio under Open With, or run `open -a AiverseStudioHTML5 x.aiverse`.
+  - **macOS HTML Studio:** Finder can open both project extensions with NemiStudioHTML5.app.
+    Choose Studio under Open With, or run `open -a NemiStudioHTML5 x.nemi`.
     On launch Studio opens the selected project. Opening a different project while Studio is running
     starts a separate instance so the current workspace and its drafts stay available.
-  - Windows (PowerShell): `.\AiverseStudio.exe --project "My Game.aiverse"`.
+  - Windows (PowerShell): `.\NemiStudio.exe --project "My Game.nemi"`.
 
 
 ## Make a game (wizard)
 
 The **Make a game** button in the projects window (and **Project → Make a game…**): give a folder or a link with art,
-music and texts, describe the idea (or nothing — the wizard chooses itself) and get a finished `.aiverse` project:
+music and texts, describe the idea (or nothing — the wizard chooses itself) and get a finished `.nemi` project:
 a game on a suitable template, a step-by-step tutorial (hard) and in-battle hints (soft), levels with stars and
 rewards, meta (menu, upgrades, shop, daily reward, profile, settings), ads and purchases if wanted, languages, an icon
 and a splash screen from the art. The wizard plays through the tutorial with a bot and checks the levels itself; what
@@ -446,12 +446,12 @@ Menu and HUD strings are in `engine/assets/lang/` (currently English and Russian
 ```
 
 ```bash
-./build/mac/aiverse_i18n extract --project ~/.aiverse/packages/templates/skirmish --lang de --write   # lang/de.json skeleton, new strings marked // TODO
-./build/mac/aiverse_i18n check   --project ~/.aiverse/packages/templates/skirmish                     # placeholders, plural forms, untranslated strings
+./build/mac/nemi_i18n extract --project ~/.nemi/packages/templates/skirmish --lang de --write   # lang/de.json skeleton, new strings marked // TODO
+./build/mac/nemi_i18n check   --project ~/.nemi/packages/templates/skirmish                     # placeholders, plural forms, untranslated strings
 ```
 
 The language is chosen as follows: the player's choice in the menu (remembered) → the system language → the game's
-source language. For testing: `--lang ru`, `AIVERSE_LANG=ru`, the pseudo-language `--lang qps` (all strings distorted
+source language. For testing: `--lang ru`, `NEMI_LANG=ru`, the pseudo-language `--lang qps` (all strings distorted
 and longer — untranslated text and overflow are obvious). Plural forms follow CLDR
 ("1 second / 2 seconds / 5 seconds"). More: `engine/i18n/README.md`.
 
@@ -475,7 +475,7 @@ not code. The engine draws them through its RHI (GL/Metal); fonts go through stb
 - Texts in documents are written as keys `@menu.play`: the translation is taken from `engine/assets/lang` (and the
   game's `lang/`) when the document loads; changing the language in the menu reloads the documents.
 - On-screen keyboard (`engine/ui/UiKeyboard.*`): built on RmlUi, opens when an input field gets focus on touch
-  devices (on a PC — `AIVERSE_OSK=1`). Layouts (en, ru, symbols; Shift, Caps on double tap, language switch) are in
+  devices (on a PC — `NEMI_OSK=1`). Layouts (en, ru, symbols; Shift, Caps on double tap, language switch) are in
   `keyboard.json`, the look in `keyboard.rml` / `keyboard.rcss`; a game replaces any of these files in its `ui/`.
   If the cursor is at the bottom of the screen, the keyboard moves to the top.
 - Multiplayer (`lobby.rml`, `apps/client/Lobby.cpp`): server address and name, quick play through server queues,
@@ -506,9 +506,9 @@ the simulation is deterministic, so everyone has the same state.
   deadline (`lagToleranceMs`) has passed; late commands move to the next tick — one lagging player does not stop the
   others. The client does not wait for confirmation: it plays ahead with its own commands and, on divergence, restores
   a snapshot and re-simulates (a snapshot takes ~10 µs). `rollbackWindow: 0` is classic lockstep for weak devices.
-- **The `aiverse_server`** does not need the game content: rooms (slots, bots, spectators, ready state, data version
+- **The `nemi_server`** does not need the game content: rooms (slots, bots, spectators, ready state, data version
   check), automatic matchmaking through queues from `server.json` (Elo rating with a widening window, a shared map,
-  team balance, filling with bots), checksum comparison (desync), replays (`aiverse_headless --replay` plays them),
+  team balance, filling with bots), checksum comparison (desync), replays (`nemi_headless --replay` plays them),
   reconnection, delayed spectators.
 - **Leaving = surrender.** A player who left (or did not return within `reconnectGraceSec`) surrenders with a command
   in the shared input stream: the outcome is decided by the simulation, identically for everyone, and is visible in
@@ -527,11 +527,11 @@ the simulation is deterministic, so everyone has the same state.
   Queue names in `server.json` are keys too (`"@net.queue.1v1"`).
 
 ```bash
-./build/mac/aiverse_server --config apps/server/server.json            # UDP 27015, WebSocket 27016
-./build/mac/aiverse_netbot --server 127.0.0.1 --project ~/.aiverse/packages/templates/mushrooms --queue 1v1   # a bot in the queue
-./build/mac/aiverse_netbot --server ws://127.0.0.1:27016 --project ~/.aiverse/packages/templates/mushrooms --queue 1v1
-./build/mac/aiverse_net_tests                                          # network tests
-docker build -f apps/server/Dockerfile -t aiverse-server .             # server in a container
+./build/mac/nemi_server --config apps/server/server.json            # UDP 27015, WebSocket 27016
+./build/mac/nemi_netbot --server 127.0.0.1 --project ~/.nemi/packages/templates/mushrooms --queue 1v1   # a bot in the queue
+./build/mac/nemi_netbot --server ws://127.0.0.1:27016 --project ~/.nemi/packages/templates/mushrooms --queue 1v1
+./build/mac/nemi_net_tests                                          # network tests
+docker build -f apps/server/Dockerfile -t nemi-server .             # server in a container
 ```
 
 For `wss://` (a game page served over HTTPS), put a TLS proxy (nginx, Caddy) in front of the server.
@@ -572,14 +572,14 @@ is in `docs/game-format.md`, section audio.json; in short:
 | events (cues) | `attack hit miss died spawned trainStarted ready buildPlaced buildDone gathered captured lost playerDefeated victory defeat notEnough notEnoughSupply noRoom researched levelUp ability readyToPlace sold regionClaimed wave lowPower upgraded message underAttack baseUnderAttack select move attackOrder buildOrder click error` |
 | sound lookup | type → weapon/ability by id → `events` |
 | music | playlists `menu`, `match`, `battle`, `victory`, `defeat` (and `match.<map>`); crossfade, intro + seamless loops, layers by combat intensity, transitions on beats/bars, stingers, ducking under voice |
-| compression at build time | `aiversebuild` re-encodes audio per platform: ADPCM for effects, Vorbis for music, lower sample rate, mono; `desktop`/`mobile`/`web` profiles in `audio.json` → `build`; `--audio off` — no re-encoding |
+| compression at build time | `nemibuild` re-encodes audio per platform: ADPCM for effects, Vorbis for music, lower sample rate, mono; `desktop`/`mobile`/`web` profiles in `audio.json` → `build`; `--audio off` — no re-encoding |
 
 Combat sounds are heard only where there is no fog of war; "we are under attack" comes with a pause and only if the
 camera is looking elsewhere. Volume (master and music) is in the pause menu and stored in `userDataDir/audio.cfg`.
 On a phone, audio pauses when the app goes to the background.
 
-Debugging without a sound card: `AIVERSE_AUDIO=null` (a real audio thread without hardware), `AIVERSE_AUDIO=off`,
-`AIVERSE_AUDIO_CAPTURE=/tmp/mix.wav` — record everything that played into a WAV.
+Debugging without a sound card: `NEMI_AUDIO=null` (a real audio thread without hardware), `NEMI_AUDIO=off`,
+`NEMI_AUDIO_CAPTURE=/tmp/mix.wav` — record everything that played into a WAV.
 
 ## Models, materials, animation
 
@@ -596,7 +596,7 @@ A type is drawn from its `"view"` block: a built-in shape (`"shape"`) or a model
   travelled, turret aiming at the target, recoil, leaning into turns, falling and sinking on death and more; driven by
   states and combat events.
 - **Quality tiers** for materials (`low` / `medium` / `high`) are chosen by GPU, like shadows;
-  `AIVERSE_MATERIALS=low|medium|high` overrides it for testing.
+  `NEMI_MATERIALS=low|medium|high` overrides it for testing.
 - **Crowds**: clips are baked into a texture, identical units are drawn with instancing (300 animated units —
   61 draw calls instead of 1801); model LODs by distance; animation off screen and far away updates less often.
 - **Advanced animation**: walk/run blend space, additive clips (breathing, recoil), foot IK on terrain, head turning
@@ -616,18 +616,18 @@ A type is drawn from its `"view"` block: a built-in shape (`"shape"`) or a model
   the **Materials** window with a preview and the MCP operations `material_*` / `texture_generate` for agents.
 
 A broken model does not break the game: the type is drawn as a shape and the reason goes to the editor console.
-Viewing: `aiverse_modelview model.glb@Walk` or `aiverse_modelview --game ~/.aiverse/packages/templates/showcase` (every type of a game, as
+Viewing: `nemi_modelview model.glb@Walk` or `nemi_modelview --game ~/.nemi/packages/templates/showcase` (every type of a game, as
 the game draws it); in the editor — the **Models** window (clips, nodes, materials, portrait, reload when the model file
-is saved). Example: `~/.aiverse/packages/templates/showcase`; full format: [models.md](models.md).
+is saved). Example: `~/.nemi/packages/templates/showcase`; full format: [models.md](models.md).
 
 ## Lighting
 
 Dynamic lights are designed for old Android devices (Mali-T, Adreno 3xx/4xx): all lights are drawn into a small light
 map above the visible ground, and the shader takes light with a single texture sample however many lights there are.
 Tiers: `off`, `low` (128² map, updated every other frame), `medium` (256²), `high` (+ 8 per-pixel lights with
-specular). Chosen by GPU, like shadows; manually: `AIVERSE_LIGHTS=…`. If frames keep missing the budget during a match,
+specular). Chosen by GPU, like shadows; manually: `NEMI_LIGHTS=…`. If frames keep missing the budget during a match,
 the client lowers lights and shadows step by step (the most expensive and least noticeable first) and restores one step
-after a heavy battle; choosing shadows manually in the menu turns this off (`AIVERSE_ADAPTIVE=off`). The material tier is part of the steps too (after the top shadow and light tiers, before low shadows and lights), and a frame slower than 30 fps (over 36.7 ms, 10 % allowed for display jitter) counts as over budget even on a device that was never faster, so a phone at 15–25 fps from its first frame steps down as well; a 30 fps display cap is left alone. Choosing materials in the menu also turns adaptation off.
+after a heavy battle; choosing shadows manually in the menu turns this off (`NEMI_ADAPTIVE=off`). The material tier is part of the steps too (after the top shadow and light tiers, before low shadows and lights), and a frame slower than 30 fps (over 36.7 ms, 10 % allowed for display jitter) counts as over budget even on a device that was never faster, so a phone at 15–25 fps from its first frame steps down as well; a 30 fps display cap is left alone. Choosing materials in the menu also turns adaptation off.
 
 - **Type and combat lights** — `view.light` (campfires, forges, glowing mushrooms), flashes from shots, hits and
   explosions, projectile lights (`attackLight`, `projectileLight`, `hitLight`, `deathLight`), ability lights
@@ -643,8 +643,8 @@ after a heavy battle; choosing shadows manually in the menu turns this off (`AIV
 - **Editor** — the "Lighting" window: preview of the time of day and storms, light quality tier, list of lights.
   For agents: `light_add`, `light_update`, `light_delete`, `light_list`, `lighting_set`, `view_lighting`.
 
-The field format is in the header of `engine/view/game/GameLights.h`. Test variables: `AIVERSE_TIME_OF_DAY`,
-`AIVERSE_NIGHT`, `AIVERSE_CLOUDS`, `AIVERSE_STORM`.
+The field format is in the header of `engine/view/game/GameLights.h`. Test variables: `NEMI_TIME_OF_DAY`,
+`NEMI_NIGHT`, `NEMI_CLOUDS`, `NEMI_STORM`.
 
 ## Checking mechanics over MCP
 
@@ -671,7 +671,7 @@ Full-screen effects on top of the 3D scene are set with data: the `"postfx"` blo
 it). There is bloom, colour grading, LUT, vignette, tilt-shift, sun rays, FXAA, grain, aberration, sharpening,
 pixelation, posterization, tint and letterbox, plus ready-made sets (cinematic, vivid, noir, retro, miniature, sunset,
 winter, night vision). Each effect has `minQuality`. The tier is chosen by GPU: weak Android devices get "low", phones
-"medium", PCs "high"; `AIVERSE_POSTFX` overrides it. Without effects, post-processing costs nothing. Light effects are
+"medium", PCs "high"; `NEMI_POSTFX` overrides it. Without effects, post-processing costs nothing. Light effects are
 combined into one pass; heavy ones (bloom, FXAA, rays) add their own.
 
 Editor: the **Post effects** window (preview of tiers, a table of frame cost per device class).
@@ -684,7 +684,7 @@ an ms/frame estimate and warnings about heavy effects. Details: `docs/postfx.md`
 - ✅ Vulkan backend on Linux (Mesa lavapipe): every template renders as on GL, offscreen backend test; Windows
   MinGW build under Wine (winevulkan over lavapipe).
 - ⏳ Vulkan on real GPUs, MSVC and Android (not built) — docs/vulkan.md § Verification.
-- ✅ macOS: build, tests, running the game on Metal; aiversebuild → .app and an iOS project (+ simulator build).
+- ✅ macOS: build, tests, running the game on Metal; nemibuild → .app and an iOS project (+ simulator build).
 - ✅ Web: builds (Emscripten 3.1.50), a match runs in headless Chromium (WebGL2/SwiftShader).
 - ⏳ Android: the Gradle project is generated; the APK and an emulator run are in CI (job `android`), not built locally.
 - ⏳ Windows on real hardware and iOS on a device — not run (in CI: MSVC build and iOS simulator build).
@@ -696,10 +696,10 @@ an ms/frame estimate and warnings about heavy effects. Details: `docs/postfx.md`
 | Job | What it does |
 |---|---|
 | `linux` | gcc and clang (x64) + gcc (ARM64), warnings as errors, tests, bot matches, screenshots under Xvfb |
-| `windows-msvc` | Visual Studio 2022, tests, matches, `aiversebuild --target windows` |
+| `windows-msvc` | Visual Studio 2022, tests, matches, `nemibuild --target windows` |
 | `windows-mingw` | MinGW-w64 cross-build, tests and matches under Wine |
-| `macos` | universal Xcode build, tests, matches, `aiversebuild` → .app and an iOS project with a simulator build |
-| `android` | `.so` via the NDK, APK via `aiversebuild`; in the emulator: launch → tap → background → return → "back" → relaunch, logcat checked for crashes |
+| `macos` | universal Xcode build, tests, matches, `nemibuild` → .app and an iOS project with a simulator build |
+| `android` | `.so` via the NDK, APK via `nemibuild`; in the emulator: launch → tap → background → return → "back" → relaunch, logcat checked for crashes |
 | `web` | Emscripten, a match in headless Chromium, console and frame checks |
 | `determinism` | compares match checksums (both games × 3 seeds) from all platforms — they must match bit for bit |
 
@@ -711,7 +711,7 @@ Locally:
 # Windows .exe from Linux/macOS
 cmake -S . -B build/mingw -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=platform/cmake/mingw-w64.cmake
 # bot matches on every game → a checksum file (compare between machines with diff)
-.github/scripts/headless-checksums.sh build/linux-release/aiverse_headless sums.txt
+.github/scripts/headless-checksums.sh build/linux-release/nemi_headless sums.txt
 # smoke test of the web build
 node platform/web/smoke.mjs build/web
 ```
@@ -739,20 +739,20 @@ Other mobile and browser features in `Platform.h`:
 
 Any platform SDK is connected as a plugin in its native language — Java (Android), Objective-C (iOS/macOS),
 JavaScript (web) or C++ — through one asynchronous bridge, `engine/platform/Plugins.h`. A game uses the shared APIs
-`aiverse::store` (purchases) and `aiverse::ads` (ads) from `engine/services`, and the provider is chosen per platform in
+`nemi::store` (purchases) and `nemi::ads` (ads) from `engine/services`, and the provider is chosen per platform in
 `game.json`. Ready plugins in `plugins/`: **App Store**, **Google Play**, **RuStore**, **Yandex Games** (web: purchases
 and ads), **Steam** (purchases through the Inventory Service and DLC, Windows/Linux/macOS), **Yandex Mobile Ads**,
 **AdMob**, **AppLovin MAX**, **ironSource (Unity LevelPlay)**. A build contains only the plugins the game selects
 (`"plugins"` in game.json or `--plugins`): no foreign SDKs, dependencies, manifest entries or Info.plist keys — CI checks
-this. For desktop debugging there are store and ads stubs (`mock-store`, `mock-ads`; `AIVERSE_MOCK_STORE`,
-`AIVERSE_MOCK_ADS`): the whole purchase flow runs without a phone, and the stubs are not compiled into release builds.
-aiversebuild writes the plugins into Gradle/the manifest, Info.plist/Podfile and HTML itself; build Google Play and
+this. For desktop debugging there are store and ads stubs (`mock-store`, `mock-ads`; `NEMI_MOCK_STORE`,
+`NEMI_MOCK_ADS`): the whole purchase flow runs without a phone, and the stubs are not compiled into release builds.
+nemibuild writes the plugins into Gradle/the manifest, Info.plist/Podfile and HTML itself; build Google Play and
 RuStore separately: `--plugins googleplay,admob` and `--plugins rustore,yandex-ads`. Details: [plugins.md](plugins.md).
 
 ### Releases
 
 `.github/workflows/game-release.yml` releases a game: copy it into the game's repository, where a `v1.2.3` tag (or a
-manual run with a game folder of your choice) builds every platform with `aiversebuild` and publishes a GitHub Release
+manual run with a game folder of your choice) builds every platform with `nemibuild` and publishes a GitHub Release
 (in the engine repository it runs only by hand; an engine tag runs `release.yml`, which ships the engine for Windows,
 macOS universal and Linux plus the sample game for Android, the iOS Simulator and the web):
 
@@ -767,32 +767,32 @@ macOS universal and Linux plus the sample game for Android, the iOS Simulator an
 
 Without secrets the release still comes out: the APK is signed with a debug key, the .app ad-hoc, Windows unsigned.
 
-### Prebuilt engine (the `builds` branch) and aiversemcp without a compiler
+### Prebuilt engine (the `builds` branch) and nemimcp without a compiler
 
 The prebuilt editor and tools are published on the **`builds`** branch:
-`<platform>/AIVERSE-<version>-<commit>-<platform>.zip` (currently `windows` x86_64 and `macos` universal arm64 + x86_64 from 4.1.0; `linux` x86_64
-when the integrator publishes it). Inside is an `AIVERSE/` folder with the engine sources at that commit (templates
-`templates/`, `engine/assets`, `docs/` — the MCP server reads them) and `AIVERSE/bin/` with the programs. Packaged by
+`<platform>/Nemi-<version>-<commit>-<platform>.zip` (currently `windows` x86_64 and `macos` universal arm64 + x86_64 from 4.1.0; `linux` x86_64
+when the integrator publishes it). Inside is a `Nemi/` folder with the engine sources at that commit (templates
+`templates/`, `engine/assets`, `docs/` — the MCP server reads them) and `Nemi/bin/` with the programs. Packaged by
 `tools/release/package_engine.py`, published by `tools/release/publish_builds.py`; the Linux package may
-come without the editor — only `aiversemcp` and `aiverse_headless`.
+come without the editor — only `nemimcp` and `nemi_headless`.
 
-The MCP server from the unpacked folder (bot matches and `balance_*` run inside aiversemcp, it does not need a separate
-`aiverse_headless`; the editor is optional, without it use `--no-editor`):
+The MCP server from the unpacked folder (bot matches and `balance_*` run inside nemimcp, it does not need a separate
+`nemi_headless`; the editor is optional, without it use `--no-editor`):
 
 ```bash
 # ARCHIVE is the path to the Nemi Engine archive downloaded from index.json.
-unzip "$ARCHIVE" -d ~/aiverse      # unzip keeps the executable bit
-~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
+unzip "$ARCHIVE" -d ~/nemi      # unzip keeps the executable bit
+~/nemi/Nemi/bin/nemimcp --no-editor --engine ~/nemi/Nemi
 ```
 
-`--engine` can be omitted in builds from commits where aiversemcp looks for the engine next to itself
+`--engine` can be omitted in builds from commits where nemimcp looks for the engine next to itself
 (`engine/platform/EngineDir.h`, like the editor); in earlier published builds it is required. With unpackers that do not
 restore permissions (Python `zipfile`), run `chmod +x` on the files in `bin/`. On macOS a file downloaded by a browser
-may get quarantined: `xattr -dr com.apple.quarantine ~/aiverse/AIVERSE`.
+may get quarantined: `xattr -dr com.apple.quarantine ~/nemi/Nemi`.
 
 Programs that download the engine themselves read **`index.json`** at the root of the branch
 (`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`), not the README. Below is an example of a
-historical Nemi Engine entry; in new builds the paths contain `AIVERSE`, and the `rtsmcp` key is kept:
+historical Nemi Engine entry; in new builds the paths contain `Nemi`, and the `rtsmcp` key is kept:
 
 ```json
 {
@@ -809,10 +809,10 @@ historical Nemi Engine entry; in new builds the paths contain `AIVERSE`, and the
       "url": "https://raw.githubusercontent.com/chromealex/AIVERSE/builds/macos/AIVERSE-0.2.0-77126fa9-macos.zip",
       "size": 43055202,
       "sha256": "c08044fd5a13648016f4d0f2184edb6054d338a814c2b2de2caab09b4cf4513d",
-      "root": "AIVERSE",
-      "rtsmcp": "AIVERSE/bin/rtsmcp",
-      "editor": "AIVERSE/bin/RTSEditor.app",
-      "headless": "AIVERSE/bin/rts_headless"
+      "root": "Nemi",
+      "rtsmcp": "Nemi/bin/rtsmcp",
+      "editor": "Nemi/bin/RTSEditor.app",
+      "headless": "Nemi/bin/rts_headless"
     }
   ]
 }
@@ -820,18 +820,18 @@ historical Nemi Engine entry; in new builds the paths contain `AIVERSE`, and the
 
 - `packages` go from newest to oldest; the first entry with the needed `platform` + `arch` is the latest build.
 - `platform`: `windows` | `macos` | `linux`; `arch`: `x86_64` | `arm64` | `universal` (macOS fat) | `null`
-  (not recognized) — determined from the `aiversemcp` header inside the zip.
+  (not recognized) — determined from the `nemimcp` header inside the zip.
 - `rtsmcp`, `editor`, `headless` are paths inside the archive, or `null` if the program is not in the package;
   `--engine` is the `root` folder. On macOS, `editor` is an `.app` bundle.
 - `url` points to a branch that is rewritten on every publish (5 versions per platform are kept): old entries disappear,
   so download from a fresh `index.json` and check `sha256`.
 - New fields may be added; an incompatible format change will increase `schema`.
 
-Check: `python3 tools/release/test_release.py [build/linux-release/aiversemcp]` (CTest `release_tools`) —
-the `index.json` format, and with a path to aiversemcp — packaging a Linux package, unpacking it into a temporary folder
+Check: `python3 tools/release/test_release.py [build/linux-release/nemimcp]` (CTest `release_tools`) —
+the `index.json` format, and with a path to nemimcp — packaging a Linux package, unpacking it into a temporary folder
 and MCP calls from there without `--engine` (`tools/list`, `create_project`, `map_generate`, `map_validate`, `map_ascii`).
 
-Screenshot mode (`AIVERSE_SCREENSHOT`, `AIVERSE_EXIT_AFTER_FRAMES`) steps exactly 1/60 s per frame, so frame N is the
+Screenshot mode (`NEMI_SCREENSHOT`, `NEMI_EXIT_AFTER_FRAMES`) steps exactly 1/60 s per frame, so frame N is the
 same on any machine.
 
 ## Next
@@ -842,13 +842,13 @@ armies, AI improvements, C# scripting (AOT for iOS).
 ## C++ game modules
 
 Besides Lua, a project can contain `native/CMakeLists.txt` and C++20 modules. They are added with
-`aiverse_native_module(...)` at build time and enabled by the `nativeModules` array in `rules.json`. Ticks, commands,
+`nemi_native_module(...)` at build time and enabled by the `nativeModules` array in `rules.json`. Ticks, commands,
 rollback and state saving are supported; Lua and C++ work together. After changing C++ the game and the editor must be
 rebuilt. [API, example and build instructions](native-modules.md).
 
 ## Reusable C++ meta library
 
-`aiverse::meta` — configurable shop/offers/crafting, currencies and items, quests and passes, daily rewards, energy,
+`nemi::meta` — configurable shop/offers/crafting, currencies and items, quests and passes, daily rewards, energy,
 mail, leaderboards, chats and segments. Available to the project's native code without Lua/GPU; definitions are JSON,
 so the algorithms don't need to be generated again. Start: `python3 tools/meta/scaffold.py --preset mobile --out <project>`.
 Documentation: [meta-game.md](meta-game.md); for agents — `skills/meta/meta-game/SKILL.md`. Local policies work without a
@@ -856,7 +856,7 @@ server; communication between devices and global leaderboards need a real backen
 of the package.
 
 The `full --with-ui` preset adds friends/clans, an instance collection, equipment, merging, subscriptions and tournament
-leagues. `aiverse::meta::Service` executes operations atomically; `tools/meta/server.py` is a local HTTP/SQLite host with
+leagues. `nemi::meta::Service` executes operations atomically; `tools/meta/server.py` is a local HTTP/SQLite host with
 session checks. Included are browser meta screens and a catalog of short recipes for agents.
 [Building, running and limits](meta-service.md).
 
@@ -868,13 +868,13 @@ UI screens or external SDKs. `python3 tools/meta/catalog.py describe matchmaking
 
 ### Optional 3D physics
 
-Box3D is enabled with the `AIVERSE_ENABLE_PHYSICS=ON` flag; ordinary RTS projects don't need it. A separate example,
-`aiverse_physics_demo`, shows bodies, collisions, a pendulum and state saving.
+Box3D is enabled with the `NEMI_ENABLE_PHYSICS=ON` flag; ordinary RTS projects don't need it. A separate example,
+`nemi_physics_demo`, shows bodies, collisions, a pendulum and state saving.
 [Building, API and integration limits](physics.md).
 
 ### Visual XPBD cloth
 
-The optional `AIVERSE_ENABLE_CLOTH=ON` module: its own XPBD cloth solver on the CPU or Metal compute, shared batches,
+The optional `NEMI_ENABLE_CLOTH=ON` module: its own XPBD cloth solver on the CPU or Metal compute, shared batches,
 temporal LOD, automatic sleeping and drawing dense meshes with one instanced draw. On the GPU, positions stay in video
 memory; unsupported backends use the CPU. The example can compare the GPU with a CPU reference and check sleep/wake.
 [Standalone example, limits and measurements](cloth.md).

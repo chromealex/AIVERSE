@@ -6,7 +6,7 @@
 #include "TextureGraphGpuTextureBudget.h"
 #include <span>
 
-namespace aiverse::render::texture_graph {
+namespace nemi::render::texture_graph {
 inline std::string gpuGraphImageName(std::string_view generation,std::string_view output){
     require(!generation.empty()&&generation.size()<=128,"invalid material generation");
     for(const char c:generation)
@@ -131,4 +131,4 @@ inline Material stageCompletedGraphGpuTextures(ModelImageUploadTransaction& tran
     }
     return result;
 }
-} // namespace aiverse::render::texture_graph
+} // namespace nemi::render::texture_graph

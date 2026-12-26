@@ -1,8 +1,8 @@
-"""Warcraft III rawcode -> native AIVERSE view model and map entity adapter.
+"""Warcraft III rawcode -> native Nemi view model and map entity adapter.
 
 Consumes *user-owned extracted* Warcraft III SLK/model tree and/or embedded map
 models. Does not fabricate gameplay stats. No data from the commercial game ships
-with AIVERSE. Exact source versions/data files remain available for inspection.
+with Nemi. Exact source versions/data files remain available for inspection.
 """
 import math
 from pathlib import Path

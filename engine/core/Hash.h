@@ -9,7 +9,7 @@
 #include <vector>
 #include "Fixed.h"
 
-namespace aiverse {
+namespace nemi {
 
 // Per-section hashes of one checksum pass (desync diagnosis, engine/net/lockstep). Each entry hashes only the bytes
 // fed since the previous section mark, so two machines' lists differ exactly in the sections whose state differs.
@@ -102,4 +102,4 @@ private:
     std::vector<HashSections::Value> pending_;
 };
 
-} // namespace aiverse
+} // namespace nemi

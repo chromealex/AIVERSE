@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Checks that a packaged build carries only the native plugins the game selected (docs/plugins.md,
 "Only what you use"). For "no plugins", every single plugin and a pair, it exports the Android project
-(aiversebuild --generate-only, no SDK needed) and verifies the manifest registry, the Gradle dependencies
+(nemibuild --generate-only, no SDK needed) and verifies the manifest registry, the Gradle dependencies
 and repositories, the copied Java classes and plugins.cmake (plugin list, desktop mocks compiled out).
 
-Usage: check-plugin-isolation.py <aiversebuild> <work dir>"""
+Usage: check-plugin-isolation.py <nemibuild> <work dir>"""
 import json, re, shutil, subprocess, sys
 from pathlib import Path
 
-aiversebuild, work = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+nemibuild, work = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 engine = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(engine / "tools/pkg"))
 from fetch_templates import default_dir as templates_dir  # noqa: E402
@@ -44,7 +44,7 @@ for chosen in cases:
     out = work / ("out-" + ("-".join(chosen) or "none"))
     if out.exists():
         shutil.rmtree(out)
-    cmd = [str(aiversebuild), "--engine", str(engine), "--project", str(game), "--target", "android", "--out", str(out), "--generate-only"]
+    cmd = [str(nemibuild), "--engine", str(engine), "--project", str(game), "--target", "android", "--out", str(out), "--generate-only"]
     if chosen:
         cmd += ["--plugins", ",".join(chosen)]
     # Synthetic notices are only for export-isolation tests, never a release artifact.
@@ -63,12 +63,12 @@ for chosen in cases:
     for n in chosen:
         c, d, r = android_bits(n)
         want_cls |= c; want_deps |= d; want_repos |= r
-    registry = set(re.findall(r'android:name="aiverse\.plugin\.([^"]+)"', manifest))
+    registry = set(re.findall(r'android:name="nemi\.plugin\.([^"]+)"', manifest))
     check(registry == {n for n in chosen if plugins.get(n, {}).get("android", {}).get("classes")},
           f"{label}: manifest registry {sorted(registry)}")
     # These three classes ship in the Android template even with no plugins.
-    want_cls.update({"com.aiverse.platform.AiverseActivity", "com.aiverse.platform.AiversePlugin",
-                     "com.aiverse.platform.SystemSpeech"})
+    want_cls.update({"software.nemi.platform.NemiActivity", "software.nemi.platform.NemiPlugin",
+                     "software.nemi.platform.SystemSpeech"})
     java = {p.relative_to(main / "java").with_suffix("").as_posix().replace("/", ".")
             for p in (main / "java").rglob("*.java")}
     check(java == want_cls, f"{label}: Java classes {sorted(java)} != {sorted(want_cls)}")
@@ -83,12 +83,12 @@ for chosen in cases:
         for repo in r - want_repos:
             check(repo not in gradle_all, f"{label}: unused plugin {n} leaked repository {repo}")
         check(f"aiverse.plugin.{n}\"" not in manifest, f"{label}: unused plugin {n} in the manifest")
-    m = re.search(r"set\(AIVERSE_PLUGIN_NAMES([^)]*)\)", pcmake)
+    m = re.search(r"set\(NEMI_PLUGIN_NAMES([^)]*)\)", pcmake)
     names = set(re.findall(r'"([^"]+)"', m.group(1))) if m else None
     want_names = {n for n in chosen if n in plugins and ("android" in plugins[n] or "cpp" in plugins[n])}
     check(names == want_names, f"{label}: plugins.cmake names {names} != {want_names}")
     mocks = any(n.startswith("mock-") for n in chosen)
-    check(f"set(AIVERSE_MOCK_PLUGINS {'ON' if mocks else 'OFF'})" in pcmake, f"{label}: desktop mock plugins not compiled out")
+    check(f"set(NEMI_MOCK_PLUGINS {'ON' if mocks else 'OFF'})" in pcmake, f"{label}: desktop mock plugins not compiled out")
     shutil.rmtree(out)
 
 if errors:

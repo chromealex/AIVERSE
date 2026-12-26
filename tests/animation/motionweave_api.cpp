@@ -3,8 +3,8 @@
 #include "../AlwaysCheck.h"
 #include <cmath>
 #include <string>
-using namespace aiverse;
-namespace aiverse::platform {
+using namespace nemi;
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string&){return false;}
 }
 int main(){
@@ -25,7 +25,7 @@ int main(){
     presentation.add<motionweave::AnimationPoseComponent>(entity);
     motionweave::MotionWeave::update(presentation,1.0f/60);
     const auto& pose=presentation.get<motionweave::AnimationPoseComponent>(entity);
-    AIVERSE_TEST_CHECK(pose.valid && pose.local.size()==1 && pose.matrices.size()==1);
+    NEMI_TEST_CHECK(pose.valid && pose.local.size()==1 && pose.matrices.size()==1);
     // Regression: the persistent MotionWeave scheduler must use public
     // read-only World accessors. Optional Inputs/WorkHint/Budget components
     // are absent here; their pools must not be created by a read.

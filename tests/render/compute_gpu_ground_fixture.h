@@ -3,9 +3,9 @@
 #include "engine/world/ground/GpuGround.h"
 
 // world.ground_slide (engine/world/ground/GpuGround.h) against GroundField::step, bit for bit: rough fields of every material, seven moves.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 inline void runGround(gfx::Device& d) {
-    using namespace aiverse::ground;
+    using namespace nemi::ground;
     GpuGround gpu;
     if (!gpu.initialize(d)) { std::cout << "  soft ground: GPU kernels unsupported, skipped\n"; return; }
     Rng r(11);
@@ -26,4 +26,4 @@ inline void runGround(gfx::Device& d) {
     gpu.shutdown(d);
     std::cout << "  soft ground: slopes of " << fields << " fields, 7 moves each, bit-identical\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 struct SceneTicket {
     SceneId scene{};
@@ -590,4 +590,4 @@ private:
     std::map<std::string, size_t> refcounts_;
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

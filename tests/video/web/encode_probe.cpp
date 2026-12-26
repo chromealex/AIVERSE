@@ -12,7 +12,7 @@
 #include <cstdio>
 #include <fstream>
 #include <vector>
-using namespace aiverse::video;
+using namespace nemi::video;
 
 static ClipRecorder rec;
 static std::ofstream ref;
@@ -62,39 +62,39 @@ static ClipConfig probeConfig(const char* path) {
 #include "engine/video/ClipCapture.h"
 #include <string>
 // No mixer in this probe (ClipCapture gets audio = nullptr): these are never called, only linked.
-namespace aiverse::audio {
+namespace nemi::audio {
 bool AudioEngine::running() const { return false; }
 int AudioEngine::sampleRate() const { return 0; }
 std::shared_ptr<PcmFeed> AudioEngine::outputTap() { return nullptr; }
 void AudioEngine::setOutputTapEnabled(bool) {}
 }
 // A device whose presented frame is the probe picture: ClipCapture::frame asks for it through captureNextFrame.
-class ProbeDevice final : public aiverse::gfx::Device {
+class ProbeDevice final : public nemi::gfx::Device {
 public:
-    aiverse::gfx::DeviceInfo d{};
+    nemi::gfx::DeviceInfo d{};
     std::string error;
-    const aiverse::gfx::DeviceInfo& info() const override { return d; }
+    const nemi::gfx::DeviceInfo& info() const override { return d; }
     const std::string& lastError() const override { return error; }
-    aiverse::gfx::BufferHandle createBuffer(const aiverse::gfx::BufferDesc&) override { return {}; }
-    void updateBuffer(aiverse::gfx::BufferHandle, const void*, size_t, size_t) override {}
-    void destroyBuffer(aiverse::gfx::BufferHandle) override {}
-    aiverse::gfx::TextureHandle createTexture(const aiverse::gfx::TextureDesc&) override { return {}; }
-    void updateTexture(aiverse::gfx::TextureHandle, int, int, int, int, const void*, int) override {}
-    void destroyTexture(aiverse::gfx::TextureHandle) override {}
-    aiverse::gfx::ShaderHandle createShader(const aiverse::gfx::ShaderDesc&) override { return {}; }
-    void destroyShader(aiverse::gfx::ShaderHandle) override {}
-    aiverse::gfx::PipelineHandle createPipeline(const aiverse::gfx::PipelineDesc&) override { return {}; }
-    void destroyPipeline(aiverse::gfx::PipelineHandle) override {}
+    nemi::gfx::BufferHandle createBuffer(const nemi::gfx::BufferDesc&) override { return {}; }
+    void updateBuffer(nemi::gfx::BufferHandle, const void*, size_t, size_t) override {}
+    void destroyBuffer(nemi::gfx::BufferHandle) override {}
+    nemi::gfx::TextureHandle createTexture(const nemi::gfx::TextureDesc&) override { return {}; }
+    void updateTexture(nemi::gfx::TextureHandle, int, int, int, int, const void*, int) override {}
+    void destroyTexture(nemi::gfx::TextureHandle) override {}
+    nemi::gfx::ShaderHandle createShader(const nemi::gfx::ShaderDesc&) override { return {}; }
+    void destroyShader(nemi::gfx::ShaderHandle) override {}
+    nemi::gfx::PipelineHandle createPipeline(const nemi::gfx::PipelineDesc&) override { return {}; }
+    void destroyPipeline(nemi::gfx::PipelineHandle) override {}
     void beginFrame(int, int) override {}
     void endFrame() override {}
-    void beginPass(const aiverse::gfx::PassDesc&) override {}
+    void beginPass(const nemi::gfx::PassDesc&) override {}
     void endPass() override {}
-    void setViewport(const aiverse::gfx::Rect&) override {}
-    void setScissor(const aiverse::gfx::Rect&) override {}
-    void setPipeline(aiverse::gfx::PipelineHandle) override {}
-    void setVertexBuffer(aiverse::gfx::BufferHandle, size_t) override {}
-    void setIndexBuffer(aiverse::gfx::BufferHandle, size_t) override {}
-    void setTexture(int, aiverse::gfx::TextureHandle) override {}
+    void setViewport(const nemi::gfx::Rect&) override {}
+    void setScissor(const nemi::gfx::Rect&) override {}
+    void setPipeline(nemi::gfx::PipelineHandle) override {}
+    void setVertexBuffer(nemi::gfx::BufferHandle, size_t) override {}
+    void setIndexBuffer(nemi::gfx::BufferHandle, size_t) override {}
+    void setTexture(int, nemi::gfx::TextureHandle) override {}
     void setUniforms(int, const void*, size_t) override {}
     void draw(uint32_t, uint32_t) override {}
     void drawIndexed(uint32_t, uint32_t, int32_t, uint32_t) override {}

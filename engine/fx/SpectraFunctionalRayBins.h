@@ -1,7 +1,7 @@
 // Fixed 16-bin CPU mirror of the GPU ray scheduler. No sort or dynamic allocation.
 #pragma once
 #include "SpectraFunctionalRayPlan.h"
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 inline constexpr unsigned kRayBins=16;
 inline uint32_t rayBinMask(float a,float b,float lo,float hi){
     if(!(hi>lo&&b>a))return 0;
@@ -49,4 +49,4 @@ inline bool planRayBins(const GpuProgram& p,float3 eye,float3 dir,float nearD,fl
     }
     out=plan;return true;
 }
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

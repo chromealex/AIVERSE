@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU twins of NAV stage 2c (PathCorridor.h, Steering.h), Q47.16 fixed point (GpuFixedPoint.h), bit-identical:
 //  - Ray:    Mesh::raycast / Mesh::moveAlongSurface, one thread per query; visited rectangles and the portal used
@@ -272,4 +272,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

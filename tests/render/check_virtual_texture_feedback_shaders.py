@@ -44,7 +44,7 @@ def main() -> int:
             "uniform vec2 uUV;\nuniform int uMip;\n"
             "uniform int uLayer;\nuniform ivec2 uTiles;\n"
             + encoder + "\n" + material + "\n"
-            "void main() { outFeedback = aiverseMaterialFeedback("
+            "void main() { outFeedback = nemiMaterialFeedback("
             "uUV,uMip,uLayer,uTiles); }\n"
         )
         with tempfile.TemporaryDirectory(prefix="aiverse-feedback-") as temp:

@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct TerrainMutationResult {
     EarthworkChange earth{};
@@ -1005,4 +1005,4 @@ private:
     std::vector<TerrainPatchDirtyRegion> retiredDirty_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

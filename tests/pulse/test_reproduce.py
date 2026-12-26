@@ -36,17 +36,17 @@ class Reproduction(unittest.TestCase):
         extra = ["--gfx", "gl"] if self.opts.isolated_gl else []
         if self.opts.replay:
             extra.extend(["--pulse-replay", str(self.opts.replay.resolve())])
-            self.assertEqual(env["AIVERSE_PULSE_REPLAY_SHA256"], reproduce._digest(self.opts.replay))
+            self.assertEqual(env["NEMI_PULSE_REPLAY_SHA256"], reproduce._digest(self.opts.replay))
         else:
-            self.assertNotIn("AIVERSE_PULSE_REPLAY_SHA256", env)
+            self.assertNotIn("NEMI_PULSE_REPLAY_SHA256", env)
         self.assertEqual(command[8:], extra)
-        self.assertEqual(env["AIVERSE_PULSE_GPU"], "isolated" if self.opts.isolated_gl else "1")
-        self.assertEqual(env.get("AIVERSE_GLES_GPU_TIMING"),
+        self.assertEqual(env["NEMI_PULSE_GPU"], "isolated" if self.opts.isolated_gl else "1")
+        self.assertEqual(env.get("NEMI_GLES_GPU_TIMING"),
                          "1" if self.opts.isolated_gl and sys.platform == "linux" else None)
-        path = Path(env["AIVERSE_PULSE_CAPTURE"])
-        discovery = "AIVERSE_CAM_FLY" in env
+        path = Path(env["NEMI_PULSE_CAPTURE"])
+        discovery = "NEMI_CAM_FLY" in env
         if not discovery:
-            route = Path(env["AIVERSE_PULSE_ROUTE"])
+            route = Path(env["NEMI_PULSE_ROUTE"])
             rows = [json.loads(row) for row in route.read_text().splitlines()]
             self.assertEqual(len(rows), 61)  # excludes the asynchronous readback tail
             self.assertEqual(route.parent, cwd)

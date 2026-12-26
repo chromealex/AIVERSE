@@ -10,7 +10,7 @@ spec=importlib.util.spec_from_file_location('autolod',Path(__file__).with_name('
 autolod=importlib.util.module_from_spec(spec);spec.loader.exec_module(autolod)
 WORKER=Path(os.environ.get('AUTOLOD_WORKER','/nonexistent'))
 
-@unittest.skipUnless(WORKER.is_file(),'set AUTOLOD_WORKER to built aiverse_lod_simplify')
+@unittest.skipUnless(WORKER.is_file(),'set AUTOLOD_WORKER to built nemi_lod_simplify')
 class AutoLodTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name)

@@ -13,7 +13,7 @@ write simulation state, commands or checksums.
 | Player preference in the InputFlow user profile | `engine/platform/EnhancedInputConfig.h` (`Profile::haptics`), `EnhancedInputUserProfiles.h` (`setHaptics`, `hapticSettings`) |
 | Game data | `game.json` `"haptics"` |
 | MCP / Studio | `haptics_get`, `haptics_validate`, `haptics_set`, `haptics_preview` (`apps/editor/core/HapticsOps.cpp`); Studio panel **Haptics** (Gameplay group) |
-| Skill | `skills/ui/aiverse-haptics/SKILL.md` |
+| Skill | `skills/ui/nemi-haptics/SKILL.md` |
 
 ## Backends
 
@@ -93,7 +93,7 @@ Default rules cover the engine sources above (`physics.contact`, `vehicle.*`, `q
 ```cpp
 #include "engine/platform/Haptics.h"
 #include "engine/platform/HapticSources.h"
-namespace hp = aiverse::platform::haptics;
+namespace hp = nemi::platform::haptics;
 
 hp::Config config;  std::string error;
 if (!hp::parseConfig(manifest["haptics"], config, &error)) config = hp::defaultConfig();
@@ -108,7 +108,7 @@ hp::system().play("explosion", 0.8f);                             // direct one-
 hp::system().update(dt);                                          // mix and drive the devices
 ```
 
-Games built on `lib_feedback` (`libraries/include/aiverselib/gameplay/Feedback.h`) can route a
+Games built on `lib_feedback` (`libraries/include/nemilib/gameplay/Feedback.h`) can route a
 `FeedbackKind::Haptic` action to `system().play(effectId, magnitude / 1000.f)`.
 
 Tests and tools replace the backend with `hp::detail::setBackend(&fake)`.
@@ -130,7 +130,7 @@ JSON object).
 
 ## Device acceptance probe
 
-`AIVERSE_HAPTICS_PROBE=1` (Android: `adb shell setprop debug.aiverse.env0 AIVERSE_HAPTICS_PROBE=1` before
+`NEMI_HAPTICS_PROBE=1` (Android: `adb shell setprop debug.nemi.env0 NEMI_HAPTICS_PROBE=1` before
 launch) makes the game client log the backend and the devices it sees (`haptics: probe ...`,
 `haptics: device ...`) and play the built-in `explosion` on all of them once. Check the phone side with
 `adb shell dumpsys vibrator_manager` (recent vibrations list the package).
@@ -140,4 +140,4 @@ launch) makes the game client log the backend and the devices it sees (`haptics:
 `haptics` (`tests/haptics_tests.cpp`: envelopes, motor mapping, waveforms, config / settings validation,
 cooldowns, mixer, the device system against a fake backend, sources over the real `VehicleTelemetry` and
 `QuakeEvent`), `library_enhanced_input_config` (profile round trip), `haptics_mcp`
-(`tests/haptics_mcp.py`: the four ops through the built `aiversemcp`).
+(`tests/haptics_mcp.py`: the four ops through the built `nemimcp`).

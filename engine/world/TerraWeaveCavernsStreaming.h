@@ -11,7 +11,7 @@
 #include <vector>
 #include <stdexcept>
 #include <limits>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 enum class StreamAction:uint8_t { Build, Retire };
 struct StreamRequest {
     StreamAction action=StreamAction::Build;
@@ -133,4 +133,4 @@ private:
     uint32_t lod_=0;
     std::map<ChunkKey3,StreamItem,KeyLess> items_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

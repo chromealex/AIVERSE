@@ -1,5 +1,5 @@
-// c++ -std=c++20 -O2 -pthread -I. tests/ecs_wave_executor_test.cpp -o /tmp/aiverse-wave-test
-// /tmp/aiverse-wave-test
+// c++ -std=c++20 -O2 -pthread -I. tests/ecs_wave_executor_test.cpp -o /tmp/nemi-wave-test
+// /tmp/nemi-wave-test
 #include "tests/ecs/experiments/EcsWaveExecutor.h"
 #include <cstdlib>
 #include <cstdint>
@@ -12,8 +12,8 @@
 #define CHECK(...) do { if (!(__VA_ARGS__)) { \
     std::cerr << "ECS regression failed at " << __FILE__ << ":" << __LINE__ \
               << ": " << #__VA_ARGS__ << "\n"; std::abort(); } } while(false)
-using namespace aiverse;
-using namespace aiverse::ecs_experiment;
+using namespace nemi;
+using namespace nemi::ecs_experiment;
 struct Position {int32_t x=0;};
 struct Velocity {int32_t x=0;};
 struct Output {int32_t value=0;};

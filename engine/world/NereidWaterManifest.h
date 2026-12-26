@@ -10,7 +10,7 @@
 #include <vector>
 #include <algorithm>
 
-namespace aiverse::world {
+namespace nemi::world {
 struct NereidManifest {
     std::vector<NereidSceneSurface> surfaces;
     uint32_t maxUploadsPerFrame=2;
@@ -168,4 +168,4 @@ inline NereidManifest parseNereidWaterManifest(const Json& root) {
     }
     return out;
 }
-} // namespace aiverse::world
+} // namespace nemi::world

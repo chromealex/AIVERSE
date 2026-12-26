@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-using namespace aiverse::markup;
+using namespace nemi::markup;
 static void check(bool ok,const char* why) {
     if(!ok){std::fprintf(stderr,"MARKUP edits: %s\n",why);std::abort();}
 }

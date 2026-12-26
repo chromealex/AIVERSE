@@ -4,9 +4,9 @@
 // Native terrain pipeline wiring is the next stage.
 #pragma once
 #include "engine/render/StochasticTileSampling.h"
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 
-inline constexpr const char* kTerrainControlGLSL=AIVERSE_STOCHASTIC_TILE_GLSL R"GLSL(
+inline constexpr const char* kTerrainControlGLSL=NEMI_STOCHASTIC_TILE_GLSL R"GLSL(
 struct TerrainControlDecoded {
     uint baseSlot; uint overlaySlot; float weight;
     uint rotation; uint scaleCode; bool noDetile;
@@ -135,7 +135,7 @@ TerrainControlSurface terrainControlBlendSurface(TerrainControlSurface a,Terrain
 }
 )GLSL";
 
-inline constexpr const char* kTerrainControlMSL=AIVERSE_STOCHASTIC_TILE_MSL R"MSL(
+inline constexpr const char* kTerrainControlMSL=NEMI_STOCHASTIC_TILE_MSL R"MSL(
 struct TerrainControlDecoded {
     uint baseSlot; uint overlaySlot; float weight;
     uint rotation; uint scaleCode; bool noDetile;
@@ -256,4 +256,4 @@ static TerrainControlSurface terrainControlBlendSurface(TerrainControlSurface a,
     return s;
 }
 )MSL";
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

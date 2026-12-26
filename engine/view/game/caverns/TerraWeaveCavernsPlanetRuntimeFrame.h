@@ -7,7 +7,7 @@
 #include "TerraWeaveCavernsPlanetResidency.h"
 #include "engine/world/TerraWeaveCavernsPlanetMotion.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetRuntimeHooks {
     CavePlanetNativeOwner::Exclusive exclusive;
     std::function<world::Cell(const std::string&,const CavePlanetSurfaceSlotKey&)> surfaceCell;
@@ -452,4 +452,4 @@ private:
     uint64_t generation_=1,nextRevision_=0;
     bool recovery_=false,closed_=false;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

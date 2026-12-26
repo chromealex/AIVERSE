@@ -1,7 +1,7 @@
 #include "engine/gfx/Gfx.h"
 #include <cstdio>
 #include <cstdlib>
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 void check(bool value,const char* what) {
     if(!value){std::fprintf(stderr,"CPU rendering check failed: %s\n",what);std::exit(1);}

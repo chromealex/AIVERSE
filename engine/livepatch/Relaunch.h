@@ -26,7 +26,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 
 inline constexpr std::string_view kRelaunchMagic = "LPRLN1\n";
 inline constexpr std::size_t kRelaunchMaxSave = 15u * 1024u * 1024u;
@@ -352,4 +352,4 @@ inline Json relaunchParity(Simulation& sim, const RelaunchBundle& b, const std::
     return j;
 }
 
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

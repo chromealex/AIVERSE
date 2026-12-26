@@ -4,8 +4,8 @@
 # The .gputrace must be opened in Xcode. This is NOT an FPS/GPU-timing test.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-BIN="${AIVERSE_BATCH_BENCH_BIN:-build/batching-stage114/aiverse_material_batches}"
-BASE="${AIVERSE_BATCH_CAPTURE_ROOT:-build/batching-stage114/traces}"
+BIN="${NEMI_BATCH_BENCH_BIN:-build/batching-stage114/nemi_material_batches}"
+BASE="${NEMI_BATCH_CAPTURE_ROOT:-build/batching-stage114/traces}"
 SIZE="${1:-2048}"
 case "$SIZE" in
   2048) ITEMS=(2048);;
@@ -47,19 +47,19 @@ for items in "${ITEMS[@]}"; do
     trace="$PWD/$name.gputrace"
     CURRENT_LOG="$name.log"
     echo "Stage 114 capturing $items $mode: $trace"
-    env -u AIVERSE_BATCH_AUTO -u AIVERSE_BATCH_AUTO_TRACE \
-        -u AIVERSE_BATCH_AUTO_COST_TRACE -u AIVERSE_ICB_PROFILE \
-        -u AIVERSE_ICB_SLOW_TRACE -u AIVERSE_BATCH_MODEL_GPU_COUNTERS \
-        -u AIVERSE_EXPERIMENTAL_METAL_ICB -u AIVERSE_GPU_ENCODED_ICB \
-        -u AIVERSE_GPU_AUTHORED_DRAWS -u AIVERSE_GPU_ICB_RIGID \
+    env -u NEMI_BATCH_AUTO -u NEMI_BATCH_AUTO_TRACE \
+        -u NEMI_BATCH_AUTO_COST_TRACE -u NEMI_ICB_PROFILE \
+        -u NEMI_ICB_SLOW_TRACE -u NEMI_BATCH_MODEL_GPU_COUNTERS \
+        -u NEMI_EXPERIMENTAL_METAL_ICB -u NEMI_GPU_ENCODED_ICB \
+        -u NEMI_GPU_AUTHORED_DRAWS -u NEMI_GPU_ICB_RIGID \
         MTL_CAPTURE_ENABLED=1 \
-        AIVERSE_METAL_TRACE_FRAME=131 \
-        AIVERSE_METAL_TRACE_PATH="$trace" \
-        AIVERSE_PALETTE_TEST_CASE=auto_stress \
-        AIVERSE_BATCH_STRESS_ITEMS="$items" \
-        AIVERSE_BATCH_STRESS_POLICY="$mode" AIVERSE_METAL_CPU_MDI=1 \
-        AIVERSE_BATCH_CPU_TIMING=1 AIVERSE_BATCH_FRAME_TIMELINE=1 \
-        AIVERSE_CAPTURE_SUCCESSFUL_MDI="$([[ "$mode" == mdi ]] && echo 1 || echo 0)" \
+        NEMI_METAL_TRACE_FRAME=131 \
+        NEMI_METAL_TRACE_PATH="$trace" \
+        NEMI_PALETTE_TEST_CASE=auto_stress \
+        NEMI_BATCH_STRESS_ITEMS="$items" \
+        NEMI_BATCH_STRESS_POLICY="$mode" NEMI_METAL_CPU_MDI=1 \
+        NEMI_BATCH_CPU_TIMING=1 NEMI_BATCH_FRAME_TIMELINE=1 \
+        NEMI_CAPTURE_SUCCESSFUL_MDI="$([[ "$mode" == mdi ]] && echo 1 || echo 0)" \
         "$BIN" unused.obj "$name" > "$name.log" 2>&1
     grep -Eq '^\[metal-gputrace\] START frame=131 path=' "$name.log"
     grep -Eq '^\[metal-gputrace\] STOP frame=131 path=' "$name.log"

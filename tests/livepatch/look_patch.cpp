@@ -4,8 +4,8 @@
 #include <iostream>
 #include <map>
 
-using namespace aiverse;
-using namespace aiverse::livepatch;
+using namespace nemi;
+using namespace nemi::livepatch;
 static void check(bool b, const char* what) { if (!b) { std::cerr << "look_patch: " << what << "\n"; std::abort(); } }
 static std::vector<std::uint8_t> bytes(const std::string& s) { return {s.begin(), s.end()}; }
 struct Allow final : Verifier { bool verify(const Envelope&, std::span<const std::uint8_t>) noexcept override { return true; } };

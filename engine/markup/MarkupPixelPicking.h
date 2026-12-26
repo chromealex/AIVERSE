@@ -6,7 +6,7 @@
 #include <map>
 #include <span>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 
 struct PixelHit {
     PixelOwner owner;
@@ -74,11 +74,11 @@ inline std::optional<RegionPixelReport> inspectPixelRegion(
             return u*u+v*v<=1.;
         }
         if(result.shape==Shape::Polygon)
-            return aiverse::spatial::evenOddContains(stroke.points,x,y);
+            return nemi::spatial::evenOddContains(stroke.points,x,y);
         return x>=b->left && x<=b->right && y>=b->top && y<=b->bottom;
     };
     std::map<PixelOwner,PixelHit> hits;
-    if(x0<x1&&y0<y1)aiverse::spatial::visitCellRange(
+    if(x0<x1&&y0<y1)nemi::spatial::visitCellRange(
         std::array<int64_t,2>{x0,y0},std::array<int64_t,2>{x1-1,y1-1},
         [&](const auto& cell){
         const int64_t x=cell[0],y=cell[1];
@@ -147,4 +147,4 @@ inline std::optional<std::string> pixelOwnershipReport(const Annotation& a,const
     }
     return out.str();
 }
-} // namespace aiverse::markup
+} // namespace nemi::markup

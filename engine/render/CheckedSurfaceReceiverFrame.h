@@ -3,7 +3,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct CheckedSurfaceReceiverPlan {
     uint64_t sceneToken=0,geometryRevision=0;
     constexpr bool valid()const noexcept{return sceneToken&&geometryRevision;}
@@ -60,4 +60,4 @@ private:
     bool restricted_=false;
     CheckedSurfaceReceiverPlan plan_{};
 };
-} // namespace aiverse::render
+} // namespace nemi::render

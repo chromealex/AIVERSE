@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Texture RHI focused native verification. Run at the AIVERSE repo root or
+# Texture RHI focused native verification. Run at the Nemi repo root or
 # by absolute path. This script performs real builds/tests only when invoked;
 # its existence is NOT evidence that the texture branch passed validation.
 set -uo pipefail
@@ -13,8 +13,8 @@ if ! bash -n "${BASH_SOURCE[0]}"; then
 fi
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-build="${AIVERSE_TEXTURE_BUILD_DIR:-$repo/build/texture-rhi}"
-jobs="${AIVERSE_TEXTURE_JOBS:-4}"
+build="${NEMI_TEXTURE_BUILD_DIR:-$repo/build/texture-rhi}"
+jobs="${NEMI_TEXTURE_JOBS:-4}"
 want_editor=0
 want_vulkan=0
 want_metal=0
@@ -24,7 +24,7 @@ usage() {
     cat <<'USAGE'
 Usage: tools/verify-texture-rhi.sh [--editor] [--vulkan] [--metal] [--jobs N] [--build-dir PATH] [-DCMAKE_VAR=value ...]
   --editor    Build HTML Studio (requires its built web assets and native host dependencies)
-  --vulkan    Build aiverse_vulkan_tests and run vulkan_backend (inspect skips)
+  --vulkan    Build nemi_vulkan_tests and run vulkan_backend (inspect skips)
   --metal     Build and RUN native Metal Texture3D/array/cube GPU readbacks (macOS only)
   --jobs N    Parallel compilation tasks (default 4)
   --build-dir PATH  Independent CMake build directory
@@ -59,15 +59,15 @@ if [[ "$want_metal" -eq 1 && "$(uname -s)" != "Darwin" ]]; then
 fi
 
 if [[ "$want_editor" -eq 1 ]]; then
-    cmake_flags+=("-DAIVERSE_BUILD_STUDIO_HTML5=ON")
+    cmake_flags+=("-DNEMI_BUILD_STUDIO_HTML5=ON")
 fi
 
 # Never register hardware CTests during ordinary source verification,
 # even if this build directory previously ran in --metal mode.
 if [[ "$want_metal" -eq 1 ]]; then
-    cmake_flags+=("-DAIVERSE_TEXTURE_METAL_GPU_TESTS=ON")
+    cmake_flags+=("-DNEMI_TEXTURE_METAL_GPU_TESTS=ON")
 else
-    cmake_flags+=("-DAIVERSE_TEXTURE_METAL_GPU_TESTS=OFF")
+    cmake_flags+=("-DNEMI_TEXTURE_METAL_GPU_TESTS=OFF")
 fi
 
 mkdir -p "$build/verify-logs"
@@ -76,7 +76,7 @@ logs="$build/verify-logs"
 : >"$logs/ctest.log"
 summary="$logs/summary.txt"
 {
-    printf 'AIVERSE Texture RHI verification\n'
+    printf 'Nemi Texture RHI verification\n'
     printf 'UTC %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
     printf 'Repository: %s\n' "$repo"
     printf 'Build directory: %s\n' "$build"
@@ -87,7 +87,7 @@ summary="$logs/summary.txt"
 } >"$summary"
 
 echo "Configuring CMake... (see $logs/configure.log)"
-if cmake -S "$repo" -B "$build" -DAIVERSE_BUILD_TESTS=ON "${cmake_flags[@]+"${cmake_flags[@]}"}" \
+if cmake -S "$repo" -B "$build" -DNEMI_BUILD_TESTS=ON "${cmake_flags[@]+"${cmake_flags[@]}"}" \
     >"$logs/configure.log" 2>&1; then
     echo "CONFIGURE PASS" | tee -a "$summary"
 else
@@ -96,31 +96,31 @@ else
 fi
 
 targets=(
-    aiverse_texture_contract_test
-    aiverse_render_target_set_test
-    aiverse_texture_streaming_test
-    aiverse_texture_mip_residency_test
-    aiverse_texture_resident_streamer_test
-    aiverse_virtual_texture_pages_test
-    aiverse_virtual_texture_page_table_test
-    aiverse_virtual_texture_streamer_test
-    aiverse_virtual_texture_mip_pipeline_test
-    aiverse_virtual_texture_disk_queue_test
-    aiverse_virtual_texture_file_streamer_test
-    aiverse_virtual_texture_prefetch_test
-    aiverse_virtual_texture_feedback_test
-    aiverse_virtual_texture_feedback_pass_test
-    aiverse_gpu_icb_material_contract_test
-    aiverse_ktx2_layers_test
-    aiverse_ktx2_transcode_test
-    aiverse_dds_layers_test
-    aiverse_texture_asset_test
-    aiverse_hdr_texture_test
-    aiverse_exr_texture_test
+    nemi_texture_contract_test
+    nemi_render_target_set_test
+    nemi_texture_streaming_test
+    nemi_texture_mip_residency_test
+    nemi_texture_resident_streamer_test
+    nemi_virtual_texture_pages_test
+    nemi_virtual_texture_page_table_test
+    nemi_virtual_texture_streamer_test
+    nemi_virtual_texture_mip_pipeline_test
+    nemi_virtual_texture_disk_queue_test
+    nemi_virtual_texture_file_streamer_test
+    nemi_virtual_texture_prefetch_test
+    nemi_virtual_texture_feedback_test
+    nemi_virtual_texture_feedback_pass_test
+    nemi_gpu_icb_material_contract_test
+    nemi_ktx2_layers_test
+    nemi_ktx2_transcode_test
+    nemi_dds_layers_test
+    nemi_texture_asset_test
+    nemi_hdr_texture_test
+    nemi_exr_texture_test
 )
-if [[ "$want_editor" -eq 1 ]]; then targets+=(aiverse_desktop_editor); fi
-if [[ "$want_vulkan" -eq 1 ]]; then targets+=(aiverse_vulkan_tests); fi
-if [[ "$want_metal" -eq 1 ]]; then targets+=(aiverse_metal_texture_gpu_test); fi
+if [[ "$want_editor" -eq 1 ]]; then targets+=(nemi_desktop_editor); fi
+if [[ "$want_vulkan" -eq 1 ]]; then targets+=(nemi_vulkan_tests); fi
+if [[ "$want_metal" -eq 1 ]]; then targets+=(nemi_metal_texture_gpu_test); fi
 
 failures=0
 for target in "${targets[@]}"; do

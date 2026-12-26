@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAoSoftwareTrace.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Optional exact GPU trace scope, excluding receiver generation, weighted
 // resolve and HDR composition. Never substitute CPU/whole-frame timing.
 struct HybridAoTraceMeasurement {uint64_t tag{},fence{};};

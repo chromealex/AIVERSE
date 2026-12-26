@@ -9,7 +9,7 @@
 
 #include "third_party/zstd/zstd.h"
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 namespace {
 
 constexpr size_t kHeaderBytes = 64;
@@ -64,7 +64,7 @@ size_t payloadBytes(uint32_t n, uint32_t chunks, size_t restPerSplat) {
 } // namespace
 
 bool splatAsplCanCompress() {
-#if AIVERSE_SPLAT_ZSTD_WRITE
+#if NEMI_SPLAT_ZSTD_WRITE
     return true;
 #else
     return false;
@@ -139,7 +139,7 @@ bool writeSplatAspl(const SplatCloud& c, std::vector<uint8_t>& out, std::string*
 
     uint8_t flags = c.antialiased ? 1u : 0u;
     std::vector<uint8_t> stored;
-#if AIVERSE_SPLAT_ZSTD_WRITE
+#if NEMI_SPLAT_ZSTD_WRITE
     if (options.compress) {
         stored.resize(ZSTD_compressBound(payload.size()));
         const size_t got = ZSTD_compress(stored.data(), stored.size(), payload.data(), payload.size(), options.zstdLevel);
@@ -358,4 +358,4 @@ SplatImportResult decodeSplatAspl(std::span<const uint8_t> bytes, const SplatImp
     return r;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

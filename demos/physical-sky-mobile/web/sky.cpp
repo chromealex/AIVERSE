@@ -8,8 +8,8 @@
 #include <emscripten/emscripten.h>
 #include <cstdio>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 constexpr int width = 640, height = 360;

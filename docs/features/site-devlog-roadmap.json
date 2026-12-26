@@ -29,8 +29,8 @@
     "site/i18n/en.json",
     "site/i18n/ru.json",
     "site/style.css",
-    "skills/workflow/aiverse-devlog/SKILL.md",
-    "skills/workflow/aiverse-site-publish/SKILL.md",
+    "skills/workflow/nemi-devlog/SKILL.md",
+    "skills/workflow/nemi-site-publish/SKILL.md",
     "tools/site/build.py",
     "tools/site/render.py",
     "docs/agent-handoffs/import-roadmap-audit.md",
@@ -70,7 +70,7 @@
       "status": "pass",
       "note": "Both publishing workflows direct authors to the shared feed.",
       "evidence": [
-        "skills/workflow/aiverse-devlog/SKILL.md"
+        "skills/workflow/nemi-devlog/SKILL.md"
       ]
     },
     "mcp": {
@@ -159,8 +159,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-devlog",
-      "aiverse-site-publish"
+      "nemi-devlog",
+      "nemi-site-publish"
     ],
     "mcp_tools": [],
     "studio_panels": [],

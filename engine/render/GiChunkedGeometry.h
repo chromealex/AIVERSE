@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class GiChunkedGeometrySnapshot {
 public:
@@ -263,4 +263,4 @@ private:
     std::map<uint64_t,GiChunkedGeometrySnapshot::Chunk> chunks_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

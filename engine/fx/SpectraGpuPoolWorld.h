@@ -1,4 +1,4 @@
-// AIVERSE SpectraFX Stage 28 — shared visual FX emitter resource groups.
+// Nemi SpectraFX Stage 28 — shared visual FX emitter resource groups.
 // One persistent ComputeParticles per UNIQUE compatible graph+GPU policy,
 // not per game object. All fallback effects share one existing CPU BatchWorld.
 // Game-independent, presentation-only; no gameplay ECS handles or authority.
@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 // A handle is valid only for the creating GpuPoolWorld and its current
 // initialization epoch. Recycled slots always get a new generation.
@@ -486,4 +486,4 @@ private:
     std::string reason_;
 };
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

@@ -2,7 +2,7 @@
 // Brute-force oracles plus parity against verbatim legacy copies of the
 // migrated owners (MACRO planView, planet CDLOD walk, physics static-box
 // SAT/extent, local fog box SDF). Link: Macro.cpp and LocalFog.cpp (targets
-// aiverse_macro and the render target that owns LocalFog.cpp).
+// nemi_macro and the render target that owns LocalFog.cpp).
 #include "engine/spatial/QuadtreeLod.h"
 #include "engine/spatial/OrientedBox.h"
 #include "engine/render/Macro.h"
@@ -22,7 +22,7 @@
 #include <tuple>
 #include <vector>
 
-namespace sp=aiverse::spatial;
+namespace sp=nemi::spatial;
 
 static int failures=0;
 #define CHECK(c) do{if(!(c)){++failures;if(failures<20)std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#c);}}while(0)
@@ -39,8 +39,8 @@ template<class T> static bool same(const T& a,const T& b){return std::memcmp(&a,
 
 // ===================================================================== legacy
 namespace legacy_macro {
-using namespace aiverse::render;
-using namespace aiverse::render::macro;
+using namespace nemi::render;
+using namespace nemi::render::macro;
 bool finite(float v) { return std::isfinite(v); }
 bool finite(float3 v) { return finite(v.x) && finite(v.y) && finite(v.z); }
 bool unit(float3 v) { return finite(v) && std::abs(dot(v,v)-1.f) < 1e-4f; }
@@ -169,7 +169,7 @@ bool legacyPlanView(const Patch& p, const ViewConfig& v, ViewPlan& out, std::str
 } // namespace legacy_macro
 
 namespace legacy_fog {
-using namespace aiverse::render;
+using namespace nemi::render;
 bool finite(float3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
 bool validate(FogRegion& r){
     if((r.shape!=FogShape::Sphere&&r.shape!=FogShape::Obb)||!finite(r.center)||
@@ -194,11 +194,11 @@ float legacyFogRegionWeight(const FogRegion& region,float3 point){
 } // namespace legacy_fog
 
 namespace legacy_phys {
-using aiverse::physics::StaticBoxAxes;
-using aiverse::physics::kStaticBoxIdentity;
-using aiverse::physics::StaticBoxInput;
-using aiverse::physics::StaticBoxBody;
-using aiverse::physics::kStaticBoxBatchLimit;
+using nemi::physics::StaticBoxAxes;
+using nemi::physics::kStaticBoxIdentity;
+using nemi::physics::StaticBoxInput;
+using nemi::physics::StaticBoxBody;
+using nemi::physics::kStaticBoxBatchLimit;
 namespace static_box_detail {
 using V=std::array<double,3>;
 inline double dot(const V& a,const V& b) {
@@ -319,9 +319,9 @@ inline bool legacyPrepareStaticBoxes(const std::array<double,3>& translation,
 } // namespace legacy_phys
 
 // ================================================================ MACRO parity
-static aiverse::render::float3 f3(double x,double y,double z){return {float(x),float(y),float(z)};}
+static nemi::render::float3 f3(double x,double y,double z){return {float(x),float(y),float(z)};}
 // Sequenced draws (function argument order is unspecified across compilers).
-static aiverse::render::float3 rand3(Rng& r,double a,double b){const double x=r.range(a,b),y=r.range(a,b),z=r.range(a,b);return f3(x,y,z);}
+static nemi::render::float3 rand3(Rng& r,double a,double b){const double x=r.range(a,b),y=r.range(a,b),z=r.range(a,b);return f3(x,y,z);}
 static std::array<std::array<double,3>,3> randomAxes(Rng& r){
     double q[4];double n=0;
     do{n=0;for(double& x:q){x=r.range(-1,1);n+=x*x;}}while(n<1e-3||n>1);
@@ -333,8 +333,8 @@ static std::array<std::array<double,3>,3> randomAxes(Rng& r){
              {2*(x*z+w*y),2*(y*z-w*x),1-2*(x*x+y*y)}}};
 }
 static void macroParity(){
-    using namespace aiverse::render;
-    using namespace aiverse::render::macro;
+    using namespace nemi::render;
+    using namespace nemi::render::macro;
     Rng r(44);
     int planned=0,limited=0,regions=0;
     for(int it=0;it<1500;++it){
@@ -448,9 +448,9 @@ static Out spatiumWalk(World b,int buildBudget){
     Out o;
     auto buildChunk=[&](Chunk& c){c.built=true;o.builds.push_back(int(&c-b.chunks.data()));};
         static constexpr std::array<int,6> faceRoots{0,1,2,3,4,5};
-        ::aiverse::spatial::refineQuadtreeDepthFirst<int>(faceRoots,
+        ::nemi::spatial::refineQuadtreeDepthFirst<int>(faceRoots,
             [&](const int& ci,std::size_t,std::array<int,4>& children) {
-            using ::aiverse::spatial::QuadRefine;
+            using ::nemi::spatial::QuadRefine;
             Chunk& c = b.chunks[size_t(ci)];
             if(c.hidden) {
                 ++o.horizon;return QuadRefine::Cull;
@@ -752,7 +752,7 @@ static void obbOracles(){
             const V3 q{o[0]+d[0]*hit.t0,o[1]+d[1]*hit.t0,o[2]+d[2]*hit.t0};CHECK(insideGrow(a,q,1e-7));
         }
         // frustum: plane-only test equals "all corners behind one plane"
-        using namespace aiverse::render;
+        using namespace nemi::render;
         const float3 eye=rand3(r,-5,5);
         const float fovY=float(r.range(.5,1.5)),aspect=float(r.range(.7,2));
         const float3 look=rand3(r,-1,1);
@@ -810,7 +810,7 @@ static void obbFit(){
 
 // ======================================================= physics + fog parity
 static void physicsParity(){
-    using namespace aiverse::physics;
+    using namespace nemi::physics;
     Rng r(4405);
     int accepted=0,pairs=0,overl=0;
     for(int it=0;it<3000;++it){
@@ -852,7 +852,7 @@ static void physicsParity(){
     std::printf("physics static-box parity: 3000 batches (%d accepted), %d SAT pairs (%d overlapping)\n",accepted,pairs,overl);
 }
 static void fogParity(){
-    using namespace aiverse::render;
+    using namespace nemi::render;
     Rng r(4406);
     int inside=0,n=0;
     for(int it=0;it<100000;++it){

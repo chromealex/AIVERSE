@@ -3,7 +3,7 @@
 #include "engine/render/PointDeformation.h"
 #include "engine/render/SpriteDeformation.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 inline std::vector<render::PointPush> deformationPushes(const DeformationShape& shape,float hp){
     std::vector<render::PointPush> out;
     const float amount=shape.byHealth?1.f-std::clamp(hp,0.f,1.f):1.f;
@@ -64,4 +64,4 @@ inline void deformationVisibility(const render::Model& model,const Json& config,
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 class SpectraFxGpuBudgetGovernor {
 public:
@@ -87,4 +87,4 @@ private:
     bool lastSampleValid_=false;
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

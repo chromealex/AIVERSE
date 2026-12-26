@@ -43,8 +43,8 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::world { class LocomotionMap; }
-namespace aiverse::actor {
+namespace nemi::world { class LocomotionMap; }
+namespace nemi::actor {
 constexpr uint16_t kInputCommand=1;
 // Dash / Grapple / Glide (held) are read only with the opt-in locomotion modes (rules `locomotion`); other projects ignore them.
 enum Buttons : uint32_t { Fire=1, Jump=2, Crouch=4, Reload=8, Sprint=16, WeaponMask=224, Aim=256, Prone=512, Melee=1024, Block=2048, LockOn=4096, Dash=8192, Grapple=16384, Glide=32768 };
@@ -92,7 +92,7 @@ struct BotMemory { std::string bytes; };
 struct CharacterIndex { std::vector<Entity> bySlot; };
 
 // Every character field: (component, name). Order = binding order of the views.
-#define AIVERSE_FPS_CHARACTER_FIELDS(X) \
+#define NEMI_FPS_CHARACTER_FIELDS(X) \
     X(CharacterId,slot) X(CharacterId,team) X(CharacterId,life) X(CharacterId,kills) \
     X(CharacterBody,pos) X(CharacterBody,velocity) X(CharacterBody,yaw) X(CharacterBody,pitch) \
     X(CharacterBody,grounded) X(CharacterBody,crouched) X(CharacterBody,prone) X(CharacterBody,climbing) \
@@ -117,21 +117,21 @@ struct CharacterIndex { std::vector<Entity> bySlot; };
 template<bool Const> struct BasicCharacterRef {
     template<class C> using Part=std::conditional_t<Const,const C,C>;
     Entity entity;
-#define AIVERSE_FPS_REF_MEMBER(C,f) std::conditional_t<Const,const decltype(C::f)&,decltype(C::f)&> f;
-    AIVERSE_FPS_CHARACTER_FIELDS(AIVERSE_FPS_REF_MEMBER)
-#undef AIVERSE_FPS_REF_MEMBER
+#define NEMI_FPS_REF_MEMBER(C,f) std::conditional_t<Const,const decltype(C::f)&,decltype(C::f)&> f;
+    NEMI_FPS_CHARACTER_FIELDS(NEMI_FPS_REF_MEMBER)
+#undef NEMI_FPS_REF_MEMBER
     Part<CharacterId>* CharacterId_;Part<CharacterBody>* CharacterBody_;Part<CharacterHealth>* CharacterHealth_;
     Part<CharacterWeapons>* CharacterWeapons_;Part<CharacterInventory>* CharacterInventory_;
     Part<CharacterControl>* CharacterControl_;Part<CharacterAction>* CharacterAction_;Part<CharacterMelee>* CharacterMelee_;
-#define AIVERSE_FPS_REF_INIT(C,f) f(C##_p.f),
+#define NEMI_FPS_REF_INIT(C,f) f(C##_p.f),
     BasicCharacterRef(Entity e,Part<CharacterId>& CharacterId_p,Part<CharacterBody>& CharacterBody_p,Part<CharacterHealth>& CharacterHealth_p,
                       Part<CharacterWeapons>& CharacterWeapons_p,Part<CharacterInventory>& CharacterInventory_p,
                       Part<CharacterControl>& CharacterControl_p,Part<CharacterAction>& CharacterAction_p,Part<CharacterMelee>& CharacterMelee_p)
-        : entity(e),AIVERSE_FPS_CHARACTER_FIELDS(AIVERSE_FPS_REF_INIT)
+        : entity(e),NEMI_FPS_CHARACTER_FIELDS(NEMI_FPS_REF_INIT)
           CharacterId_(&CharacterId_p),CharacterBody_(&CharacterBody_p),CharacterHealth_(&CharacterHealth_p),
           CharacterWeapons_(&CharacterWeapons_p),CharacterInventory_(&CharacterInventory_p),CharacterControl_(&CharacterControl_p),
           CharacterAction_(&CharacterAction_p),CharacterMelee_(&CharacterMelee_p) {}
-#undef AIVERSE_FPS_REF_INIT
+#undef NEMI_FPS_REF_INIT
     BasicCharacterRef(const BasicCharacterRef&)=default;
     BasicCharacterRef& operator=(const BasicCharacterRef&)=delete;   // a view is not rebindable; assign fields
     // A writable view converts to a read-only one.
@@ -192,16 +192,16 @@ template<class T> void copyField(T& to,const T& from){
 }
 template<bool Const> CharacterSnapshot snapshot(const BasicCharacterRef<Const>& r) {
     CharacterSnapshot s;
-#define AIVERSE_FPS_SNAP(C,f) detail::copyField(s.f,r.f);
-    AIVERSE_FPS_CHARACTER_FIELDS(AIVERSE_FPS_SNAP)
-#undef AIVERSE_FPS_SNAP
+#define NEMI_FPS_SNAP(C,f) detail::copyField(s.f,r.f);
+    NEMI_FPS_CHARACTER_FIELDS(NEMI_FPS_SNAP)
+#undef NEMI_FPS_SNAP
     return s;
 }
 // Writes every field of `s` into the character's components (respawn / round reset / save load).
 inline void assign(const CharacterRef& r,const CharacterSnapshot& s) {
-#define AIVERSE_FPS_ASSIGN(C,f) detail::copyField(r.f,s.f);
-    AIVERSE_FPS_CHARACTER_FIELDS(AIVERSE_FPS_ASSIGN)
-#undef AIVERSE_FPS_ASSIGN
+#define NEMI_FPS_ASSIGN(C,f) detail::copyField(r.f,s.f);
+    NEMI_FPS_CHARACTER_FIELDS(NEMI_FPS_ASSIGN)
+#undef NEMI_FPS_ASSIGN
 }
 // Adds all character components of `s` to entity `e`.
 inline void addCharacterComponents(World& world,Entity e,const CharacterSnapshot& s) {

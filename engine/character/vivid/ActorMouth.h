@@ -6,7 +6,7 @@
 #include <cmath>
 #include <span>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 // Generated VividActors share this inner lip UV seam. Capture its local
 // separations before upload releases the CPU morph data. Skinning moves both

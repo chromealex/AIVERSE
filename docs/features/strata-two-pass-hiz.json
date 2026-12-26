@@ -103,7 +103,7 @@
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
-    "skills/visuals/aiverse-strata/SKILL.md",
+    "skills/visuals/nemi-strata/SKILL.md",
     "tests/render/metal_hiz_scene.mm",
     "tests/render/metal_two_pass_hiz.mm",
     "tests/render/vulkan_two_pass_hiz.cpp",
@@ -146,7 +146,7 @@
       "status": "pass",
       "note": "Added activation, exclusions and fixture guidance.",
       "evidence": [
-        "skills/visuals/aiverse-strata/SKILL.md"
+        "skills/visuals/nemi-strata/SKILL.md"
       ]
     },
     "mcp": {
@@ -261,7 +261,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-strata"
+      "nemi-strata"
     ],
     "mcp_tools": [],
     "studio_panels": [],

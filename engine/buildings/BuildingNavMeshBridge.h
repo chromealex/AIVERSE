@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE's existing nav::Mesh owns raster/span/corridor navigation.
+// Nemi's existing nav::Mesh owns raster/span/corridor navigation.
 // It has NO off-mesh-link insertion API. This adapter resolves semantic
 // BuildingStructureGraph vertical links onto that Mesh's polygon IDs and
 // leaves stair traversal/lift action as an explicit route segment for the
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 using namespace lib::systems;
 struct BuildingOffMeshLink {
     std::string id,fromRoom,toRoom;
@@ -263,4 +263,4 @@ inline BuildingNavRoute planBuildingNavRoute(
     result.reachable=true;
     return result;
 }
-} // namespace aiverse::building
+} // namespace nemi::building

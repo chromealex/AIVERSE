@@ -1,7 +1,7 @@
 // Terra plants -> GLB: grown trees and bushes with sprig atlases, three levels of detail.
-//   aiverse_terra_plants --out DIR --species oak[,spruce...] [--variants 3] [--seed 1] [--materials VEGETATION_TEXTURES]
+//   nemi_terra_plants --out DIR --species oak[,spruce...] [--variants 3] [--seed 1] [--materials VEGETATION_TEXTURES]
 //                        [--atlas 2048] [--levels game|film|macro] [--height CM --crown CM] [--pack NAME] [--far 1024]
-//   aiverse_terra_plants --out DIR --tufts fescue[,sedge...] [--variants 3] [--seed 1] [--atlas 1024] [--levels game|film|macro] [--pack NAME]
+//   nemi_terra_plants --out DIR --tufts fescue[,sedge...] [--variants 3] [--seed 1] [--atlas 1024] [--levels game|film|macro] [--pack NAME]
 // Without --pack every species gets its own file and atlas, with it all share one of each.
 // --levels macro with --species writes the close-up: <species>.macro.glb (the four sprigs of the atlas with real leaves),
 // <species>.<variant>.places.bin (where every sprig of the tree sits) and the repeating micro.*.png.
@@ -22,8 +22,8 @@
 #include <sstream>
 #include <thread>
 namespace fs = std::filesystem;
-using namespace aiverse::terraweave;
-using namespace aiverse::terrain_export;
+using namespace nemi::terraweave;
+using namespace nemi::terrain_export;
 
 static std::string encode(const std::vector<uint8_t>& rgba, int n, bool png) {
     std::string out;
@@ -130,7 +130,7 @@ int main(int argc, char** argv) try {
     for (int i = 1; i + 1 < argc; i += 2) opt[argv[i]] = argv[i + 1];
     const auto get = [&](const char* k, std::string d) { const auto f = opt.find(k); return f == opt.end() ? d : f->second; };
     const fs::path out = get("--out", ""), materials = get("--materials", "");
-    if (out.empty() || argc % 2 == 0) throw std::runtime_error("usage: aiverse_terra_plants --out DIR --species oak,spruce [--variants N] [--seed N] [--materials DIR] [--atlas PX] [--levels game|film] [--height CM] [--crown CM] [--pack NAME]");
+    if (out.empty() || argc % 2 == 0) throw std::runtime_error("usage: nemi_terra_plants --out DIR --species oak,spruce [--variants N] [--seed N] [--materials DIR] [--atlas PX] [--levels game|film] [--height CM] [--crown CM] [--pack NAME]");
     const int variants = std::clamp(std::stoi(get("--variants", "3")), 1, 16), atlasSize = std::clamp(std::stoi(get("--atlas", "2048")), 256, 8192);
     const uint64_t seed = std::stoull(get("--seed", "1"));
     const bool film = get("--levels", "game") == "film", macro = get("--levels", "game") == "macro";

@@ -4,10 +4,10 @@
 #include <functional>
 #include <memory>
 
-namespace aiverse::lib::gameplay::enhanced { class XrInput; }
-namespace aiverse::xr { class OpenXrInput; }
+namespace nemi::lib::gameplay::enhanced { class XrInput; }
+namespace nemi::xr { class OpenXrInput; }
 
-namespace aiverse::render {
+namespace nemi::render {
 // Optional native presentation host. Construct, pump and destroy on the
 // GL owner thread, before the graphics device and its window are released.
 class OpenXrStereo {
@@ -33,4 +33,4 @@ private:
     struct State;
     std::unique_ptr<State> state_;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

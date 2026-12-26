@@ -13,9 +13,9 @@
 #include "engine/net/replica/EcsEntities.h"
 #include "engine/physics/Scene.h"
 
-namespace aiverse::net::replica { class WorldReplica; }
+namespace nemi::net::replica { class WorldReplica; }
 
-namespace aiverse::place {
+namespace nemi::place {
 
 // Tuning read from the scene's optional "place" block (docs/replica.md § Place scene).
 struct PlaceConfig {

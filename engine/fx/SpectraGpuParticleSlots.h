@@ -6,7 +6,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::spectra::gpu_program {
+namespace nemi::spectra::gpu_program {
 
 struct ParticleId {
     uint32_t slot=std::numeric_limits<uint32_t>::max();
@@ -101,4 +101,4 @@ private:
     uint32_t active_=0,prefix_=0;
 };
 
-} // namespace aiverse::spectra::gpu_program
+} // namespace nemi::spectra::gpu_program

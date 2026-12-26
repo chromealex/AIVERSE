@@ -7,7 +7,7 @@
 #include "engine/render/WindRigShader.h"
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 enum class CanonicalVertexMotionKind:uint8_t {None,Canopy,SpatialWind,ExactFieldWind,PackedWindRig,Unsupported};
 // Identify the immutable engine programs, not a graph name or source text.
 inline CanonicalVertexMotionKind canonicalVertexMotionKind(const Material& material)noexcept{
@@ -85,4 +85,4 @@ inline bool canonicalVertexMotionPosition(CanonicalVertexMotionKind kind,
     out=xf.transformPoint(v.pos+float3{x,0.f,z});
     return canonicalCanopyFinite(out,50000000.f);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

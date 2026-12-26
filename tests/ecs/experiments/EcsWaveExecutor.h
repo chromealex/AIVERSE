@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::ecs_experiment {
+namespace nemi::ecs_experiment {
 
 class WaveExecutor {
 public:
@@ -46,4 +46,4 @@ private:
     size_t minSystemsPerWave_;
 };
 
-} // namespace aiverse::ecs_experiment
+} // namespace nemi::ecs_experiment

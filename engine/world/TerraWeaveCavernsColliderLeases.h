@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <optional>
 #include <limits>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct ColliderLease {uint32_t first=0,count=0;uint64_t token=0;};
 class CaveColliderLeasePool {
 public:
@@ -46,4 +46,4 @@ private:
     uint64_t nextToken_=0;
     std::map<uint32_t,ColliderLease> live_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

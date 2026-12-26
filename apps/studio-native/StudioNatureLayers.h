@@ -4,7 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Toolbar preferences use natureWind/natureFire and metre-valued natureRadius/
 // natureSpacing. Keep the original MCP argument names on the wire.
 struct StudioNatureLayers {

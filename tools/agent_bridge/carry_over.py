@@ -12,13 +12,13 @@ the project's git working copy:
      carried_over with a build id only when it exits 0; otherwise the patch stays applied.
   7. when the bundle carries a native/<module>/<id>.twin.lua (the C++ port of an accepted lua:<id> edit, Stage 45),
      a passing build also needs --parity-cmd (argv, run in the project folder after the build, normally
-     `aiverse_headless --project . --lua-twin-parity --twin-ticks 600`): its "LUA TWIN PARITY {json}" line must
+     `nemi_headless --project . --lua-twin-parity --twin-ticks 600`): its "LUA TWIN PARITY {json}" line must
      report ok, and that report is recorded with carried_over.
 Prints {"patch_id","status","commit_sha","build","branch"[,"parity"]}. With --store and --token (a local bridge store) it also
 records the result with mark_project_patch; otherwise report it with livepatch_mark_project_patch.
 
   carry_over.py --project DIR --patch-id HEX32 --bundle bundle.json [--build-cmd "cmake --build b --target x"]
-                [--parity-cmd "build/aiverse_headless --project . --lua-twin-parity --twin-ticks 600"]
+                [--parity-cmd "build/nemi_headless --project . --lua-twin-parity --twin-ticks 600"]
 """
 import argparse
 import base64
@@ -95,7 +95,7 @@ def bundle_twins(files):
 
 
 def parse_parity(stdout):
-    """The last LUA TWIN PARITY {json} line of aiverse_headless output, or None."""
+    """The last LUA TWIN PARITY {json} line of nemi_headless output, or None."""
     report = None
     for line in stdout.splitlines():
         if line.startswith(PARITY_PREFIX):
@@ -158,7 +158,7 @@ def carry(project, patch_id, bundle, build_cmd=None, build_id=None, run=subproce
     # Git must also consider the working representation consistent with the index.
     if git(root, "diff", "--quiet", "--", *sorted(expected), check=False).returncode != 0:
         raise CarryError(f"working files differ from the index (branch {branch} left for review)")
-    git(root, "-c", "user.name=AIVERSE LivePatch", "-c", "user.email=livepatch@localhost", "commit", "-q",
+    git(root, "-c", "user.name=Nemi LivePatch", "-c", "user.email=livepatch@localhost", "commit", "-q",
         "-m", f"LivePatch carry-over {patch_id}\n\nAccepted live edit carried into the project (docs/livepatch.md).")
     sha = git(root, "rev-parse", "HEAD").stdout.decode().strip()
     result = {"patch_id": patch_id, "status": "applied", "commit_sha": sha, "build": "", "branch": branch}
@@ -171,7 +171,7 @@ def carry(project, patch_id, bundle, build_cmd=None, build_id=None, run=subproce
             # The ported C++ must equal the accepted twin every tick before the edit counts as carried.
             if not parity_cmd:
                 raise CarryError("this patch ports a Lua twin edit to C++: pass --parity-cmd "
-                                 "(aiverse_headless --project . --lua-twin-parity) to prove the C++ equals the twin")
+                                 "(nemi_headless --project . --lua-twin-parity) to prove the C++ equals the twin")
             pargv = shlex.split(parity_cmd) if isinstance(parity_cmd, str) else list(parity_cmd)
             pr = run(pargv, cwd=project, capture_output=True, text=True)
             report = parse_parity(pr.stdout or "")
@@ -196,7 +196,7 @@ def main(argv=None):
     ap.add_argument("--bundle", help="bundle JSON (files, diff_base64); default: read from --store")
     ap.add_argument("--build-cmd")
     ap.add_argument("--build-id")
-    ap.add_argument("--parity-cmd", help="Lua twin ports: aiverse_headless --project . --lua-twin-parity ...")
+    ap.add_argument("--parity-cmd", help="Lua twin ports: nemi_headless --project . --lua-twin-parity ...")
     ap.add_argument("--store", help="local bridge SQLite store (records the result)")
     ap.add_argument("--token", help="agent token for --store")
     a = ap.parse_args(argv)

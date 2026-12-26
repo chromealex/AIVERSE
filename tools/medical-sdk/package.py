@@ -17,13 +17,13 @@ FILES = {"medical.module": 256 << 20, "panel.js": 4 << 20, "panel.css": 1 << 20,
 
 
 def home():
-    override = os.environ.get("AIVERSE_STUDIO_PLUGIN_HOME")
+    override = os.environ.get("NEMI_STUDIO_PLUGIN_HOME")
     if override is not None:
         path = Path(override)
         if not path.is_absolute():
             raise ValueError("Plugin home must be absolute")
         return path
-    base = Path(os.environ["LOCALAPPDATA"]) / "AIVERSE" if os.name == "nt" else Path.home() / ".aiverse"
+    base = Path(os.environ["LOCALAPPDATA"]) / "Nemi" if os.name == "nt" else Path.home() / ".nemi"
     return base / "StudioPlugins"
 
 
@@ -73,7 +73,7 @@ def build(module, web, output):
                 archive.write(file, ID + "/" + name)
         archive.writestr(ID + "/plugin.json", json.dumps(info, indent=2))
         archive.write(__file__, "package.py")
-        archive.writestr("README.txt", "AIVERSE Medical SDK " + TARGET +
+        archive.writestr("README.txt", "Nemi Medical SDK " + TARGET +
                          "\nQuit Studio and MCP. Run python3 package.py install here. Restart Studio.\n"
                          "Use python3 package.py status or python3 package.py remove.\n"
                          "Install only from a trusted source. This package contains native code.\n")

@@ -5,9 +5,9 @@
 // REEL color conversion twins (engine/video/GpuVideoColor.h) against the CPU reference (VideoColor.h):
 // video.yuv_to_rgb (NV12 and I420, all four color spaces), video.rgb_to_nv12 and video.rgba_halve, bit for bit, including odd
 // sizes and padded strides.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace video_color {
-using namespace aiverse::video;
+using namespace nemi::video;
 
 inline std::vector<uint32_t> packBytes(const std::vector<uint8_t>& bytes) {
     std::vector<uint32_t> words((bytes.size() + 3) / 4, 0u);
@@ -82,7 +82,7 @@ inline void runCase(gfx::Device& d, GpuVideoColor& gpu, int w, int h, YuvColorSp
 } // namespace video_color
 
 inline void runVideoColor(gfx::Device& d) {
-    using namespace aiverse::video;
+    using namespace nemi::video;
     GpuVideoColor gpu;
     if (!gpu.initialize(d)) { std::cout << "  video color: GPU kernels unsupported, skipped\n"; return; }
     const YuvColorSpace spaces[] = {{YuvMatrix::Bt601, YuvRange::Limited}, {YuvMatrix::Bt601, YuvRange::Full},
@@ -96,4 +96,4 @@ inline void runVideoColor(gfx::Device& d) {
     gpu.shutdown(d);
     std::cout << "  video color: NV12/I420 -> RGBA and RGBA -> NV12, RGBA halving, 4 color spaces x 5 sizes + one sliced 2688x1600 frame, bit-identical\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

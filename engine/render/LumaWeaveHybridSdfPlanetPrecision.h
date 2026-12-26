@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfCubeSphere.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfPlanetPrecisionParams {
  float radial[4]; // unit radial axis xyz in local frame, anchor radius
  float offset[4]; // anchor radius minus base radius, error allowance

@@ -32,7 +32,7 @@
 #include "SpectraFxEvolutionKernel.h"
 #include "SpectraFxCrystalIdentity.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 struct SpectraFxGpuSeed {
     render::float3 position{};
@@ -612,4 +612,4 @@ private:
     std::vector<render::float4> runPosition_,runVelocity_;
     uint64_t uploadRanges_=0;
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

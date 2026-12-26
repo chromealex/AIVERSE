@@ -3,14 +3,14 @@
 #include "engine/pack/Sha256.h"
 #include "tools/terrain/PhotoFoliage.h"
 #include "tools/branding/BrandImage.h"
-#include <aiverselib/modeling/ImageMatch.h>
+#include <nemilib/modeling/ImageMatch.h>
 
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <regex>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 using namespace terrain_export;
@@ -180,4 +180,4 @@ void registerPhotoFoliageOps(Workspace& ws) {
     ws.registerOp({"terraweave_photo_import", "Bake the reviewed image into a new GLB pack and add its type to terrain_scatter. Undo via project history.",
                    schema, [run](const Json& p) { return run(p, false); }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

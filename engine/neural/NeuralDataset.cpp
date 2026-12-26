@@ -5,7 +5,7 @@
 #include <cstring>
 #include <fstream>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 static constexpr char kMagic[8] = {'S', 'Y', 'N', 'D', 'S', '1', 0, 0};
 
@@ -68,4 +68,4 @@ uint32_t NeuralDataset::tick(size_t row) const { return std::bit_cast<uint32_t>(
 const float* NeuralDataset::observation(size_t row) const { return data_.data() + row * stride() + 4; }
 const float* NeuralDataset::action(size_t row) const { return data_.data() + row * stride() + 4 + obs_; }
 
-} // namespace aiverse::neural
+} // namespace nemi::neural

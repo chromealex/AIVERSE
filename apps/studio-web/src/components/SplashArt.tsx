@@ -32,7 +32,7 @@ function ridge(r: () => number, W: number, H: number, y: number, a: number, roug
 
 export default function SplashArt({ seed }: { seed: string }) {
   const art = useMemo(() => {
-    const r = rng(seed || 'aiverse');
+    const r = rng(seed || 'nemi');
     const pal = PALETTES[Math.floor(r() * PALETTES.length)];
     const W = 1600, H = 900;
     const sun = { x: W * (0.55 + r() * 0.3), y: H * (0.42 + r() * 0.1) };

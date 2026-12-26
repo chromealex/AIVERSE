@@ -11,14 +11,14 @@
 #include <cmath>
 #include <cstdint>
 
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 int main() {
     {
         EarthworksLayer ground(50,[](int64_t x,int64_t z){return int32_t(1000+x/5+z/10);});
         const auto patch=bakeEarthworksTerrainPatch(ground,{0,0,0},64,129);
         auto model=makeEarthworksTerrainModel(patch);
-        const auto normal=aiverse::render::normalize(aiverse::render::float3{-.2f,1,-.1f});
+        const auto normal=nemi::render::normalize(nemi::render::float3{-.2f,1,-.1f});
         for(auto& v:model->vertices)v.nrm=normal;
         const auto indices=model->indices;const auto vertices=model->vertices;
         const auto levels=appendTerrainPatchLods(*model,patch);
@@ -113,7 +113,7 @@ int main() {
     assert(triangles(compact->meshes[2])<1000);
     assert(compact->meshes[0].lods[0].maxPixels==180.f);
     assert(compact->meshes[0].lods[1].maxPixels==48.f);
-    for(const auto& v:compact->vertices)assert(std::abs(aiverse::render::length(v.nrm)-1.f)<.01f);
+    for(const auto& v:compact->vertices)assert(std::abs(nemi::render::length(v.nrm)-1.f)<.01f);
     const auto whorled=generateTree(conifer,909);
     assert(whorled.branches==generateTree(conifer,909).branches);
     assert(whorled.branches!=generateTree(conifer,910).branches);
@@ -149,10 +149,10 @@ int main() {
             assert(draw.nodeWorld&&draw.nodeWorld->size()==curves.size());
             for(size_t i=1;i<curves.size();++i){
                 const auto at=arbor_detail::curveSample(curves[i],0);
-                const aiverse::render::float3 pivot{at.x*.01f,at.y*.01f,at.z*.01f};
+                const nemi::render::float3 pivot{at.x*.01f,at.y*.01f,at.z*.01f};
                 const auto own=(*draw.nodeWorld)[i].transformPoint(pivot);
                 const auto parent=(*draw.nodeWorld)[size_t(skeleton.branches[i].parent)].transformPoint(pivot);
-                assert(aiverse::render::length(own-parent)<.0001f);
+                assert(nemi::render::length(own-parent)<.0001f);
             }
             checked=true;
         });
@@ -201,7 +201,7 @@ int main() {
     for(size_t i=0;i<naturalGrass->vertices.size();++i){
         const auto& v=naturalGrass->vertices[i];const auto& repeat=naturalAgain->vertices[i];
         assert(v.color==repeat.color && v.pos.x==repeat.pos.x && v.pos.y==repeat.pos.y && v.pos.z==repeat.pos.z);
-        assert(std::isfinite(v.nrm.x)&&std::abs(aiverse::render::dot(v.nrm,v.nrm)-1.f)<.001f);
+        assert(std::isfinite(v.nrm.x)&&std::abs(nemi::render::dot(v.nrm,v.nrm)-1.f)<.001f);
         if(v.uv.y==0)assert(std::abs(v.pos.y-1.23f)<.0001f);
         if(i%7==6 && v.color!=naturalGrass->vertices[i-6].color)hasGradient=true;
     }
@@ -231,7 +231,7 @@ int main() {
     assert(model->boundsMax.y > 5.0f && model->boundsMax.y < 30.0f);
     assert(model->boundsMin.y >= -1.0f);
     assert(model->materials[1].doubleSided);
-    assert(model->materials[1].alpha == aiverse::render::AlphaMode::Opaque);
+    assert(model->materials[1].alpha == nemi::render::AlphaMode::Opaque);
     assert(model->vertices.size() > 100);
     assert(model->indices.size() > 100);
     assert(model->order.size() == 1);
@@ -273,7 +273,7 @@ int main() {
         assert(highBranch.lods.size() == 2);
         assert(highBranch.lods[0].mesh == static_cast<int>(i * 3 + 1));
         assert(highBranch.lods[1].mesh == static_cast<int>(i * 3 + 2));
-        const auto indicesFor = [](const aiverse::render::MeshDef& mesh) {
+        const auto indicesFor = [](const nemi::render::MeshDef& mesh) {
             uint32_t result = 0;
             for (const auto& prim : mesh.primitives) result += prim.indexCount;
             return result;
@@ -342,7 +342,7 @@ int main() {
         assert(p.firstVertex == layer * 4 && p.vertexCount == 4);
         assert(p.firstIndex == layer * 6 && p.indexCount == 6);
         assert(billboard->materials[layer].alpha ==
-               aiverse::render::AlphaMode::Mask);
+               nemi::render::AlphaMode::Mask);
         assert(!billboard->materials[layer].castShadow);
         for (size_t k = p.firstIndex; k < p.firstIndex + p.indexCount; ++k) {
             assert(billboard->indices[k] >= p.firstVertex);
@@ -368,7 +368,7 @@ int main() {
         FloraBatch{1001, TreeLOD::High, {first}},
         FloraBatch{1001, TreeLOD::Impostor, {second}}
     };
-    std::vector<aiverse::render::ModelDraw> draws;
+    std::vector<nemi::render::ModelDraw> draws;
     const ForestRenderOriginCm origin{49100, 300, -49000};
     forest.forEachDraw(forestBatches, origin, [&](const auto& draw) {
         draws.push_back(draw);
@@ -376,7 +376,7 @@ int main() {
     assert(draws.size() == 2);
     assert(draws[0].model == shared && draws[1].model == billboard);
     assert(draws[0].persistentId && draws[0].persistentId != draws[1].persistentId);
-    assert(draws[0].flags == aiverse::render::kDrawStatic);
+    assert(draws[0].flags == nemi::render::kDrawStatic);
     assert(std::fabs(draws[0].world.at(0, 3) - 10.0f) < 0.0001f);
     assert(std::fabs(draws[0].world.at(1, 3) - 10.0f) < 0.0001f);
     assert(std::fabs(draws[0].world.at(2, 3) + 10.0f) < 0.0001f);
@@ -495,7 +495,7 @@ int main() {
 
     // A far tree rotates its +Z-facing card towards the real camera, not
     // towards the tree's authored yaw or the world origin.
-    std::vector<aiverse::render::ModelDraw> eastFacing;
+    std::vector<nemi::render::ModelDraw> eastFacing;
     forest.forEachDraw(
         std::vector<FloraBatch>{FloraBatch{1001, TreeLOD::Impostor, {first}}},
         origin, [&](const auto& draw) { eastFacing.push_back(draw); },

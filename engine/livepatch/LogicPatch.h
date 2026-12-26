@@ -15,7 +15,7 @@
 #include <optional>
 #include <string>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 
 struct LogicPatchHost {
     Simulation* sim = nullptr;
@@ -137,4 +137,4 @@ inline Json logicPatchTargets(const Simulation& sim) {
     return out;
 }
 
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

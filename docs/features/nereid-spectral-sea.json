@@ -41,9 +41,9 @@
     "engine/world/NereidWaterScene.h",
     "engine/world/WorldScene.cpp",
     "engine/world/WorldScene.h",
-    "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h",
-    "libraries/include/aiverselib/mechanics/project/RulesActions.h",
-    "skills/gameplay/aiverse-nereid-water/SKILL.md",
+    "libraries/include/nemilib/mechanics/portals-rewind/Palimpsest.h",
+    "libraries/include/nemilib/mechanics/project/RulesActions.h",
+    "skills/gameplay/nemi-nereid-water/SKILL.md",
     "tests/ecs_nereid_spectral_sea_test.cpp",
     "tests/libraries/mechanics520_bench.cpp",
     "tests/net_mobile/battle_tests.cpp",
@@ -88,7 +88,7 @@
       "status": "pass",
       "note": "Canonical NEREID skill names the mode, its limits and the one-owner rule.",
       "evidence": [
-        "skills/gameplay/aiverse-nereid-water/SKILL.md"
+        "skills/gameplay/nemi-nereid-water/SKILL.md"
       ]
     },
     "mcp": {
@@ -190,7 +190,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-nereid-water"
+      "nemi-nereid-water"
     ],
     "mcp_tools": [],
     "studio_panels": [],

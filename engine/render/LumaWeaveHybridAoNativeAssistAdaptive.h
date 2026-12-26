@@ -3,7 +3,7 @@
 #include <array>
 #include <cmath>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Timing affects performance policy ONLY, never native evidence validity.
 // Restrict the initial comparison to identical static scene, projection,
 // resolution, ray settings and numerical policy; no CPU time substitution.

@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Spherical cell topologies (SPATIUM stage 49): one interface for cell grids on a sphere, so searches, fields
 // and queries work on any of them. Two implementations:
@@ -261,4 +261,4 @@ inline SphereSteps bakeSphereSteps(const SphereCellTopology& t) {
     return s;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

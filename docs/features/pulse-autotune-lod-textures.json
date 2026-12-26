@@ -45,7 +45,7 @@
     "engine/view/game/GameLook.cpp",
     "engine/view/game/GameView.cpp",
     "engine/view/game/ModelLodOverride.h",
-    "skills/verification/aiverse-pulse/SKILL.md",
+    "skills/verification/nemi-pulse/SKILL.md",
     "tests/detail_curve_checks.py",
     "tests/pulse/pipeline.py",
     "tests/pulse/recorder.cpp",
@@ -91,7 +91,7 @@
       "status": "pass",
       "note": "Existing catalog verification workflow updated. Catalog validation succeeded.",
       "evidence": [
-        "skills/verification/aiverse-pulse/SKILL.md"
+        "skills/verification/nemi-pulse/SKILL.md"
       ]
     },
     "mcp": {
@@ -216,7 +216,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-pulse"
+      "nemi-pulse"
     ],
     "mcp_tools": [
       "pulse_experiment_report"

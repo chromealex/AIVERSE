@@ -6,7 +6,7 @@
 #include <cmath>
 #include <functional>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 struct PbrValues {
     std::array<float,3> color{};
     float roughness{},metallic{};
@@ -122,4 +122,4 @@ private:
     Read read_;
     Write write_;
 };
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

@@ -20,7 +20,7 @@ PACKAGES = {
 }
 CANDIDATES = {scene: "com.aiverse.test.a05s." + scene for scene in PACKAGES}
 RECOOKED = {"spheres": "com.aiverse.test.a05s.recook.spheres"}
-KEYS = ["debug.aiverse.args"] + ["debug.aiverse.env" + str(i) for i in range(16)]
+KEYS = ["debug.nemi.args"] + ["debug.nemi.env" + str(i) for i in range(16)]
 WINDOW = re.compile(
     r"\[perf\] window backend=(gles|vulkan) frames=([0-9]{1,6}) fps=([0-9]{1,4}\.[0-9]) "
     r"wall_ms avg=([0-9]{1,6}\.[0-9]{2}) p50=[0-9.]+ p95=[0-9.]+ p99=([0-9]{1,6}\.[0-9]{2}) "
@@ -163,9 +163,9 @@ def metadata(package):
 
 
 DIAGNOSTICS = {
-    "geometry-only": "AIVERSE_GEOMETRY_ONLY=1",
-    "shadows-off": "AIVERSE_SHADOWS=off",
-    "render-360": "AIVERSE_RENDER_SCALE=0.333333",
+    "geometry-only": "NEMI_GEOMETRY_ONLY=1",
+    "shadows-off": "NEMI_SHADOWS=off",
+    "render-360": "NEMI_RENDER_SCALE=0.333333",
 }
 
 
@@ -249,16 +249,16 @@ def sample(scene, api, strata_log=False, triangle_budget=None, candidate=False, 
     if not target or not re.fullmatch(re.escape(package) + r"/[.A-Za-z0-9_]+", target[-1]):
         raise ProbeError("unexpected launcher")
     gfx = "gl" if api == "gles" else "vulkan"
-    values = ["--map 0 --spectate --gfx " + gfx, "AIVERSE_PERF_LOG=5",
-              "AIVERSE_EXIT_AFTER_FRAMES=" + ("10000" if extended else "1900"), "AIVERSE_SEED=3", "AIVERSE_GFX=" + gfx]
+    values = ["--map 0 --spectate --gfx " + gfx, "NEMI_PERF_LOG=5",
+              "NEMI_EXIT_AFTER_FRAMES=" + ("10000" if extended else "1900"), "NEMI_SEED=3", "NEMI_GFX=" + gfx]
     if scene != "skirmish":
-        values += ["AIVERSE_STRATA=on"]
+        values += ["NEMI_STRATA=on"]
         if diagnostic:
             values.append(DIAGNOSTICS[diagnostic])
         if triangle_budget is not None:
-            values.append("AIVERSE_STRATA_TRI_BUDGET=" + str(triangle_budget))
+            values.append("NEMI_STRATA_TRI_BUDGET=" + str(triangle_budget))
         if strata_log:
-            values.append("AIVERSE_STRATA_LOG=1")
+            values.append("NEMI_STRATA_LOG=1")
     with temporary(values):
         stamp = shell("date", "+%s")
         if not re.fullmatch(r"[0-9]{10}", stamp):
@@ -285,7 +285,7 @@ def sample(scene, api, strata_log=False, triangle_budget=None, candidate=False, 
             if strata_log or extended:
                 extra += "|\\[quality\\] (down|up): shadows "
             command = ("logcat -b main -d -v epoch -T " + stamp + ".000 --pid=" + process +
-                       " -s AIVERSE:I | grep -E '\\[perf\\] (window|summary)|\\[loading\\] first map frame|\\[gfx\\] screen " + extra + "'")
+                       " -s Nemi:I | grep -E '\\[perf\\] (window|summary)|\\[loading\\] first map frame|\\[gfx\\] screen " + extra + "'")
             while time.monotonic() - started < 190:
                 time.sleep(2)
                 lines = condition(command).splitlines()

@@ -6,7 +6,7 @@
 #include <memory>
 #include <mutex>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 // Existing renderer native metadata shader outputs float4(depth, token low16,
 // token high16, state). Preserve integer words; do not sample or interpolate
 // this attachment. Compare to the real main opaque depth before assigning IDs.
@@ -105,4 +105,4 @@ private:
     std::vector<std::uint8_t> metadata_,depth_;
     bool metadataDone_=false,depthDone_=false,failed_=false,consumed_=false;
 };
-} // namespace aiverse::markup
+} // namespace nemi::markup

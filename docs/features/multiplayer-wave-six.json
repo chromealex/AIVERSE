@@ -26,7 +26,7 @@
     "engine/net/replica/Replica.h",
     "engine/net/replica/ReplicaServer.cpp",
     "examples/place/arena.json",
-    "skills/network/aiverse-replica/SKILL.md",
+    "skills/network/nemi-replica/SKILL.md",
     "tests/editor/replica_fields_mcp.py",
     "tests/place/place_tests.cpp",
     "tests/place/studio_group.py"
@@ -64,7 +64,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-replica covers owner prediction and asymmetric links.",
+      "note": "nemi-replica covers owner prediction and asymmetric links.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-six.md",
         "docs/evidence/multiplayer-wave-six-5171b29990.json"
@@ -188,7 +188,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-replica"
+      "nemi-replica"
     ],
     "mcp_tools": [
       "game_file_read",

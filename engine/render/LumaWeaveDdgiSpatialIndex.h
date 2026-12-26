@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveDdgiSpatialMaterials.h"
 #include "engine/spatial/FloatCellRange.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) DdgiSpatialCell {int32_t x{},y{},z{};uint32_t first{},count{},reserved[3]{};};
 static_assert(sizeof(DdgiSpatialCell)==32);
 inline uint32_t ddgiCellHash(int32_t x,int32_t y,int32_t z){

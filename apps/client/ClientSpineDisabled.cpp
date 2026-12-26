@@ -1,7 +1,7 @@
 #include "ClientSpine.h"
 #include <cstdio>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 void ClientSpine::init(gfx::Device&, ui::UiLayer&, const Json& manifest) {
     if (manifest["spine"].size() != 0)
@@ -18,4 +18,4 @@ bool ClientSpine::skin(const std::string&, const std::string&) { return false; }
 std::vector<std::string> ClientSpine::animations(const std::string&) const { return {}; }
 void ClientSpine::render(float) {}
 
-} // namespace aiverse::client
+} // namespace nemi::client

@@ -7,7 +7,7 @@ void tick();
 void pulse(int device, int widget);
 double readLab(int field);
 }
-using namespace aiverse;
+using namespace nemi;
 using demo::Paint;
 using render::float3;
 namespace {
@@ -102,4 +102,4 @@ void frame(gfx::Device&, double dt) {
 }
 }
 DEMO_API void control(int device, int widget, float value) { command(device, widget, value); }
-int aiverseMain(int argc, char** argv) { return demo::run(stage, "AIVERSE · TRANSMUTE", {init, frame, command}, argc, argv); }
+int nemiMain(int argc, char** argv) { return demo::run(stage, "Nemi · TRANSMUTE", {init, frame, command}, argc, argv); }

@@ -10,7 +10,7 @@
 #include "spatium_gpu_dyn45_fixture.h"
 #include "spatium_gpu_geom45_fixture.h"
 
-namespace aiverse::spatial::test45 {
+namespace nemi::spatial::test45 {
 inline void runStage45(gfx::Device& d){
     runKnn(d);
     runShapeCast(d);
@@ -27,4 +27,4 @@ inline void runStage45(gfx::Device& d){
     runVoxelizer(d);
     runDelaunay(d);
 }
-} // namespace aiverse::spatial::test45
+} // namespace nemi::spatial::test45

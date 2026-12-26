@@ -2,7 +2,7 @@
 
 #include <map>
 
-namespace aiverse::net {
+namespace nemi::net {
 
 namespace {
 std::map<std::string, ServerExtensionFactory>& registry() {
@@ -24,4 +24,4 @@ std::vector<std::string> serverExtensions() {
     return out;
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net

@@ -1,4 +1,4 @@
-// .aspl — AIVERSE splat format (stage G4). A cloud in engine space (RUB) and in draw order: chunks of
+// .aspl — Nemi splat format (stage G4). A cloud in engine space (RUB) and in draw order: chunks of
 // 256 splats (SplatChunks.h) with their bounding spheres and quantisation boxes up front, then one
 // quantised stream per attribute, optionally zstd-compressed as a whole. Roughly 20 bytes per splat plus
 // 1 byte per SH coefficient before compression (3DGS PLY: 248 bytes at SH degree 3).
@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 inline constexpr uint32_t kAsplVersion = 1;
 
@@ -53,4 +53,4 @@ using SplatPageReady = std::function<void(SplatImportResult&&)>;
 std::optional<SplatImportResult> streamSplatAspl(uint64_t fileBytes, const SplatRangeRead& read,
     const SplatImportOptions& options = {}, const SplatPageReady& firstPage = {}, uint32_t chunksPerPage = 256);
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

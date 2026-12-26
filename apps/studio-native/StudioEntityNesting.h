@@ -4,7 +4,7 @@
 #include <unordered_set>
 #include <unordered_map>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline uint64_t nestingParent(const editor::WorldRow& row, const World& world) {
     if (row.parent) return row.parent;
     const auto* parent = world.tryGetConst<Parent>(row.e);

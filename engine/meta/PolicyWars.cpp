@@ -1,6 +1,6 @@
 #include "LiveOpsInternal.h"
 #include "Modules.h"
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 Json wars(Call &c) {
     const auto &a = c.args();
     auto action = c.req.action;
@@ -98,10 +98,10 @@ Json wars(Call &c) {
                 {"settled", Json::fromBool(global.getBool("settled"))},
                 {"pairs", global["pairs"]}});
 }
-} // namespace aiverse::meta::live
-namespace aiverse::meta {
+} // namespace nemi::meta::live
+namespace nemi::meta {
 void modules::wars(Modules &m) {
     m.features.insert("wars");
     m.live["wars"] = live::wars;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

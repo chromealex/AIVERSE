@@ -1,10 +1,10 @@
-// aiverse_building_export: dress building-gen buildings in a building style and write them as one .glb
-// (look at them in aiverse_modelview, hand them to an artist, or check a new style file).
+// nemi_building_export: dress building-gen buildings in a building style and write them as one .glb
+// (look at them in nemi_modelview, hand them to an artist, or check a new style file).
 //
-//   aiverse_building_export --style engine/assets/building-styles/scifi.json --out house.glb
+//   nemi_building_export --style engine/assets/building-styles/scifi.json --out house.glb
 //                           [--building def.json] [--seed 7] [--yaw 0..3]
-//   aiverse_building_export --style ... --out street.glb --street 8 [--seed 3] [--ground]
-//   aiverse_building_export --style ... --out barracks.glb --structure barracks [--seed 7] [--ground]
+//   nemi_building_export --style ... --out street.glb --street 8 [--seed 3] [--ground]
+//   nemi_building_export --style ... --out barracks.glb --structure barracks [--seed 7] [--ground]
 //   --structure KIND: one whole structure of that kind from the style's `structures` block.
 //   --street N: N buildings of seeded sizes (1..5 floors) along both sides of a street, each with its own seed.
 #include "engine/buildings/BuildingGlbWriter.h"
@@ -17,7 +17,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
-using namespace aiverse;using namespace aiverse::lib::systems;
+using namespace nemi;using namespace nemi::lib::systems;
 namespace {
 std::string readFile(const std::string& p){std::ifstream f(p,std::ios::binary);if(!f)throw std::runtime_error("cannot read "+p);std::stringstream s;s<<f.rdbuf();return s.str();}
 using buildingExport::Glb;
@@ -58,7 +58,7 @@ int main(int argc,char** argv){
             else if(a=="--sign")signText=next();
             else if(a=="--size"){if(sizeProvided)throw std::runtime_error("--size specified twice");sizeProvided=true;size.width=std::stof(next());size.height=std::stof(next());size.depth=std::stof(next());}
             else throw std::runtime_error("unknown argument "+a);}
-        if(style.empty()||out.empty())throw std::runtime_error("usage: aiverse_building_export --style <style.json> --out <file.glb> [--structure KIND | --recipe path.json | --bridge SCHEME --bridge-material steel|rc-prestressed|rc-precast|stone|timber --bridge-spans N --bridge-open 0..1 --water-level Y] [--size L H W] [--detail standard|lod|strata|lod1|lod2|lod3|lod-pack] [--target-tris N] [--footing M] [--window-lighting day|evening|all] [--sign TEXT]");
+        if(style.empty()||out.empty())throw std::runtime_error("usage: nemi_building_export --style <style.json> --out <file.glb> [--structure KIND | --recipe path.json | --bridge SCHEME --bridge-material steel|rc-prestressed|rc-precast|stone|timber --bridge-spans N --bridge-open 0..1 --water-level Y] [--size L H W] [--detail standard|lod|strata|lod1|lod2|lod3|lod-pack] [--target-tris N] [--footing M] [--window-lighting day|evening|all] [--sign TEXT]");
         WindowLightingMode winLight=WindowLightingMode::Day;
         if(winLightArg=="evening"||winLightArg=="evening-zones")winLight=WindowLightingMode::EveningZones;
         else if(winLightArg=="all"||winLightArg=="all-lit")winLight=WindowLightingMode::AllLit;
@@ -192,6 +192,6 @@ int main(int argc,char** argv){
             if(withGround)glb.add(ground(-8,-26,std::max(cursor[0],cursor[1])+6,26),"ground");
         }
         glb.write(out);std::printf("%s: style '%s', %zu triangles\n",out.c_str(),st.id.c_str(),tris);
-    }catch(const std::exception& e){std::fprintf(stderr,"aiverse_building_export: %s\n",e.what());return 1;}
+    }catch(const std::exception& e){std::fprintf(stderr,"nemi_building_export: %s\n",e.what());return 1;}
     return 0;
 }

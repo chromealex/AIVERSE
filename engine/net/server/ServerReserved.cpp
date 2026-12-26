@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-namespace aiverse::net {
+namespace nemi::net {
 
 bool Server::reserve(Reservation r, std::string* error) {
     auto& i = *impl_;
@@ -178,4 +178,4 @@ void Server::Impl::updateReservations() {
     }
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net

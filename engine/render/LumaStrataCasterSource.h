@@ -5,7 +5,7 @@
 #include "engine/render/LumaRigidModelCasterSource.h"
 #include "engine/render/StrataPortableRender.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 inline bool appendLumaPortableStrataCasters(const strata::PortableSource& source,
         const Model& preparedAlias,const mat4& world,
         std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit) {
@@ -27,4 +27,4 @@ inline bool appendLumaPortableStrataCasters(const strata::PortableSource& source
             return source.capturedCpuIndices(preparedAlias,world,capture,mesh,primitive);
         },out,limit);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

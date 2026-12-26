@@ -5,7 +5,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "engine/render/GeometryClipmapMacroReliefShaders.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 inline constexpr const char* kTerrainMacroResidualGLSL=R"GLSL(
 struct TerrainMacroResidualSlot {
     vec4 rows;
@@ -260,7 +260,7 @@ MacroRayHit terrainMacroTraceResidual(TerrainMacroResidualRay r,
     return hit;
 }
 )GLSL";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kTerrainMacroResidualMSL="";
 #else
 inline constexpr const char* kTerrainMacroResidualMSL=R"MSL(
@@ -647,4 +647,4 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroResidualShaderSource(
 #endif
     return s;
 }
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

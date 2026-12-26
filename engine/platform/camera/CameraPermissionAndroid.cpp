@@ -1,16 +1,16 @@
-// Android: CAMERA is a runtime ("dangerous") permission. AiverseActivity.cameraPermission() reports the
+// Android: CAMERA is a runtime ("dangerous") permission. NemiActivity.cameraPermission() reports the
 // state (0 unknown, 1 asking, 2 granted, 3 denied) and requestCamera() shows the system dialog; the manifest
-// entry comes from aiversebuild when game.json has "camera". JNI on the game thread; exceptions are cleared.
+// entry comes from nemibuild when game.json has "camera". JNI on the game thread; exceptions are cleared.
 #include "engine/platform/CameraPermission.h"
 
 #include <jni.h>
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 JNIEnv* androidGameThreadEnv();   // PlatformAndroid.cpp
 jobject androidActivity();
-} // namespace aiverse::platform::detail
+} // namespace nemi::platform::detail
 
-namespace aiverse::platform::camera {
+namespace nemi::platform::camera {
 namespace {
 template <class F> bool call(const char* name, const char* sig, F&& invoke) {
     JNIEnv* env = platform::detail::androidGameThreadEnv();
@@ -40,4 +40,4 @@ Permission permission() {
 void request() {
     call("requestCamera", "()V", [](JNIEnv* env, jobject act, jmethodID m) { env->CallVoidMethod(act, m); });
 }
-} // namespace aiverse::platform::camera
+} // namespace nemi::platform::camera

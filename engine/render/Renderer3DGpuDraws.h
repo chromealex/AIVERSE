@@ -11,7 +11,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class GpuModelDraws {
@@ -135,4 +135,4 @@ private:
     uint32_t gpuModelDynamicEligible_ = 0, gpuModelLodEligible_ = 0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

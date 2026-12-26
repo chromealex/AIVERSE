@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 // An undirected burning sample has zero displacement and is drawn as a ring.
 template<class Emit>
 void natureFieldArrows(const world::NaturePresentationFrame& frame,float cx,float cz,float radius,float step,

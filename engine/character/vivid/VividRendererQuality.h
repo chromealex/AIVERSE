@@ -6,7 +6,7 @@
 #include "engine/render/Renderer3D.h"
 #include <stdexcept>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 constexpr render::MaterialQuality rendererMaterialQuality(
         HumanMaterialQuality quality) noexcept {
@@ -57,4 +57,4 @@ inline void applyVividMaterialQuality(render::Renderer3D& renderer,
     renderer.setMaterialQuality(rendererMaterialQuality(settings.materialQuality));
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

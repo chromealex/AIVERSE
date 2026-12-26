@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class MorphLodTransfer {
 public:
     // Diagnostic-only O(source * LOD) matcher with a strict 32K budget.\n    // Exact/near-exact vertex correspondence only. Ambiguous matches,
@@ -87,4 +87,4 @@ public:
         return SparseMorphLibrary::compile(lodToSource.size(),std::move(targets));
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

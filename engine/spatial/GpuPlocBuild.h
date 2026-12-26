@@ -4,7 +4,7 @@
 #include "GpuRadixSort.h"
 #include "GpuWideBvhQuery.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // SPATIUM stage 44: GPU PLOC build and refit (RHI compute: Metal, Vulkan,
 // GLES 3.1). Morton keys (no division, see GpuPlocTypes.h) are sorted by the
@@ -353,7 +353,7 @@ static_assert(std::size(kBodies)==size_t(Pass::Count)&&std::size(kGlslBindings)=
               std::size(kMslBindings)==size_t(Pass::Count)&&std::size(kBufferCounts)==size_t(Pass::Count));
 inline std::string source(Pass pass,bool metal){
     const auto n=uint32_t(pass);
-    std::string s=metal?AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+    std::string s=metal?NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4
@@ -545,4 +545,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

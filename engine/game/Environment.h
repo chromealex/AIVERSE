@@ -15,9 +15,9 @@
 #include "../core/ECS.h"
 #include "../core/Fixed.h"
 
-namespace aiverse { class Simulation; class Hasher; class Archive; class Json; }
+namespace nemi { class Simulation; class Hasher; class Archive; class Json; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 
@@ -140,4 +140,4 @@ bool envKilledByWeather(Simulation& sim, Entity e);                   // this ti
 // casts a player ability at a point for `player` (0: neutral) without its cost; `areas` collects the areas it starts
 void envCast(Simulation& sim, GameCore& m, uint8_t player, int skill, Vec3 point, Entity target = kNullEntity, std::vector<Entity>* areas = nullptr);
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -1,14 +1,14 @@
 #include "tests/NumericCheck.h"
 // boss-encounters: telegraph areas and lifecycle, statuses, boss phases / patterns / enrage / adds, schedule and
 // rotation, mob behaviour states, persistence, JSON data and the headless hero-vs-boss reference fight.
-#include <aiverselib/mechanics/EncounterData.h>
+#include <nemilib/mechanics/EncounterData.h>
 #include "engine/mechanics/EncounterPersistence.h"
-#include <aiverselib/mechanics/EncounterScenario.h>
+#include <nemilib/mechanics/EncounterScenario.h>
 #include "engine/mechanics/TelegraphDecals.h"
 #include <array>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;using namespace aiverse::lib::mechanics;
+using namespace nemi;using namespace nemi::lib::mechanics;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 namespace {
 template<class State> void roundtrip(const State& s){
@@ -37,7 +37,7 @@ TelegraphSet oneAttack(TelegraphDef d){d.id=1;return {{1,d}};}
 void lifecycle(){
     TelegraphDef d;d.area.radius=2_fx;d.anchor=AreaAnchor::Aim;d.windup=3;d.active=1;d.recovery=2;d.damage=50;d.statuses={7};
     auto defs=oneAttack(d);CasterPose caster{v(0,0),{},true};
-    auto s=beginTelegraph(defs,1,10,100,5,2,caster,v(0,6),9);CHECK(s&&aiverse::test::vecNear(s->pose.origin,v(0,6),1e-9));
+    auto s=beginTelegraph(defs,1,10,100,5,2,caster,v(0,6),9);CHECK(s&&nemi::test::vecNear(s->pose.origin,v(0,6),1e-9));
     std::array<TelegraphTarget,3> targets{{{9,1,v(0,7),Real::fromRatio(1,2)},{5,2,v(0,6),1_fx},{8,2,v(1,6),{}}}};   // 5 = caster, 8 = ally
     std::vector<TelegraphEvent> all;std::vector<uint32_t> strikeTicks;
     for(uint32_t t=100;t<=106;++t){
@@ -65,11 +65,11 @@ void lifecycle(){
     roundtrip(*released);
     // Range clamp, frozen vs tracking aim.
     d.minRange=7_fx;d.maxRange=15_fx;d.trackAim=false;auto clamp=oneAttack(d);
-    CHECK(aiverse::test::vecNear(beginTelegraph(clamp,1,1,0,5,2,caster,v(0,3))->pose.origin,v(0,7),1e-9));CHECK(aiverse::test::vecNear(beginTelegraph(clamp,1,1,0,5,2,caster,v(0,30))->pose.origin,v(0,15),1e-9));
-    auto frozen=beginTelegraph(clamp,1,1,0,5,2,caster,v(0,10));stepTelegraph(clamp,*frozen,1,caster,v(10,0),targets);CHECK(aiverse::test::vecNear(frozen->pose.origin,v(0,10),1e-9));
+    CHECK(nemi::test::vecNear(beginTelegraph(clamp,1,1,0,5,2,caster,v(0,3))->pose.origin,v(0,7),1e-9));CHECK(nemi::test::vecNear(beginTelegraph(clamp,1,1,0,5,2,caster,v(0,30))->pose.origin,v(0,15),1e-9));
+    auto frozen=beginTelegraph(clamp,1,1,0,5,2,caster,v(0,10));stepTelegraph(clamp,*frozen,1,caster,v(10,0),targets);CHECK(nemi::test::vecNear(frozen->pose.origin,v(0,10),1e-9));
     d.trackAim=true;auto track=oneAttack(d);auto moving=beginTelegraph(track,1,1,0,5,2,caster,v(0,10));
-    stepTelegraph(track,*moving,1,caster,v(10,0),targets);CHECK(aiverse::test::vecNear(moving->pose.origin,v(10,0),1e-9));
-    stepTelegraph(track,*moving,3,caster,v(0,12),targets);CHECK(aiverse::test::vecNear(moving->pose.origin,v(10,0),1e-9));        // released: aim fixed
+    stepTelegraph(track,*moving,1,caster,v(10,0),targets);CHECK(nemi::test::vecNear(moving->pose.origin,v(10,0),1e-9));
+    stepTelegraph(track,*moving,3,caster,v(0,12),targets);CHECK(nemi::test::vecNear(moving->pose.origin,v(10,0),1e-9));        // released: aim fixed
     // Periodic ground: strikes every interval while active, the same target each time.
     TelegraphDef g;g.area.radius=3_fx;g.windup=2;g.active=6;g.interval=2;g.recovery=0;g.damage=10;g.oncePerTarget=false;g.cancelOnSourceDeath=false;
     auto ground=oneAttack(g);auto burn=beginTelegraph(ground,1,1,0,5,2,caster,v(0,0));int hits=0;

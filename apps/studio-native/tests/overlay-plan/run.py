@@ -119,13 +119,13 @@ new MutationObserver(()=>{if(document.querySelector('.viewport'))window.testScen
 '''.replace("LAYOUT", json.dumps(json.dumps(layout)))
     content = index.read_text().replace("<head>", "<head><script>" + setup + "</script>", 1)
     index.write_text(content.replace("</body>", "<script>" + (here / "check.js").read_text() + "</script></body>"))
-    subprocess.run(["/usr/libexec/PlistBuddy", "-c", "Set :CFBundleIdentifier com.aiverse.studio.overlayplantest",
+    subprocess.run(["/usr/libexec/PlistBuddy", "-c", "Set :CFBundleIdentifier software.nemi.studio.overlayplantest",
                     bundle / "Contents/Info.plist"], check=True)
-    for target in (bundle / "Contents/MacOS/aiversemcp", bundle):
+    for target in (bundle / "Contents/MacOS/nemimcp", bundle):
         subprocess.run(["codesign", "--force", "--sign", "-", target], check=True)
     log = work / "studio.log"
     with log.open("w") as output:
-        host = subprocess.Popen([bundle / "Contents/MacOS/AiverseStudioHTML5", "--project", project],
+        host = subprocess.Popen([bundle / "Contents/MacOS/NemiStudioHTML5", "--project", project],
                                 stdout=output, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 120
@@ -134,7 +134,7 @@ new MutationObserver(()=>{if(document.querySelector('.viewport'))window.testScen
                 messages = log.read_text(errors="replace")
                 match = re.search(r"CROSS main LINK_PORT (\d+)", messages)
                 if match and not linked:
-                    subprocess.run([sys.executable, here / "linked.py", bundle / "Contents/MacOS/aiversemcp",
+                    subprocess.run([sys.executable, here / "linked.py", bundle / "Contents/MacOS/nemimcp",
                                     root, match.group(1), log], timeout=55, check=True)
                     linked = True
                 if "CROSS main FAIL" in messages or "CROSS main DONE_1" in messages:

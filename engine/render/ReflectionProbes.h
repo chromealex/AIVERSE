@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct ReflectionProbe {
     std::string id;
@@ -263,4 +263,4 @@ inline Json toJson(const std::vector<ReflectionProbe>& probes) {
 }
 
 } // namespace reflection_probe
-} // namespace aiverse::render
+} // namespace nemi::render

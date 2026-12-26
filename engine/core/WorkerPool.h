@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 
 class WorkerPool {
 public:
@@ -212,4 +212,4 @@ template<class F> inline void forRanges(WorkerPool* pool, size_t count, size_t g
     else if (count) fn(size_t(0), count);
 }
 
-} // namespace aiverse
+} // namespace nemi

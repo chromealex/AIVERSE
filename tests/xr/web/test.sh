@@ -3,6 +3,6 @@
 # Needs em++ on PATH (emsdk) and Node with playwright. Usage: tests/xr/web/test.sh [build-dir]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-out="${1:-${TMPDIR:-/tmp}/aiverse-webxr-host-test}"
+out="${1:-${TMPDIR:-/tmp}/nemi-webxr-host-test}"
 "$here/build.sh" "$out"
 node "$here/run.mjs" "$out"

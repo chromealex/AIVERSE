@@ -1,7 +1,7 @@
 #pragma once
 #include "../editor/core/MapDoc.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline bool inspectableMapBlock(const editor::MapData& map,const std::string& key){
     return !map.worldSpace && !key.empty() && key.front()!='$' && key!="areas" && key!="waves" &&
            key!="triggers" && key!="victory" && map.extra.has(key);

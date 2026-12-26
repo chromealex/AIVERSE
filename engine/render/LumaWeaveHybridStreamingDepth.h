@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridDepthScratch.h"
 #include "../gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // mode 0: normalize original depth; 1: reduce original depth;
 // 2: reduce normalized scratch; 3: copy normalized scratch.
 inline constexpr char streamingDepthGLSL[]=R"S(#version 450
@@ -26,7 +26,7 @@ void main(){
  imageStore(dst,ivec2(p+control.xy),vec4(r,0,0));
 }
 )S";
-inline constexpr char streamingDepthMetal[]=AIVERSE_MSL_SOURCE(R"S(
+inline constexpr char streamingDepthMetal[]=NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 struct Params{uint4 extent;uint4 control;};

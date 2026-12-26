@@ -14,7 +14,7 @@ Status: planned for release 4.2.0. Stages V1 (core) and V2 (playback in games, S
 | Texture upload and residency | `gfx::Device::updateTexture`, render texture streaming (`engine/gfx/TextureStreaming.h`) |
 | Sound of a video, recorded game sound | `engine/audio/AudioMixer.h` (buses, ducking), miniaudio device output |
 | Recording key, skip-cutscene key | InputFlow actions in their own owner-scoped context (`docs/enhanced-input.md`) |
-| Packaging the platform codec glue | `aiversebuild` platform targets; the codec backends link only the system frameworks below |
+| Packaging the platform codec glue | `nemibuild` platform targets; the codec backends link only the system frameworks below |
 | GPU twins | `engine/spatial/GpuComputeKernel.h` (one shader body for Vulkan, GLES and Metal), `engine/compute/ComputeTwinCatalog.h` |
 
 Before REEL there was no decoder or encoder in the engine: LENS writes EXR/PNG sequences only.
@@ -68,7 +68,7 @@ there reliably; platform H.264/AAC recordings are `.mp4`.
   `Clip.Record`. Instant replay (last N seconds kept as encoded samples from a sync frame) follows in V5.
 
 Surfaces for every applicable part: native API (headers above), MCP operations (`video_*`, `clip_*`), Studio
-panel `video` (preview, play/pause/seek, record button, recordings list), skill `aiverse-video`.
+panel `video` (preview, play/pause/seek, record button, recordings list), skill `nemi-video`.
 
 ## GPU twins and exemptions
 
@@ -114,8 +114,8 @@ from the nearest access unit. The newest sound is still inside an AAC encoder wh
 end where its sound ends. A manual F6 clip stops the replay while it runs. Native: `ClipConfig::replaySeconds`,
 `ClipRecorder::saveReplay(path)` / `ClipCapture::saveReplay(path)` (a job on the encoder thread, returns at once),
 `replayStatus()` (`ReplayStatus`: `saved` count, `ok`, `path`, `frames`, `durationUs`, `bytes`, `error`). Tools:
-`AIVERSE_CLIP_REPLAY=<seconds>` with `AIVERSE_CLIP=<path>` and `AIVERSE_CLIP_SECONDS` saves the replay at that game
-time; MCP `clip_record {"replay_seconds"}`; Studio Video window "Replay". A screenshot run (`AIVERSE_SCREENSHOT`)
+`NEMI_CLIP_REPLAY=<seconds>` with `NEMI_CLIP=<path>` and `NEMI_CLIP_SECONDS` saves the replay at that game
+time; MCP `clip_record {"replay_seconds"}`; Studio Video window "Replay". A screenshot run (`NEMI_SCREENSHOT`)
 keeps no replay from game.json, because the platform owns the frame read-back there. In a browser a saved clip or replay is
 handed to the page as a download (the page's file system is out of the player's reach). Key pictures come every
 `keyframeInterval` pictures or every second, whichever is first (VideoToolbox, MediaCodec and WebCodecs; Media
@@ -129,8 +129,8 @@ silence there so later sound stays in sync, and the last picture stays until the
 picture (letterboxed for `contain`, cropped for `cover`, rotation applied) after the HUD. The newest playing one wins.
 While it shows, the game client gives all input to the InputFlow context `FullscreenVideo` (priority 50): `Video.Skip`
 (Escape, Space, Enter, click, tap, pad A/Start) ends a skippable video. game.json `"intro": {"video":
-"videos/intro.mp4", "skippable": true, "fit": "contain"}` plays once before the menu (env `AIVERSE_INTRO` overrides
-it, `AIVERSE_INTRO=off` turns it off). Lua: `game.playVideo("videos/cut.mp4", {skippable = true, fit = "cover"})`,
+"videos/intro.mp4", "skippable": true, "fit": "contain"}` plays once before the menu (env `NEMI_INTRO` overrides
+it, `NEMI_INTRO=off` turns it off). Lua: `game.playVideo("videos/cut.mp4", {skippable = true, fit = "cover"})`,
 then the UI event `video_ended {path, skipped}`. Presentation only: the simulation never waits for a video.
 
 ## Clip recording (stage V4)
@@ -151,14 +151,14 @@ game.json:
 index `map` (recording starts once the match is on screen, after loading) and saves the clip under
 `captures/clips/` of the game; it returns the clip's length, size, codec, a
 picture from its middle and the client log. `clip_list` lists those clips, newest first. The Studio Video window has
-"Record a clip" (seconds, map) and selects the new clip in its file list. Tools set `AIVERSE_CLIP=<path>` (record from
-the first frame; with `AIVERSE_CLIP_WAIT_MATCH=1` from the first frame of a match), `AIVERSE_CLIP_SECONDS`,
-`AIVERSE_CLIP_FPS`, `AIVERSE_CLIP_QUIT=1` (quit once the clip is saved). In capture runs (`AIVERSE_EXIT_AFTER_FRAMES`) the clip
+"Record a clip" (seconds, map) and selects the new clip in its file list. Tools set `NEMI_CLIP=<path>` (record from
+the first frame; with `NEMI_CLIP_WAIT_MATCH=1` from the first frame of a match), `NEMI_CLIP_SECONDS`,
+`NEMI_CLIP_FPS`, `NEMI_CLIP_QUIT=1` (quit once the clip is saved). In capture runs (`NEMI_EXIT_AFTER_FRAMES`) the clip
 runs on game time (1/60 s per frame) and encodes in the frame. For an explicit offline clip or replay,
 Metal keeps drawables readable and waits for the submitted pixel copy before the next game step.
 The wait uses the backend timeout. Interactive recording and standalone screenshots stay asynchronous.
-Use `AIVERSE_AUDIO=off` for picture-only runs. Validate `video_clip_ops` with the game client next to
-MCP, both with the default drawable acquisition and with `AIVERSE_METAL_LATE_DRAWABLE=1`.
+Use `NEMI_AUDIO=off` for picture-only runs. Validate `video_clip_ops` with the game client next to
+MCP, both with the default drawable acquisition and with `NEMI_METAL_LATE_DRAWABLE=1`.
 
 **Native API.**
 
@@ -198,7 +198,7 @@ same frame (a screenshot) takes the slot for that frame and the clip skips one p
 order as the decoders: `videotoolbox` (VTCompressionSession H.264 High, real time, no frame reordering; AAC-LC through
 an AudioConverter), `mediacodec` (NDK AMediaCodec "video/avc" with NV12 input, "audio/mp4a-latm" with 16-bit PCM),
 `webcodecs` (browser `VideoEncoder` / `AudioEncoder`), `mediafoundation` (the system H.264 and AAC encoder MFTs, with
-the Windows decoder behind `-DAIVERSE_VIDEO_MEDIA_FOUNDATION=ON`). Native encoders take NV12 (`inputLayout`), made by
+the Windows decoder behind `-DNEMI_VIDEO_MEDIA_FOUNDATION=ON`). Native encoders take NV12 (`inputLayout`), made by
 the twin `video.rgb_to_nv12` with BT.709 limited-range tags. SPS/PPS become the avcC (`makeAvcC`, the same bytes x264
 writes); Annex B output is rewritten to 4-byte length prefixes (`lengthPrefixedFromAnnexB`). Asynchronous encoders
 (VideoToolbox, WebCodecs) hand samples back through `collect()`, and `ClipRecorder` waits for `inFlight()` to reach
@@ -213,7 +213,7 @@ The web asks the browser `isConfigSupported` once at load and skips an encoder i
 Measured in headless Chromium (tests/video/web/encode_probe.sh): H.264 High 320x180, 60 pictures, 2.000 s, min PSNR
 33.5 dB against the pictures handed over, flash and click at 1.000 s; Chromium there has no AAC encoder, so the sound is
 PCM in .mov (also when the support answer is withheld and the AAC encoder fails at run time). On a Mac, phone or
-Windows machine `aiverse_video_clip_test` records with the platform encoders and decodes the clip back with the
+Windows machine `nemi_video_clip_test` records with the platform encoders and decodes the clip back with the
 platform decoders (60 pictures, PSNR >= 30 dB, flash and click within 10 ms); with only the built-in codecs that
 check is skipped. AAC encoders start with priming (encoder delay: 2112 frames with Apple's AudioConverter, which
 made the click 44 ms late on the first Mac run); `AudioEncoder::primingFrames()` reports it and the muxer writes an
@@ -232,8 +232,8 @@ including a saved replay starting on a click.
 
 `createVideoDecoder(track)` now tries the system codec first: `videotoolbox` (macOS/iOS, also AAC through
 AudioToolbox), `mediacodec` (Android, H.264/HEVC/AAC), `webcodecs` (browsers, H.264/HEVC), `mediafoundation`
-(Windows, CMake `-DAIVERSE_VIDEO_MEDIA_FOUNDATION=ON`, off until its device check), then the built-in
-Motion-JPEG/PCM. `-DAIVERSE_VIDEO_PLATFORM_CODECS=OFF` keeps only the built-in one. Nothing changes for callers:
+(Windows, CMake `-DNEMI_VIDEO_MEDIA_FOUNDATION=ON`, off until its device check), then the built-in
+Motion-JPEG/PCM. `-DNEMI_VIDEO_PLATFORM_CODECS=OFF` keeps only the built-in one. Nothing changes for callers:
 `VideoFrameReader`, `VideoPlayer` and the game's screens play H.264 files where the platform can.
 
 The web decoder is asynchronous: pictures come between browser frames. `VideoFrameReader::next` then returns
@@ -245,7 +245,7 @@ not decoded yet (use PCM sound in web clips).
 Cameras:
 
 ```cpp
-using namespace aiverse;
+using namespace nemi;
 if (platform::camera::permission() == platform::camera::Permission::Unknown) platform::camera::request();
 video::CameraCapture cam;
 if (cam.open({.device = "", .width = 1280, .height = 720, .fps = 30}, &err)) {   // "" = first camera, front first
@@ -257,9 +257,9 @@ if (cam.open({.device = "", .width = 1280, .height = 720, .fps = 30}, &err)) {  
 Device ids name their backend: `avfoundation:<id>`, `camera2:<id>`, `v4l2:/dev/video0`, `web:<deviceId>`, and
 `file:<video>` for a clip played as a camera (tests, agents without a webcam, mocap from footage as if live).
 `listCameras()` lists them with facing and modes. Ask for permission first: game.json `"camera": true` (or
-`{"enabled": true, "cameraReason": "..."}`) makes aiversebuild add `android.permission.CAMERA` to the manifest
+`{"enabled": true, "cameraReason": "..."}`) makes nemibuild add `android.permission.CAMERA` to the manifest
 and `NSCameraUsageDescription` to Info.plist (macOS also `NSCameraUseContinuityCameraDeviceType`, without which an
-iPhone as Continuity Camera is not listed; Studio and `aiverse_video_camera_test` carry both keys); desktops report Granted; browsers ask on the first `getUserMedia`
+iPhone as Continuity Camera is not listed; Studio and `nemi_video_camera_test` carry both keys); desktops report Granted; browsers ask on the first `getUserMedia`
 (https or localhost only), and a refusal shows as `cam.error()`. A `camera` block that only frames the view (`pitch`,
 `distance`, `chase` and so on, without `enabled` or `cameraReason`) adds no permission.
 
@@ -284,7 +284,7 @@ the file through `host.resolve`, keeps a `VideoPlayer` (decode-ahead worker), up
 (`AudioEngine::playClip`, positional when `VideoSource::positional` and `host.position` give a place). While the
 sound plays, its voice time is the clock, so the picture follows what is heard; otherwise game time drives it.
 `host.audioClock = false` makes game time the clock even while the sound plays. The game client sets it, with
-`host.threaded = false`, in capture runs (`AIVERSE_EXIT_AFTER_FRAMES`). On Linux and Windows frames advance by a
+`host.threaded = false`, in capture runs (`NEMI_EXIT_AFTER_FRAMES`). On Linux and Windows frames advance by a
 fixed 1/60 s there, but the audio device (also the null device of CI) plays in real time, so the voice time at
 frame N would depend on how fast the machine renders. Picture and sound are not in sync in such runs. Android also
 reads the variable but keeps its real-time frame clock; there the picture follows that clock.
@@ -311,7 +311,7 @@ Persistence: `registerVideoComponents` registers `aiverse.video.source` v2 (v2 a
 Playback state is presentation: gameplay never reads the position; multiplayer replicates play/pause/seek only.
 
 MCP: `video_codecs`, `video_info`, `video_frame` (picture at a time as PNG), `video_preview` (picture as base64
-PNG, no file), `video_list` (video files of the game), `camera_list`, `camera_grab` (V3). Skill: `skills/visuals/aiverse-video`.
+PNG, no file), `video_list` (video files of the game), `camera_list`, `camera_grab` (V3). Skill: `skills/visuals/nemi-video`.
 
 Studio: the **Video** window (Window menu, Look workspace; `apps/studio-web/src/panels/VideoPanel.tsx`) lists the
 game's videos, shows what is inside (codecs, size, fps, rotation, sound) and whether this build plays them,
@@ -325,5 +325,5 @@ mode the clip and rolling replay must each contain H.264 video samples
 and AAC audio samples in MP4. The test decodes synthetic pictures and
 sound, checks flash and click timing, and rejects a fallback even if the
 recorder finished successfully. No capture device is needed. On Windows,
-configure with `-DAIVERSE_VIDEO_MEDIA_FOUNDATION=ON` before building
-`aiverse_video_clip_test`. Cross-compilation covers linkage only.
+configure with `-DNEMI_VIDEO_MEDIA_FOUNDATION=ON` before building
+`nemi_video_clip_test`. Cross-compilation covers linkage only.

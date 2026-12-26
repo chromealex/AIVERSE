@@ -6,7 +6,7 @@
 #include "engine/core/FixedMath.h"
 #include <limits>
 #include <vector>
-namespace aiverse::lib::bots {
+namespace nemi::lib::bots {
 enum class ActorDecision : uint8_t {Idle,Patrol,Investigate,Engage,Reload,Retreat,Zone,Blocked};
 struct ActorConfig {
     uint32_t reactionTicks=12,memoryTicks=180,sensorTicks=6,navigationBudget=2048;

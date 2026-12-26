@@ -3,7 +3,7 @@
 #include "SpectraCheckpointExport.h"
 #include <string>
 #include <cmath>
-namespace aiverse::spectra {
+namespace nemi::spectra {
 inline constexpr size_t kRestoreCheckpointMaxBytes=1024*1024;
 struct RestoreCheckpointHeader {
     uint32_t magic=0x52465053u,version=1,slots=0,freeCount=0;

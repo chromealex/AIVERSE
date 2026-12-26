@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridViewRuntime.h"
 #include "LumaWeaveHybridComposite.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class HybridPipelineOwner {
  gfx::Device* device_{};
  HybridPipelines pipelines_{};

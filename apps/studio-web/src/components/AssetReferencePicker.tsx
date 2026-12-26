@@ -12,7 +12,7 @@ import {useReferenceSource} from './ReferenceProvider';
 import {locateReference} from '../assetNavigation';
 import './AssetReferencePicker.css';
 
-export const STUDIO_ASSET_DRAG_MIME = 'application/x-aiverse-content-path';
+export const STUDIO_ASSET_DRAG_MIME = 'application/x-nemi-content-path';
 
 export interface AssetReferencePickerProps {
   value: string;
@@ -40,8 +40,8 @@ const builtinLabel = (value: string) => {
 };
 const emptyCatalog: StudioAssetList = { root: 'content', files: [], folders: [] };
 const normalized=contentPath;
-const MATERIAL='application/x-aiverse-material';
-const ENTITY='application/x-aiverse-entity';
+const MATERIAL='application/x-nemi-material';
+const ENTITY='application/x-nemi-entity';
 
 /** Asset reference editor shared by any inspector/panel, never a filesystem picker. */
 export default function AssetReferencePicker({

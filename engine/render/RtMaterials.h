@@ -35,13 +35,13 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct Model;
 struct Material;
 struct Primitive;
 }
 
-namespace aiverse::render::rt {
+namespace nemi::render::rt {
 
 constexpr uint32_t kRtNoTexture = 0xFFFFFFFFu;
 constexpr uint32_t kRtNoSlot = 0xFFFFFFFFu;
@@ -277,4 +277,4 @@ private:
     Memory memory_;
 };
 
-} // namespace aiverse::render::rt
+} // namespace nemi::render::rt

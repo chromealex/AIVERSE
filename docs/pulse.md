@@ -16,8 +16,8 @@ GameClient (`CLIENT`), game directory (`PROJECT`, containing `game.json`) and wr
 
 ```sh
 TRACE="$BUILD_ROOT/walk-1.jsonl"
-AIVERSE_SEED=1 AIVERSE_PULSE_CAPTURE="$TRACE" AIVERSE_PULSE_GPU=1 \
-  AIVERSE_PULSE_THRESHOLD_MS=33.33 AIVERSE_PULSE_RECOVERY="$BUILD_ROOT/walk-1-recovery" \
+NEMI_SEED=1 NEMI_PULSE_CAPTURE="$TRACE" NEMI_PULSE_GPU=1 \
+  NEMI_PULSE_THRESHOLD_MS=33.33 NEMI_PULSE_RECOVERY="$BUILD_ROOT/walk-1-recovery" \
   "$CLIENT" --project "$PROJECT" --map 0 --spectate --size 960x540
 
 python3 -I -B tools/pulse/diagnose.py --capture "$TRACE" --project "$PROJECT" --engine . --fps 60
@@ -47,14 +47,14 @@ python3 -I -B tools/pulse/diagnose.py --capture "$TRACE" --project "$PROJECT" --
 
 ### Capture window and recovery
 
-- Recording is off without `AIVERSE_PULSE_CAPTURE`. Use a new file under an existing directory.
+- Recording is off without `NEMI_PULSE_CAPTURE`. Use a new file under an existing directory.
   Hosted previews do not start a recording. The last callback has no following start and is omitted.
-- With `AIVERSE_PULSE_THRESHOLD_MS=0` (default), the ring keeps up to 1,801 intervals.
+- With `NEMI_PULSE_THRESHOLD_MS=0` (default), the ring keeps up to 1,801 intervals.
   A positive threshold triggers on the first completed gameplay interval **strictly above** it.
   The window holds up to 1,800 prior intervals, that frame and 300 subsequent intervals.
   Normal shutdown exports even a partial window. Startup and menu samples are excluded from analysis.
   The recording threshold is independent of the analysis budget.
-- Optional `AIVERSE_PULSE_RECOVERY` names a **new native directory** under an existing parent.
+- Optional `NEMI_PULSE_RECOVERY` names a **new native directory** under an existing parent.
   A background writer publishes `recent.jsonl` with at most 120 completed frames. The client offers
   snapshots after the first interval, every 30 and when recording stops. Initialization waits for
   the worker to release its startup lock before the first offer. Frame submission never waits for
@@ -69,8 +69,8 @@ python3 -I -B tools/pulse/diagnose.py --capture "$TRACE" --project "$PROJECT" --
 
 ### Finish a browser capture while the game runs
 
-In a trusted HTML5 test build set `AIVERSE_PULSE_CAPTURE` to a new file in MEMFS
-and `AIVERSE_PULSE_WEB_FRAMES` to 1–1,800 before main. Use threshold zero and no replay route.
+In a trusted HTML5 test build set `NEMI_PULSE_CAPTURE` to a new file in MEMFS
+and `NEMI_PULSE_WEB_FRAMES` to 1–1,800 before main. Use threshold zero and no replay route.
 After that many completed gameplay intervals, the client finishes the recording once and
 keeps playing. Menu and startup intervals do not advance the count but occupy ring slots.
 A route owns its own stop condition. A positive threshold cannot be combined with a frame limit.
@@ -112,13 +112,13 @@ equivalent gameplay. GPU p95 deltas require full coverage.
 | `platform.frameSlot`, `platform.drawable`, `platform.present` | Instrumented backend waits or calls where available. Confirm the wait reason in a platform trace. |
 | `sim`, `scene`, `ui`, `view`, `fx`, `render`, `hud`, `other` | Elapsed host stages. `sim` includes earlier setup and input. `render.scene`, `render.fx` and `render.post` are nested host calls. |
 
-**Never add overlapping times.** GPU execution can overlap host work. `AIVERSE_PULSE_GPU=1` requests
+**Never add overlapping times.** GPU execution can overlap host work. `NEMI_PULSE_GPU=1` requests
 asynchronous whole-frame samples on Metal and Vulkan. GameClient keeps at most eight requests outstanding
-and does not force a wait. For a dedicated GL33 or GLES3 run, `AIVERSE_PULSE_GPU=isolated` opts into an
+and does not force a wait. For a dedicated GL33 or GLES3 run, `NEMI_PULSE_GPU=isolated` opts into an
 exclusive elapsed query. A zero elapsed result stays unmeasured. Other timer users can prevent sampling. The isolated trace uses
 `ctx.serialDomain=callback`. On Linux and Windows, add `--isolated-gl` to both survey and reproduction
 to request this mode and `--gfx gl`. Without it, the tool uses `1` and preserves backend selection.
-On Linux this also enables `AIVERSE_GLES_GPU_TIMING=1`. Set it before a manual native GLES run.
+On Linux this also enables `NEMI_GLES_GPU_TIMING=1`. Set it before a manual native GLES run.
 The driver must support `GL_EXT_disjoint_timer_query`.
 A missing `gpuMode` in older surveys means `1`. The mode records a request. Check actual `gpuSamples`.
 
@@ -220,7 +220,7 @@ separately before accepting a fix.
 
 `camera` mode restores only the view. For recorded game commands use `--replay` with a trusted local
 `.rpl` or `.avreplay` in **both** discovery and reproduction. For example, record the project's
-first map with `HEADLESS` set to the matching `aiverse_headless` executable.
+first map with `HEADLESS` set to the matching `nemi_headless` executable.
 
 ```sh
 "$HEADLESS" --project "$PROJECT" --seed 7 --record "$BUILD_ROOT/game.rpl"
@@ -230,7 +230,7 @@ python3 -I -B tools/pulse/reproduce.py --client "$CLIENT" --project "$PROJECT" \
 ```
 
 Use a regular file with a stem of 1–64 ASCII letters, digits, underscores or hyphens. The tools pass
-its absolute path to `--pulse-replay` and pin the bytes with `AIVERSE_PULSE_REPLAY_SHA256`.
+its absolute path to `--pulse-replay` and pin the bytes with `NEMI_PULSE_REPLAY_SHA256`.
 The recording supplies match setup and seed. The installed map, content and numeric mode must agree.
 Float recordings require a compatible build ID. Use a sufficiently long recording. `matchAndCamera`
 requires `playback` on every measured frame and rejects a reported `playback_mismatch`.
@@ -260,9 +260,9 @@ and 3 vs 4 against variation for 4 vs 1 and 3 vs 2. Discard incomplete sets.
 To replay once at the original render size without overriding quality, use a complete orbit recording.
 
 ```sh
-unset AIVERSE_CAM_FLY
-AIVERSE_SEED=1 AIVERSE_PULSE_ROUTE="$BUILD_ROOT/trial/1-A.jsonl" \
-  AIVERSE_PULSE_CAPTURE="$BUILD_ROOT/replay.jsonl" \
+unset NEMI_CAM_FLY
+NEMI_SEED=1 NEMI_PULSE_ROUTE="$BUILD_ROOT/trial/1-A.jsonl" \
+  NEMI_PULSE_CAPTURE="$BUILD_ROOT/replay.jsonl" \
   "$CLIENT" --project "$PROJECT" --map 0 --spectate --size 960x540
 ```
 
@@ -318,7 +318,7 @@ The first survey is the reference. The second is saved as `repeat.json`, with `a
 written last. Verification checks the approved bytes. Keep the runner and receipt trusted.
 The optional [performance workflow](../.github/workflows/perf-regress.yml) expects the exact
 four-row skirmish example in `pulse-ci/baseline` under the runner's external build root.
-On a trusted runner, both `AIVERSE_MAC_RUNNER` and `AIVERSE_PULSE_REGRESSION` must be `1`.
+On a trusted runner, both `NEMI_MAC_RUNNER` and `NEMI_PULSE_REGRESSION` must be `1`.
 The PULSE job reads the reference on main or explicit dispatch of `codex/pulse-5-investigations`.
 It runs two fresh surveys. The pose job's update option cannot approve PULSE data.
 [Portable tests](../.github/workflows/pulse-portable.yml) cover Linux, Windows, the Android emulator and WebAssembly
@@ -326,16 +326,16 @@ subsets. Performance and timer availability still require device measurements.
 
 ### Check that GPU times belong to the right frames
 
-For a focused check on macOS or Linux, enable `AIVERSE_BUILD_TESTS` and
-`AIVERSE_PULSE_GPU_TESTS` in a dedicated CMake build. Build `aiverse_pulse_gl_device`
-and, on Linux with Vulkan enabled, `aiverse_pulse_vulkan_device`. Run
+For a focused check on macOS or Linux, enable `NEMI_BUILD_TESTS` and
+`NEMI_PULSE_GPU_TESTS` in a dedicated CMake build. Build `nemi_pulse_gl_device`
+and, on Linux with Vulkan enabled, `nemi_pulse_vulkan_device`. Run
 `ctest --test-dir "$BUILD_ROOT" -V -R '^pulse_(gl|vulkan)_device$' --no-tests=error`.
 Each check reads a rendered pixel and verifies the identifiers of timed frames.
 GL queries may leave gaps. The Linux workflow requires software rendering, so its
 timings cannot serve as a hardware performance reference.
 
 On Apple Silicon with Xcode and a stopped iPhone simulator, run
-`AIVERSE_PULSE_IOS_METAL=1 python3 -I -B tests/pulse/ios_metal.py`. It compares
+`NEMI_PULSE_IOS_METAL=1 python3 -I -B tests/pulse/ios_metal.py`. It compares
 Metal results with an independent subscriber, repeats with PULSE GPU timing off
 and shuts down the simulator it started. This command never installs an app on a
 physical device. The workload is an offscreen clear and copy, separate from gameplay.
@@ -359,16 +359,16 @@ This measures callback duration only, excluding later GPU completion and shutdow
 
 ## Native Studio and MCP
 
-Set only the variables for the data you have before launching native Studio or `aiversemcp` (`MCP`).
+Set only the variables for the data you have before launching native Studio or `nemimcp` (`MCP`).
 Use absolute paths to completed files. A linked host needs the same environment. For offline MCP use
-`--no-editor` with Python 3 and matching engine tools. `AIVERSE_PYTHON` can select the interpreter.
+`--no-editor` with Python 3 and matching engine tools. `NEMI_PYTHON` can select the interpreter.
 
 ```sh
-export AIVERSE_PULSE_CAPTURE="$TRACE"
-export AIVERSE_PULSE_BASELINE="$BASELINE_TRACE"
-export AIVERSE_PULSE_SURVEY="$BUILD_ROOT/current/survey.json"
-export AIVERSE_PULSE_EXPERIMENT="$BUILD_ROOT/trial/report.json"
-export AIVERSE_PULSE_REPRODUCTION="$BUILD_ROOT/fix/reproduction.json"
+export NEMI_PULSE_CAPTURE="$TRACE"
+export NEMI_PULSE_BASELINE="$BASELINE_TRACE"
+export NEMI_PULSE_SURVEY="$BUILD_ROOT/current/survey.json"
+export NEMI_PULSE_EXPERIMENT="$BUILD_ROOT/trial/report.json"
+export NEMI_PULSE_REPRODUCTION="$BUILD_ROOT/fix/reproduction.json"
 "$MCP" --no-editor
 ```
 
@@ -401,16 +401,16 @@ and `limit` (1–20, default 5). Report operations take no arguments. Verify `ca
 
 ## C++20 and JSONL
 
-Link the header-only `AIVERSE::Pulse` target. One owner thread controls the
+Link the header-only `NEMI::Pulse` target. One owner thread controls the
 [recorder](../engine/pulse/Recorder.h). Storage is fixed after start with up to 8,192 slots.
 
 ```cpp
 #include "engine/pulse/Recorder.h"
 
 bool recordExample(std::ostream& out) {
-    aiverse::pulse::Recorder recorder;
+    nemi::pulse::Recorder recorder;
     if (!recorder.start({.preFrames=30, .postFrames=0, .thresholdMs=25})) return false;
-    aiverse::pulse::Frame f;
+    nemi::pulse::Frame f;
     f.frame=1; f.ms=36; f.hasCamera=true; f.eye={10,2,6}; f.yaw=0;
     f.region="river";
     if (!f.addEvent("rain") || !f.addScope("sim", 28)) return false;
@@ -482,8 +482,8 @@ the exact environment setting for a separate verification run.
 
 | Setting | Override | Recorded value | Effect |
 | --- | --- | --- | --- |
-| lod | AIVERSE_MODEL_LOD | ctx.lod = 1, 0.75 or 0.5 | Absolute model screen-error scale including shadow LOD and multiplier on authored model switch distances. Smaller values can select coarser authored geometry. |
-| textures | AIVERSE_MATERIALS | ctx.textures = 3, 2 or 1 | Existing renderer material tier, including normal and terrain texture sampling and shader quality. |
+| lod | NEMI_MODEL_LOD | ctx.lod = 1, 0.75 or 0.5 | Absolute model screen-error scale including shadow LOD and multiplier on authored model switch distances. Smaller values can select coarser authored geometry. |
+| textures | NEMI_MATERIALS | ctx.textures = 3, 2 or 1 | Existing renderer material tier, including normal and terrain texture sampling and shader quality. |
 
 Without an override the project retains its own LOD scale. The texture trial
 also affects material features such as reflections and LOD fades. It neither
@@ -508,7 +508,7 @@ Each trial saves two paired difference PNGs and four changed pixel fractions
 in `report.json`. A pixel counts when any RGB channel changes by more than
 16 out of 255. The optional `--max-changed-ratio` limits both A/B comparisons
 and the A/A and B/B repeat differences before recommending a downgrade.
-Select a trial with `AIVERSE_PULSE_EXPERIMENT` for Studio PULSE and
+Select a trial with `NEMI_PULSE_EXPERIMENT` for Studio PULSE and
 `pulse_experiment_report`. Only measured ratios cross this read-only bridge.
 The diagnostics.pulse_model_tier exemption covers parsing the process setting during model preparation. The GPU twin exemption also covers offline process control, report validation and
 image comparison through the existing visual comparison tool.

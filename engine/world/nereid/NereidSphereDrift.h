@@ -1,7 +1,7 @@
 #pragma once
 #include "NereidSphereWater.h"
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 // Explicit opt-in for kinematic debris. A rigid-body host integrates drag instead.
 struct WaterDrifterComponent { bool enabled = true; };
@@ -40,4 +40,4 @@ Vec3 advectSphereCurrent(Vec3 pos, Vec3 center, const SphereWaterSample& water,
     const Vec3 next = center + projected;
     return accept(next) ? next : pos;
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

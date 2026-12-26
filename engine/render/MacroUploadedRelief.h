@@ -6,7 +6,7 @@
 #include "MacroRayReliefVisibility.h"
 #include <optional>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline bool uploadedMacroHeightCurrent(const gfx::Device& dev,const Image& im,
         const std::shared_ptr<const UploadedMacroHeightGeneration>& gen) {
     if(!gen||gen->device!=&dev||!dev.gpuHealthy()||!gen->texture.valid()||
@@ -124,4 +124,4 @@ inline std::optional<CheckedUploadedMacroRelief> captureUploadedMacroRelief(
     if(!validRayReliefSource(result.source)||!result.current(dev,model,mat))return {};
     return result;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -15,7 +15,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 
 class PhysicalSceneHost {
 public:
@@ -197,4 +197,4 @@ private:
     GranularRenderPublisher render_;
 };
 
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

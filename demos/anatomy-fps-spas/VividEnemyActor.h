@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 class VividEnemyActor final : public IRangeTarget {
 public:
@@ -481,4 +481,4 @@ private:
     VividEnemyKinematicsState kin_{};
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

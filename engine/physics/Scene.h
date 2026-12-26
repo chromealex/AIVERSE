@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 struct CharacterParams;
 struct CharacterState;
 struct Push;
@@ -201,7 +201,7 @@ public:
     int tickRate() const { return ecs_.resourceConst<Box3DBackend>()->tickRate; }
     float dt() const { return 1.0f / float(tickRate()); }
 
-    const aiverse::World& ecs() const { return ecs_; }
+    const nemi::World& ecs() const { return ecs_; }
     Entity entity(BodyHandle h) const;
 
     // Runtime-only native joint at the current relative pose. Scene::release
@@ -248,7 +248,7 @@ private:
                           const std::vector<b3WorldTransform>& starts,int intervals);
 
     uint32_t maxBodies_;
-    aiverse::World ecs_;
+    nemi::World ecs_;
     std::vector<Slot> slots_;
     std::deque<uint32_t> free_;
     std::map<std::string, BodyHandle> names_;

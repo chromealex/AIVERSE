@@ -13,7 +13,7 @@
 #include <cstring>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 class LumaWeavePagedGeometryUpload {
 public:
     struct Stats {
@@ -232,4 +232,4 @@ private:
     int active_=-1;
     Stats stats_{};
 };
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -181,7 +181,7 @@
     "scenario": "independent",
     "repeat": 0,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -392,7 +392,7 @@
     "scenario": "independent",
     "repeat": 0,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -603,7 +603,7 @@
     "scenario": "independent",
     "repeat": 0,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -814,7 +814,7 @@
     "scenario": "independent",
     "repeat": 1,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -1025,7 +1025,7 @@
     "scenario": "independent",
     "repeat": 1,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -1236,7 +1236,7 @@
     "scenario": "independent",
     "repeat": 1,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -1447,7 +1447,7 @@
     "scenario": "shared16",
     "repeat": 0,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -1658,7 +1658,7 @@
     "scenario": "shared16",
     "repeat": 0,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -1869,7 +1869,7 @@
     "scenario": "shared16",
     "repeat": 0,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -2080,7 +2080,7 @@
     "scenario": "shared16",
     "repeat": 1,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -2291,7 +2291,7 @@
     "scenario": "shared16",
     "repeat": 1,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -2502,7 +2502,7 @@
     "scenario": "shared16",
     "repeat": 1,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -2713,7 +2713,7 @@
     "scenario": "far16",
     "repeat": 0,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -2924,7 +2924,7 @@
     "scenario": "far16",
     "repeat": 0,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -3135,7 +3135,7 @@
     "scenario": "far16",
     "repeat": 0,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -3346,7 +3346,7 @@
     "scenario": "far16",
     "repeat": 1,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -3557,7 +3557,7 @@
     "scenario": "far16",
     "repeat": 1,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",
@@ -3768,7 +3768,7 @@
     "scenario": "far16",
     "repeat": 1,
     "command": [
-      "/private/tmp/aiverse-xpbd-cloth/build/.temp/cloth/engine/cloth/aiverse_cloth_demo",
+      "/private/tmp/nemi-xpbd-cloth/build/.temp/cloth/engine/cloth/nemi_cloth_demo",
       "--objects",
       "512",
       "--cells",

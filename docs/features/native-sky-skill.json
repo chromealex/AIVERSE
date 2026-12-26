@@ -13,11 +13,11 @@
     "README.de.md",
     "README.fr.md",
     "skills/catalog.json",
-    "skills/visuals/aiverse-physical-sky/SKILL.md",
+    "skills/visuals/nemi-physical-sky/SKILL.md",
     "tools/skills/catalog.py",
     "docs/devlog/systems.json",
     "docs/agents/feature-policy.json",
-    "skills/workflow/aiverse-orchestrator/SKILL.md",
+    "skills/workflow/nemi-orchestrator/SKILL.md",
     "docs/agent-handoffs/native-sky-skill-initial.md",
     "docs/agent-handoffs/native-sky-readme-count-2026-11-25.md",
     "docs/agent-handoffs/native-sky-main-certification-2026-11-25.md",
@@ -38,14 +38,14 @@
       "status": "pass",
       "note": "Bilingual catalog entry and orchestration route.",
       "evidence": [
-        "skills/visuals/aiverse-physical-sky/SKILL.md"
+        "skills/visuals/nemi-physical-sky/SKILL.md"
       ]
     },
     "architecture": {
       "status": "pass",
       "note": "Existing PRISMA owns the physical sky pass.",
       "evidence": [
-        "skills/visuals/aiverse-physical-sky/SKILL.md"
+        "skills/visuals/nemi-physical-sky/SKILL.md"
       ]
     },
     "native_api": {
@@ -57,7 +57,7 @@
       "status": "pass",
       "note": "Dedicated registered authoring recipe.",
       "evidence": [
-        "skills/visuals/aiverse-physical-sky/SKILL.md"
+        "skills/visuals/nemi-physical-sky/SKILL.md"
       ]
     },
     "mcp": {
@@ -99,7 +99,7 @@
       "status": "pass",
       "note": "Documentation and catalog discovery use existing dependencies.",
       "evidence": [
-        "skills/visuals/aiverse-physical-sky/SKILL.md"
+        "skills/visuals/nemi-physical-sky/SKILL.md"
       ]
     },
     "headless": {
@@ -132,7 +132,7 @@
       "status": "pass",
       "note": "Documents existing map and host setup.",
       "evidence": [
-        "skills/visuals/aiverse-physical-sky/SKILL.md"
+        "skills/visuals/nemi-physical-sky/SKILL.md"
       ]
     },
     "publishing": {
@@ -143,7 +143,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-physical-sky"
+      "nemi-physical-sky"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -18,12 +18,12 @@ def require(condition, reason):
 def run(client, remap, measure, capture):
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)
-        env = {k: v for k, v in os.environ.items() if not k.startswith("AIVERSE_")}
-        env.update(HOME=tmp, CFFIXED_USER_HOME=tmp, AIVERSE_BACKGROUND="1", AIVERSE_NO_FOCUS="1",
-                   AIVERSE_AUDIO="off", AIVERSE_MARKUP_HOST_FIXTURE="1")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("NEMI_")}
+        env.update(HOME=tmp, CFFIXED_USER_HOME=tmp, NEMI_BACKGROUND="1", NEMI_NO_FOCUS="1",
+                   NEMI_AUDIO="off", NEMI_MARKUP_HOST_FIXTURE="1")
         if remap:
-            env["AIVERSE_MARKUP_REMAP"] = "1"
-            data = home / "Library" / "Application Support" / "AIVERSE"
+            env["NEMI_MARKUP_REMAP"] = "1"
+            data = home / "Library" / "Application Support" / "Nemi"
             data.mkdir(parents=True)
             entries = [{"context": "Markup." + context, "id": i,
                         "control": {"device": "keyboard", "code": key}}
@@ -31,7 +31,7 @@ def run(client, remap, measure, capture):
                            [("Shortcuts", "F8"), ("Clip", "F7"), ("Modal", "F6")], 1)]
             (data / "markup-input-profile.json").write_text(json.dumps({"version": 1, "rebindings": entries}))
         if measure:
-            env["AIVERSE_MARKUP_MEASURE"] = "1"
+            env["NEMI_MARKUP_MEASURE"] = "1"
         with tempfile.TemporaryFile() as output:
             with subprocess.Popen([client, "--map", "0", "--size", "1280x760"], cwd=home, env=env,
                                   stdout=output, stderr=subprocess.STDOUT) as proc:

@@ -1,12 +1,12 @@
-#include <aiverselib/app/Binding.h>
-#include <aiverselib/app/Screens.h>
-#include <aiverselib/app/Theme.h>
-#include <aiverselib/app/Lifecycle.h>
-#include <aiverselib/app/Scenario.h>
-#include <aiverselib/app/Planner.h>
+#include <nemilib/app/Binding.h>
+#include <nemilib/app/Screens.h>
+#include <nemilib/app/Theme.h>
+#include <nemilib/app/Lifecycle.h>
+#include <nemilib/app/Scenario.h>
+#include <nemilib/app/Planner.h>
 #include <iostream>
 #include <map>
-using namespace aiverse::lib::app;
+using namespace nemi::lib::app;
 void libraryAppConsumerExample(){
     Lifecycle lifecycle;lifecycle.send(AppEvent::Ready);lifecycle.send(AppEvent::Start);lifecycle.loaded(lifecycle.generation);
     BindingModel model;model.set("gold",std::int64_t{250});model.set("units",std::int64_t{4});

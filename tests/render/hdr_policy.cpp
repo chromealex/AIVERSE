@@ -2,8 +2,8 @@
 #include "engine/render/PrismaVolumes.h"
 #include <cmath>
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 int main() {
     int errors=0;
     auto check=[&](bool v){if(!v)++errors;};

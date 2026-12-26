@@ -10,7 +10,7 @@
     "engine/render/LocalFogData.h",
     "engine/render/Prisma.cpp",
     "tests/render/local_fog.cpp",
-    "skills/visuals/aiverse-prisma/references/atmosphere.md",
+    "skills/visuals/nemi-prisma/references/atmosphere.md",
     "docs/handoffs/prisma-stage-project-local-fog.md",
     "docs/evidence/prisma-local-fog-project.json",
     "docs/evidence/prisma-local-fog-project.log.txt"
@@ -137,7 +137,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-prisma"
+      "nemi-prisma"
     ],
     "mcp_tools": [],
     "studio_panels": [

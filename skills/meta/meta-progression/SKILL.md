@@ -1,6 +1,6 @@
 ---
 name: meta-progression
-description: Configure AIVERSE quests, achievements, seasons, battle passes, daily login rewards, energy and segment-specific settings without generating new progression algorithms.
+description: Configure Nemi quests, achievements, seasons, battle passes, daily login rewards, energy and segment-specific settings without generating new progression algorithms.
 ---
 
 - Read progression sections of `docs/meta-game.md`; reuse tracks/daily/energy in `Meta.h`.
@@ -12,8 +12,8 @@ description: Configure AIVERSE quests, achievements, seasons, battle passes, dai
 - Keep meta state out of live deterministic simulation. Import only validated match setup or Commands.
 - Validate definitions, then check repeat claims, new season without old progress, missed days, cap behavior and save/load.
 
-Server library: `AIVERSE::meta_progression`. Select `progression` in
-`aiverse_add_meta_server(game_meta MODULES ...)`, include `game_meta.h`, and construct
+Server library: `NEMI::meta_progression`. Select `progression` in
+`nemi_add_meta_server(game_meta MODULES ...)`, include `game_meta.h`, and construct
 `Service(kits::game_meta(), config, state, commit, draw)`. Native OBJECT modules use
-`aiverse_native_use_meta(target game_meta)`. Client callers link only `AIVERSE::meta_client`;
+`nemi_native_use_meta(target game_meta)`. Client callers link only `NEMI::meta_client`;
 SQL and private definitions remain server-side. Dependencies: economy.

@@ -45,7 +45,7 @@
     "engine/world/TerraWeavePlantMacro.h",
     "engine/world/TerraWeaveSprigAtlas.h",
     "site/manifest.json",
-    "skills/world/aiverse-terra-vegetation/SKILL.md",
+    "skills/world/nemi-terra-vegetation/SKILL.md",
     "tests/terraweave_grown_plants_test.cpp",
     "tools/terrain/PlantGlb.h",
     "tools/terrain/plants.cpp"
@@ -85,7 +85,7 @@
       "status": "pass",
       "note": "Routing in the vegetation skill.",
       "evidence": [
-        "skills/world/aiverse-terra-vegetation/SKILL.md"
+        "skills/world/nemi-terra-vegetation/SKILL.md"
       ]
     },
     "mcp": {
@@ -144,7 +144,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "aiverse_terraweave_plants exports every species; the guide has a native example.",
+      "note": "nemi_terraweave_plants exports every species; the guide has a native example.",
       "evidence": [
         "tools/terrain/plants.cpp",
         "docs/terrain/terra-plants.md"
@@ -187,7 +187,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terra-vegetation"
+      "nemi-terra-vegetation"
     ],
     "mcp_tools": [],
     "studio_panels": [],

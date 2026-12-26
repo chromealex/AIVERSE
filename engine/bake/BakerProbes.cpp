@@ -6,7 +6,7 @@
 #include "BakerInternal.h"
 #include <thread>
 
-namespace aiverse::bake::detail {
+namespace nemi::bake::detail {
 
 void bakeProbes(const SceneRT& rt, LightProbeGrid& g, const ProgressFn& progress, bool& cancelled) {
     const BakeSettings& st = *rt.settings;
@@ -100,4 +100,4 @@ void bakeProbes(const SceneRT& rt, LightProbeGrid& g, const ProgressFn& progress
     }
 }
 
-} // namespace aiverse::bake::detail
+} // namespace nemi::bake::detail

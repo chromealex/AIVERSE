@@ -5,7 +5,7 @@
 // Composite planner GPU twin: the abstract graph of a query (region legs by grid A*, JPS, Theta* and the navigation
 // mesh, grid transitions, an off-mesh link) packed with withLinks and searched by the GPU graph twin must give the
 // CPU route cost of CompositePlanner::findPath for every query (and unreachable for the same ones).
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 struct CompositeGridSource final {
     const NavGrid& g;
@@ -75,4 +75,4 @@ inline void runComposite(gfx::Device& d) {
               << " through the link, " << unreachable << " unreachable, " << nodes << " abstract nodes; GPU graph field equals the CPU route cost)\n";
 }
 
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

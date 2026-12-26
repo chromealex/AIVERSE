@@ -6,7 +6,7 @@
 # A toolchain that is missing prints NOT RUN for its backend; any parity failure exits non-zero.
 # Usage: tools/simd/run_parity.sh [bench]   (bench: also run tests/simd/simd_bench.cpp on each target)
 set -u
-OUT=${TMPDIR:-/tmp}/aiverse-simd-parity
+OUT=${TMPDIR:-/tmp}/nemi-simd-parity
 mkdir -p "$OUT"
 TESTS="spatial_query_simd_tests grid_simd_tests nav_step_mask_tests neighbor_simd_tests"
 [ "${1:-}" = bench ] && TESTS="$TESTS simd_bench"

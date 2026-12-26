@@ -7,7 +7,7 @@
 #include <limits>
 #include <string_view>
 
-namespace aiverse::view {
+namespace nemi::view {
 struct LiveAppearanceMaterialTarget {
     uint64_t publication=0,version=0;
     size_t material=0;
@@ -27,4 +27,4 @@ inline uint64_t parseAppearanceIdentity(std::string_view value)noexcept {
     const auto parsed=std::from_chars(value.data(),value.data()+value.size(),result);
     return parsed.ec==std::errc{}&&parsed.ptr==value.data()+value.size()?result:0;
 }
-} // namespace aiverse::view
+} // namespace nemi::view

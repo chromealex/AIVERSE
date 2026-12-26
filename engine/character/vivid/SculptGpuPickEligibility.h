@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 enum class SculptGpuPickEligibility : std::uint8_t {
     Eligible, InvalidMesh, MissingOwner, AmbiguousOwner,
@@ -48,4 +48,4 @@ inline const char* sculptGpuPickEligibilityReason(
     }
     return "unknown model geometry policy";
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

@@ -10,7 +10,7 @@
 #include "MapZone.h"
 #include "engine/playtest/Playtest.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 using playtest::SoftlockAction;
 using playtest::SoftlockCmp;
@@ -718,4 +718,4 @@ SoftlockRun runSoftlockCheck(Simulation& sim, const Json& map, const SoftlockMap
     return run;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

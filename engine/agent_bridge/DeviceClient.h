@@ -1,7 +1,7 @@
 #pragma once
 // Universal Debug-only client using the existing platform HTTPS transport.
 // No game authority or automatic application of downloaded proposals.
-#if (!defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)) && defined(AIVERSE_BRIDGE_ORIGIN)
+#if (!defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)) && defined(NEMI_BRIDGE_ORIGIN)
 #include "engine/data/Json.h"
 #include "engine/livepatch/LivePatchSession.h"
 #include "ProposalAuth.h"
@@ -18,7 +18,7 @@
 #include <memory>
 #include <stdexcept>
 
-namespace aiverse::agent_bridge {
+namespace nemi::agent_bridge {
 class DeviceClient {
     enum class Op { Pair, Feedback, Poll, Proposal, Receipt, Relaunch, LocalPatch, PatchState, Module };
     struct Reply {
@@ -119,7 +119,7 @@ public:
         expectedPatch_=proposal_->envelope.patchId;
         return request(Op::Relaunch,"/v1/relaunch",j);
     }
-    livepatch::Scope scope(std::uint64_t epoch)const {return {AIVERSE_BRIDGE_BUILD,AIVERSE_BRIDGE_PROJECT,session_,epoch};}
+    livepatch::Scope scope(std::uint64_t epoch)const {return {NEMI_BRIDGE_BUILD,NEMI_BRIDGE_PROJECT,session_,epoch};}
     livepatch::Result stageProposal(livepatch::Session& session,const livepatch::Barrier& barrier,livepatch::Adapter& adapter) {
         if(!proposal_||barrier.scope!=scope(barrier.scope.runtimeEpoch)||proposal_->feedback!=lastFeedback_)
             return livepatch::Result::Unauthorized;
@@ -167,8 +167,8 @@ public:
         auto code=pairingCode(typed);
         if(paired()||busy()||!code)return false;
         Json j=Json::object();j.set("code",Json::string(std::move(*code)));
-        j.set("build",Json::string(AIVERSE_BRIDGE_BUILD));
-        j.set("project",Json::string(AIVERSE_BRIDGE_PROJECT));
+        j.set("build",Json::string(NEMI_BRIDGE_BUILD));
+        j.set("project",Json::string(NEMI_BRIDGE_PROJECT));
         return request(Op::Pair,"/v1/pair",j);
     }
     void disconnect() {
@@ -233,8 +233,8 @@ public:
                 if(op_==Op::Pair) {
                     const auto id=result.getStr("session"),token=result.getStr("device_token");
                     if(!livepatch::hexId(id,32)||!livepatch::hexId(token,64)||
-                       result.getStr("build")!=AIVERSE_BRIDGE_BUILD||
-                       result.getStr("project")!=AIVERSE_BRIDGE_PROJECT||
+                       result.getStr("build")!=NEMI_BRIDGE_BUILD||
+                       result.getStr("project")!=NEMI_BRIDGE_PROJECT||
                        result.getInt("expires",0)<=0)throw std::runtime_error("scope");
                     session_=id;token_=token;expires_=result.getInt("expires",0);
                     status_="Paired. Mark the frame, write what is wrong, then Send to Agent.";
@@ -295,8 +295,8 @@ public:
                     const auto& scope=env["scope"];
                     if(result.getStr("feedback_id")!=lastFeedback_||
                        result.getStr("status")!="proposal_only"||!result.getBool("requires_local_approval")||
-                       scope.getStr("buildSha")!=AIVERSE_BRIDGE_BUILD||
-                       scope.getStr("projectHash")!=AIVERSE_BRIDGE_PROJECT||
+                       scope.getStr("buildSha")!=NEMI_BRIDGE_BUILD||
+                       scope.getStr("projectHash")!=NEMI_BRIDGE_PROJECT||
                        scope.getStr("sessionId")!=session_||
                        scope.getInt("runtimeEpoch",-1)!=int64_t(current.epoch)||
                        env.getInt("tick",-1)!=int64_t(*tick)||env.getInt("baseRevision",-1)!=0||
@@ -415,7 +415,7 @@ private:
     Op op_=Op::Pair;
     std::int64_t expires_=0;
     bool authRejected_=false;
-    std::string origin_=AIVERSE_BRIDGE_ORIGIN,hint_,proposalNote_;
+    std::string origin_=NEMI_BRIDGE_ORIGIN,hint_,proposalNote_;
     std::chrono::steady_clock::time_point sentAt_{};
     std::shared_ptr<Reply> reply_;
     std::string session_,token_,status_="Not paired.",expectedFeedback_,lastFeedback_;
@@ -433,5 +433,5 @@ private:
     std::chrono::steady_clock::time_point nextReceipt_{};
     std::chrono::steady_clock::time_point nextPoll_{};
 };
-} // namespace aiverse::agent_bridge
+} // namespace nemi::agent_bridge
 #endif

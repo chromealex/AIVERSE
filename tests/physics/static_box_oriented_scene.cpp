@@ -3,17 +3,17 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse::physics;
+using namespace nemi::physics;
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 int main(){
-    aiverse::World world;
+    nemi::World world;
     Scene scene({.maxBodies=32});
     const double c=std::sqrt(.5);
     const std::vector<StaticBoxInput> boxes={{{0,1,0},{2,.1,.25},{{{c,c,0},{-c,c,0},{0,0,1}}}}};
     auto e=world.create();
     world.add<StaticBoxAssetRef>(e,StaticBoxAssetRef{7,1,{}});
     StaticBoxEcsBindings bindings{world,StaticBoxSceneBackend{scene}};
-    auto token=[](aiverse::Entity){return 42u;};
+    auto token=[](nemi::Entity){return 42u;};
     auto resolve=[&](const StaticBoxAssetRef& a)->const std::vector<StaticBoxInput>*{return a.assetId==7&&a.revision==1?&boxes:nullptr;};
     auto r=bindings.sync(token,resolve);
     check(r.attached==1&&!r.failed&&scene.bodyCount()==1,"oriented ECS registration");

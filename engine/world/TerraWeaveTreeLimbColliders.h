@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct TreeLimbCapsule {
     float ax=0,ay=0,az=0;   // segment end points (cm, tree-local)
@@ -112,4 +112,4 @@ inline std::vector<TreeLimbCapsule> treeLimbCapsules(const ArborGrowthView& grow
     return out;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

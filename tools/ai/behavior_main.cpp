@@ -1,11 +1,11 @@
 // Offline authoring tool. No simulation, editor, or network state is mutated.
-#include <aiverselib/BehaviorData.h>
+#include <nemilib/BehaviorData.h>
 #include <fstream>
 #include <iostream>
 #include <string>
 #include <string_view>
-using namespace aiverse;
-using namespace aiverse::lib;
+using namespace nemi;
+using namespace nemi::lib;
 
 static Json readBounded(const char* path) {
     constexpr std::size_t limit=8u*1024u*1024u;
@@ -22,9 +22,9 @@ static Json readBounded(const char* path) {
     return Json::parse(bytes);
 }
 static int usage() {
-    std::cerr<<"usage: aiverse_ai_tool planning|model|director|environment FILE\n"
-             <<"       aiverse_ai_tool dataset MODEL DATASET\n"
-             <<"       aiverse_ai_tool train MODEL DATASET EPOCHS RATE\n";
+    std::cerr<<"usage: nemi_ai_tool planning|model|director|environment FILE\n"
+             <<"       nemi_ai_tool dataset MODEL DATASET\n"
+             <<"       nemi_ai_tool train MODEL DATASET EPOCHS RATE\n";
     return 2;
 }
 int main(int argc,char** argv) {

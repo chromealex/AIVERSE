@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Link the XR room against an Emscripten client build made with AIVERSE_WEB_XR=ON
-# (emcmake cmake -DAIVERSE_WEB_XR=ON ...; ninja aiverse_client). Usage: build.sh <web-build> <output>
+# Link the XR room against an Emscripten client build made with NEMI_WEB_XR=ON
+# (emcmake cmake -DNEMI_WEB_XR=ON ...; ninja nemi_client). Usage: build.sh <web-build> <output>
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 demo="$root/demos/xr-room"
@@ -8,7 +8,7 @@ build=$(cd "${1:?Pass the Emscripten CMake build directory}" && pwd)
 mkdir -p "${2:?Pass the output directory}"
 out=$(cd "$2" && pwd)
 cd "$build"
-rsp=CMakeFiles/aiverse_client.dir
+rsp=CMakeFiles/nemi_client.dir
 inc=()
 if [ -f "$rsp/includes_CXX.rsp" ]; then inc=(@"$rsp/includes_CXX.rsp"); else
   read -r -a inc < <(grep "INCLUDES = " build.ninja | tr ' ' '\n' | grep -E "^-I|^-isystem" | sort -u | tr '\n' ' ') || true
@@ -16,9 +16,9 @@ fi
 libs=()
 if [ -f "$rsp/linkLibs.rsp" ]; then libs=(@"$rsp/linkLibs.rsp"); else
   # Ninja keeps no response files: take the client's LINK_LIBRARIES from build.ninja.
-  read -r -a libs < <(awk '/^build index\.html: CXX_EXECUTABLE_LINKER__aiverse_client/{f=1;next} f&&/LINK_LIBRARIES =/{sub(/.*LINK_LIBRARIES = /,"");print;exit}' build.ninja)
+  read -r -a libs < <(awk '/^build index\.html: CXX_EXECUTABLE_LINKER__nemi_client/{f=1;next} f&&/LINK_LIBRARIES =/{sub(/.*LINK_LIBRARIES = /,"");print;exit}' build.ninja)
 fi
-em++ -std=c++20 -O2 -DNDEBUG -DRMLUI_STATIC_LIB -DAIVERSE_WEB_XR=1 -I"$root" -I"$root/libraries/include" "${inc[@]}" \
+em++ -std=c++20 -O2 -DNDEBUG -DRMLUI_STATIC_LIB -DNEMI_WEB_XR=1 -I"$root" -I"$root/libraries/include" "${inc[@]}" \
     "$demo/main.cpp" -Wl,--start-group "${libs[@]}" -Wl,--end-group -o "$out/index.js" \
     --preload-file="$root/engine/assets/fonts/ui.ttf@/xr/ui.ttf" \
     --preload-file="$root/engine/assets/ui@/xr/ui" \

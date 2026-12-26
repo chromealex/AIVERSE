@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveDdgiCascadeRuntime.h"
 #include "LumaWeaveDdgiAdaptiveBudget.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct DdgiViewKey {
  uint64_t world{},camera{},grid{},deviceGeneration{};
  bool operator==(const DdgiViewKey& o)const{

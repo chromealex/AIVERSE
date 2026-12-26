@@ -4,7 +4,7 @@
 #include "Renderer3D.h"
 #include "StrataRenderRouting.h"
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 struct PreviewContext {
     mat4 mainViewProjection{}, sunViewProjection{};
@@ -26,4 +26,4 @@ PreviewCounts previewModelDraw(const ModelDraw& draw,
                                const GpuMetadataScene& pooled,
                                const std::string& sourceKey,
                                const PreviewContext& context);
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

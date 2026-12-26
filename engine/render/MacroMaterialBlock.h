@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 struct ParticleMix {
     int material = -1; // second material in the same model
@@ -421,4 +421,4 @@ inline bool equivalentTransmission(const MaterialProfile& a,const MaterialProfil
     return x==y&&(!x||a.transmission==b.transmission);
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

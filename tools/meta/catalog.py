@@ -68,9 +68,9 @@ def main():
             elif args.query in ('clans','items','tournaments'): example=config['extensions'][args.query]
             elif args.query=='ui': example=config['economy']['metadata']
             else: example={'service':'meta','action':'view','arguments':{}}
-            result=dict(package,example=example,cmakeTarget=('AIVERSE::meta_client' if args.query=='client' else None if args.query in ('ui','database') else 'AIVERSE::meta_server'),nativeHelper='aiverse_native_use_meta')
+            result=dict(package,example=example,cmakeTarget=('NEMI::meta_client' if args.query=='client' else None if args.query in ('ui','database') else 'NEMI::meta_server'),nativeHelper='nemi_native_use_meta')
         modules={m['id']:m for m in json.loads((ROOT/'engine/meta/modules.json').read_text())['modules']}
-        result['cmakeTarget']=modules[args.query]['target'] if args.query in modules else {'client':'AIVERSE::meta_client','server':'AIVERSE::meta_server'}.get(args.query)
+        result['cmakeTarget']=modules[args.query]['target'] if args.query in modules else {'client':'NEMI::meta_client','server':'NEMI::meta_server'}.get(args.query)
         result['side']='client' if args.query in ('client','ui') else 'database' if args.query=='database' else 'server'
         if args.section:
             try:
@@ -111,7 +111,7 @@ def main():
             with destination.open('x') as f:
                 json.dump(pin, f, indent=2, sort_keys=True)
                 f.write('\n')
-        print('Meta package pinned; link aiverse::meta')
+        print('Meta package pinned; link nemi::meta')
 
 
 if __name__ == '__main__':

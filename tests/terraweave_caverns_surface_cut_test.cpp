@@ -2,12 +2,12 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
-using aiverse::Real;
-using aiverse::Vec3;
-using namespace aiverse::terraweave::caverns;
+using nemi::Real;
+using nemi::Vec3;
+using namespace nemi::terraweave::caverns;
 int main() {
     // Triangle pair representing one 20x20 metre native terrain tile.
-    aiverse::terraweave::TerrainPatch tile;
+    nemi::terraweave::TerrainPatch tile;
     tile.cell={0,0,0}; tile.resolution=2;tile.cellSizeMetres=20;
     const auto p=[](int x,int z){
         return Vec3{Real::fromInt(x),Real::fromInt(0),Real::fromInt(z)};

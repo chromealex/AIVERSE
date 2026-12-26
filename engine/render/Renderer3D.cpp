@@ -23,7 +23,7 @@
 #include <span>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 using renderer3d_detail::DrawUniforms;
 
@@ -39,7 +39,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     macro_.macroSlabCaptureReady_=false;macro_.macroSlabDraws_=0;
     // Explicit experiment only; the default rendering route is unchanged.
     if(!macro_.checkedModelMacroPlan_.valid()&&!macro_.macroOpaqueTilePass_&&post&&post->active())
-        if(const char* enabled=std::getenv("AIVERSE_MACRO_LOCAL_TILES");enabled&&std::strcmp(enabled,"1")==0)
+        if(const char* enabled=std::getenv("NEMI_MACRO_LOCAL_TILES");enabled&&std::strcmp(enabled,"1")==0)
             enableMacroLocalTiles();
     // Synchronize persistent scene staging before any rendering passes.
     // Model shader bindings and GPU culling remain on the legacy path.
@@ -257,4 +257,4 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     renderOverlays(mainPass, sw, sh, rtPublished);   // Renderer3DOverlays.cpp
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -1,7 +1,7 @@
 #pragma once
 #include "FixedMatrix.h"
 #include <algorithm>
-namespace aiverse {
+namespace nemi {
 // Conservative raw bound permits intermediate products and subtraction.
 inline bool fxLinearBounded(Real v){constexpr int64_t l=int64_t(1)<<30;return q16(v)>=-l&&q16(v)<=l;}
 template<size_t N,size_t M> inline std::optional<std::array<Real,N*M>> fxLinearSolve(const FixedMatrix<N>& input,std::array<Real,N*M> rhs,Real pivotMin=fromQ16(16)){

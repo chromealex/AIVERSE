@@ -3,9 +3,9 @@
 // sync (a white flash and a click at the same instant land together), sound before the first picture trimmed,
 // silence padding, dropped pictures when the worker is behind, threaded == unthreaded output, the audio tap, and the
 // platform H.264/AAC encoders where the build has them (stage V4b; skipped with only the built-in codecs).
-//   aiverse_video_clip_test --require-mp4           require H.264 and AAC in both recorded outputs
-//   aiverse_video_clip_test                         unit checks
-//   aiverse_video_clip_test --record <out> <seconds>   writes a synthetic clip (moving pattern, flash + click each
+//   nemi_video_clip_test --require-mp4           require H.264 and AAC in both recorded outputs
+//   nemi_video_clip_test                         unit checks
+//   nemi_video_clip_test --record <out> <seconds>   writes a synthetic clip (moving pattern, flash + click each
 //                                                      second) through ClipRecorder and prints its status as JSON
 #include "engine/audio/Audio.h"
 #include "engine/audio/AudioFeed.h"
@@ -23,7 +23,7 @@
 #include <string>
 #include <thread>
 
-using namespace aiverse::video;
+using namespace nemi::video;
 namespace fs = std::filesystem;
 
 namespace {
@@ -593,8 +593,8 @@ void testErrors(const fs::path& dir) {
 }
 
 void testTap() {
-    aiverse::audio::AudioEngine e;
-    aiverse::audio::AudioConfig c;
+    nemi::audio::AudioEngine e;
+    nemi::audio::AudioConfig c;
     c.openDevice = false;
     c.sampleRate = 48000;
     e.init(c);
@@ -633,7 +633,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: video_clip [--require-mp4 | --record <out> <seconds>]\n");
         return 2;
     }
-    const fs::path dir = fs::temp_directory_path() / ("aiverse_video_clip_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path dir = fs::temp_directory_path() / ("nemi_video_clip_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(dir);
     testClipSize();
     testHalve();

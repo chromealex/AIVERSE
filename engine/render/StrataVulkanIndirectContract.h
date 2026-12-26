@@ -5,7 +5,7 @@
 // reflection-dependent submissions; Renderer3D keeps Legacy by default.
 #include "StrataGpuCulling.h"
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 struct VulkanIndirectContract {
     const Model* source=nullptr; // borrowed; source must survive GPU submit
     gfx::BufferHandle vertex, index;
@@ -57,4 +57,4 @@ bool validateVulkanIndirectSubmission(
     const VulkanIndirectContract& prepared,
     const GpuSelectionSubmission& submission,
     std::string* error=nullptr);
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

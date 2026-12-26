@@ -3,7 +3,7 @@
 #include <functional>
 #include <map>
 #include <string>
-namespace aiverse::world {
+namespace nemi::world {
 // Durable adapters intentionally separate from rollback byte representation.
 // Stable schema IDs must match the owning native ECS registration.
 class DurableComponentCodecs {

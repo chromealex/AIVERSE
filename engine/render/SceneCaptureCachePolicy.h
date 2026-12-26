@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr uint64_t kSceneCaptureCacheBudget=128ull*1024*1024;
 inline constexpr size_t kSceneCaptureCacheEntries=4;
 inline constexpr uint64_t kSceneCaptureCacheMaxAge=120;

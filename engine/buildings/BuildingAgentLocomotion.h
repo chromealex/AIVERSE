@@ -4,7 +4,7 @@
 // and threshold movement must use the host's real swept character motor.
 #include "engine/buildings/BuildingAgentNavigation.h"
 #include <engine/mechanics/EcsLocomotionSystems.h>
-namespace aiverse::building {
+namespace nemi::building {
 inline BuildingAgentMotor buildingAgentLocomotionMotor(
     std::function<BuildingAgentMoveResult(Simulation&,Entity,Vec3,BuildingAgentMoveKind)> physicalStep){
     using lib::mechanics::LocomotionInputComponent;

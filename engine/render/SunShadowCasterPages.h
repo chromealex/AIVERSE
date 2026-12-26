@@ -21,7 +21,7 @@
 #include <tuple>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr size_t kSunVsmMaxCasters=65536;
 inline constexpr size_t kSunVsmMaxCasterChanges=256;
 // Fixed reference pool size. Work is capped by the optional host budget;
@@ -787,4 +787,4 @@ private:
     bool splitBudgetHistory_=false;
     size_t previousStaticMisses_=0,previousDynamicMisses_=0;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

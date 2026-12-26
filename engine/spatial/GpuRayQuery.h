@@ -5,7 +5,7 @@
 #include <cmath>
 #include <limits>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Batched closest-hit rays against a plain wide BVH packet (buildGpuWideBvh
 // or GpuMortonBvhBuilder output). One thread per ray walks every root with
@@ -92,7 +92,7 @@ bool slab(Ray r,Box b,float tMax,thread_t float& t){
 inline std::string source(bool metal){
     std::string s;
     if(metal){
-        s=AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+        s=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define uvec2 uint2
 #define uvec4 uint4
@@ -176,4 +176,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

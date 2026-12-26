@@ -7,7 +7,7 @@
 #include <limits>
 #include <iostream>
 
-using namespace aiverse::markup;
+using namespace nemi::markup;
 static void check(bool result) {
     if (!result) { std::cerr << "MARKUP invariant failed\n"; std::abort(); }
 }
@@ -134,7 +134,7 @@ int main() {
     for(auto tool:{Tool::Rectangle,Tool::Ellipse,Tool::Arrow})
         check(attachmentImage(small,pixels,{{tool,{{.2f,.2f},{.8f,.8f}}}}).has_value());
     std::vector<std::uint8_t> png;
-    check(aiverse::render::cameraEncodePngRgba8(marked->width,marked->height,marked->rgba,png));
+    check(nemi::render::cameraEncodePngRgba8(marked->width,marked->height,marked->rgba,png));
     check(png.size()>8 && png[0]==137 && png[1]==80 && png[2]==78 && png[3]==71);
     const auto mapped=agentClipboardText(*packet,{a,123,{},7});
     check(mapped && mapped->find("Map index: 7")!=std::string::npos);

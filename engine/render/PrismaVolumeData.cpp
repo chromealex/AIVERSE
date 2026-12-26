@@ -6,7 +6,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 
 float number(const Json& src, const char* key, float fallback, float lo, float hi) {
@@ -187,4 +187,4 @@ PrismaVolumeStack parsePrismaVolumes(const Json& game, const Json& map,
     return stack;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

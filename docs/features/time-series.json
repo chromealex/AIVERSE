@@ -148,7 +148,7 @@
     "docs/handoff/studio-html5/time-series.md",
     "docs/time-series.md",
     "engine/core/TimeSeries.h",
-    "skills/core/aiverse-math/SKILL.md",
+    "skills/core/nemi-math/SKILL.md",
     "tests/time_series_mcp.py",
     "tests/time_series_test.cpp",
     "tools/mcp/audit_registry.py"
@@ -191,7 +191,7 @@
       "status": "pass",
       "note": "The existing math skill links to a native recording recipe. Skill routing and catalogs passed.",
       "evidence": [
-        "skills/core/aiverse-math/SKILL.md",
+        "skills/core/nemi-math/SKILL.md",
         "docs/evidence/inspector-mac.log.txt"
       ]
     },
@@ -373,7 +373,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-math"
+      "nemi-math"
     ],
     "mcp_tools": [
       "time_series_preview"

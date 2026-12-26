@@ -13,7 +13,7 @@ retain their existing rendering. No textures or extra GPU memory are allocated.
 The GLSL and MSL implementations use the same frequencies, strengths and filtering.
 
 This improves the default ground material; it does not increase geometry resolution
-or replace user-supplied low-resolution textures. `AIVERSE_TERRAIN=low|medium|high` can be
+or replace user-supplied low-resolution textures. `NEMI_TERRAIN=low|medium|high` can be
 used to compare tiers on the same scene.
 
 Validation (2026-10-28): macOS Release client/editor built, six terrain MSL
@@ -26,7 +26,7 @@ and GPU performance on weak devices remain unverified.
 
 ## Bundled PBR starter library (2026-11-20)
 
-The library is the catalog package `terrain-pbr` (AIVERSE-PACKAGES; `python3 tools/pkg/aiverse_pkg.py add terrain-pbr --project P`, see docs/packages.md); the engine itself keeps only the checkerboard in `engine/assets/materials/terrain/`. It started with six 1024² dielectric materials: checkerboard, grass, soil, sand, rock, snow. Each has base color, +Y tangent normal, roughness, AO, metallic, ORM, 16-bit height and two terrain-packed maps. See its README and catalog for scales and limitations. Blank (`empty`) editor projects get the checkerboard automatically; existing projects retain their configuration. `python3 tools/terrain/install_pbr_pack.py PROJECT --default-checkerboard` installs the package and also switches the terrain to the checkerboard.
+The library is the catalog package `terrain-pbr` (AIVERSE-PACKAGES; `python3 tools/pkg/nemi_pkg.py add terrain-pbr --project P`, see docs/packages.md); the engine itself keeps only the checkerboard in `engine/assets/materials/terrain/`. It started with six 1024² dielectric materials: checkerboard, grass, soil, sand, rock, snow. Each has base color, +Y tangent normal, roughness, AO, metallic, ORM, 16-bit height and two terrain-packed maps. See its README and catalog for scales and limitations. Blank (`empty`) editor projects get the checkerboard automatically; existing projects retain their configuration. `python3 tools/terrain/install_pbr_pack.py PROJECT --default-checkerboard` installs the package and also switches the terrain to the checkerboard.
 
 The shared model material library uses existing PBR shading. Terrain opts into GGX sun lighting with `terrain.pbr.enabled`; High reads AO/basecolor and roughness/normal packed alpha channels. Low/Medium use uniform roughness. Local lights remain diffuse-only; this does not implement specular environment IBL or height displacement. Natural source maps are AI-authored approximations, not measured scans.
 

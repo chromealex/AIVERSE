@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridLightingDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridAoRange {uint32_t offset,count,reserved[2];};
 struct alignas(16) HybridAoResult {float visibility,confidence,lower,upper;};
 static_assert(sizeof(HybridAoResult)==16);
@@ -32,7 +32,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridAoBody+"}";
 }
 inline std::string hybridAoMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define uvec4 uint4

@@ -9,7 +9,7 @@ events, haptics).
 python3 tools/importers/fmod/import_audio.py --unity <UnityProject>/Assets --out <game>
 ```
 
-writes `audio/` (clips as they are; aiversebuild compresses), merges `audio.json` (SFX -> `sounds` with `bus`
+writes `audio/` (clips as they are; nemibuild compresses), merges `audio.json` (SFX -> `sounds` with `bus`
 ui / sfx, `maxInstances` + `steal: none`, `chance` from the play chance; Music -> `music` playlists: a
 `triggerOnBegin` chain becomes one adaptive playlist with `layers`, layers raised by volume events get an
 `intensity`; a `triggerOnEnd` chain becomes consecutive entries; `menu` / `match` and the `click` / `victory` /

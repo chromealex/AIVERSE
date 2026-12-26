@@ -2,7 +2,7 @@
 #pragma once
 #include "apps/studio-native/StudioPlanetProcessOverlays.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 enum class PlanetRegionHandle { West, East, North, South, Center };
 struct PlanetRegionChart {
     std::string owner,body;
@@ -102,4 +102,4 @@ inline Json planetRegionEditPayload(const PlanetRegionChart& chart,const evolve:
     v.set("halfWidthCm",Json::number(next.halfWidthCm));v.set("halfDepthCm",Json::number(next.halfDepthCm));
     p.set("value",std::move(v));return p;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

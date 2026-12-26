@@ -1,11 +1,11 @@
 #include "engine/sim/Simulation.h"
-#include <aiverselib/mechanics/InteractionPersistence.h>
+#include <nemilib/mechanics/InteractionPersistence.h>
 #include "tests/AlwaysCheck.h"
-#include <aiverselib/mechanics/portals-rewind/ChronosEcs.h>
+#include <nemilib/mechanics/portals-rewind/ChronosEcs.h>
 #include <iostream>
 
-using namespace aiverse;
-using namespace aiverse::lib::mechanics;
+using namespace nemi;
+using namespace nemi::lib::mechanics;
 
 namespace {
 struct Actor { uint8_t owner = 1; uint32_t visits = 0; Vec3 location{0_fx, 1_fx, -3_fx}; };
@@ -28,7 +28,7 @@ void setGate(Simulation& sim, Entity door, DoorAction action) {
     operation.actor = 1; operation.door = 1; operation.action = action;
     const auto report = stepDoors(InteractionConfig{}, {{1, gate()}}, state, sim.tick(),
                                   std::span<const DoorCommand>(&operation, 1), ClearDoorway{});
-    AIVERSE_TEST_CHECK(report.has_value());
+    NEMI_TEST_CHECK(report.has_value());
 }
 void io(Archive& a, Actor& actor) { a(actor.owner, actor.visits, actor.location); }
 void io(Archive& a, Device& device) { a(device.holder); }
@@ -109,67 +109,67 @@ int main() {
     auto& w = sim.world();
     const auto source = w.create(), door = w.create(), lever = w.create();
     w.add<Actor>(source);
-    AIVERSE_TEST_CHECK(addDoor(w.add<DoorState>(door), gate()));
+    NEMI_TEST_CHECK(addDoor(w.add<DoorState>(door), gate()));
     setGate(sim, door, DoorAction::Open);
     w.add<Device>(lever);
-    AIVERSE_TEST_CHECK(beginChronosRecording(sim, source, 1));
-    AIVERSE_TEST_CHECK(!beginChronosRecording(sim, source, 1));
+    NEMI_TEST_CHECK(beginChronosRecording(sim, source, 1));
+    NEMI_TEST_CHECK(!beginChronosRecording(sim, source, 1));
     issue(sim, source, door, kVisit);
     issue(sim, source, lever, kHold);
     sim.step();
     issue(sim, source, door, kVisit);
-    AIVERSE_TEST_CHECK(w.get<Actor>(source).visits == 2);
+    NEMI_TEST_CHECK(w.get<Actor>(source).visits == 2);
     Host::release(sim, source);
-    AIVERSE_TEST_CHECK(!spawnChronosDouble(sim, source, 2, 1).valid());
+    NEMI_TEST_CHECK(!spawnChronosDouble(sim, source, 2, 1).valid());
     const auto a = spawnChronosDouble(sim, source, 1, 2);
     const auto b = spawnChronosDouble(sim, source, 1, 2);
-    AIVERSE_TEST_CHECK(w.alive(a) && w.alive(b) && a != b);
+    NEMI_TEST_CHECK(w.alive(a) && w.alive(b) && a != b);
     w.add<Actor>(a);
     w.add<Actor>(b);
-    AIVERSE_TEST_CHECK(!spawnChronosDouble(sim, source, 1, 2).valid());
-    AIVERSE_TEST_CHECK(!spawnChronosDouble(sim, a, 1, 2).valid());
+    NEMI_TEST_CHECK(!spawnChronosDouble(sim, source, 1, 2).valid());
+    NEMI_TEST_CHECK(!spawnChronosDouble(sim, a, 1, 2).valid());
     SimSnapshot beforeGate;
     sim.saveState(beforeGate);
     sim.step();
-    AIVERSE_TEST_CHECK(w.get<Actor>(a).visits == 1 && w.get<Actor>(b).visits == 1);
-    AIVERSE_TEST_CHECK(w.get<Actor>(a).location.z == 0_fx);
+    NEMI_TEST_CHECK(w.get<Actor>(a).visits == 1 && w.get<Actor>(b).visits == 1);
+    NEMI_TEST_CHECK(w.get<Actor>(a).location.z == 0_fx);
     sim.loadState(beforeGate);
     w.get<Actor>(b).owner = 2;
     sim.step();
-    AIVERSE_TEST_CHECK(w.get<Actor>(a).visits == 1 && !w.get<Actor>(b).visits);
+    NEMI_TEST_CHECK(w.get<Actor>(a).visits == 1 && !w.get<Actor>(b).visits);
     sim.loadState(beforeGate);
     setGate(sim, door, DoorAction::Close);
     sim.step();
-    AIVERSE_TEST_CHECK(w.get<Actor>(a).visits == 0 && w.get<Actor>(b).visits == 0);
-    AIVERSE_TEST_CHECK(w.get<Actor>(a).location.z == -3_fx && w.get<Actor>(b).location.z == -3_fx);
+    NEMI_TEST_CHECK(w.get<Actor>(a).visits == 0 && w.get<Actor>(b).visits == 0);
+    NEMI_TEST_CHECK(w.get<Actor>(a).location.z == -3_fx && w.get<Actor>(b).location.z == -3_fx);
     sim.step();
-    AIVERSE_TEST_CHECK(w.get<Device>(lever).holder == a);
-    AIVERSE_TEST_CHECK(w.get<ChronosClip>(source).frames.back().type == 0);
+    NEMI_TEST_CHECK(w.get<Device>(lever).holder == a);
+    NEMI_TEST_CHECK(w.get<ChronosClip>(source).frames.back().type == 0);
     const auto bytes = sim.serialize();
-    AIVERSE_TEST_CHECK(!bytes.empty());
+    NEMI_TEST_CHECK(!bytes.empty());
     Simulation loaded(cfg, std::make_unique<Host>());
     setup(loaded);
-    AIVERSE_TEST_CHECK(loaded.deserialize(bytes));
-    AIVERSE_TEST_CHECK(loaded.checksum() == sim.checksum());
+    NEMI_TEST_CHECK(loaded.deserialize(bytes));
+    NEMI_TEST_CHECK(loaded.checksum() == sim.checksum());
     SimSnapshot snap;
     sim.saveState(snap);
     for (auto* run : {&sim, &loaded}) {
         run->step();
-        AIVERSE_TEST_CHECK(run->world().get<Device>(lever).holder == a);
+        NEMI_TEST_CHECK(run->world().get<Device>(lever).holder == a);
         run->step();
-        AIVERSE_TEST_CHECK(!run->world().get<Device>(lever).holder.valid());
-        AIVERSE_TEST_CHECK(!run->world().alive(a) && !run->world().alive(b));
-        AIVERSE_TEST_CHECK(run->accessViolations().empty());
-        AIVERSE_TEST_CHECK(run->executedCommands().size() == 3);
+        NEMI_TEST_CHECK(!run->world().get<Device>(lever).holder.valid());
+        NEMI_TEST_CHECK(!run->world().alive(a) && !run->world().alive(b));
+        NEMI_TEST_CHECK(run->accessViolations().empty());
+        NEMI_TEST_CHECK(run->executedCommands().size() == 3);
     }
-    AIVERSE_TEST_CHECK(loaded.checksum() == sim.checksum());
+    NEMI_TEST_CHECK(loaded.checksum() == sim.checksum());
     sim.loadState(snap);
     sim.step();
     sim.step();
-    AIVERSE_TEST_CHECK(loaded.checksum() == sim.checksum());
+    NEMI_TEST_CHECK(loaded.checksum() == sim.checksum());
     sim.loadState(snap);
     w.destroy(source);
     sim.step();
-    AIVERSE_TEST_CHECK(!w.alive(a) && !w.alive(b) && !w.get<Device>(lever).holder.valid());
+    NEMI_TEST_CHECK(!w.alive(a) && !w.alive(b) && !w.get<Device>(lever).holder.valid());
     std::cout << "CHRONOS Simulation command routing, door refusal, two doubles, device release and restore passed\n";
 }

@@ -5,27 +5,27 @@
 #include <cstdlib>
 #import <UIKit/UIKit.h>
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     @autoreleasepool {
         NSURL* directory = [[[NSFileManager defaultManager]
             URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
         std::filesystem::current_path(directory.fileSystemRepresentation);
         try {
-            aiverse::bench::Bench bench(aiverse::bench::Options::parse(argc, argv));
+            nemi::bench::Bench bench(nemi::bench::Options::parse(argc, argv));
             bench.ownsFrame = false;
-            aiverse::platform::AppConfig config;
-            config.title = "AIVERSE Device Bench";
+            nemi::platform::AppConfig config;
+            config.title = "Nemi Device Bench";
             config.width = bench.width;
             config.height = bench.height;
-            aiverse::platform::AppCallbacks callbacks;
+            nemi::platform::AppCallbacks callbacks;
             callbacks.init = [&](auto& device) {
                 const CGRect pixels = UIScreen.mainScreen.nativeBounds;
-                bench.report.set("panelWidth", aiverse::Json::number(int64_t(pixels.size.width)));
-                bench.report.set("panelHeight", aiverse::Json::number(int64_t(pixels.size.height)));
-                bench.report.set("drawableWidth", aiverse::Json::number(int64_t(aiverse::platform::framebufferWidth())));
-                bench.report.set("drawableHeight", aiverse::Json::number(int64_t(aiverse::platform::framebufferHeight())));
-                bench.drawableCaptureWidth = aiverse::platform::framebufferWidth();
-                bench.drawableCaptureHeight = aiverse::platform::framebufferHeight();
+                bench.report.set("panelWidth", nemi::Json::number(int64_t(pixels.size.width)));
+                bench.report.set("panelHeight", nemi::Json::number(int64_t(pixels.size.height)));
+                bench.report.set("drawableWidth", nemi::Json::number(int64_t(nemi::platform::framebufferWidth())));
+                bench.report.set("drawableHeight", nemi::Json::number(int64_t(nemi::platform::framebufferHeight())));
+                bench.drawableCaptureWidth = nemi::platform::framebufferWidth();
+                bench.drawableCaptureHeight = nemi::platform::framebufferHeight();
                 bench.init(device);
             };
             using Clock = std::chrono::steady_clock;
@@ -37,7 +37,7 @@ int aiverseMain(int argc, char** argv) {
                 if (bench.rows.size() > count) {
                     if (lastSubmission != Clock::time_point{}) {
                         const double interval = std::chrono::duration<double, std::milli>(now-lastSubmission).count();
-                        bench.rows.at(count).set("submissionIntervalMs", aiverse::Json::number(interval));
+                        bench.rows.at(count).set("submissionIntervalMs", nemi::Json::number(interval));
                     }
                     lastSubmission = now;
                 }
@@ -48,7 +48,7 @@ int aiverseMain(int argc, char** argv) {
                     std::exit(bench.failed ? 1 : 0);
                 }
             };
-            aiverse::platform::run(config, callbacks);
+            nemi::platform::run(config, callbacks);
             return 0;
         } catch (const std::exception& e) {
             std::fprintf(stderr, "%s\n", e.what());

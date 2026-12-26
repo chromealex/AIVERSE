@@ -5,8 +5,8 @@
 #include "engine/world/TerraWeaveShoreRecovery.h"
 #include "engine/render/Math3D.h"
 #include <cstdint>
-namespace aiverse::terraweave::legacy_spatium {
-using namespace aiverse::terraweave;
+namespace nemi::terraweave::legacy_spatium {
+using namespace nemi::terraweave;
 class LegacyCanopyIndex {
 public:
     explicit LegacyCanopyIndex(
@@ -190,8 +190,8 @@ private:
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmisleading-indentation"
 #endif
-namespace aiverse::vivid::legacy_spatium {
-namespace render=aiverse::render;
+namespace nemi::vivid::legacy_spatium {
+namespace render=nemi::render;
 struct GarmentBvh {
     struct Tri{render::float3 a,e1,e2;};
     struct Node{render::float3 lo,hi;std::uint32_t first=0,count=0,left=0;};

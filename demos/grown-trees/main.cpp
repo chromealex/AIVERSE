@@ -3,8 +3,8 @@
 #include "engine/render/TerraWeaveGrownTreeModel.h"
 #include "engine/render/TerraWeaveVertexWind.h"
 
-using namespace aiverse;
-using namespace aiverse::terraweave;
+using namespace nemi;
+using namespace nemi::terraweave;
 using demo::require;
 using render::float3;
 using render::float4;
@@ -137,4 +137,4 @@ void frame(gfx::Device&, double) {
 DEMO_API void control(int device, int widget, float value) { command(device, widget, value); }
 DEMO_API void cancelInput() { stage.cancelInput(); }
 DEMO_API const char* speciesName(int i) { static std::string s; s = i >= 0 && size_t(i) < arborSpecies().size() ? std::string(arborSpecies()[size_t(i)].name) : ""; return s.c_str(); }
-int aiverseMain(int argc, char** argv) { return demo::run(stage, "AIVERSE · Grown trees", {init, frame, command}, argc, argv); }
+int nemiMain(int argc, char** argv) { return demo::run(stage, "Nemi · Grown trees", {init, frame, command}, argc, argv); }

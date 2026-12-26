@@ -4,7 +4,7 @@
 #include "engine/data/Json.h"
 #include "engine/render/Math3D.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct CameraEdgeScroll {
     float zonePx = 3, delaySeconds = 0, speed = 1;
@@ -47,4 +47,4 @@ public:
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

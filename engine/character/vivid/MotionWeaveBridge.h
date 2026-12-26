@@ -9,7 +9,7 @@
 #include "MorphBinding.h"
 #include "engine/animation/MotionWeave.h"
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 // Must be called AFTER MotionWeave::update(presentationWorld, dt) has finished.
 // Only local morph channels are modified: bone matrices in source remain valid
@@ -31,4 +31,4 @@ bool composeFaceAfterMotionWeave(
     float influence = 1.0f,
     MorphApply mode = MorphApply::Override);
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

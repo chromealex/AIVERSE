@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib {
+namespace nemi::lib {
 
 struct SweepWindow {
     bool hit = false;
@@ -86,4 +86,4 @@ inline bool mayTouch(const PolylineBounds& b, Real x, Real z, Real radius = {}) 
     return !b.valid || contains(inflate(b.box, radius), x, z);
 }
 
-} // namespace aiverse::lib
+} // namespace nemi::lib

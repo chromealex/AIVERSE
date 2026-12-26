@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 enum class CaveRecoveryPhase : uint8_t {
     Active, Quarantined, Rebuilding, ReadyToPromote, Failed
 };
@@ -134,4 +134,4 @@ private:
     CaveDirtyBounds fullLoadedBounds_{};
     CaveRecoveryStatus status_{};
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

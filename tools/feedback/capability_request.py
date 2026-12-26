@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview and submit minimal, consented AIVERSE capability requests."""
+"""Preview and submit minimal, consented Nemi capability requests."""
 
 import argparse
 import json

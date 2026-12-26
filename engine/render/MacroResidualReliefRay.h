@@ -3,7 +3,7 @@
 #pragma once
 #include "MacroBoundedReliefSearch.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 struct ResidualReliefRay {
     double sourceBound=0,sourceSlope=0; // full signed height metres and metres/metre
     double strength=0,fade=0;
@@ -59,4 +59,4 @@ CombinedReliefStatus intersectBoundedResidualRelief(const ResidualReliefRay& ray
         return ray.fade*(ray.strength*fullHeight(t)-ray.applied);
     },out,error);
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

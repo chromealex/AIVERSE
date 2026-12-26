@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class GroomSegmentCollision final {
     using V=render::float3;
     using Cell=GroomSegmentWorkspace::Cell;
@@ -221,4 +221,4 @@ public:
         return resolve(guides,cfg,stats,temporary);
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

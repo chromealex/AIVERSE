@@ -3,11 +3,11 @@
 // (CameraCapture::open triggers the browser prompt, best from a user gesture).
 #include "engine/platform/CameraPermission.h"
 
-namespace aiverse::platform::camera {
+namespace nemi::platform::camera {
 #if defined(__EMSCRIPTEN__)
 Permission permission() { return Permission::Unknown; }
 #else
 Permission permission() { return Permission::Granted; }
 #endif
 void request() {}
-} // namespace aiverse::platform::camera
+} // namespace nemi::platform::camera

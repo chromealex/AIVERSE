@@ -5,8 +5,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-namespace nw=aiverse::lib::nereid;
+using namespace nemi;
+namespace nw=nemi::lib::nereid;
 static void check(bool condition,const char* error) {
     if(!condition)throw std::runtime_error(error);
 }

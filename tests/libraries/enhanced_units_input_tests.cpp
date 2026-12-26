@@ -5,9 +5,9 @@
 #include <string>
 #include <vector>
 
-namespace p = aiverse::platform;
-namespace ei = aiverse::lib::gameplay::inputflow;
-using aiverse::client::ClientInputRouting;
+namespace p = nemi::platform;
+namespace ei = nemi::lib::gameplay::inputflow;
+using nemi::client::ClientInputRouting;
 #define CHECK(x) do { if(!(x)){std::cerr<<"Units input test line "<<__LINE__<<": " #x "\n";std::abort();} } while(false)
 static bool contains(const std::vector<std::string>& actions,const char* key) {
     return std::find(actions.begin(),actions.end(),key)!=actions.end();

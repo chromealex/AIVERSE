@@ -7,7 +7,7 @@
 #include <fstream>
 #include <random>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline bool markupNonzeroHex(std::string_view value,std::size_t n) noexcept {
     return livepatch::hexId(value,n)&&value.find_first_not_of('0')!=std::string_view::npos;
 }
@@ -59,4 +59,4 @@ inline std::optional<livepatch::Scope> markupNativeScope(std::string_view build,
        launchHash!=currentHash||!markupNonzeroHex(nonce,32)||!epoch)return {};
     return livepatch::Scope{std::string(build),std::string(launchHash),std::string(nonce),epoch};
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

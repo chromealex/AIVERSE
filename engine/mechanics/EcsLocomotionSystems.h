@@ -8,7 +8,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 struct LocomotionParametersComponent { MotionConfig value{}; };
 struct LocomotionStateComponent { MotionState value{}; };
@@ -82,4 +82,4 @@ inline void addLocomotionPolicySystem(Simulation& sim,std::string systemName) {
     });
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 
 struct RedactRect { Point a{}, b{}; }; // normalized, top-left origin, any corner order
 
@@ -133,4 +133,4 @@ inline std::string scrubText(std::string_view s,std::span<const std::string> ter
     return out;
 }
 
-} // namespace aiverse::markup
+} // namespace nemi::markup

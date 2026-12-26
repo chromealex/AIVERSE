@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // One VT domain per draw/material. The caller owns both textures and must
 // keep them alive until in-flight GPU work is complete.
@@ -100,21 +100,21 @@ inline std::string modelVirtualSampleExpression(
     const std::string coord="("+uv+")";
     if(!trilinear) {
         return metal ?
-            "aiverse_sample_virtual("+atlas+","+table+",s1,"+coord+
+            "nemi_sample_virtual("+atlas+","+table+",s1,"+coord+
               ",uint(uModelVt.x),uModelVt.y,"+fallback+
               ",uint(uModelVt.z),uint(uModelVt.w))" :
-            "aiverseSampleVirtual("+atlas+","+table+","+coord+
+            "nemiSampleVirtual("+atlas+","+table+","+coord+
               ",int(uModelVt.x),uModelVt.y,"+fallback+
               ",int(uModelVt.z),int(uModelVt.w))";
     }
     const std::string dx=(metal?"dfdx(":"dFdx(")+coord+")";
     const std::string dy=(metal?"dfdy(":"dFdy(")+coord+")";
     return metal ?
-       "aiverse_sample_virtual_anisotropic("+atlas+","+table+",s1,"+coord+
+       "nemi_sample_virtual_anisotropic("+atlas+","+table+",s1,"+coord+
          ",uint(uModelVt.x),uModelVt.y,"+fallback+","+dx+","+dy+
          ",uModelVtExtra.xy,uModelVtExtra.w,uint(uModelVtExtra.z),"+
          "uint(uModelVtQuality.x),uint(uModelVt.z),uint(uModelVt.w))" :
-       "aiverseSampleVirtualAnisotropic("+atlas+","+table+","+coord+
+       "nemiSampleVirtualAnisotropic("+atlas+","+table+","+coord+
          ",int(uModelVt.x),uModelVt.y,"+fallback+","+dx+","+dy+
          ",uModelVtExtra.xy,uModelVtExtra.w,int(uModelVtExtra.z),"+
          "int(uModelVtQuality.x),int(uModelVt.z),int(uModelVt.w))";
@@ -201,7 +201,7 @@ inline bool injectModelVirtualTextureMsl(std::string& msl,
     const auto fragEntry=msl.find("fragment float4 fs_main(");
     const auto signature = fragEntry==std::string::npos ?
         std::string::npos : msl.find(parameterAnchor,fragEntry);
-    const std::string bodyAnchor = ") {\n#if defined(AIVERSE_ICB_PBR)\n";
+    const std::string bodyAnchor = ") {\n#if defined(NEMI_ICB_PBR)\n";
     const auto body = signature==std::string::npos ?
         std::string::npos : msl.find(bodyAnchor,signature);
     const std::string ns = "using namespace metal;";
@@ -219,9 +219,9 @@ inline bool injectModelVirtualTextureMsl(std::string& msl,
     msl.replace(signature,parameterAnchor.size(),
         std::string("                        GI_FARGS\n") +
         (trilinear ?
-          "                        , constant AiverseModelVtUniforms& uModelVtParams [[buffer(7)]]\n" :
+          "                        , constant NemiModelVtUniforms& uModelVtParams [[buffer(7)]]\n" :
           "                        , constant float4& uModelVt [[buffer(7)]]\n") +
-        "#if !defined(AIVERSE_ICB_PBR)\n"
+        "#if !defined(NEMI_ICB_PBR)\n"
         "                        , texture2d_array<float, access::sample> "+
             atlasName+" [[texture("+std::to_string(atlasSlot)+")]]\n"
         "                        , texture2d_array<float, access::read> "+
@@ -242,7 +242,7 @@ inline bool injectModelVirtualTextureMsl(std::string& msl,
             "#define uModelVtQuality uModelVtParams.quality\n");
     msl.insert(metalNamespace+ns.size(),
         "\n"+std::string(trilinear ?
-            "struct AiverseModelVtUniforms { float4 base; float4 extra; float4 quality; };\n" :
+            "struct NemiModelVtUniforms { float4 base; float4 extra; float4 quality; };\n" :
             "")+std::string(gfx::kVirtualTextureMSL));
     return true;
 }
@@ -260,4 +260,4 @@ inline bool injectModelVirtualTextureSampling(std::string& fragmentGLSL,
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

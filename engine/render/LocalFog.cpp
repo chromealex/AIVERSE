@@ -3,7 +3,7 @@
 #include "Renderer3D.h"
 #include "Shaders.h"
 #include "engine/spatial/OrientedBox.h"
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 bool finite(float3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
 bool validate(FogRegion& r){
@@ -102,12 +102,12 @@ bool LocalFog::draw(gfx::Device& d,const PostFrame& f,const LocalFogSettings& se
         const std::string vs="layout(location=0) in vec2 a_pos;out vec2 v_screen;void main(){v_screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0,1);}";
         const std::string fs="layout(std140) uniform U0{"+fields+"};\nuniform sampler2D tex0;uniform highp sampler2D tex1;uniform highp sampler2D tex2;uniform sampler2D tex3;uniform sampler2D tex4;\nin vec2 v_screen;out vec4 o_color;\n"
             "#define COLOR(p) texture(tex0,p)\n#define DEPTH(p) texture(tex1,p).r\n#define RETURN(c) {o_color=(c);return;}\n"
-            AIVERSE_GLSL_SUN_FILTER("tex2")
+            NEMI_GLSL_SUN_FILTER("tex2")
             "#define SHADOW(p,z) sunCompare(p,z)\n#define FIELD(p) texture(tex3,p).r\n#define GROUND(p) texture(tex4,p).r\n"+uv+localfog::helpers+"void main(){vec2 s=v_screen;"+localfog::body+"}";
         const std::string msl="#include <metal_stdlib>\nusing namespace metal;\n#define mat4 float4x4\n#define vec2 float2\n#define vec3 float3\n#define vec4 float4\nstruct U0{"+fields+"};\n"
             "struct VIn{float2 pos [[attribute(0)]];};struct VOut{float4 pos [[position]];float2 screen;};\n"
             "vertex VOut vs_main(VIn in [[stage_in]]){VOut o;o.pos=float4(in.pos,0,1);o.screen=in.pos*.5+.5;return o;}\n"
-            AIVERSE_MSL_SUN_FILTER
+            NEMI_MSL_SUN_FILTER
             "#define COLOR(p) tex0.sample(s0,p)\n#define DEPTH(p) tex1.sample(s1,p)\n#define SHADOW(p,z) sunCompare(tex2,p,z)\n#define FIELD(p) tex3.sample(s3,p).r\n#define GROUND(p) tex4.sample(s4,p).r\n#define RETURN(c) return (c)\n"+uv+localfog::helpers+
             "fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]],sampler s0 [[sampler(0)]],depth2d<float> tex1 [[texture(1)]],sampler s1 [[sampler(1)]],depth2d<float> tex2 [[texture(2)]],texture2d<float> tex3 [[texture(3)]],sampler s3 [[sampler(3)]],texture2d<float> tex4 [[texture(4)]],sampler s4 [[sampler(4)]]){"
             "const mat4 invVP=u.invVP,lightVP=u.lightVP;const vec4 px=u.px,sun=u.sun,sunColor=u.sunColor,params=u.params,lighting=u.lighting,maskRect=u.maskRect,maskWeights=u.maskWeights,maskShape=u.maskShape,maskEdge=u.maskEdge,groundRect=u.groundRect,groundRange=u.groundRange;constant vec4 *centers=u.centers,*axesX=u.axesX,*axesY=u.axesY,*axesZ=u.axesZ,*material=u.material,*edge=u.edge,*noiseScale=u.noiseScale,*noiseShape=u.noiseShape,*noiseOffset=u.noiseOffset,*noiseDetail=u.noiseDetail;vec2 s=in.screen;"+localfog::body+"}";

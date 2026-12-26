@@ -276,7 +276,7 @@ function Debugger({projectPath}:{projectPath:string}) {
         </StudioSection>}
       </>}
       {projectPath && connected && !status.open && <StudioEmptyState title="Open a replay"
-        description="Record one with aiverse_headless --record, take a lockstep server replay (aiverse_server --replays) or a desync replay from the game's save folder."/>}
+        description="Record one with nemi_headless --record, take a lockstep server replay (nemi_server --replays) or a desync replay from the game's save folder."/>}
     </div>
   </StudioPanel>;
 }

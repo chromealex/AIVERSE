@@ -2,7 +2,7 @@
 #include "GpuMortonBvhTypes.h"
 #include <cfloat>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // SPATIUM stage 44: GPU PLOC (Meister & Bittner 2018) binary BVH build.
 // This header is the GPU-free CPU reference. It performs the same passes as
@@ -319,4 +319,4 @@ inline GpuWidePacket compactPlocWide(const GpuPlocWide& w){
     return out;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

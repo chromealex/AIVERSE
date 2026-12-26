@@ -1,4 +1,4 @@
-// AIVERSE virtual texture feedback color-buffer contract.
+// Nemi virtual texture feedback color-buffer contract.
 // A separate app shader writes lossless packed IDs into an RGBA8 UNORM
 // offscreen target; Device::readTextureAsync returns the pixels later.
 // CPU-only decoding is game-independent and never calls gfx::Device.
@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 // Fixed 32-bit feedback ID layout: bit 31 valid, bits 0..10 x,
 // 11..21 y, 22..26 mip, 27..30 virtual layer. Supports at most
@@ -208,7 +208,7 @@ inline VirtualPageKey virtualTextureFeedbackPageAtUV(
 // Append to a material feedback fragment shader along with the encoder.
 // Explicit mip is supplied by the renderer/material LOD policy.
 inline constexpr const char* kVirtualTextureFeedbackMaterialGLSL = R"VTF(
-vec4 aiverseMaterialFeedback(vec2 uv, int mip, int layer, ivec2 baseTiles,
+vec4 nemiMaterialFeedback(vec2 uv, int mip, int layer, ivec2 baseTiles,
                              int addressU, int addressV) {
     if (any(isnan(uv)) || any(isinf(uv)) ||
         addressU<0 || addressU>2 || addressV<0 || addressV>2 ||
@@ -225,18 +225,18 @@ vec4 aiverseMaterialFeedback(vec2 uv, int mip, int layer, ivec2 baseTiles,
     int scale=1 << mip;
     ivec2 counts=(baseTiles+ivec2(scale-1))/scale;
     ivec2 tile=min(ivec2(floor(addressed*vec2(counts))),counts-ivec2(1));
-    return aiverseEncodeFeedback(ivec4(tile,mip,layer));
+    return nemiEncodeFeedback(ivec4(tile,mip,layer));
 }
 // Preserve the historical normalized-only feedback API.
-vec4 aiverseMaterialFeedback(vec2 uv, int mip, int layer, ivec2 baseTiles) {
+vec4 nemiMaterialFeedback(vec2 uv, int mip, int layer, ivec2 baseTiles) {
     if (any(lessThan(uv,vec2(0.0))) || any(greaterThan(uv,vec2(1.0))))
         return vec4(0.0);
-    return aiverseMaterialFeedback(uv,mip,layer,baseTiles,0,0);
+    return nemiMaterialFeedback(uv,mip,layer,baseTiles,0,0);
 }
 )VTF";
 
 inline constexpr const char* kVirtualTextureFeedbackMaterialMSL = R"VTF(
-inline float4 aiverse_material_feedback(float2 uv, int mip, int layer,
+inline float4 nemi_material_feedback(float2 uv, int mip, int layer,
                                         int2 baseTiles,
                                         uint addressU, uint addressV) {
     if (!all(isfinite(uv)) ||
@@ -253,13 +253,13 @@ inline float4 aiverse_material_feedback(float2 uv, int mip, int layer,
     int scale=1 << mip;
     int2 counts=(baseTiles+int2(scale-1))/scale;
     int2 tile=min(int2(floor(addressed*float2(counts))),counts-int2(1));
-    return aiverse_encode_feedback(int4(tile,mip,layer));
+    return nemi_encode_feedback(int4(tile,mip,layer));
 }
-inline float4 aiverse_material_feedback(float2 uv, int mip, int layer,
+inline float4 nemi_material_feedback(float2 uv, int mip, int layer,
                                         int2 baseTiles) {
     if (any(uv<float2(0.0)) || any(uv>float2(1.0)))
         return float4(0.0);
-    return aiverse_material_feedback(uv,mip,layer,baseTiles,0u,0u);
+    return nemi_material_feedback(uv,mip,layer,baseTiles,0u,0u);
 }
 )VTF";
 
@@ -269,7 +269,7 @@ inline float4 aiverse_material_feedback(float2 uv, int mip, int layer,
 // (before conditional discard/early return) to avoid undefined LOD.
 // Bias permits coarser/finer streaming without changing the page codec.
 inline constexpr const char* kVirtualTextureFeedbackAutoMipGLSL = R"VTF(
-int aiverseFeedbackMipFromDerivatives(
+int nemiFeedbackMipFromDerivatives(
     vec2 uv, vec2 virtualTexels, int mipLevels, float mipBias) {
     if (any(isnan(uv)) || any(isinf(uv)) ||
         any(isnan(virtualTexels)) || any(isinf(virtualTexels)) ||
@@ -286,7 +286,7 @@ int aiverseFeedbackMipFromDerivatives(
 )VTF";
 
 inline constexpr const char* kVirtualTextureFeedbackAutoMipMSL = R"VTF(
-inline int aiverse_feedback_mip_from_derivatives(
+inline int nemi_feedback_mip_from_derivatives(
     float2 uv, float2 virtualTexels, int mipLevels, float mipBias) {
     if (!all(isfinite(uv)) || !all(isfinite(virtualTexels)) ||
         any(virtualTexels<=float2(0.0)) || !isfinite(mipBias) ||
@@ -301,7 +301,7 @@ inline int aiverse_feedback_mip_from_derivatives(
 )VTF";
 
 inline constexpr const char* kVirtualTextureFeedbackGLSL = R"VTF(
-vec4 aiverseEncodeFeedback(ivec4 page) {
+vec4 nemiEncodeFeedback(ivec4 page) {
     // page = (x,y,mip,virtualLayer); negatives mean invalid.
     if (any(lessThan(page,ivec4(0))) ||
         page.x >= 2048 || page.y >= 2048 || page.z >= 31 || page.w >= 16)
@@ -317,7 +317,7 @@ vec4 aiverseEncodeFeedback(ivec4 page) {
 )VTF";
 
 inline constexpr const char* kVirtualTextureFeedbackMSL = R"VTF(
-inline float4 aiverse_encode_feedback(int4 page) {
+inline float4 nemi_encode_feedback(int4 page) {
     if (any(page<0) || page.x>=2048 || page.y>=2048 ||
         page.z>=31 || page.w>=16) return float4(0.0);
     uint p = 0x80000000u | uint(page.x) | (uint(page.y)<<11) |
@@ -350,12 +350,12 @@ inline std::string virtualTextureFeedbackFragmentGLSL(bool automaticMip=true) {
     if (automaticMip) shader += kVirtualTextureFeedbackAutoMipGLSL;
     shader += automaticMip
         ? "void main(){\n"
-          " int mip=aiverseFeedbackMipFromDerivatives("
+          " int mip=nemiFeedbackMipFromDerivatives("
           "vVirtualUV,uVirtualTexels,uVirtualMipLevels,uVirtualMipBias);\n"
-          " outFeedback=aiverseMaterialFeedback(vVirtualUV,mip,"
+          " outFeedback=nemiMaterialFeedback(vVirtualUV,mip,"
           "uVirtualLayer,uVirtualBaseTiles);\n}\n"
         : "void main(){\n"
-          " outFeedback=aiverseMaterialFeedback(vVirtualUV,uVirtualMip,"
+          " outFeedback=nemiMaterialFeedback(vVirtualUV,uVirtualMip,"
           "uVirtualLayer,uVirtualBaseTiles);\n}\n";
     return shader;
 }
@@ -367,11 +367,11 @@ inline std::string virtualTextureFeedbackFragmentGLSL(bool automaticMip=true) {
 inline std::string virtualTextureFeedbackFragmentMSL(bool automaticMip=true) {
     std::string shader =
         "#include <metal_stdlib>\nusing namespace metal;\n"
-        "struct AiverseFeedbackParams {\n"
+        "struct NemiFeedbackParams {\n"
         " int2 baseTiles; int layer; int mip;\n"
         " int mipLevels; float2 texels; float mipBias;\n"
         "};\n"
-        "struct AiverseFeedbackInput {\n"
+        "struct NemiFeedbackInput {\n"
         " float4 position [[position]];\n"
         " float2 uv [[user(locn0)]];\n"
         "};\n";
@@ -379,16 +379,16 @@ inline std::string virtualTextureFeedbackFragmentMSL(bool automaticMip=true) {
     shader += kVirtualTextureFeedbackMaterialMSL;
     if (automaticMip) shader += kVirtualTextureFeedbackAutoMipMSL;
     shader += automaticMip
-        ? "fragment float4 aiverseVirtualFeedbackFragment("
-          "AiverseFeedbackInput in [[stage_in]],"
-          "constant AiverseFeedbackParams& p [[buffer(0)]]) {\n"
-          " int mip=aiverse_feedback_mip_from_derivatives("
+        ? "fragment float4 nemiVirtualFeedbackFragment("
+          "NemiFeedbackInput in [[stage_in]],"
+          "constant NemiFeedbackParams& p [[buffer(0)]]) {\n"
+          " int mip=nemi_feedback_mip_from_derivatives("
           "in.uv,p.texels,p.mipLevels,p.mipBias);\n"
-          " return aiverse_material_feedback(in.uv,mip,p.layer,p.baseTiles);\n}\n"
-        : "fragment float4 aiverseVirtualFeedbackFragment("
-          "AiverseFeedbackInput in [[stage_in]],"
-          "constant AiverseFeedbackParams& p [[buffer(0)]]) {\n"
-          " return aiverse_material_feedback(in.uv,p.mip,p.layer,p.baseTiles);\n}\n";
+          " return nemi_material_feedback(in.uv,mip,p.layer,p.baseTiles);\n}\n"
+        : "fragment float4 nemiVirtualFeedbackFragment("
+          "NemiFeedbackInput in [[stage_in]],"
+          "constant NemiFeedbackParams& p [[buffer(0)]]) {\n"
+          " return nemi_material_feedback(in.uv,p.mip,p.layer,p.baseTiles);\n}\n";
     return shader;
 }
 
@@ -411,7 +411,7 @@ inline std::string virtualTextureMaskedFeedbackFragmentGLSL(
         "void main(){\n";
     if (automaticMip)
         shader +=
-            " int mip=aiverseFeedbackMipFromDerivatives("
+            " int mip=nemiFeedbackMipFromDerivatives("
             "vVirtualUV,uVirtualTexels,uVirtualMipLevels,uVirtualMipBias);\n";
     shader +=
         " vec3 uvh=vec3(vVirtualUV,1.0);\n"
@@ -419,7 +419,7 @@ inline std::string virtualTextureMaskedFeedbackFragmentGLSL(
         "dot(uAlphaUvRow1,uvh));\n"
         " float alpha=texture(uBaseColor,alphaUv).a*uBaseAlphaFactor;\n"
         " if(alpha<uAlphaCutoff) discard;\n"
-        " outFeedback=aiverseMaterialFeedback(vVirtualUV,";
+        " outFeedback=nemiMaterialFeedback(vVirtualUV,";
     shader += automaticMip ? "mip" : "uVirtualMip";
     shader += ",uVirtualLayer,uVirtualBaseTiles);\n}\n";
     return shader;
@@ -431,23 +431,23 @@ inline std::string virtualTextureMaskedFeedbackFragmentGLSL(
 inline std::string virtualTextureMaskedFeedbackFragmentMSL(
     bool automaticMip=true) {
     std::string shader=virtualTextureFeedbackFragmentMSL(automaticMip);
-    const size_t entry=shader.find("fragment float4 aiverseVirtualFeedbackFragment(");
+    const size_t entry=shader.find("fragment float4 nemiVirtualFeedbackFragment(");
     if (entry==std::string::npos) return {};
     shader.erase(entry);
     shader +=
-        "struct AiverseAlphaFeedbackParams {\n"
+        "struct NemiAlphaFeedbackParams {\n"
         " float3 uvRow0; float3 uvRow1;\n"
         " float alphaFactor; float alphaCutoff;\n"
         "};\n"
-        "fragment float4 aiverseVirtualFeedbackFragment(\n"
-        " AiverseFeedbackInput in [[stage_in]],\n"
-        " constant AiverseFeedbackParams& p [[buffer(0)]],\n"
-        " constant AiverseAlphaFeedbackParams& a [[buffer(1)]],\n"
+        "fragment float4 nemiVirtualFeedbackFragment(\n"
+        " NemiFeedbackInput in [[stage_in]],\n"
+        " constant NemiFeedbackParams& p [[buffer(0)]],\n"
+        " constant NemiAlphaFeedbackParams& a [[buffer(1)]],\n"
         " texture2d<float> baseColor [[texture(0)]],\n"
         " sampler baseSampler [[sampler(0)]]) {\n";
     if (automaticMip)
         shader +=
-            " int mip=aiverse_feedback_mip_from_derivatives("
+            " int mip=nemi_feedback_mip_from_derivatives("
             "in.uv,p.texels,p.mipLevels,p.mipBias);\n";
     shader +=
         " float3 uvh=float3(in.uv,1.0);\n"
@@ -455,7 +455,7 @@ inline std::string virtualTextureMaskedFeedbackFragmentMSL(
         "dot(a.uvRow1,uvh));\n"
         " float alpha=baseColor.sample(baseSampler,alphaUv).a*a.alphaFactor;\n"
         " if(alpha<a.alphaCutoff) discard_fragment();\n"
-        " return aiverse_material_feedback(in.uv,";
+        " return nemi_material_feedback(in.uv,";
     shader += automaticMip ? "mip" : "p.mip";
     shader += ",p.layer,p.baseTiles);\n}\n";
     return shader;
@@ -478,7 +478,7 @@ inline std::string virtualTextureLodFeedbackFragmentGLSL(
         "uniform vec2 uFeedbackToSceneOffset;\n"
         "void main(){\n";
     if (automaticMip)
-        shader += " int mip=aiverseFeedbackMipFromDerivatives("
+        shader += " int mip=nemiFeedbackMipFromDerivatives("
                   "vVirtualUV,uVirtualTexels,uVirtualMipLevels,uVirtualMipBias);\n";
     shader +=
         " ivec2 lp=ivec2(floor(gl_FragCoord.xy * uFeedbackToSceneScale + uFeedbackToSceneOffset)) & ivec2(3);\n"
@@ -486,7 +486,7 @@ inline std::string virtualTextureLodFeedbackFragmentGLSL(
         "((lp.x>>1) ^ (lp.y>>1))*2+(lp.y>>1);\n"
         " float noise=(float(rank)+0.5)/16.0;\n"
         " if(uLodInvert ? noise<uLodThreshold : noise>=uLodThreshold) discard;\n"
-        " outFeedback=aiverseMaterialFeedback(vVirtualUV,";
+        " outFeedback=nemiMaterialFeedback(vVirtualUV,";
     shader += automaticMip ? "mip" : "uVirtualMip";
     shader += ",uVirtualLayer,uVirtualBaseTiles);\n}\n";
     return shader;
@@ -495,17 +495,17 @@ inline std::string virtualTextureLodFeedbackFragmentGLSL(
 inline std::string virtualTextureLodFeedbackFragmentMSL(
     bool automaticMip=true) {
     std::string shader=virtualTextureFeedbackFragmentMSL(automaticMip);
-    const size_t entry=shader.find("fragment float4 aiverseVirtualFeedbackFragment(");
+    const size_t entry=shader.find("fragment float4 nemiVirtualFeedbackFragment(");
     if (entry==std::string::npos) return {};
     shader.erase(entry);
     shader +=
-        "struct AiverseLodFeedbackParams { float threshold; uint invert; float2 sceneScale; float2 sceneOffset; };\n"
-        "fragment float4 aiverseVirtualFeedbackFragment(\n"
-        " AiverseFeedbackInput in [[stage_in]],\n"
-        " constant AiverseFeedbackParams& p [[buffer(0)]],\n"
-        " constant AiverseLodFeedbackParams& lod [[buffer(1)]]) {\n";
+        "struct NemiLodFeedbackParams { float threshold; uint invert; float2 sceneScale; float2 sceneOffset; };\n"
+        "fragment float4 nemiVirtualFeedbackFragment(\n"
+        " NemiFeedbackInput in [[stage_in]],\n"
+        " constant NemiFeedbackParams& p [[buffer(0)]],\n"
+        " constant NemiLodFeedbackParams& lod [[buffer(1)]]) {\n";
     if (automaticMip)
-        shader += " int mip=aiverse_feedback_mip_from_derivatives("
+        shader += " int mip=nemi_feedback_mip_from_derivatives("
                   "in.uv,p.texels,p.mipLevels,p.mipBias);\n";
     shader +=
         " int2 lp=int2(floor(in.position.xy * lod.sceneScale + lod.sceneOffset)) & int2(3);\n"
@@ -514,7 +514,7 @@ inline std::string virtualTextureLodFeedbackFragmentMSL(
         " float noise=(float(rank)+0.5)/16.0;\n"
         " if(lod.invert!=0 ? noise<lod.threshold : noise>=lod.threshold)"
         " discard_fragment();\n"
-        " return aiverse_material_feedback(in.uv,";
+        " return nemi_material_feedback(in.uv,";
     shader += automaticMip ? "mip" : "p.mip";
     shader += ",p.layer,p.baseTiles);\n}\n";
     return shader;
@@ -545,16 +545,16 @@ inline std::string virtualTextureMaskedLodFeedbackFragmentGLSL(
 inline std::string virtualTextureMaskedLodFeedbackFragmentMSL(
     bool automaticMip=true) {
     std::string shader=virtualTextureMaskedFeedbackFragmentMSL(automaticMip);
-    const size_t entry=shader.find("fragment float4 aiverseVirtualFeedbackFragment(");
+    const size_t entry=shader.find("fragment float4 nemiVirtualFeedbackFragment(");
     if (entry==std::string::npos) return {};
     shader.insert(entry,
-        "struct AiverseLodFeedbackParams { float threshold; uint invert; float2 sceneScale; float2 sceneOffset; };\n");
+        "struct NemiLodFeedbackParams { float threshold; uint invert; float2 sceneScale; float2 sceneOffset; };\n");
     const size_t sampler=shader.find(" sampler baseSampler [[sampler(0)]]) {");
     if (sampler==std::string::npos) return {};
     shader.replace(sampler,
         std::string(" sampler baseSampler [[sampler(0)]]) {").size(),
         " sampler baseSampler [[sampler(0)]],\n"
-        " constant AiverseLodFeedbackParams& lod [[buffer(2)]]) {");
+        " constant NemiLodFeedbackParams& lod [[buffer(2)]]) {");
     const size_t alpha=shader.find(" if(alpha<a.alphaCutoff) discard_fragment();");
     if (alpha==std::string::npos) return {};
     const size_t after=alpha+std::string(" if(alpha<a.alphaCutoff) discard_fragment();\n").size();
@@ -568,4 +568,4 @@ inline std::string virtualTextureMaskedLodFeedbackFragmentMSL(
     return shader;
 }
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

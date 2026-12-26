@@ -9,7 +9,7 @@
 #include <string>
 #include <stdexcept>
 namespace clothdemo {
-using namespace aiverse::cloth;
+using namespace nemi::cloth;
 using Clock=std::chrono::steady_clock;
 inline double ms(Clock::time_point a,Clock::time_point b){return std::chrono::duration<double,std::milli>(b-a).count();}
 struct Workload {

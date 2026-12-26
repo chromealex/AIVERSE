@@ -1,7 +1,7 @@
 // Translation round trip for agents and tools: which strings of a language still need a
 // translator, a batch to hand over, and checked application of the answers to lang/<tag>.json.
 //
-//   auto todo  = todoKeys(rawFileText);                       // keys marked // TODO by aiverse_i18n extract
+//   auto todo  = todoKeys(rawFileText);                       // keys marked // TODO by nemi_i18n extract
 //   auto items = pendingStrings(base, "en", target, "de", todo);
 //   Json batch = pendingBatch(items, "de", "en");             // give this to the agent / translator
 //   ApplyResult r = applyTranslations(rawFileText, base, "en", "de", answers);   // answers: {key: text | {one, other...}}
@@ -19,17 +19,17 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse { class Json; }
+namespace nemi { class Json; }
 
-namespace aiverse::i18n {
+namespace nemi::i18n {
 
 // The languages of the project site and README translations (tools/site/render.py SITE_LANGS):
-// en, ru, zh-CN, ja, ko, es, pt-BR, de, fr. `aiverse_i18n languages --add site` adds them to a game.
+// en, ru, zh-CN, ja, ko, es, pt-BR, de, fr. `nemi_i18n languages --add site` adds them to a game.
 const std::vector<std::string>& siteLanguages();
 // Name of a language in itself for "@language" of a new table ("Deutsch", "日本語"); empty if unknown.
 std::string builtinSelfName(std::string_view tag);
 
-// Keys whose line in a table file ends with "// TODO" (aiverse_i18n extract marks untranslated keys so).
+// Keys whose line in a table file ends with "// TODO" (nemi_i18n extract marks untranslated keys so).
 std::set<std::string> todoKeys(std::string_view rawFileText);
 
 struct PendingString {
@@ -68,4 +68,4 @@ struct LanguageStatus {
 LanguageStatus languageStatus(const Catalog& base, const Catalog& target, const std::string& targetLang,
                               const std::set<std::string>& todo);
 
-} // namespace aiverse::i18n
+} // namespace nemi::i18n

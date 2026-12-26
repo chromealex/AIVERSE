@@ -15,13 +15,13 @@ Created `tests/ecs_nereid_confluence_contract_test.cpp`, an independent CPU-only
 4. Read-only ECS snapshot `snapshotNereidEcsWater` + `snapshotNereidEcsConfluences` projected through `NereidConfluenceScene::flowForWater`: expected to reproduce authoritative query flow. Disabling junction must leave base body flow intact.
 5. Stage 43 material key policy: foam quality/color/refraction are draw-only and keep the upload key stable; vertex-baked `foamStrength` invalidates the mesh upload key.
 
-Updated `CMakeLists.txt` with `aiverse_ecs_nereid_confluence_contract_test` and CTest `ecs_nereid_confluence_contract_test`. Updated `tests/run_ecs_experiment_suite.sh` so the ECS experimental CI shell runner invokes this target with the existing `NEREID_CORE` sources. The new test does not create a graphics device or alter FPS/RTS/PHYSIS semantics.
+Updated `CMakeLists.txt` with `nemi_ecs_nereid_confluence_contract_test` and CTest `ecs_nereid_confluence_contract_test`. Updated `tests/run_ecs_experiment_suite.sh` so the ECS experimental CI shell runner invokes this target with the existing `NEREID_CORE` sources. The new test does not create a graphics device or alter FPS/RTS/PHYSIS semantics.
 
 ## How to verify later
 
 ```sh
-cmake -S . -B build/ecs-test -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/ecs-test --target aiverse_ecs_nereid_confluence_contract_test -j 4
+cmake -S . -B build/ecs-test -DNEMI_BUILD_TESTS=ON
+cmake --build build/ecs-test --target nemi_ecs_nereid_confluence_contract_test -j 4
 ctest --test-dir build/ecs-test --output-on-failure -R '^ecs_nereid_confluence_contract_test$'
 # Standalone experimental CI runner:
 bash tests/run_ecs_experiment_suite.sh
@@ -40,7 +40,7 @@ If C++ compiler/CI exposes a failure, fix the actual issue before marking the PR
 
 ### Stage 45.1 — source-level link dependency repair
 
-Inspected exact definitions: `worldInteger` and `worldVector` are implemented (not inline) in `engine/world/WorldAssets.cpp`. Both renderer contract and confluence contract include NEREID manifest parsing and therefore need those symbols. The existing CMake targets linked only `aiverse_engine` plus the NEREID header-only package, missing `aiverse_world` (which owns `WorldAssets.cpp`). Updated BOTH CMake test link libraries to include `aiverse_world`. The standalone `tests/run_ecs_experiment_suite.sh` now compiles `engine/world/WorldAssets.cpp` and `engine/pack/Sha256.cpp` for both tests; the latter resolves references from `WorldAssets::verifiedReader` even though the fixture itself does not call it.
+Inspected exact definitions: `worldInteger` and `worldVector` are implemented (not inline) in `engine/world/WorldAssets.cpp`. Both renderer contract and confluence contract include NEREID manifest parsing and therefore need those symbols. The existing CMake targets linked only `nemi_engine` plus the NEREID header-only package, missing `nemi_world` (which owns `WorldAssets.cpp`). Updated BOTH CMake test link libraries to include `nemi_world`. The standalone `tests/run_ecs_experiment_suite.sh` now compiles `engine/world/WorldAssets.cpp` and `engine/pack/Sha256.cpp` for both tests; the latter resolves references from `WorldAssets::verifiedReader` even though the fixture itself does not call it.
 
 **Actually performed:** read CMake targets, `engine/actor/CMakeLists.txt` world library ownership and WorldAssets/Sha256 source via GitHub connector; applied guarded source patch/atomic commit. **Not performed:** native compile/link, CTest, shell execution or green CI. Git clone of repo from the local container failed (GitHub hostname DNS resolution unavailable); observed GitHub Actions for old SHAs remained queued/cancelled. Do not claim test PASS. **Next:** run the two CPU contracts on a checkout with network/source, resolve any compiler/logic failures, then full suite.
 

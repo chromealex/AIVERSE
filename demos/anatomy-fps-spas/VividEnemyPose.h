@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct VividRigHandles {
     int root = -1;
@@ -326,4 +326,4 @@ private:
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

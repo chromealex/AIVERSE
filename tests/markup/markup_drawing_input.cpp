@@ -1,11 +1,11 @@
 #include "apps/client/MarkupDrawingInput.h"
 #include <cstdlib>
 #include <iostream>
-using aiverse::client::MarkupDrawingInput;
-using aiverse::markup::FrameKey;
-using aiverse::markup::ViewRect;
-using aiverse::platform::Event;
-using aiverse::platform::EventType;
+using nemi::client::MarkupDrawingInput;
+using nemi::markup::FrameKey;
+using nemi::markup::ViewRect;
+using nemi::platform::Event;
+using nemi::platform::EventType;
 using Phase=MarkupDrawingInput::Phase;
 static unsigned checks=0;
 static void check(bool ok){if(!ok){std::cerr<<"MARKUP drawing check "<<checks+1<<" failed\n";std::abort();}++checks;}

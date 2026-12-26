@@ -5,7 +5,7 @@
 #include <string>
 
 namespace lab {
-using namespace aiverse;
+using namespace nemi;
 struct Text {
     const char* ru;
     const char* en;

@@ -5,7 +5,7 @@
 #include <cassert>
 #include <set>
 
-namespace aiverse::render {
+namespace nemi::render {
 // An explicit file per mip keeps the artist's filtering for colour, normals and
 // height. All three packed domains follow the terrain-pbr array convention.
 struct TerrainRasterLayerFiles {

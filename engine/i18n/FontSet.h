@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::i18n {
+namespace nemi::i18n {
 
 class FontSet {
 public:
@@ -46,4 +46,4 @@ private:
 // Empty for Latin, Cyrillic and Greek (covered by the engine's Noto Sans UI font).
 const char* suggestedFont(std::string_view languageTag);
 
-} // namespace aiverse::i18n
+} // namespace nemi::i18n

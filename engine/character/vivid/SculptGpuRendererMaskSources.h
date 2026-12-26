@@ -8,7 +8,7 @@
 #include <vector>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct SculptGpuMaskSceneCandidate {
     const render::Model* model=nullptr;
@@ -108,4 +108,4 @@ inline bool collectSculptGpuRendererMaskOccluders(
     return true;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

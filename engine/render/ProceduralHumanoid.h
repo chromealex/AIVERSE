@@ -27,7 +27,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::humanoid {
+namespace nemi::render::humanoid {
 using render::AnimChannel;
 using render::AnimClip;
 using render::float3;
@@ -384,4 +384,4 @@ inline int addMannequinMeshes(Model& m, const HumanoidBones& b, const MannequinS
     m.finalize();
     return meshes;
 }
-} // namespace aiverse::render::humanoid
+} // namespace nemi::render::humanoid

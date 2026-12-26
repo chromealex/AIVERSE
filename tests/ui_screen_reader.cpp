@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::ui;
+using namespace nemi::ui;
 
 int testScreenReader(UiLayer& ui) {
     int errors = 0;

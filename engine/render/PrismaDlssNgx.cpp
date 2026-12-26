@@ -1,5 +1,5 @@
 // NVIDIA DLSS (Super Resolution) provider for PRISMA's external upscaler route.
-// Compiled only with -DAIVERSE_DLSS_SDK_DIR=<DLSS SDK> on Windows with the Vulkan backend
+// Compiled only with -DNEMI_DLSS_SDK_DIR=<DLSS SDK> on Windows with the Vulkan backend
 // (CMakeLists.txt); otherwise PrismaDlssStub.cpp is linked. See PrismaDlss.h.
 //
 // Contract with Prisma (PrismaUpscaleInputs): colour = linear HDR RGBA16F at render size,
@@ -20,7 +20,7 @@
 #include <nvsdk_ngx_vk.h>
 #include <nvsdk_ngx_helpers_vk.h>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 
 constexpr uint32_t kShaderRead = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -50,7 +50,7 @@ public:
     const char* id() const override { return "dlss"; }
 
     bool supported(gfx::Device& dev, std::string& reason) override {
-        if (dev.info().backend != gfx::Backend::Vulkan) { reason = "DLSS needs the Vulkan backend (AIVERSE_GFX=vulkan)"; return false; }
+        if (dev.info().backend != gfx::Backend::Vulkan) { reason = "DLSS needs the Vulkan backend (NEMI_GFX=vulkan)"; return false; }
         if (failed_) { reason = failure_; return false; }
         if (!ready_ && !initialize(dev)) { reason = failure_; return false; }
         return true;
@@ -105,7 +105,7 @@ public:
         eval.pInDepth = &depthRes;
         eval.pInMotionVectors = haveVelocity ? &velocityRes : nullptr;
         // Prisma jitters the projection by +j render pixels (x right, y up); DLSS takes the
-        // sample offset in y-down pixels. AIVERSE_DLSS_JITTER_SIGN=-1 flips it if a driver /
+        // sample offset in y-down pixels. NEMI_DLSS_JITTER_SIGN=-1 flips it if a driver /
         // SDK version expects the opposite convention.
         const float sign = jitterSign();
         eval.InJitterOffsetX = -in.jitterPixelsX * sign;
@@ -156,7 +156,7 @@ private:
 
     static std::string hex(unsigned v) { char b[16]; std::snprintf(b, sizeof b, "%08x", v); return b; }
     static float jitterSign() {
-        const char* e = std::getenv("AIVERSE_DLSS_JITTER_SIGN");
+        const char* e = std::getenv("NEMI_DLSS_JITTER_SIGN");
         return e && std::strcmp(e, "-1") == 0 ? -1.0f : 1.0f;
     }
 
@@ -165,10 +165,10 @@ private:
         if (!dev.nativeVulkanContext(ctx)) { failure_ = "Vulkan context unavailable (outside a frame)"; return false; }
         // NGX keeps logs / its model cache under this folder (user writable, next to the exe).
         const wchar_t* dataPath = L".";
-        const char* projectId = std::getenv("AIVERSE_DLSS_PROJECT_ID");
+        const char* projectId = std::getenv("NEMI_DLSS_PROJECT_ID");
         const NVSDK_NGX_Result r = NVSDK_NGX_VULKAN_Init_with_ProjectID(
             projectId && *projectId ? projectId : "8f3a2c1e-5b7d-4e9a-a1c2-0d4e6f8a9b10",
-            NVSDK_NGX_ENGINE_TYPE_CUSTOM, "AIVERSE", dataPath,
+            NVSDK_NGX_ENGINE_TYPE_CUSTOM, "Nemi", dataPath,
             static_cast<VkInstance>(ctx.instance), static_cast<VkPhysicalDevice>(ctx.physicalDevice),
             static_cast<VkDevice>(ctx.device),
             reinterpret_cast<PFN_vkGetInstanceProcAddr>(ctx.getInstanceProcAddr), nullptr);
@@ -219,10 +219,10 @@ void prismaDlssRequestVulkanExtensions() {
 
 std::shared_ptr<PrismaExternalUpscaler> makePrismaDlss() { return std::make_shared<DlssNgx>(); }
 
-} // namespace aiverse::render
+} // namespace nemi::render
 
 namespace {
 // The Vulkan device is created by the platform layer before any renderer exists; register
 // NGX's extensions at program start so the backend enables them.
-const bool kDlssExtensionsRequested = (aiverse::render::prismaDlssRequestVulkanExtensions(), true);
+const bool kDlssExtensionsRequested = (nemi::render::prismaDlssRequestVulkanExtensions(), true);
 } // namespace

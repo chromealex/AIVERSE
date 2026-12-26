@@ -9,7 +9,7 @@
 #include <optional>
 #include <string_view>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct TreePreset {
     std::string_view name;
     TreeProfile profile;
@@ -188,4 +188,4 @@ inline uint32_t treeCanopyAtAge(const TreePreset& preset,const PlantEnvironment&
     return uint32_t(uint64_t(plantAppearance(environment).foliagePermille)*
                     canopyCoverPermille(season,treeIsEvergreen(preset.profile))/1000);
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

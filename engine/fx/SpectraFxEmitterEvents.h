@@ -11,7 +11,7 @@
 #include <vector>
 #include "SpectraFxCommandQueue.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 enum class SpectraFxEmitterEvent : uint8_t {
     Spawned, Completed, Impact, Marker, Manual
@@ -124,4 +124,4 @@ private:
     Stats stats_{};
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

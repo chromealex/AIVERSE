@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""20 genuine AIVERSE procedural building variants; no mock, no fallback model.
+"""20 genuine Nemi procedural building variants; no mock, no fallback model.
 
 Builds through tools/buildings/building_style_export.cpp (optional --compile).
 Checks GLB buffer layout and ACTUAL vertex positions, normal validity, exact
@@ -118,7 +118,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--out", type=Path, default=Path("build/buildings-qa/batch-20"))
-    parser.add_argument("--exporter", type=Path, default=Path("build/buildings-qa/aiverse_building_export"))
+    parser.add_argument("--exporter", type=Path, default=Path("build/buildings-qa/nemi_building_export"))
     parser.add_argument("--compile", action="store_true", help="Recompile C++ exporter with Apple clang++")
     parser.add_argument("--allow-failures", action="store_true", help="Exit 0 even if some dimensions fail")
     args = parser.parse_args()
@@ -182,7 +182,7 @@ def main() -> int:
 
     # The engine's real ModelView opens each five-model group. Native scale
     # is preserved in the assets; the viewer can scale for easier inspection.
-    viewer = root / "build/building-view/aiverse_modelview"
+    viewer = root / "build/building-view/nemi_modelview"
     for kind in ("barracks", "command", "factory", "depot"):
         files = [out / row["file"] for row in rows
                  if row["kind"] == kind and row["status"] == "PASS"]

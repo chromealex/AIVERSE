@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <cstdlib>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 struct GridStepPlanes {
     int w = 0, h = 0;
@@ -47,7 +47,7 @@ inline uint8_t gridStepMaskRef(const GridStepPlanes& g, int x, int y) {
 
 namespace step_simd_detail {
 // 16 byte lanes; masks are 0 / 0xFF per lane.
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
 struct VSse2 {
     using V = __m128i;
     static V ld(const void* p) { return _mm_loadu_si128(static_cast<const __m128i*>(p)); }
@@ -60,7 +60,7 @@ struct VSse2 {
     static V gt(V a, V b) { return _mm_cmpgt_epi8(a, b); }   // signed
 };
 #endif
-#if defined(AIVERSE_SIMD_NEON)
+#if defined(NEMI_SIMD_NEON)
 struct VNeon {
     using V = uint8x16_t;
     static V ld(const void* p) { return vld1q_u8(static_cast<const uint8_t*>(p)); }
@@ -73,7 +73,7 @@ struct VNeon {
     static V gt(V a, V b) { return vcgtq_s8(vreinterpretq_s8_u8(a), vreinterpretq_s8_u8(b)); }   // signed
 };
 #endif
-#if defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_WASM128)
 struct VWasm {
     using V = v128_t;
     static V ld(const void* p) { return wasm_v128_load(p); }
@@ -133,25 +133,25 @@ inline int maskRow(const GridStepPlanes& g, uint8_t* out, int y, int x0, int x1)
 
 // Masks for the cells of the inclusive rectangle [x0..x1] x [y0..y1] (clipped to the grid).
 inline void gridStepMasks(const GridStepPlanes& g, uint8_t* out, int x0, int y0, int x1, int y1,
-                          aiverse::simd::SimdBackend backend = aiverse::simd::SimdBackend::Auto) {
-    using aiverse::simd::SimdBackend;
+                          nemi::simd::SimdBackend backend = nemi::simd::SimdBackend::Auto) {
+    using nemi::simd::SimdBackend;
     x0 = std::max(0, x0); y0 = std::max(0, y0); x1 = std::min(g.w - 1, x1); y1 = std::min(g.h - 1, y1);
     if (x0 > x1 || y0 > y1) return;
-    const SimdBackend be = aiverse::simd::simdResolve(backend);
+    const SimdBackend be = nemi::simd::simdResolve(backend);
     for (int y = y0; y <= y1; ++y) {
         int x = x0;
         if (y > 0 && y < g.h - 1 && be != SimdBackend::Scalar) {
             for (; x <= x1 && x < 1; ++x) out[y * g.w + x] = gridStepMaskRef(g, x, y);
             [[maybe_unused]] const int end = std::min(x1 + 1, g.w - 1);  // Only compiled SIMD cases use the row limit.
             switch (be) {
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
                 case SimdBackend::Avx2:   // 16 byte lanes are enough here; the SSE2 rows serve AVX2 machines
                 case SimdBackend::Sse2: x = step_simd_detail::maskRow<step_simd_detail::VSse2>(g, out, y, x, end); break;
 #endif
-#if defined(AIVERSE_SIMD_NEON)
+#if defined(NEMI_SIMD_NEON)
                 case SimdBackend::Neon: x = step_simd_detail::maskRow<step_simd_detail::VNeon>(g, out, y, x, end); break;
 #endif
-#if defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_WASM128)
                 case SimdBackend::Wasm128: x = step_simd_detail::maskRow<step_simd_detail::VWasm>(g, out, y, x, end); break;
 #endif
                 default: break;
@@ -240,22 +240,22 @@ inline void sphereBlock(const SphereStepPlanes& p, uint8_t* out, int c0) {
 
 // Masks for cells [first, last).
 inline void sphereStepMasks(const SphereStepPlanes& p, uint8_t* out, int first, int last,
-                            aiverse::simd::SimdBackend backend = aiverse::simd::SimdBackend::Auto) {
-    using aiverse::simd::SimdBackend;
+                            nemi::simd::SimdBackend backend = nemi::simd::SimdBackend::Auto) {
+    using nemi::simd::SimdBackend;
     first = std::max(0, first); last = std::min(p.n, last);
-    const SimdBackend be = aiverse::simd::simdResolve(backend);
+    const SimdBackend be = nemi::simd::simdResolve(backend);
     int c = first;
     constexpr int B = step_simd_detail::kSphereBlock;
     auto block = [&]() -> bool {   // false: no vector path for this backend in this build
         switch (be) {
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
             case SimdBackend::Avx2:   // 16 byte lanes; the SSE2 blocks serve AVX2 machines
             case SimdBackend::Sse2: step_simd_detail::sphereBlock<step_simd_detail::VSse2>(p, out, c); return true;
 #endif
-#if defined(AIVERSE_SIMD_NEON)
+#if defined(NEMI_SIMD_NEON)
             case SimdBackend::Neon: step_simd_detail::sphereBlock<step_simd_detail::VNeon>(p, out, c); return true;
 #endif
-#if defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_WASM128)
             case SimdBackend::Wasm128: step_simd_detail::sphereBlock<step_simd_detail::VWasm>(p, out, c); return true;
 #endif
             default: return false;
@@ -265,4 +265,4 @@ inline void sphereStepMasks(const SphereStepPlanes& p, uint8_t* out, int first, 
     for (; c < last; ++c) out[c] = sphereStepMaskRef(p, c);
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

@@ -3,15 +3,15 @@
 #include <cstdlib>
 #include <stdexcept>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 void GameClient::cityPrepare(Json&, Json&) {
     city_.reset();
-    if (const char* address = std::getenv("AIVERSE_CITY"); address && *address)
-        throw std::runtime_error("AIVERSE_CITY requires the city-client engine module");
+    if (const char* address = std::getenv("NEMI_CITY"); address && *address)
+        throw std::runtime_error("NEMI_CITY requires the city-client engine module");
 }
 
 void GameClient::cityAttach() {}
 float GameClient::cityFrame(double) { return 0.0f; }
 
-} // namespace aiverse::client
+} // namespace nemi::client

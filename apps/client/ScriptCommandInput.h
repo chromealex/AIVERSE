@@ -7,7 +7,7 @@
 #include "engine/sim/CommonComponents.h"
 #include <optional>
 
-namespace aiverse::client::cards {
+namespace nemi::client::cards {
 
 inline std::string action(const game::ScriptCommandDef& def) { return "Card.Script." + def.id; }
 
@@ -92,4 +92,4 @@ struct Selection {
     }
 };
 
-} // namespace aiverse::client::cards
+} // namespace nemi::client::cards

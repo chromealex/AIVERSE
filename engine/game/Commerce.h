@@ -18,9 +18,9 @@
 #include "../core/Fixed.h"
 #include "../data/Json.h"
 
-namespace aiverse { class Simulation; class Hasher; class Archive; struct Command; }
+namespace nemi { class Simulation; class Hasher; class Archive; struct Command; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 
@@ -154,4 +154,4 @@ bool commerceVisit(Simulation& sim, GameCore& m, int premise);
 Real commerceExpectedToday(const World& w, const Premise& p);   // income before costs with today's staff and supervision
 uint32_t commerceDay(const Simulation& sim);                      // days since the start, 0-based
 
-} // namespace aiverse::game
+} // namespace nemi::game

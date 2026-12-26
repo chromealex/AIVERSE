@@ -3,7 +3,7 @@
   "id": "windows-parallel-build",
   "owner": "build",
   "changed_paths": [
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tests/tests_services_build.inc"
   ],
   "traits": {
@@ -15,14 +15,14 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "aiversebuild builds a Windows game with the Visual Studio generator in parallel: MultiToolTask with EnforceProcessCountAcrossBuilds, -j, a memory-based CL_MPCount cap and MSBUILDDISABLENODEREUSE. The exported build.bat gets the same flags. Before, MSBuild ran one cl.exe at a time.",
+      "note": "nemibuild builds a Windows game with the Visual Studio generator in parallel: MultiToolTask with EnforceProcessCountAcrossBuilds, -j, a memory-based CL_MPCount cap and MSBUILDDISABLENODEREUSE. The exported build.bat gets the same flags. Before, MSBuild ran one cl.exe at a time.",
       "evidence": [
         "docs/agent-handoffs/windows-parallel-build-initial.md"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Changes the existing aiversebuild Windows step in place; the cap helper mirrors androidCompileJobs. Other targets and hosts are unchanged.",
+      "note": "Changes the existing nemibuild Windows step in place; the cap helper mirrors androidCompileJobs. Other targets and hosts are unchanged.",
       "evidence": [
         "docs/agent-handoffs/windows-parallel-build-initial.md"
       ]
@@ -64,7 +64,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Cold Release game build (order-upgrade demo, Windows, 32 logical processors, 32 GB): 28.1 min serial before, 7.1 min with this branch's aiversebuild (default cap 15, peak 21.7 GB committed, no processes left); Debug 23.8 -> 4.7 min. See the handoff.",
+      "note": "Cold Release game build (order-upgrade demo, Windows, 32 logical processors, 32 GB): 28.1 min serial before, 7.1 min with this branch's nemibuild (default cap 15, peak 21.7 GB committed, no processes left); Debug 23.8 -> 4.7 min. See the handoff.",
       "evidence": [
         "docs/agent-handoffs/windows-parallel-build-initial.md"
       ]

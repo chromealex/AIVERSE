@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 using Ktx2Transcoder = std::function<bool(std::string_view encoded,
                                          CompressedImage& decoded,
@@ -195,4 +195,4 @@ inline gfx::TextureHandle uploadKtx2WithTranscoder(
     return uploadContainerTexture(device,decoded,options,error);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

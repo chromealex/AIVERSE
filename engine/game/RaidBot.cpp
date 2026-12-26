@@ -3,7 +3,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace detail;
 
@@ -143,4 +143,4 @@ void raidBotThink(Simulation& sim, GameCore& m, uint8_t player) {
     sim.submit(c);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

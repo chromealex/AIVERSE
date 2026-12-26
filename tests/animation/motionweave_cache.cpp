@@ -1,8 +1,8 @@
 #include "engine/animation/MotionWeave.h"
 #include "../AlwaysCheck.h"
-using namespace aiverse;
-using namespace aiverse::motionweave;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::motionweave;
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string&){return false;}
 }
 int main() {
@@ -23,14 +23,14 @@ int main() {
     }
     MotionWeaveScheduler scheduler(3);
     const auto first=scheduler.update(p,.016f);
-    AIVERSE_TEST_CHECK(first.uniqueGraphs==1 && first.eligible==128);
+    NEMI_TEST_CHECK(first.uniqueGraphs==1 && first.eligible==128);
     for(size_t i=0;i<64;++i)p.get<AnimationBudgetComponent>(entities[i]).visible=false;
     const auto second=scheduler.update(p,.016f);
-    AIVERSE_TEST_CHECK(second.uniqueGraphs==1);
-    AIVERSE_TEST_CHECK(second.offscreenEntities==64);
-    AIVERSE_TEST_CHECK(second.estimatedSafeCost<=first.estimatedSafeCost);
+    NEMI_TEST_CHECK(second.uniqueGraphs==1);
+    NEMI_TEST_CHECK(second.offscreenEntities==64);
+    NEMI_TEST_CHECK(second.estimatedSafeCost<=first.estimatedSafeCost);
     p.get<AnimationPlayerComponent>(entities[0]).restart=true;
     const auto third=scheduler.update(p,.016f);
-    AIVERSE_TEST_CHECK(third.uniqueGraphs==1);
+    NEMI_TEST_CHECK(third.uniqueGraphs==1);
     return 0;
 }

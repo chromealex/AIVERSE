@@ -11,7 +11,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr int kVirtualShadowPageTexels=128;
 inline constexpr int kVirtualShadowMaxPhysicalPages=4096;
 // Fixed per-renderer reservation policy; split directional can hold two
@@ -218,4 +218,4 @@ private:
     VirtualShadowPlanStats planStats_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

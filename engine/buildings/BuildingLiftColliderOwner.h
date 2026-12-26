@@ -11,7 +11,7 @@
 #include <map>
 #include <string>
 
-namespace aiverse::building {
+namespace nemi::building {
 inline world::Bounds buildingLiftPlatformWorldBounds(
     const BuildingLiftPlatformPose& pose,float W,float D,
     Vec3 origin,uint32_t yaw){
@@ -131,4 +131,4 @@ private:
     };
     std::map<uint32_t,State> registered_;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

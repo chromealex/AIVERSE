@@ -31,11 +31,11 @@ class Tools(unittest.TestCase):
             (root/'rules.json').write_text('{}')
             with self.assertRaises(ValueError):gp.apply_plan(root,plan,Path('/missing'))
     def test_engine_apply(self):
-        configured=os.environ.get('AIVERSE_HEADLESS')
-        candidates=[ROOT/path for path in ('build/.temp/library-aiverse/aiverse_headless','build/.temp/library-native/aiverse_headless','build/linux-release/aiverse_headless')]
+        configured=os.environ.get('NEMI_HEADLESS')
+        candidates=[ROOT/path for path in ('build/.temp/library-nemi/nemi_headless','build/.temp/library-native/nemi_headless','build/linux-release/nemi_headless')]
         binary=Path(configured).resolve() if configured else next((p for p in candidates if p.is_file()),None)
-        if configured:self.assertTrue(binary.is_file(),'AIVERSE_HEADLESS must point to a built executable')
-        if binary is None:self.skipTest('build aiverse_headless or set AIVERSE_HEADLESS')
+        if configured:self.assertTrue(binary.is_file(),'NEMI_HEADLESS must point to a built executable')
+        if binary is None:self.skipTest('build nemi_headless or set NEMI_HEADLESS')
         with tempfile.TemporaryDirectory() as temp:
             project=Path(temp)/'game';shutil.copytree(templates_dir()/'skirmish',project)
             for name,payload in [

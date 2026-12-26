@@ -2,7 +2,7 @@
 #include "engine/sim/Simulation.h"
 #include "engine/mechanics/world/PersistentEntityReferences.h"
 
-namespace aiverse::world {
+namespace nemi::world {
 // Durable restart data, separate from gameplay ECS resources and native
 // rollback snapshots. Command references use stable IDs, never packed Entity.
 class NativeRestartState {

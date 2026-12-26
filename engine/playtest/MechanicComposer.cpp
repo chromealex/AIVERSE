@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace aiverse::playtest {
+namespace nemi::playtest {
 namespace {
 using Words = std::vector<std::string>;
 
@@ -604,4 +604,4 @@ void applyMechanic(Json& rules, const std::vector<MechanicChange>& changes, bool
     rules = std::move(next);
 }
 
-} // namespace aiverse::playtest
+} // namespace nemi::playtest

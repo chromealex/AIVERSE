@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Exact identity, never a lossy hash or a camera pointer. Legacy callers
 // use the anonymous unrestricted scope. Explicit scopes are owner-issued.
 // A restricted audience needs a distinct complete source certificate;
@@ -32,4 +32,4 @@ inline bool sunVsmMayShareCasterPublication(const SunVsmAudience& a,
         ownerPublicationA&&ownerPublicationA==ownerPublicationB&&
         worldEpochA&&worldEpochA==worldEpochB;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

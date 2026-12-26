@@ -6,7 +6,7 @@
 // applies it to actors it decides are exposed (e.g. not under a roof - that query belongs to the owner's
 // collision). Reusable for artillery barrages, meteor showers or any timed random area hazard.
 #include "engine/mechanics/laststanding/Common.h"
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct BombardmentDef{
     uint32_t firstTick=0,intervalTicks=3600,durationTicks=600,maxStrikes=0;   // maxStrikes 0 = unlimited
     Real areaRadius=100_fx;uint32_t warningTicks=150,shellInterval=10,shellsPerVolley=1;

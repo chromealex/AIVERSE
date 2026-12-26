@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include "../data/Json.h"
 
-namespace aiverse::spine {
+namespace nemi::spine {
 
 namespace {
 
@@ -742,4 +742,4 @@ std::shared_ptr<SkeletonData> parseSkeleton(const std::string& text, std::shared
     return data;
 }
 
-} // namespace aiverse::spine
+} // namespace nemi::spine

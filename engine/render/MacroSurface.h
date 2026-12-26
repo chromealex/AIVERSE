@@ -3,7 +3,7 @@
 #include "Macro.h"
 #include "MacroNormal.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 // Post-transform periodic material coordinates. The host supplies the chart's
 // UV origin modulo one in double precision and its two metric derivatives.
@@ -71,4 +71,4 @@ bool buildGranularRegion(const Patch& patch,const MaterialProfile& profile,
 
 float3 surfaceToWorld(const Patch& patch,float3 local);
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

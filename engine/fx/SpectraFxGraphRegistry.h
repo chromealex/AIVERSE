@@ -11,7 +11,7 @@
 
 #include "SpectraFxGraph.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 // A graph asset is referenced by an opaque, host-defined stable ID. Native
 // games can register effects without requiring a particular games.
@@ -128,4 +128,4 @@ private:
     Stats stats_{};
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

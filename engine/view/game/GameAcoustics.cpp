@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <tuple>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 [[noreturn]] void fail(const std::string& path, const std::string& what) { throw std::runtime_error("propagation" + path + ": " + what); }
 float number(const Json& j, const std::string& path, double lo, double hi) {
@@ -121,4 +121,4 @@ void GameAcoustics::update(Simulation& sim, double dt) {
     travel_->update();
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -21,21 +21,21 @@ struct TerrainGlslBody {
 
 inline std::vector<TerrainGlslBody> terrainGlslBodies(TerrainGlslTarget target) {
     std::vector<TerrainGlslBody> out;
-    namespace gs = aiverse::game::shaders;
+    namespace gs = nemi::game::shaders;
     const bool gles = target == TerrainGlslTarget::GLES3;
     // Host preludes (GameClient.cpp): none (desktop), mobile GLSL (GLES and mobile Vulkan),
     // mobile + hardware shadow compare (touch GLES).
     const std::vector<std::pair<std::string, std::string>> preludes{
         {"", ""},
-        {"nogrid", "#define AIVERSE_NO_LIGHT_GRID 1\n"},
-        {"nogrid-hw", "#define AIVERSE_NO_LIGHT_GRID 1\n#define AIVERSE_HW_SHADOW 1\n"},
+        {"nogrid", "#define NEMI_NO_LIGHT_GRID 1\n"},
+        {"nogrid-hw", "#define NEMI_NO_LIGHT_GRID 1\n#define NEMI_HW_SHADOW 1\n"},
     };
     for (const auto& [preName, prelude] : preludes)
     for (int linear = 0; linear < 2; ++linear)
     for (int tier = 0; tier < 3; ++tier)
     for (int detail = 0; detail < 2; ++detail)
     for (int gi = 0; gi < 3; ++gi)             // 0 off, 1 dynamic GI, 2 compact GI (GLES, tier 0, no detail)
-    for (int single = 0; single < 2; ++single) // AIVERSE_MOBILE_SINGLE_COMPARE (staged, tier 0, no GI / detail)
+    for (int single = 0; single < 2; ++single) // NEMI_MOBILE_SINGLE_COMPARE (staged, tier 0, no GI / detail)
     for (int atlas = 0; atlas < 2; ++atlas) {  // layer normal atlas: GL33 only
         if (target == TerrainGlslTarget::GL33 && !preName.empty()) continue;
         if (target == TerrainGlslTarget::Vulkan && preName == "nogrid-hw") continue;
@@ -44,7 +44,7 @@ inline std::vector<TerrainGlslBody> terrainGlslBodies(TerrainGlslTarget target) 
         if (atlas && target != TerrainGlslTarget::GL33) continue;
         const std::string def = "#define TERRAIN_TIER " + std::to_string(tier) +
             "\n#define TERRAIN_DETAIL " + std::to_string(detail) + "\n" +
-            (single ? "#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n" : "") +
+            (single ? "#define NEMI_MOBILE_SINGLE_COMPARE 1\n" : "") +
             (gi ? "#define DYNAMIC_GI 1\n#define DYNAMIC_GI_TERRAIN 1\n" : "") +
             (gi == 2 ? "#define DYNAMIC_GI_TERRAIN_COMPACT 1\n" : "") +
             "#define TERRAIN_GL_NORMAL_ATLAS " + std::to_string(atlas) + "\n";

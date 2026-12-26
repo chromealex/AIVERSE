@@ -1,8 +1,8 @@
-#include "tools/aiversebuild/WebShaderWarmup.h"
+#include "tools/nemibuild/WebShaderWarmup.h"
 #include <iostream>
-using aiverse::Json;
-using aiverse::build::webShaderWarmupCmakeVars;
-using aiverse::build::webShaderWarmupMode;
+using nemi::Json;
+using nemi::build::webShaderWarmupCmakeVars;
+using nemi::build::webShaderWarmupMode;
 static Json web(const std::string& value){
     return Json::parse("{\"packaging\":{\"targets\":{\"web\":{\"shaderWarmup\":"+value+"}}}}");
 }
@@ -16,17 +16,17 @@ int main(){
     for(const char* json:{"{}",R"({"packaging":{"targets":{"linux":{"shaderWarmup":"visible"}}}})"}){
         if(webShaderWarmupMode(Json::parse(json),"")!="all")return 1;
     }
-    if(std::string(aiverse::build::kWebShaderWarmupDefault)!="all")return 9;
-    if(webShaderWarmupCmakeVars(Json::parse("{}"),"")!=" -DAIVERSE_WEB_SHADER_WARMUP=all")return 10;
+    if(std::string(nemi::build::kWebShaderWarmupDefault)!="all")return 9;
+    if(webShaderWarmupCmakeVars(Json::parse("{}"),"")!=" -DNEMI_WEB_SHADER_WARMUP=all")return 10;
     for(const char* mode:{"all","visible","after-first-frame"}){
         if(webShaderWarmupMode(web(std::string("\"")+mode+"\""),"")!=mode)return 2;
         // --shader-warmup wins over game.json.
         if(webShaderWarmupMode(web("\"all\""),mode)!=mode)return 3;
         if(webShaderWarmupMode(Json::parse("{}"),mode)!=mode)return 4;
     }
-    if(webShaderWarmupCmakeVars(web("\"visible\""),"")!=" -DAIVERSE_WEB_SHADER_WARMUP=visible")return 5;
+    if(webShaderWarmupCmakeVars(web("\"visible\""),"")!=" -DNEMI_WEB_SHADER_WARMUP=visible")return 5;
     if(webShaderWarmupCmakeVars(Json::parse("{}"),"after-first-frame")
-       !=" -DAIVERSE_WEB_SHADER_WARMUP=after-first-frame")return 6;
+       !=" -DNEMI_WEB_SHADER_WARMUP=after-first-frame")return 6;
     for(const char* value:{"null","true","1","[]","{}","\"\"","\"none\"","\"All\"","\"first-frame\""}){
         if(!rejects(web(value),""))return 7;
     }

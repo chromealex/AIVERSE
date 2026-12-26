@@ -33,7 +33,7 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 namespace {
 constexpr int kWidth = 960, kHeight = 640;
 
@@ -41,8 +41,8 @@ void require(bool valid, const char* message) {
     if (!valid) throw std::runtime_error(message);
 }
 std::string capturePath(const char* suffix) {
-    const char* dir = std::getenv("AIVERSE_VIVID_PREVIEW_PREFIX");
-    return std::string(dir && *dir ? dir : "/tmp/aiverse-vivid") + suffix + ".ppm";
+    const char* dir = std::getenv("NEMI_VIVID_PREVIEW_PREFIX");
+    return std::string(dir && *dir ? dir : "/tmp/nemi-vivid") + suffix + ".ppm";
 }
 void savePpm(const std::string& path, int width, int height,
              const std::vector<uint8_t>& pixels) {
@@ -182,11 +182,11 @@ struct Preview {
             {vivid::Channel::EyeBlinkRight,"blinkRight",1.0f}};
         shapeBinding = std::make_unique<vivid::FaceShapeBinding>(
             vivid::FaceShapeBinding::compile(*shapes,routes));
-        if(const char* value=std::getenv("AIVERSE_VIVID_PREVIEW_ACTORS")) {
+        if(const char* value=std::getenv("NEMI_VIVID_PREVIEW_ACTORS")) {
             const int requested=std::atoi(value);
             actorCount=std::clamp(requested,1,32);
         }
-        const char* maskMode=std::getenv("AIVERSE_VIVID_MASK_PARITY");
+        const char* maskMode=std::getenv("NEMI_VIVID_MASK_PARITY");
         maskParityEnabled=maskMode &&
             (std::strcmp(maskMode,"1")==0 ||
              std::strcmp(maskMode,"2")==0);
@@ -990,9 +990,9 @@ kernel void cs_main(device const uint* source [[buffer(0)]],
 };
 } // namespace
 
-int aiverseMain(int,char**) {
+int nemiMain(int,char**) {
     platform::AppConfig config;
-    config.title="AIVERSE VIVID — Renderer3D / MotionWeave GPU verification";
+    config.title="Nemi VIVID — Renderer3D / MotionWeave GPU verification";
     config.width=kWidth;
     config.height=kHeight;
     config.highDpi=false;

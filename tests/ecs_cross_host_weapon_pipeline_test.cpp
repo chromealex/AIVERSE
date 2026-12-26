@@ -9,8 +9,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 static void require(bool ok,const char* why) {
     if(!ok)throw std::runtime_error(why);
 }
@@ -96,7 +96,7 @@ uint64_t exercise(bool cow) {
     auto* host=module.get();
     Simulation sim(SimConfig{31,20,0,true},std::move(module));
     sim.setup(Json::object(),Json::object());
-    aiverse::runtime_test::traceAccess(sim);
+    nemi::runtime_test::traceAccess(sim);
     if(cow)sim.world().enableCowSnapshots(true);
     SimSnapshot original;
     sim.saveState(original);
@@ -145,7 +145,7 @@ uint64_t exercise(bool cow) {
     require(finalHp&&finalHp->current==65,"dry fire changed target health");
     require(finalSummary&&finalSummary->count==1&&finalSummary->total==35,
             "dry fire generated an extra damage event");
-    aiverse::runtime_test::checkAccess(sim, {"shared-launch", "shared-flight", "shared-damage", "shared-spawn"});
+    nemi::runtime_test::checkAccess(sim, {"shared-launch", "shared-flight", "shared-damage", "shared-spawn"});
     return dryChecksum;
 }
 // A second input inside the fire interval must not produce another shot.

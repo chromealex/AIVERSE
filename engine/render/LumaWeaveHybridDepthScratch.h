@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridCompactAtlas.h"
 #include <optional>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct DepthScratchPlan {
  uint32_t width[2]{},height[2]{};
  uint64_t bytes{};

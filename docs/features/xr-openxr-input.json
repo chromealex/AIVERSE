@@ -46,9 +46,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-input skill covers XR controls; XR skill aiverse-xr comes with stage X10.",
+      "note": "nemi-input skill covers XR controls; XR skill nemi-xr comes with stage X10.",
       "evidence": [
-        "skills/ui/aiverse-input/SKILL.md"
+        "skills/ui/nemi-input/SKILL.md"
       ]
     },
     "mcp": {
@@ -90,7 +90,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "Khronos OpenXR loader, only behind AIVERSE_OPENXR (OFF) and the optional test target.",
+      "note": "Khronos OpenXR loader, only behind NEMI_OPENXR (OFF) and the optional test target.",
       "evidence": [
         "CMakeLists.txt"
       ]
@@ -138,7 +138,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input"
+      "nemi-input"
     ],
     "mcp_tools": [],
     "studio_panels": [],

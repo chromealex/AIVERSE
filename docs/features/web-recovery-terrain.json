@@ -41,7 +41,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "ShaderDesc::requireLinkedProgram defaults to false. Terrain opts into link validation. AIVERSE_RENDER_SCALE provides the existing Android override on Web.",
+      "note": "ShaderDesc::requireLinkedProgram defaults to false. Terrain opts into link validation. NEMI_RENDER_SCALE provides the existing Android override on Web.",
       "evidence": [
         "docs/agent-handoffs/web-recovery-terrain.md"
       ]

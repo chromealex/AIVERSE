@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 using namespace net::shard;
 void registerWorldShardOps(Workspace& ws);
 void registerWorldShardOps(Workspace& ws) {
@@ -49,4 +49,4 @@ void registerWorldShardOps(Workspace& ws) {
             return r;
         }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -5,7 +5,7 @@
 #include <cmath>
 #include "../render/Math3D.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 struct SpectraFxGpuLodSettings {
     float nearDistance=0;
@@ -43,4 +43,4 @@ inline float spectraFxDistance(render::float3 a,render::float3 b) {
     return std::isfinite(squared) ? float(std::sqrt(squared))
                                   : 1e30f;
 }
-} // namespace aiverse::fx
+} // namespace nemi::fx

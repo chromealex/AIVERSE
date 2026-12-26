@@ -7,12 +7,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 namespace {
 void require(bool ok,const char* message) {if(!ok)throw std::runtime_error(message);}
 }
-int aiverseMain(int,char**) {
-    if(!std::getenv("AIVERSE_LENS_METAL_VALIDATE"))return 77;
+int nemiMain(int,char**) {
+    if(!std::getenv("NEMI_LENS_METAL_VALIDATE"))return 77;
     constexpr int width=160,height=120;
     gfx::Device* device=nullptr;
     render::Renderer3D renderer;game::GameView view;

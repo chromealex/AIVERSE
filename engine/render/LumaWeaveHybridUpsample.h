@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "../gfx/Gfx.h"
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline constexpr char upsampleBody[]=R"S(
 vec3 decodeOct(vec2 e){
  vec2 f=clamp(e,vec2(-1.0),vec2(1.0));
@@ -53,7 +53,7 @@ void main(){ivec2 p=ivec2(gl_GlobalInvocationID.xy);
 )S";
 }
 inline std::string upsampleMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3
@@ -66,7 +66,7 @@ struct Params{uint4 extent;float4 params;};
 struct Reconstruction{
  texture2d<float,access::read> low,depth,surface;
  uint4 extent;float4 params;
-)S"))+upsampleBody+AIVERSE_MSL_SOURCE(R"S(
+)S"))+upsampleBody+NEMI_MSL_SOURCE(R"S(
 };
 kernel void upsampleMain(texture2d<float,access::write> dst [[texture(0)]],
  texture2d<float,access::read> low [[texture(4)]],

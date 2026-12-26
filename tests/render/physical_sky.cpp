@@ -5,9 +5,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <limits>
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::gfx;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::gfx;
 #define CHECK(c) do{if(!(c)){std::fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#c);std::exit(1);}}while(0)
 struct DeviceProbe final:Device {
     bool expectMobile=false;
@@ -228,7 +228,7 @@ int main(int argc,char** argv){
     // Mobile GPUs: no god rays and at most the Low budget (a Medium pass with shafts took 1.8 s on an
     // Adreno 610 and lost the GL context). Desktop keeps the authored shafts and the asked quality.
     {
-        using aiverse::render::detail::physicalSkyMobileLimit;
+        using nemi::render::detail::physicalSkyMobileLimit;
         const auto d=physicalSkyMobileLimit(false,true,3),m=physicalSkyMobileLimit(true,true,3);
         CHECK(d.godRays&&d.quality==3&&!m.godRays&&m.quality==1);
         CHECK(physicalSkyMobileLimit(true,false,0).quality==0&&!physicalSkyMobileLimit(false,false,2).godRays);
@@ -287,14 +287,14 @@ int main(int argc,char** argv){
         for(const char* gpu:{"Adreno (TM) 610","Mali-G52","PowerVR Rogue GE","Xclipse 920","Immortalis-G715","Apple A16"})
             checkBudget(Backend::Vulkan,gpu,32,true);
 #if defined(__ANDROID__)
-        static_assert(aiverse::render::detail::nativeMobileSkyBackend(Backend::Vulkan));
+        static_assert(nemi::render::detail::nativeMobileSkyBackend(Backend::Vulkan));
         checkBudget(Backend::Vulkan,"",32,true);
 #else
         checkBudget(Backend::Vulkan,"GeForce",32,false);
         checkBudget(Backend::Vulkan,"",32,false);
 #endif
 #if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_MACCATALYST
-        static_assert(aiverse::render::detail::nativeMobileSkyBackend(Backend::Metal));
+        static_assert(nemi::render::detail::nativeMobileSkyBackend(Backend::Metal));
         checkBudget(Backend::Metal,"Metal Apple M2",32,true);
         checkBudget(Backend::Metal,"Metal Apple A16",32,true);
 #else

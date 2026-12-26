@@ -24,9 +24,9 @@
 #include "WebShaderSource.h"
 #include "Shaders.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 
-AIVERSE_WEB_SHADER_SOURCE(kSpriteVS,
+NEMI_WEB_SHADER_SOURCE(kSpriteVS,
     R"(
 layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_params; };
 layout(location = 0) in vec3 a_pos;
@@ -40,8 +40,8 @@ out vec3 v_wpos;
 void main() { v_uv = a_uv; v_col = a_col; v_team = a_team; v_wpos = a_pos; gl_Position = u_viewProj * vec4(a_pos, 1.0); }
 )");
 
-AIVERSE_WEB_SHADER_SOURCE(kSpriteFS,
-    AIVERSE_GLSL_LIGHTS_AT("U2", "tex1") R"(
+NEMI_WEB_SHADER_SOURCE(kSpriteFS,
+    NEMI_GLSL_LIGHTS_AT("U2", "tex1") R"(
 layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_params; };
 uniform sampler2D tex0;
 in vec2 v_uv;
@@ -59,10 +59,10 @@ void main() {
 }
 )");
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kSpriteMSL = "";
 #else
-inline const char* kSpriteMSL = "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_MSL_LIGHTS R"(
+inline const char* kSpriteMSL = "#include <metal_stdlib>\nusing namespace metal;\n" NEMI_MSL_LIGHTS R"(
 struct U0 { float4x4 viewProj; float4 params; };
 struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; float4 team [[attribute(3)]]; };
 struct VOut { float4 pos [[position]]; float2 uv; float4 col; float4 team; float3 wpos; };
@@ -82,10 +82,10 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]],
 )";
 #endif
 
-#define AIVERSE_GLSL_SPRITE_LIT_U0 "layout(std140) uniform U0 { mat4 u_spriteVP; vec4 u_sp; vec4 u_ref; };\n"
+#define NEMI_GLSL_SPRITE_LIT_U0 "layout(std140) uniform U0 { mat4 u_spriteVP; vec4 u_sp; vec4 u_ref; };\n"
 
-AIVERSE_WEB_SHADER_SOURCE(kSpriteLitVS,
-    AIVERSE_GLSL_SPRITE_LIT_U0
+NEMI_WEB_SHADER_SOURCE(kSpriteLitVS,
+    NEMI_GLSL_SPRITE_LIT_U0
     R"(
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec2 a_uv;
@@ -99,8 +99,8 @@ out vec4 v_rpos;
 void main() { v_uv = a_uv; v_col = a_col; v_team = a_team; v_rpos = a_rpos; gl_Position = u_spriteVP * vec4(a_pos, 1.0); }
 )");
 
-AIVERSE_WEB_SHADER_SOURCE(kSpriteLitFS,
-    AIVERSE_GLSL_SPRITE_LIT_U0 AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS
+NEMI_WEB_SHADER_SOURCE(kSpriteLitFS,
+    NEMI_GLSL_SPRITE_LIT_U0 NEMI_GLSL_FRAME NEMI_GLSL_SHADOW NEMI_GLSL_LIGHTS
     R"(
 uniform sampler2D tex2;
 in vec2 v_uv;
@@ -124,7 +124,7 @@ void main() {
     vec3 sun = u_sunColor.rgb * u_sunColor.rgb * u_sunDir.w;
     vec3 light = u_skyColor.rgb * u_skyColor.rgb + sun * (max(L.y, 0.0) * sh);
     light += dynamicLight(p, vec3(0.0, 1.0, 0.0), normalize(u_camPos.xyz - p), 0.0);
-#if AIVERSE_HDR
+#if NEMI_HDR
     o_color = vec4(rtsSrgbDecode(c * v_col.rgb) * min(light / u_ref.rgb, vec3(2.56)), t.a * v_col.a);
     return;
 #endif
@@ -133,13 +133,13 @@ void main() {
 }
 )");
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kSpriteLitMSL = "";
 #else
 inline const char* kSpriteLitMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct SU0 { float4x4 viewProj; float4 sp; float4 ref; };\n"
-    AIVERSE_MSL_FRAME AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS
+    NEMI_MSL_FRAME NEMI_MSL_SHADOW NEMI_MSL_LIGHTS
     R"(
 struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; float4 team [[attribute(3)]]; float4 rpos [[attribute(4)]]; };
 struct VOut { float4 pos [[position]]; float2 uv; float4 col; float4 team; float4 rpos; };
@@ -163,7 +163,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant SU0& u [[buffer(1)]], con
     float3 sun = f.sunColor.rgb * f.sunColor.rgb * f.sunDir.w;
     float3 light = f.skyColor.rgb * f.skyColor.rgb + sun * (max(L.y, 0.0) * sh);
     light += dynamicLight(l, tex1, s1, p, float3(0.0, 1.0, 0.0), normalize(f.camPos.xyz - p), 0.0);
-#if AIVERSE_HDR
+#if NEMI_HDR
     return float4(rtsSrgbDecode(c * in.col.rgb) * min(light / u.ref.rgb, float3(2.56)), t.a * in.col.a);
 #endif
     c *= min(sqrt(light / u.ref.rgb), float3(1.6));
@@ -178,8 +178,8 @@ fragment float4 fs_main(VOut in [[stage_in]], constant SU0& u [[buffer(1)]], con
 // ripples) and, when the High light tier has drawn the planar reflection this frame, the cars, buildings and lamp
 // glows in it (LightShaders.h waterReflect; the reflection plane is the water level, puddles lie within 0.04 of it).
 //   same vertices / U0 / U1 / U2 / tex0..tex2 as the lit sprites; tex3: the planar reflection (black: none)
-AIVERSE_WEB_SHADER_SOURCE(kSpriteWaterFS,
-    AIVERSE_GLSL_SPRITE_LIT_U0 AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_WATER_REFLECT("tex3")
+NEMI_WEB_SHADER_SOURCE(kSpriteWaterFS,
+    NEMI_GLSL_SPRITE_LIT_U0 NEMI_GLSL_FRAME NEMI_GLSL_SHADOW NEMI_GLSL_LIGHTS NEMI_GLSL_WATER_REFLECT("tex3")
     R"(
 uniform sampler2D tex2;
 in vec2 v_uv;
@@ -215,13 +215,13 @@ void main() {
 }
 )");
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kSpriteWaterMSL = "";
 #else
 inline const char* kSpriteWaterMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct SU0 { float4x4 viewProj; float4 sp; float4 ref; };\n"
-    AIVERSE_MSL_FRAME AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_WATER_REFLECT
+    NEMI_MSL_FRAME NEMI_MSL_SHADOW NEMI_MSL_LIGHTS NEMI_MSL_WATER_REFLECT
     R"(
 struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; float4 team [[attribute(3)]]; float4 rpos [[attribute(4)]]; };
 struct VOut { float4 pos [[position]]; float2 uv; float4 col; float4 team; float4 rpos; };
@@ -261,7 +261,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant SU0& u [[buffer(1)]], con
 #endif
 
 // Shadow caster: depth only, alpha-tested against the sheet (same vertex layout as the sprites).
-AIVERSE_WEB_SHADER_SOURCE(kSpriteCasterVS,
+NEMI_WEB_SHADER_SOURCE(kSpriteCasterVS,
     R"(
 layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_params; };
 layout(location = 0) in vec3 a_pos;
@@ -270,7 +270,7 @@ out vec2 v_uv;
 void main() { v_uv = a_uv; gl_Position = u_viewProj * vec4(a_pos, 1.0); }
 )");
 
-AIVERSE_WEB_SHADER_SOURCE(kSpriteCasterFS,
+NEMI_WEB_SHADER_SOURCE(kSpriteCasterFS,
     R"(
 layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_params; };
 uniform sampler2D tex0;
@@ -278,7 +278,7 @@ in vec2 v_uv;
 void main() { if (texture(tex0, v_uv).a < u_params.x) discard; }
 )");
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kSpriteCasterMSL = "";
 #else
 inline const char* kSpriteCasterMSL = R"(
@@ -296,4 +296,4 @@ fragment void fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], textur
 )";
 #endif
 
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

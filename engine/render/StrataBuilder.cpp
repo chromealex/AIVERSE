@@ -12,7 +12,7 @@
 #include <numeric>
 #include <utility>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 struct BuildNode {
     ClusterNode node;
@@ -511,4 +511,4 @@ bool build(const BuildInput& input, const BuildOptions& options,
     out = std::move(asset);
     return true;
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

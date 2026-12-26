@@ -12,7 +12,7 @@
 #include "engine/world/TerraWeaveArborForms.h"
 #include "engine/world/TerraWeaveSprigAtlas.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 namespace macro_detail {
 using namespace sprig_detail;
@@ -230,4 +230,4 @@ inline void colourBark(const SprigAtlas& tile, std::array<float, 3> wood, std::v
     }
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

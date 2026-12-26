@@ -11,21 +11,21 @@ import subprocess
 import sys
 
 TESTS = {
-    "view_appearance_authoring": "aiverse_appearance_authoring_tests",
-    "render_model_image_transaction": "aiverse_model_image_transaction_tests",
-    "camera_model_snapshot": "aiverse_camera_model_snapshot_tests",
-    "camera_client_adapter": "aiverse_camera_client_adapter_tests",
-    "gpu_icb_material_contract": "aiverse_gpu_icb_material_contract_test",
-    "modeling_authoring": "aiverse_modeling_tests",
-    "vivid_human_appearance": "aiverse_vivid_human_appearance_tests",
-    "studio_model_picking": "aiverse_studio_model_picking_tests",
-    "view_live_appearance_material_target": "aiverse_live_appearance_material_target_tests",
-    "vulkan_scope_timing": "aiverse_vulkan_scope_timing_tests",
-    "aiverse_deferred_loading_tests": "aiverse_deferred_loading_tests",
-    "aiverse_hosted_view_tests": "aiverse_hosted_view_tests",
-    "render_geometry_page_owners": "aiverse_geometry_page_owners_tests",
-    "render_device_epoch": "aiverse_device_epoch_tests",
-    "render_resource_owner_group": "aiverse_render_resource_owner_group_tests",
+    "view_appearance_authoring": "nemi_appearance_authoring_tests",
+    "render_model_image_transaction": "nemi_model_image_transaction_tests",
+    "camera_model_snapshot": "nemi_camera_model_snapshot_tests",
+    "camera_client_adapter": "nemi_camera_client_adapter_tests",
+    "gpu_icb_material_contract": "nemi_gpu_icb_material_contract_test",
+    "modeling_authoring": "nemi_modeling_tests",
+    "vivid_human_appearance": "nemi_vivid_human_appearance_tests",
+    "studio_model_picking": "nemi_studio_model_picking_tests",
+    "view_live_appearance_material_target": "nemi_live_appearance_material_target_tests",
+    "vulkan_scope_timing": "nemi_vulkan_scope_timing_tests",
+    "nemi_deferred_loading_tests": "nemi_deferred_loading_tests",
+    "nemi_hosted_view_tests": "nemi_hosted_view_tests",
+    "render_geometry_page_owners": "nemi_geometry_page_owners_tests",
+    "render_device_epoch": "nemi_device_epoch_tests",
+    "render_resource_owner_group": "nemi_render_resource_owner_group_tests",
 }
 for name in (
     "pipeline_cache", "shared_scratch", "liveness", "pass_schedule",
@@ -33,7 +33,7 @@ for name in (
     "request_queue", "kernel_source", "materialized_dispatch",
     "gpu_resource_cache", "fusion", "gpu_texture_transfer", "gpu_texture_budget",
 ):
-    TESTS["texture_graph_" + name] = "aiverse_texture_graph_" + name + "_tests"
+    TESTS["texture_graph_" + name] = "nemi_texture_graph_" + name + "_tests"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -70,19 +70,19 @@ def main():
     print(f"Build: {build}; config: {args.config}; backend: {args.backend}", flush=True)
     tests = dict(TESTS)
     if args.material_batches or args.full:
-        tests["material_batches_unit"] = "aiverse_material_batches"
+        tests["material_batches_unit"] = "nemi_material_batches"
     if args.full:
         tests.update({
-            "hdr_texture": "aiverse_hdr_texture_test",
-            "dds_layers": "aiverse_dds_layers_test",
-            "shader_graph": "aiverse_shader_graph_tests",
-            "studio_session": "aiverse_studio_session_tests",
-            "studio_pbr_adapter": "aiverse_studio_pbr_adapter_tests",
-            "studio_material_validation": "aiverse_studio_material_validation_tests",
-            "studio_shader_graph_draft": "aiverse_studio_shader_graph_draft_tests",
-            "texture_graph_" + args.backend + "_offscreen": "aiverse_texture_graph_" + args.backend + "_gpu_test",
+            "hdr_texture": "nemi_hdr_texture_test",
+            "dds_layers": "nemi_dds_layers_test",
+            "shader_graph": "nemi_shader_graph_tests",
+            "studio_session": "nemi_studio_session_tests",
+            "studio_pbr_adapter": "nemi_studio_pbr_adapter_tests",
+            "studio_material_validation": "nemi_studio_material_validation_tests",
+            "studio_shader_graph_draft": "nemi_studio_shader_graph_draft_tests",
+            "texture_graph_" + args.backend + "_offscreen": "nemi_texture_graph_" + args.backend + "_gpu_test",
         })
-    tests["texture_graph_" + args.backend + "_gpu"] = "aiverse_texture_graph_" + args.backend + "_gpu_test"
+    tests["texture_graph_" + args.backend + "_gpu"] = "nemi_texture_graph_" + args.backend + "_gpu_test"
     prefix = ["ctest", "--test-dir", str(build), "-C", args.config]
     inventory = json.loads(subprocess.check_output(prefix + ["--show-only=json-v1"], text=True))
     available = {entry["name"] for entry in inventory["tests"]}
@@ -92,7 +92,7 @@ def main():
     subprocess.run(["cmake", "--build", str(build), "--config", args.config,
                     "--parallel", str(args.parallel), "--target", *dict.fromkeys(tests.values())], check=True)
     pattern = "^(" + "|".join(re.escape(name) for name in tests) + ")$"
-    env = dict(os.environ, AIVERSE_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS="1", LC_ALL="C")
+    env = dict(os.environ, NEMI_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS="1", LC_ALL="C")
     # A skipped acceptance is not evidence. CTest may return zero for a skip.
     result = subprocess.run(prefix + ["-R", pattern, "--verbose", "--output-on-failure", "--no-tests=error"],
                             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

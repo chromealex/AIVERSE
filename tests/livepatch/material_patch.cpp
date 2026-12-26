@@ -6,13 +6,13 @@
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::livepatch;
-using namespace aiverse::agent_bridge;
+using namespace nemi::livepatch;
+using namespace nemi::agent_bridge;
 static void check(bool b){if(!b)std::abort();}
 // A cancelled CpuTextureJob worker is detached and may still compile a graph while exit runs static destructors.
 // This object is built before the first catalog() call, so it is destroyed after the catalog's storage would be:
 // the catalog must still be readable then (ASan reports heap-use-after-free if it is not).
-struct CatalogReadAtExit{~CatalogReadAtExit(){check(aiverse::render::texture_graph::op("add").inputs.size()==2);}};
+struct CatalogReadAtExit{~CatalogReadAtExit(){check(nemi::render::texture_graph::op("add").inputs.size()==2);}};
 int main(){
     static CatalogReadAtExit catalogAtExit;
     check(parseMaterialAddress("material:1:0:2").has_value());
@@ -29,19 +29,19 @@ int main(){
             if(a.type!=1||a.choice!=0||a.material!=2)return {};
             return current;
         },
-        [&](MaterialAddress, aiverse::view::LiveAppearanceMaterialTarget id,const PbrValues& v){
+        [&](MaterialAddress, nemi::view::LiveAppearanceMaterialTarget id,const PbrValues& v){
             if(id.version!=current.identity.version||id.publication!=current.identity.publication)
                 return Mutation::Unchanged;
             current.values=v;++current.identity.version;return Mutation::Done;
         });
-    const auto hash=aiverse::pack::sha256(bytes.data(),bytes.size());
+    const auto hash=nemi::pack::sha256(bytes.data(),bytes.size());
     const Scope scope{std::string(40,'a'),std::string(64,'b'),std::string(32,'c'),7};
-    AuthenticatedProposal p{{scope,std::string(32,'d'),aiverse::pack::toHex(hash.data(),hash.size()),
+    AuthenticatedProposal p{{scope,std::string(32,'d'),nemi::pack::toHex(hash.data(),hash.size()),
         0,42,Kind::Material,"material:1:0:2"},std::string(32,'e'),{},0,bytes};
     const std::string token(64,'f');
     const auto now=std::uint64_t(std::time(nullptr));p.expires=now+90;
-    const auto mac=aiverse::meta::enc::hmacSha256(token,proposalAuthMessage(p));
-    p.mac=aiverse::pack::toHex(mac.data(),mac.size());
+    const auto mac=nemi::meta::enc::hmacSha256(token,proposalAuthMessage(p));
+    p.mac=nemi::pack::toHex(mac.data(),mac.size());
     check(verifyProposal(p,token,now));
     auto tampered=p;tampered.envelope.tick++;
     check(!verifyProposal(tampered,token,now));
@@ -77,10 +77,10 @@ int main(){
     AuthenticatedProposal graphProposal{{scope,std::string(32,'1'),{},2,42,Kind::Texture,"material:1:0:2"},
         std::string(32,'e'),{},now+90,graphBytes};
     auto sign=[&](AuthenticatedProposal& proposal) {
-        const auto digest=aiverse::pack::sha256(proposal.payload.data(),proposal.payload.size());
-        proposal.envelope.payloadSha256=aiverse::pack::toHex(digest.data(),digest.size());
-        const auto signature=aiverse::meta::enc::hmacSha256(token,proposalAuthMessage(proposal));
-        proposal.mac=aiverse::pack::toHex(signature.data(),signature.size());
+        const auto digest=nemi::pack::sha256(proposal.payload.data(),proposal.payload.size());
+        proposal.envelope.payloadSha256=nemi::pack::toHex(digest.data(),digest.size());
+        const auto signature=nemi::meta::enc::hmacSha256(token,proposalAuthMessage(proposal));
+        proposal.mac=nemi::pack::toHex(signature.data(),signature.size());
     };
     sign(graphProposal);
     ProposalVerifier graphVerifier(graphProposal,token);
@@ -103,7 +103,7 @@ int main(){
     check(chooseTextureRoute(false,true,256,2)==TextureRoute::Refused);
     check(chooseTextureRoute(true,true,512,32)==TextureRoute::Refused);
     check(chooseTextureRoute(true,true,0,1)==TextureRoute::Refused);
-    const auto graph=aiverse::Json::parse(R"({"version":1,"size":16,"nodes":[{"id":"c","op":"color","inputs":[],"properties":{"value":[0.2,0.3,0.4]}},{"id":"a","op":"constant","inputs":[],"properties":{"value":0.5}}],"outputs":{"color":"c","ao":"a"}})");
+    const auto graph=nemi::Json::parse(R"({"version":1,"size":16,"nodes":[{"id":"c","op":"color","inputs":[],"properties":{"value":[0.2,0.3,0.4]}},{"id":"a","op":"constant","inputs":[],"properties":{"value":0.5}}],"outputs":{"color":"c","ao":"a"}})");
     const auto set=evaluateCpuTextureSet(graph);
     check(set.images.size()==2&&set.program.outputs.begin()->first=="ao");
     check(set.images[0].width==16&&set.images[0].height==16&&set.images[0].rgba.size()==1024);
@@ -127,7 +127,7 @@ int main(){
     // bounded raster decoder; this does not exercise GPU upload.
     std::vector<std::uint8_t> rgba(16*16*4,255),png;
     rgba[0]=23;rgba[1]=45;rgba[2]=67;
-    check(aiverse::render::cameraEncodePngRgba8(16,16,rgba,png));
+    check(nemi::render::cameraEncodePngRgba8(16,16,rgba,png));
     auto makePacket=[&](const std::string& header,const std::vector<std::uint8_t>& body) {
         std::vector<std::uint8_t> out(ImportedTextureMagic.begin(),ImportedTextureMagic.end());
         auto n=std::uint32_t(header.size());
@@ -152,7 +152,7 @@ int main(){
     const auto badOutput="{\"publication\":\"12\",\"version\":\"6\",\"maps\":[{\"output\":\"../file\",\"bytes\":"+len+"}]}";
     check(!parseImportedTexture(makePacket(badOutput,png),2));
     rgba[3]=0;std::vector<std::uint8_t> alphaPng;
-    check(aiverse::render::cameraEncodePngRgba8(16,16,rgba,alphaPng));
+    check(nemi::render::cameraEncodePngRgba8(16,16,rgba,alphaPng));
     auto alphaSource=*imported->imported;
     alphaSource.maps[0].encoded.assign(reinterpret_cast<const char*>(alphaPng.data()),alphaPng.size());
     bool rejected=false;
@@ -165,19 +165,19 @@ int main(){
     check(shader&&shader->program&&shader->identity.version==6);
     check(shader->program->outputs.contains("roughness")&&!shader->program->glsl.empty()&&
           !shader->program->msl.empty()&&shader->program->textures.empty());
-    auto shaderReject=[&](aiverse::Json j) {
+    auto shaderReject=[&](nemi::Json j) {
         const auto text=j.dump(-1);
         return !parseShaderCandidate(std::vector<std::uint8_t>(text.begin(),text.end()),2);
     };
-    auto shaderJson=aiverse::Json::parse(shaderText);
+    auto shaderJson=nemi::Json::parse(shaderText);
     auto badShader=shaderJson;
-    badShader.member("graph").member("outputs").set("vertexOffset",aiverse::Json::string("c"));
+    badShader.member("graph").member("outputs").set("vertexOffset",nemi::Json::string("c"));
     check(shaderReject(badShader));
     badShader=shaderJson;
-    badShader.member("graph").set("domain",aiverse::Json::string("postfx"));
+    badShader.member("graph").set("domain",nemi::Json::string("postfx"));
     check(shaderReject(badShader));
     badShader=shaderJson;
-    badShader.member("graph").member("nodes").push(aiverse::Json::parse(R"({"id":"asset","op":"sampleTexture","texture":"secret.png","inputs":["c"]})"));
+    badShader.member("graph").member("nodes").push(nemi::Json::parse(R"({"id":"asset","op":"sampleTexture","texture":"secret.png","inputs":["c"]})"));
     check(shaderReject(badShader));
     // The local coordinator must never publish a pending shader. The
     // callbacks here are synthetic, not a graphics backend acceptance.

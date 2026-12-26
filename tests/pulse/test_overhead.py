@@ -34,13 +34,13 @@ class Overhead(unittest.TestCase):
 
     def client(self, command, *, env, cwd, stdin, stdout, stderr, check, timeout):
         self.assertTrue(check)
-        self.assertEqual(env["AIVERSE_EXIT_AFTER_FRAMES"], "420")
-        self.assertEqual(env["AIVERSE_FRAME_TRACE"], "1")
-        self.assertNotIn("AIVERSE_PULSE_ROUTE", env)
+        self.assertEqual(env["NEMI_EXIT_AFTER_FRAMES"], "420")
+        self.assertEqual(env["NEMI_FRAME_TRACE"], "1")
+        self.assertNotIn("NEMI_PULSE_ROUTE", env)
         if self.route is None:
-            self.route = env["AIVERSE_CAM_FLY"]
-        self.assertEqual(env["AIVERSE_CAM_FLY"], self.route)
-        variant = "B" if "AIVERSE_PULSE_CAPTURE" in env else "A"
+            self.route = env["NEMI_CAM_FLY"]
+        self.assertEqual(env["NEMI_CAM_FLY"], self.route)
+        variant = "B" if "NEMI_PULSE_CAPTURE" in env else "A"
         self.order.append(variant)
         n = len(self.order)
         value = self.values[n - 1]
@@ -53,7 +53,7 @@ class Overhead(unittest.TestCase):
         for mean in windows:
             stderr.write(f"[mac-frame] avg/120 events=0.1 ms editor={mean:.3f} ms end=1.0 ms\n".encode())
         if variant == "B" and failed != "capture":
-            path = Path(env["AIVERSE_PULSE_CAPTURE"])
+            path = Path(env["NEMI_PULSE_CAPTURE"])
             self.assertEqual(path.name, f"{n}-B.jsonl")
             with path.open("x") as stream:
                 for i in range(418):
@@ -71,7 +71,7 @@ class Overhead(unittest.TestCase):
         return subprocess.CompletedProcess(command, 0)
 
     def test_single_block_backwards_compatible(self):
-        with patch.dict(os.environ, {"AIVERSE_PULSE_CAPTURE": "unrelated", "AIVERSE_PULSE_ROUTE": "other"}):
+        with patch.dict(os.environ, {"NEMI_PULSE_CAPTURE": "unrelated", "NEMI_PULSE_ROUTE": "other"}):
             result = overhead.measure(self.opts)
         self.assertEqual(self.order, list("ABBA"))
         self.assertEqual(result["runs"][0]["windowMeansMs"], [7.5, 8.5])

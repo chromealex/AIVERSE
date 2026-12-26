@@ -7,7 +7,7 @@
 #include "SunShadowProjection.h"
 #include <optional>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct SunVsmSkinPrimitive {
     uint32_t firstIndex=0,indexCount=0,firstVertex=0,vertexCount=0;
     std::vector<uint16_t> palette;
@@ -179,4 +179,4 @@ inline bool sunVsmSkinPrimitiveBounds(const Model& m,size_t mi,size_t pi,
     }
     return proof.finish(out);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

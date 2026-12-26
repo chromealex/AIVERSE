@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 [[noreturn]] void fail(const std::string& s){throw std::runtime_error("full-body IK: "+s);}
 float number(const Json& j,float fallback){if(j.isNull())return fallback;double v=j.toDouble();if(!j.isNumber()||!std::isfinite(v)||std::abs(v)>1000000)fail("invalid number");return float(v);}

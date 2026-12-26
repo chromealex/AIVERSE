@@ -1,4 +1,4 @@
-// AIVERSE SpectraFX: universal Niagara-style VFX graph compiler, version 1.
+// Nemi SpectraFX: universal Niagara-style VFX graph compiler, version 1.
 // It compiles graph assets to the existing CPU particle backend (EffectDef).
 // A graph is presentation-only; it never changes authoritative ECS state.
 // This is deliberately a small, validated IR; GPU execution is NOT implemented here.
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 // Version-2 frontend is defined by SpectraGraphV2.h at the end of this
 // header to keep all existing v1 callers source-compatible.
@@ -262,7 +262,7 @@ inline bool compileVfxGraph(const Json& graph, EffectDef& out,
     return compileSpectraGraph(graph, out, errors);
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx
 
 // The v2 frontend lowers to the v1 compiler above. Include only AFTER
 // its definition: the header guard makes direct V2 includes safe, too.

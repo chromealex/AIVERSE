@@ -5,7 +5,7 @@
 // blitted flipped onto the canvas.
 #include "engine/gfx/webgpu/WebGPU.h"
 
-#if defined(AIVERSE_WITH_WEBGPU)
+#if defined(NEMI_WITH_WEBGPU)
 #include <webgpu/webgpu_cpp.h>
 #include <emscripten/emscripten.h>
 
@@ -24,7 +24,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 namespace {
 
 wgpu::TextureFormat toWgpu(PixelFormat f) {
@@ -435,7 +435,7 @@ public:
         sh.fs = glslPrelude_ + d.glslFragment;
         sh.linear = d.linearTarget;
         // A program missing from the pack still gets a handle: its draws are skipped and the miss is recorded
-        // (lastError, console, Module.aiverseWgslMisses), so one run lists every missing program and the game
+        // (lastError, console, Module.nemiWgslMisses), so one run lists every missing program and the game
         // keeps running instead of failing at the first one.
         // A program over this device's limits fails like a GL link error, so the renderer takes its fallback tier.
         const WProgram* prog = program(sh.vs, sh.fs, sh.linear);
@@ -510,7 +510,7 @@ public:
         std::string source = d.glsl;
         if (c.layout == VulkanComputeLayout::TextureResources) {
             // compileComputeBody (VkShaderCompiler.cpp): same prefix, same default local size.
-            std::string s = "#version 450\n#define AIVERSE_VULKAN 1\n";
+            std::string s = "#version 450\n#define NEMI_VULKAN 1\n";
             if (source.find("local_size_x") == std::string::npos)
                 s += "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n";
             source = s + source;
@@ -523,10 +523,10 @@ public:
             error_ = std::string("WebGPU: WGSL pack has no compute program ") + hex + (d.label ? std::string(" (") + d.label + ")" : "");
             std::fprintf(stderr, "[gfx] %s\n", error_.c_str());
             EM_ASM({
-                Module.aiverseWgslMisses = Module.aiverseWgslMisses || [];
+                Module.nemiWgslMisses = Module.nemiWgslMisses || [];
                 var miss = ({ c: UTF8ToString($0), cs: UTF8ToString($1) });
-                Module.aiverseWgslMisses.push(miss);
-                if (typeof globalThis.aiverseRecordWgslMiss === 'function') globalThis.aiverseRecordWgslMiss(miss);
+                Module.nemiWgslMisses.push(miss);
+                if (typeof globalThis.nemiRecordWgslMiss === 'function') globalThis.nemiRecordWgslMiss(miss);
             }, hex, source.c_str());
             return {};
         }
@@ -541,7 +541,7 @@ public:
             error_ = "WebGPU: compute program over this device's per-stage binding limits";
             return {};
         }
-        c.module = module(*wgsl, d.label ? d.label : "aiverse compute");
+        c.module = module(*wgsl, d.label ? d.label : "nemi compute");
         if (!c.module) { error_ = "WebGPU: compute module creation failed"; return {}; }
         const uint32_t id = next_++;
         computes_.emplace(id, std::move(c));
@@ -843,7 +843,7 @@ private:
         td.size = {1, 1, 1};
         td.format = f;
         td.usage = wgpu::TextureUsage::StorageBinding;
-        td.label = "aiverse dummy storage image";
+        td.label = "nemi dummy storage image";
         wgpu::Texture t = device_.CreateTexture(&td);
         if (!t) return {};
         dummyStorage_.emplace(uint32_t(f), t);
@@ -1319,7 +1319,7 @@ private:
         td.size = {uint32_t(w), uint32_t(h), 1};
         td.format = kScreenDepth;
         td.usage = wgpu::TextureUsage::RenderAttachment;
-        td.label = "aiverse screen depth";
+        td.label = "nemi screen depth";
         if (depth_) depth_.Destroy();
         depth_ = device_.CreateTexture(&td);
         depthView_ = depth_.CreateView();
@@ -1328,7 +1328,7 @@ private:
         // ?webgpublit=1 back buffer: screen passes draw here in GL row order (as the Vulkan backend's back buffer).
         td.format = wgpu::TextureFormat::RGBA8Unorm;
         td.usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopySrc;
-        td.label = "aiverse back buffer";
+        td.label = "nemi back buffer";
         if (back_) back_.Destroy();
         back_ = device_.CreateTexture(&td);
         backView_ = back_.CreateView();
@@ -1346,7 +1346,7 @@ private:
         src.code = kBlitWgsl;
         wgpu::ShaderModuleDescriptor md;
         md.nextInChain = &src;
-        md.label = "aiverse present blit";
+        md.label = "nemi present blit";
         wgpu::ShaderModule m = device_.CreateShaderModule(&md);
         wgpu::ColorTargetState target;
         target.format = surfaceFormat_;
@@ -1356,7 +1356,7 @@ private:
         fs.targetCount = 1;
         fs.targets = &target;
         wgpu::RenderPipelineDescriptor pd;
-        pd.label = "aiverse present blit";
+        pd.label = "nemi present blit";
         pd.vertex.module = m;
         pd.vertex.entryPoint = "vs";
         pd.fragment = &fs;
@@ -1542,7 +1542,7 @@ private:
             wgpu::FragmentState fs;
             fs.module = m; fs.entryPoint = "fs"; fs.targetCount = 1; fs.targets = &target;
             wgpu::RenderPipelineDescriptor pd;
-            pd.label = "aiverse mip generation";
+            pd.label = "nemi mip generation";
             pd.vertex.module = m; pd.vertex.entryPoint = "vs";
             pd.fragment = &fs;
             pipe = device_.CreateRenderPipeline(&pd);
@@ -1627,15 +1627,15 @@ private:
             std::snprintf(vk16, sizeof vk16, "%016llx", static_cast<unsigned long long>(vh));
             std::snprintf(fk16, sizeof fk16, "%016llx", static_cast<unsigned long long>(fh));
             EM_ASM({
-                Module.aiverseWgslMisses = Module.aiverseWgslMisses || [];
+                Module.nemiWgslMisses = Module.nemiWgslMisses || [];
                 var miss = ({ v: UTF8ToString($0), f: UTF8ToString($1), vs: UTF8ToString($2), fs: UTF8ToString($3) });
-                Module.aiverseWgslMisses.push(miss);
-                if (typeof globalThis.aiverseRecordWgslMiss === 'function') globalThis.aiverseRecordWgslMiss(miss);
+                Module.nemiWgslMisses.push(miss);
+                if (typeof globalThis.nemiRecordWgslMiss === 'function') globalThis.nemiRecordWgslMiss(miss);
             }, vk16, fk16, vfinal.c_str(), ffinal.c_str());
             return &p;
         }
-        p.vertex = module(src->vertex(), "aiverse vertex");
-        p.fragment = module(src->fragment(), "aiverse fragment");
+        p.vertex = module(src->vertex(), "nemi vertex");
+        p.fragment = module(src->fragment(), "nemi fragment");
         // Union of both stages' declarations; each keeps the stages that declare it, so per-stage limits
         // (16 sampled textures / samplers) count only real uses.
         std::vector<std::pair<WgslBinding, uint8_t>> all;
@@ -1697,7 +1697,7 @@ private:
             wgpu::BufferDescriptor bd;
             bd.size = kUniformChunk + kUniformRange;
             bd.usage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst;   // Storage: compute push blocks
-            bd.label = "aiverse uniforms";
+            bd.label = "nemi uniforms";
             c.buffer = device_.CreateBuffer(&bd);
             c.staging.assign(kUniformChunk + kUniformRange, 0);
             chunks_.push_back(std::move(c));
@@ -1884,7 +1884,7 @@ private:
                     kind == 3 ? wgpu::TextureFormat::RGBA8Uint : wgpu::TextureFormat::RGBA8Unorm;
         td.sampleCount = b.multisampled ? 4 : 1;
         td.usage = wgpu::TextureUsage::TextureBinding | (b.multisampled ? wgpu::TextureUsage::RenderAttachment : wgpu::TextureUsage::CopyDst);
-        td.label = "aiverse dummy texture";
+        td.label = "nemi dummy texture";
         t.texture = device_.CreateTexture(&td);
         if (!b.multisampled) {   // GL's unbound sampler reads (0,0,0,1); depth dummies read 1 (far)
             const float far = 1.0f;
@@ -2124,7 +2124,7 @@ void abortPackFetch(const std::shared_ptr<Pending>& p) {
 }
 
 void startPackFetch(const std::shared_ptr<Pending>& p) {
-    // A pack preloaded into index.data (CMake AIVERSE_WEBGPU_PACK) wins over the separate file.
+    // A pack preloaded into index.data (CMake NEMI_WEBGPU_PACK) wins over the separate file.
     std::ifstream f(kWgslPackPath, std::ios::binary);
     if (f) {
         std::stringstream ss;
@@ -2160,7 +2160,7 @@ void requestDevice(std::shared_ptr<Pending> p) {
                    wgpu::FeatureName::IndirectFirstInstance, wgpu::FeatureName::DepthClipControl})
         if (p->adapter.HasFeature(f)) features.push_back(f);
     wgpu::DeviceDescriptor dd;
-    dd.label = "aiverse";
+    dd.label = "nemi";
     dd.requiredLimits = &required;
     dd.requiredFeatureCount = features.size();
     dd.requiredFeatures = features.data();
@@ -2244,14 +2244,14 @@ bool webGPUWantsWebGL2(const Device& device) {
     return static_cast<const WebGPUDevice&>(device).wantsWebGL2();
 }
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx
 
-#else  // !AIVERSE_WITH_WEBGPU
+#else  // !NEMI_WITH_WEBGPU
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 bool requestWebGPUDevice(const char*, WebGPUDeviceReady, WebGPUAdapterFilter) { return false; }
 bool webGPUDeviceLost(const Device&) { return false; }
 bool webGPUWantsWebGL2(const Device&) { return false; }
-} // namespace aiverse::gfx
+} // namespace nemi::gfx
 
 #endif

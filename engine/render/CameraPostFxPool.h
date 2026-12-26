@@ -1,4 +1,4 @@
-// AIVERSE LENS: owned per-ECS-camera PostFx and ScreenLighting.
+// Nemi LENS: owned per-ECS-camera PostFx and ScreenLighting.
 // No game dependencies. Each camera has separate TAA/SSR history, exposure,
 // jitter and intermediate textures. The host supplies settings and shaders.
 // Call shutdownAfterGpuIdle() only after queue completion, before Device dies.
@@ -16,7 +16,7 @@
 #include <memory>
 #include <unordered_map>
 
-namespace aiverse::render {
+namespace nemi::render {
 class CameraPostFxPool {
     struct Entry {
         Prisma post;
@@ -309,4 +309,4 @@ private:
         return true;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

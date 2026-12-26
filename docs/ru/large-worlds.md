@@ -1,6 +1,6 @@
 # Большие миры: участки и бюджет памяти
 
-`AIVERSE::world` предоставляет общий загрузчик `world::ChunkStreamer` для хоста
+`NEMI::world` предоставляет общий загрузчик `world::ChunkStreamer` для хоста
 игры. Он не зависит от FPS, GPU, потоков или файловой системы. Хост задаёт каталог
 участков, наблюдателей, закреплённые участки и функции загрузки/выгрузки ресурсов.
 Существующий FPS-клиент использует его через `ChunkScene` для прежних box-сцен.
@@ -99,7 +99,7 @@ auto status = stream.update({&observer, 1}, {}, 2,
 ## Проверка
 
 ```sh
-cmake --build <build> --target aiverse_world_tests aiverse_actor_tests
+cmake --build <build> --target nemi_world_tests nemi_actor_tests
 ctest --test-dir <build> -R '^(world_streaming|fps)$' --output-on-failure
 ```
 
@@ -114,9 +114,9 @@ ctest --test-dir <build> -R '^(world_streaming|fps)$' --output-on-failure
 Рабочий пример: `examples/world/streamed`. Запуск:
 
 ```sh
-<build>/AiverseGame --project examples/world/streamed
-<build>/engine/actor/aiverse_actor_server --project examples/world/streamed --ticks 600
-<build>/aiverse_headless --project examples/world/streamed --max-seconds 5 --verify-restore-at 1 --verify-restore-ticks 30
+<build>/NemiGame --project examples/world/streamed
+<build>/engine/actor/nemi_actor_server --project examples/world/streamed --ticks 600
+<build>/nemi_headless --project examples/world/streamed --max-seconds 5 --verify-restore-at 1 --verify-restore-ticks 30
 ```
 
 `examples/world/generate_streamed.py` воспроизводит оригинальные ассеты: 16 участков
@@ -251,7 +251,7 @@ pthreads подготовка выполняется кооперативно п
 
 ### Проверки async-пути
 
-`aiverse_world_async_tests` проверяет реальную работу на другом потоке, отмену с
+`nemi_world_async_tests` проверяет реальную работу на другом потоке, отмену с
 поздним завершением, сохранение staging-резерва до завершения, публикацию на потоке
 владельца, SHA-256, плохие стыки, треугольники, движение по склону и одинаковое
 продолжение симуляции после холодной загрузки сохранения. Интеграционный тест
@@ -259,15 +259,15 @@ pthreads подготовка выполняется кооперативно п
 затем проверяет остановку перед колонной арки. Рабочий каталог теста — корень движка.
 
 ```sh
-cmake --build <build> --target aiverse_world_async_tests
+cmake --build <build> --target nemi_world_async_tests
 ctest --test-dir <build> -R '^(world_async|world_streaming|fps)$' --output-on-failure
 ```
 
 
-Проверка реального GPU-жизненного цикла: `aiverse_world_preview` проходит три
+Проверка реального GPU-жизненного цикла: `nemi_world_preview` проходит три
 положения камеры, полностью выгружает сцену, затем загружает её снова. Проверяет
 число резидентных участков и резерв на каждом этапе; завершается с ошибкой при сбое.
 
 ```sh
-AIVERSE_SCREENSHOT=world.ppm AIVERSE_EXIT_AFTER_FRAMES=400 <build>/engine/actor/aiverse_world_preview examples/world/streamed
+NEMI_SCREENSHOT=world.ppm NEMI_EXIT_AFTER_FRAMES=400 <build>/engine/actor/nemi_world_preview examples/world/streamed
 ```

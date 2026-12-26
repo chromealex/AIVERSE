@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/net/replica/EcsEntities.h"
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 
 // GPU-TWIN: exempt — session lifetime, field validation and message I/O.
 // No simulation runs here. Only the local application supplies component bindings.
@@ -98,4 +98,4 @@ public:
     }
 };
 
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

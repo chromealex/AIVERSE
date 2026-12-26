@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GiMainCpuConfig {
     float3 origin{};
     float spacing=1;
@@ -188,4 +188,4 @@ private:
     uint64_t geometryRevision_=0;
     bool ready_=false,safe_=false,geometryCurrent_=false;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

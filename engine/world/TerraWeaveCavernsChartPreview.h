@@ -1,7 +1,7 @@
 #pragma once
 // Presentation-only bounded chart lattice. Does not change gameplay SDF.
 #include "engine/world/TerraWeaveCavernsWorldResidency.h"
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveChartPreviewLattice {
     int32_t halfExtentCm=0;
     uint32_t resolution=8;
@@ -42,4 +42,4 @@ inline std::map<ChunkKey3,uint32_t,KeyLess> caveChartPreviewLods(
     }
     return result;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

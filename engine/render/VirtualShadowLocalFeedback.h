@@ -6,7 +6,7 @@
 #include "engine/gfx/VirtualTextureFeedbackPass.h"
 #include <map>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr uint64_t kLocalShadowFeedbackAge=16;
 struct LocalShadowFeedbackStats {
     uint64_t capturedFence=0,consumedFence=0;
@@ -185,4 +185,4 @@ private:
     unsigned phase_=0;
     bool ready_=false;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

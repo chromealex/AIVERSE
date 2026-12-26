@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Create a real AIVERSE Studio project copy with all 10 World Processes.
+"""Create a real Nemi Studio project copy with all 10 World Processes.
 
 Uses an existing playable GameCore project as its base, preserving actual
 game.json/rules/assets and valid map terrain. Does not invent game rules
 or an unknown entity type. Never overwrites source/target data.
 Usage:
   python3 examples/world/world_processes_native/create_showcase.py \
-    --source-project /path/to/ExistingAiverseGame \
-    --destination /path/to/AiverseWorldProcessesShowcase \
+    --source-project /path/to/ExistingNemiGame \
+    --destination /path/to/NemiWorldProcessesShowcase \
     --carrier-type VALID_NON_COLLIDER_TYPE \
     [--source-map maps/duel.json] [--owner 0]
 
@@ -189,7 +189,7 @@ def make_showcase(
     write_json(rules_path, rules)
 
     readme = (
-        "# AIVERSE World Processes — generated project\n\n"
+        "# Nemi World Processes — generated project\n\n"
         "This is an ordinary playable project copy, not a mocked Scene. The\n"
         "authoring map is maps/world_processes_showcase.json. Open this\n"
         "project in HTML5 Studio and select that map.\n\n"

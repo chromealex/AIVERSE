@@ -6,7 +6,7 @@
 #include <emmintrin.h>
 #endif
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 enum class SpatialSimdBackend { Scalar, Sse2, Neon };
 inline constexpr SpatialSimdBackend spatialSimdBackend() noexcept {
 #if defined(__ARM_NEON) || defined(__ARM_NEON__) || defined(_M_ARM64)
@@ -40,7 +40,7 @@ inline bool spatialVisibleSimd(const GpuBounds& b,const GpuQueryParams& p) {
     if(p.info[1]==uint32_t(QueryMode::Aabb))return spatialAabbOverlap(b,p.box);
     return gpuQueryVisible(b,p);
 }
-} // namespace aiverse::spatial
+} // namespace nemi::spatial
 
 // ---------------------------------------------------------------------------
 // Batch presentation query (docs/simd.md, docs/spatium.md): the flat scan of
@@ -55,10 +55,10 @@ inline bool spatialVisibleSimd(const GpuBounds& b,const GpuQueryParams& p) {
 #include <bit>
 #include <span>
 #include <vector>
-namespace aiverse::spatial {
+namespace nemi::spatial {
 inline constexpr uint8_t kSpatialQueryVisible=1u,kSpatialQueryInvalid=2u;
 namespace spatial_simd_detail {
-using aiverse::simd::SimdBackend;
+using nemi::simd::SimdBackend;
 inline uint8_t scalarFlags(const GpuBounds& b,const GpuQueryParams& p) {
     const bool valid=validGpuBounds(b);
     return uint8_t((!valid||gpuQueryVisible(b,p)?kSpatialQueryVisible:0u)|(valid?0u:kSpatialQueryInvalid));
@@ -76,7 +76,7 @@ inline uint32_t planeSetup(const GpuQueryParams& p,PlaneSetup out[6]) {
 
 // Four-lane float operations. One struct per backend, identical semantics:
 // IEEE single precision, ordered comparisons (false on NaN), all-ones masks.
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
 struct OpsSse2 {
     using F=__m128;
     static F splat(float v){return _mm_set1_ps(v);}
@@ -98,7 +98,7 @@ struct OpsSse2 {
     static uint32_t bits(F m){return uint32_t(_mm_movemask_ps(m));}
 };
 #endif
-#if defined(AIVERSE_SIMD_NEON)
+#if defined(NEMI_SIMD_NEON)
 struct OpsNeon {
     using F=float32x4_t;
     static F splat(float v){return vdupq_n_f32(v);}
@@ -126,7 +126,7 @@ struct OpsNeon {
     }
 };
 #endif
-#if defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_WASM128)
 struct OpsWasm {
     using F=v128_t;
     static F splat(float v){return wasm_f32x4_splat(v);}
@@ -155,10 +155,10 @@ struct OpsWasm {
 
 // One step of four boxes; returns 4 visible bits and 4 invalid bits.
 template<class O>
-AIVERSE_SIMD_NO_CONTRACT
+NEMI_SIMD_NO_CONTRACT
 inline void step4(const GpuBounds* b,const GpuQueryParams& p,const PlaneSetup* planes,uint32_t planeCount,
                   uint32_t& visible,uint32_t& invalid){
-    AIVERSE_SIMD_STRICT_FP
+    NEMI_SIMD_STRICT_FP
     using F=typename O::F;
     F lx,ly,lz,hx,hy,hz; O::load4(b,lx,ly,lz,hx,hy,hz);
     const F lim=O::splat(kGpuCoordinateLimit);
@@ -189,15 +189,15 @@ inline void step4(const GpuBounds* b,const GpuQueryParams& p,const PlaneSetup* p
     visible=(~O::bits(reject)|invalid)&15u;
 }
 
-#if defined(AIVERSE_SIMD_AVX2)
+#if defined(NEMI_SIMD_AVX2)
 // Eight boxes per step: two four-box transposes joined into 256-bit lanes.
 // Helpers are named functions, not lambdas: a lambda does not inherit the
 // target attribute.
-AIVERSE_SIMD_TARGET_AVX2 inline __m256 avxRow(const GpuBounds* q,int i,bool hi){
+NEMI_SIMD_TARGET_AVX2 inline __m256 avxRow(const GpuBounds* q,int i,bool hi){
     return _mm256_set_m128(_mm_load_ps(hi?q[i+4].hi.data():q[i+4].lo.data()),
                            _mm_load_ps(hi?q[i].hi.data():q[i].lo.data()));
 }
-AIVERSE_SIMD_TARGET_AVX2 inline void avxTranspose(const GpuBounds* q,bool hi,__m256& x,__m256& y,__m256& z){
+NEMI_SIMD_TARGET_AVX2 inline void avxTranspose(const GpuBounds* q,bool hi,__m256& x,__m256& y,__m256& z){
     const __m256 r0=avxRow(q,0,hi),r1=avxRow(q,1,hi),r2=avxRow(q,2,hi),r3=avxRow(q,3,hi);
     const __m256 t0=_mm256_unpacklo_ps(r0,r1),t1=_mm256_unpacklo_ps(r2,r3);
     const __m256 t2=_mm256_unpackhi_ps(r0,r1),t3=_mm256_unpackhi_ps(r2,r3);
@@ -205,16 +205,16 @@ AIVERSE_SIMD_TARGET_AVX2 inline void avxTranspose(const GpuBounds* q,bool hi,__m
     y=_mm256_shuffle_ps(t0,t1,_MM_SHUFFLE(3,2,3,2));
     z=_mm256_shuffle_ps(t2,t3,_MM_SHUFFLE(1,0,1,0));
 }
-AIVERSE_SIMD_TARGET_AVX2 inline __m256 avxAbs(__m256 v){return _mm256_andnot_ps(_mm256_set1_ps(-0.f),v);}
-AIVERSE_SIMD_TARGET_AVX2 inline __m256 avxLe(__m256 a,__m256 c){return _mm256_cmp_ps(a,c,_CMP_LE_OQ);}
-AIVERSE_SIMD_TARGET_AVX2 inline __m256 avxLt(__m256 a,__m256 c){return _mm256_cmp_ps(a,c,_CMP_LT_OQ);}
-AIVERSE_SIMD_TARGET_AVX2 inline __m256 avxAxisOk(__m256 lo,__m256 hi,__m256 lim){
+NEMI_SIMD_TARGET_AVX2 inline __m256 avxAbs(__m256 v){return _mm256_andnot_ps(_mm256_set1_ps(-0.f),v);}
+NEMI_SIMD_TARGET_AVX2 inline __m256 avxLe(__m256 a,__m256 c){return _mm256_cmp_ps(a,c,_CMP_LE_OQ);}
+NEMI_SIMD_TARGET_AVX2 inline __m256 avxLt(__m256 a,__m256 c){return _mm256_cmp_ps(a,c,_CMP_LT_OQ);}
+NEMI_SIMD_TARGET_AVX2 inline __m256 avxAxisOk(__m256 lo,__m256 hi,__m256 lim){
     return _mm256_and_ps(_mm256_and_ps(avxLe(avxAbs(lo),lim),avxLe(avxAbs(hi),lim)),avxLe(lo,hi));
 }
-AIVERSE_SIMD_TARGET_AVX2 AIVERSE_SIMD_NO_CONTRACT
+NEMI_SIMD_TARGET_AVX2 NEMI_SIMD_NO_CONTRACT
 inline void step8Avx2(const GpuBounds* b,const GpuQueryParams& p,const PlaneSetup* planes,uint32_t planeCount,
                       uint32_t& visible,uint32_t& invalid){
-    AIVERSE_SIMD_STRICT_FP
+    NEMI_SIMD_STRICT_FP
     __m256 lx,ly,lz,hx,hy,hz; avxTranspose(b,false,lx,ly,lz); avxTranspose(b,true,hx,hy,hz);
     const __m256 lim=_mm256_set1_ps(kGpuCoordinateLimit);
     const __m256 ok=_mm256_and_ps(_mm256_and_ps(avxAxisOk(lx,hx,lim),avxAxisOk(ly,hy,lim)),avxAxisOk(lz,hz,lim));
@@ -247,27 +247,27 @@ inline void step8Avx2(const GpuBounds* b,const GpuQueryParams& p,const PlaneSetu
 
 template<class Sink>
 inline void run(std::span<const GpuBounds> bounds,const GpuQueryParams& p,SimdBackend backend,Sink&& sink){
-    const SimdBackend be=aiverse::simd::simdResolve(backend);
+    const SimdBackend be=nemi::simd::simdResolve(backend);
     PlaneSetup planes[6]; const uint32_t planeCount=planeSetup(p,planes);
     size_t i=0; const size_t n=bounds.size();
     uint32_t vis=0,inv=0;
     switch(be){
-#if defined(AIVERSE_SIMD_AVX2)
+#if defined(NEMI_SIMD_AVX2)
     case SimdBackend::Avx2:
         for(;i+8<=n;i+=8){step8Avx2(bounds.data()+i,p,planes,planeCount,vis,inv);sink(i,8u,vis,inv);}
         [[fallthrough]];
 #endif
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
     case SimdBackend::Sse2:
         for(;i+4<=n;i+=4){step4<OpsSse2>(bounds.data()+i,p,planes,planeCount,vis,inv);sink(i,4u,vis,inv);}
         break;
 #endif
-#if defined(AIVERSE_SIMD_NEON)
+#if defined(NEMI_SIMD_NEON)
     case SimdBackend::Neon:
         for(;i+4<=n;i+=4){step4<OpsNeon>(bounds.data()+i,p,planes,planeCount,vis,inv);sink(i,4u,vis,inv);}
         break;
 #endif
-#if defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_WASM128)
     case SimdBackend::Wasm128:
         for(;i+4<=n;i+=4){step4<OpsWasm>(bounds.data()+i,p,planes,planeCount,vis,inv);sink(i,4u,vis,inv);}
         break;
@@ -283,7 +283,7 @@ inline void run(std::span<const GpuBounds> bounds,const GpuQueryParams& p,SimdBa
 
 // flags[i] = kSpatialQueryVisible | kSpatialQueryInvalid per bound (flags.size() >= bounds.size()).
 inline void spatialQueryFlags(std::span<const GpuBounds> bounds,const GpuQueryParams& p,std::span<uint8_t> flags,
-                              aiverse::simd::SimdBackend backend=aiverse::simd::SimdBackend::Auto){
+                              nemi::simd::SimdBackend backend=nemi::simd::SimdBackend::Auto){
     spatial_simd_detail::run(bounds,p,backend,[&](size_t at,uint32_t lanes,uint32_t vis,uint32_t inv){
         for(uint32_t l=0;l<lanes;++l)
             flags[at+l]=uint8_t(((vis>>l)&1u)*kSpatialQueryVisible|((inv>>l)&1u)*kSpatialQueryInvalid);
@@ -291,7 +291,7 @@ inline void spatialQueryFlags(std::span<const GpuBounds> bounds,const GpuQueryPa
 }
 // Appends the indices of visible bounds (ascending) to `out`; returns the number of invalid bounds (fail open).
 inline uint32_t spatialQueryCollect(std::span<const GpuBounds> bounds,const GpuQueryParams& p,std::vector<uint32_t>& out,
-                                    aiverse::simd::SimdBackend backend=aiverse::simd::SimdBackend::Auto){
+                                    nemi::simd::SimdBackend backend=nemi::simd::SimdBackend::Auto){
     uint32_t invalid=0;
     spatial_simd_detail::run(bounds,p,backend,[&](size_t at,uint32_t lanes,uint32_t vis,uint32_t inv){
         invalid+=uint32_t(std::popcount(inv));
@@ -303,4 +303,4 @@ inline uint32_t spatialQueryCollect(std::span<const GpuBounds> bounds,const GpuQ
     });
     return invalid;
 }
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

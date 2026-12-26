@@ -4,7 +4,7 @@
 #include "engine/render/TerrainControlMapRhi.h"
 #include <cassert>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct TerrainControlAtlasView {
     TerrainControlWindow window{};
     uint64_t observerId=0;
@@ -125,4 +125,4 @@ private:
     uint64_t lastFence_=0;
     TerrainControlAtlasStats stats_{};
 };
-} // namespace aiverse::render
+} // namespace nemi::render

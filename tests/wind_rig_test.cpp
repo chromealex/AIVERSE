@@ -7,9 +7,9 @@
 #include <cstdio>
 #include <set>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::render::wind;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::render::wind;
 namespace {
 int failed = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("WIND RIG FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failed; } } while (0)

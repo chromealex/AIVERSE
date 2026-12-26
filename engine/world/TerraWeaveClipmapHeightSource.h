@@ -4,7 +4,7 @@
 #include "engine/render/GeometryClipmapHeightCache.h"
 #include "engine/world/TerraWeaveEarthworks.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // Keep Earthworks alive, immutable at the sampling barrier, and bound to this
 // world cache. At a different world use a different cache. A restore or rollback
@@ -61,4 +61,4 @@ inline void advanceEarthworksClipmapHeights(render::GeometryClipmapHeightPages& 
     pages.advance(next,&delta);
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

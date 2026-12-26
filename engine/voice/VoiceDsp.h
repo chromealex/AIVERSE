@@ -1,4 +1,4 @@
-// AIVERSE VOICE · capture DSP: high-pass, noise suppression, voice activity detection, automatic gain.
+// Nemi VOICE · capture DSP: high-pass, noise suppression, voice activity detection, automatic gain.
 //
 // Mono float samples at 48 kHz in [-1, 1], processed in 20 ms frames (kVoiceFrameSamples). Presentation only.
 // No allocation after construction; every object is single-threaded (the capture thread owns one chain).
@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <span>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 constexpr int kDenoiseFft = 1024;
 constexpr int kDenoiseHop = kDenoiseFft / 2;
@@ -143,4 +143,4 @@ private:
 // Small radix-2 FFT used by the suppressor (exposed for tests). n must be a power of two.
 void fftInPlace(std::span<std::complex<float>> a, bool inverse);
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

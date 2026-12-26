@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class SceneCapturePass {
@@ -54,4 +54,4 @@ private:
     gfx::BufferHandle blitVB_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

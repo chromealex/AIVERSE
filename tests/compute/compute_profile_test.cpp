@@ -6,20 +6,20 @@
 #include <thread>
 #include <vector>
 
-using namespace aiverse::compute;
+using namespace nemi::compute;
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
 
 struct FakeDevice {
     struct GpuTiming { uint64_t tag = 0; double milliseconds = 0; bool valid = false; };
-    aiverse::gfx::GpuScopeTimingRouter router;
+    nemi::gfx::GpuScopeTimingRouter router;
     uint64_t submitted = 1, completed = 0;
     bool open = false, refuse = false;
     uint64_t openTag = 0;
     std::vector<uint64_t> finished;          // tags whose scope ended, waiting to "complete" on the GPU
     std::vector<GpuTiming> ready;
-    aiverse::gfx::GpuScopeTimingRouter& gpuScopeTimingRouter() { return router; }
+    nemi::gfx::GpuScopeTimingRouter& gpuScopeTimingRouter() { return router; }
     uint64_t gpuSubmissionFence() const { return submitted; }
     uint64_t gpuCompletedFence() const { return completed; }
     bool beginGpuScope(uint64_t tag) {

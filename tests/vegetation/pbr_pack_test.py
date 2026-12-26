@@ -5,9 +5,9 @@ import numpy as np
 from PIL import Image
 root=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(root/'tools/pkg'))
-import aiverse_pkg
-try:pack=aiverse_pkg.package_dir('vegetation-pbr')
-except aiverse_pkg.PkgError as e:print('SKIP: vegetation-pbr package unavailable:',e);sys.exit(0)
+import nemi_pkg
+try:pack=nemi_pkg.package_dir('vegetation-pbr')
+except nemi_pkg.PkgError as e:print('SKIP: vegetation-pbr package unavailable:',e);sys.exit(0)
 MOUNT='materials/vegetation/'
 cat=json.loads((pack/'catalog.json').read_text());library=json.loads((pack/'materials.json').read_text());count=0
 assert {m['id'] for m in cat['materials']}>={'oak_bark','pine_bark','birch_bark','spruce_bark','oak_leaves','shrub_leaves','spruce_leaves','pine_leaves'}

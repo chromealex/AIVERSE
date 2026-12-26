@@ -25,7 +25,7 @@
 #include <utility>
 
 #include "../sim/HostSystems.h"
-namespace aiverse::actor {
+namespace nemi::actor {
 constexpr uint32_t kBuildingColliderBase=0x40000000;
 constexpr uint32_t kRotatedColliderBase=0x50000000;   // triangles of map colliders with a "yaw" (12 per box)   // collider ids of map `buildings` (building-gen)
 struct WeaponConfig {

@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE mesh-fracture: topological welded-position connectivity analysis
+// Nemi mesh-fracture: topological welded-position connectivity analysis
 // and connected-island decomposition (union-find over canonical position keys).
 // Zero dependency on engine/render.
 // GPU-TWIN: exempt — variable-size CPU topology union-find and island partitioning feeding CPU shard consumers.
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::geometry::fracture {
+namespace nemi::geometry::fracture {
 
 struct MeshTopologyStats {
     uint32_t triangleCount = 0;
@@ -304,4 +304,4 @@ inline std::vector<SplitMesh> splitConnectedIslands(const SplitMesh& mesh,
     return islands;
 }
 
-} // namespace aiverse::geometry::fracture
+} // namespace nemi::geometry::fracture

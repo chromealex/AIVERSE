@@ -15,7 +15,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 struct NeuralSpeechOptions {
     size_t lanes = 0;            // worker threads of the model (0 = half the hardware threads)
@@ -27,4 +27,4 @@ struct NeuralSpeechOptions {
 std::shared_ptr<SpeechNeuralBackend> makeNeuralSpeechBackend(std::function<bool(const std::string& path, std::string& out)> reader,
                                                              const NeuralSpeechOptions& options = {});
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

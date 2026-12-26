@@ -10,7 +10,7 @@
 #include "HttpRequest.h"
 #include "ThreadDownload.h"
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 namespace {
 
@@ -113,7 +113,7 @@ std::unique_ptr<Download> fetchHttp(const std::string& url, const std::string& d
         c.setopt(h, kOptConnectTimeout, 20L);
         c.setopt(h, kOptLowSpeedLimit, 1L);       // abort after 60 s without data
         c.setopt(h, kOptLowSpeedTime, 60L);
-        c.setopt(h, kOptUserAgent, "AIVERSE/1");
+        c.setopt(h, kOptUserAgent, "Nemi/1");
         if (s.resumed) c.setopt(h, kOptResumeFromLarge, static_cast<long long>(s.base));
         int rc = c.perform(h);
         long code = 0;
@@ -179,7 +179,7 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
         }
         c.setopt(h, kOptTimeoutMs, long(call.timeoutMs));
         c.setopt(h, kOptConnectTimeoutMs, long(call.timeoutMs < 10000 ? call.timeoutMs : 10000));
-        c.setopt(h, kOptUserAgent, "AIVERSE/1");
+        c.setopt(h, kOptUserAgent, "Nemi/1");
         const int rc = c.perform(h);
         long code = 0;
         c.getinfo(h, kInfoResponseCode, &code);
@@ -202,4 +202,4 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
 
 void setAndroidJavaVm(void*) {}
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

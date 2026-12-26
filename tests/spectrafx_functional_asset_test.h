@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/fx/SpectraFunctionalGraph.h"
 #include "engine/fx/SpectraFunctionalPresets.h"
-namespace aiverse::spectra::functional::tests {
+namespace nemi::spectra::functional::tests {
 template<class Check> void functionalAssetContracts(Check check){
     std::string error;
     for(const std::string name:{"fire","smoke","explosion","fog","cloud","magic"}){

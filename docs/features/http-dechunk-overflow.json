@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Results in the handoff; the owner's Mac gate has not run. aiverse_remote_tests plain_http_chunk_size_overflow_is_rejected feeds chunk sizes that wrap on 64-bit unsigned long, non-hex size lines and truncated chunks; each reply must fail.",
+      "note": "Results in the handoff; the owner's Mac gate has not run. nemi_remote_tests plain_http_chunk_size_overflow_is_rejected feeds chunk sizes that wrap on 64-bit unsigned long, non-hex size lines and truncated chunks; each reply must fail.",
       "evidence": [
         "docs/agent-handoffs/http-dechunk-overflow-initial.md"
       ]

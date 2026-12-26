@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct VividWoundMeshBrush final {
     static constexpr int64_t kMaxZoneId = 14;
@@ -202,4 +202,4 @@ struct VividWoundMeshBrush final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

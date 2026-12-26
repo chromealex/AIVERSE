@@ -4,7 +4,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 void GameCore::mechSetup(Simulation& sim, const Json& map) {
@@ -344,4 +344,4 @@ void GameCore::mechTickEconomy(Simulation& sim) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -2,8 +2,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
-using namespace aiverse;
-using namespace aiverse::world;
+using namespace nemi;
+using namespace nemi::world;
 #define CHECK(c) do{if(!(c)){std::fprintf(stderr,"%s:%d %s\n",__FILE__,__LINE__,#c);std::exit(1);}}while(0)
 int main(){
     render::PhysicalSkySettings authored;authored.enabled=true;

@@ -1,4 +1,4 @@
-// AIVERSE Horizon static-content builder. Host tool only; never linked
+// Nemi Horizon static-content builder. Host tool only; never linked
 // into the simulation/gameplay ECS or the graphics backend.
 #include "engine/world/TerraWeaveHorizonBatch.h"
 #include "engine/world/TerraWeaveHorizonManifest.h"
@@ -14,7 +14,7 @@
 #include <vector>
 
 namespace fs=std::filesystem;
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 int32_t integer(const char* s) {
@@ -38,7 +38,7 @@ size_t count(const char* s) {
 }
 void help() {
     std::cout <<
-        "aiverse_horizon_bake --manifest world.json --out <archive-directory> "
+        "nemi_horizon_bake --manifest world.json --out <archive-directory> "
         "--cells minX minZ maxXExclusive maxZExclusive [--force] "
         "[--max-regions N] [--quiet]\n"
         "Region keys use the Horizon middleTileCm grid. Output files are "
@@ -162,7 +162,7 @@ int main(int argc,char** argv) {
                  <<", bytes="<<result.bytesWritten<<"\n";
         return result.canceled?3:0;
     } catch(const std::exception& e) {
-        std::cerr<<"aiverse_horizon_bake: "<<e.what()<<"\n";
+        std::cerr<<"nemi_horizon_bake: "<<e.what()<<"\n";
         return 1;
     }
 }

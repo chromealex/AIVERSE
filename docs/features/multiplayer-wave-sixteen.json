@@ -8,7 +8,7 @@
     "apps/studio-web/src/panels/LobbySettings.tsx",
     "docs/agents/feature-policy.json",
     "docs/online-backend.md",
-    "skills/network/aiverse-online-backend/SKILL.md",
+    "skills/network/nemi-online-backend/SKILL.md",
     "tests/online/online_backend_test.py",
     "tests/online_mcp.py",
     "tools/online/server.py",
@@ -47,7 +47,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-online-backend describes commands and deployment.",
+      "note": "nemi-online-backend describes commands and deployment.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-sixteen.md",
         "docs/evidence/multiplayer-wave-sixteen-2eefe34bf2.json"
@@ -168,7 +168,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-online-backend"
+      "nemi-online-backend"
     ],
     "mcp_tools": [
       "online_rooms_get",

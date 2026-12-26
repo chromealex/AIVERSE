@@ -11,14 +11,14 @@ GCC=b'Free Software Foundation' in subprocess.run([CXX,'--version'],capture_outp
 QUIET=['-Wno-misleading-indentation'] if GCC else []
 with tempfile.TemporaryDirectory(prefix='rts-cpp-libraries-') as temp:
     tmp=Path(temp)
-    for header in sorted((ROOT/'libraries/include/aiverselib').rglob('*.h')):
+    for header in sorted((ROOT/'libraries/include/nemilib').rglob('*.h')):
         source=tmp/'header.cpp'
-        source.write_text('#include <aiverselib/'+header.relative_to(ROOT/'libraries/include/aiverselib').as_posix()+'>\n')
+        source.write_text('#include <nemilib/'+header.relative_to(ROOT/'libraries/include/nemilib').as_posix()+'>\n')
         subprocess.run([CXX,'-std=c++20','-Wall','-Wextra','-Werror','-pedantic','-fsyntax-only']+QUIET+['-I'+str(ROOT/'libraries/include'),'-I'+str(ROOT),'-I'+str(ROOT/'third_party/box3d/include'),str(source)],check=True)
     # Genre/bot packages share namespaces: every header must also compile together with all the others.
     together=tmp/'together.cpp'
-    together.write_text(''.join('#include <aiverselib/'+h.relative_to(ROOT/'libraries/include/aiverselib').as_posix()+'>\n'
-        for d in ('mechanics','bots') for h in sorted((ROOT/'libraries/include/aiverselib'/d).rglob('*.h'))))
+    together.write_text(''.join('#include <nemilib/'+h.relative_to(ROOT/'libraries/include/nemilib').as_posix()+'>\n'
+        for d in ('mechanics','bots') for h in sorted((ROOT/'libraries/include/nemilib'/d).rglob('*.h'))))
     subprocess.run([CXX,'-std=c++20','-Wall','-Wextra','-Werror','-pedantic','-fsyntax-only']+QUIET+['-I'+str(ROOT/'libraries/include'),'-I'+str(ROOT),str(together)],check=True)
     subprocess.run(['cmake','-S',str(ROOT/'tests/libraries'),'-B',str(tmp/'build'),'-DCMAKE_BUILD_TYPE=Release'],check=True)
     subprocess.run(['cmake','--build',str(tmp/'build'),'--parallel','2'],check=True)

@@ -4,6 +4,6 @@
 #pragma once
 #include "engine/gfx/Gfx.h"
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 bool blitGlColorToFramebuffer(Device& device, TextureHandle source, unsigned framebuffer, int x, int y, int width, int height);
 }

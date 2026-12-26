@@ -3,7 +3,7 @@
 #include "Workspace.h"
 #include "MaterialOps.h"
 #include "GraphDraftEdits.h"
-#include <aiverselib/BehaviorData.h>
+#include <nemilib/BehaviorData.h>
 #include "GraphAssetDependencies.h"
 #include "GraphRuntimeProbe.h"
 #include "GraphDebugSession.h"
@@ -13,7 +13,7 @@
 #include <array>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace graph_ops {
 struct Domain {
     const char* id;
@@ -349,4 +349,4 @@ inline void registerGraphOps(Workspace& ws) {
         return envelope(d,d.save,invoke(ws,d.save,q));
     }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

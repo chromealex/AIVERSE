@@ -10,7 +10,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 constexpr uint32_t planetSnowMeshOne=65536;
 constexpr int64_t planetSnowMeshExtent=1500ll*planetSnowMeshOne;
 constexpr uint32_t planetSnowMeshMaxDepth=200u*planetSnowMeshOne;
@@ -107,4 +107,4 @@ inline std::optional<PlanetSnowCellMesh> buildPlanetSnowCellMesh(uint32_t factor
     if(!topology||!good||out.indices.size()!=size_t(triangles)*3)return {};
     return out;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

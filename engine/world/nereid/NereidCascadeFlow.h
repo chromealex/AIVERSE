@@ -8,7 +8,7 @@
 #include <array>
 #include <cstdint>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 inline bool validWaterCascadeFlowPolicy(
         const WaterCascadeFlowPolicyComponent& policy) {
@@ -145,4 +145,4 @@ inline void applyWaterCascadeFlow(const World& world,Vec3 position,
     sample.flow=blendWaterCascadeContributions(
         sample.flow,contributions,used);
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

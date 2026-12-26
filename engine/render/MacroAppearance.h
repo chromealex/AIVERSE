@@ -3,7 +3,7 @@
 // or pixel-seeded noise. A CPU oracle for the future fused GPU material path.
 #include "Macro.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 struct AppearanceSample {
     float3 baseLinear{.5f,.5f,.5f}; // renderer-evaluated unlit linear albedo
@@ -36,4 +36,4 @@ struct AnalyticHit;
 bool evaluateGrainAppearance(const MaterialProfile& profile,const AppearanceSample& sample,
                              const AnalyticHit& hit,AppearanceResult& out);
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

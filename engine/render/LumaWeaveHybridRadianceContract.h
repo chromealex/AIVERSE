@@ -1,7 +1,7 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class SpatialRadianceSource:uint32_t { Unknown,Environment,Probe,Cache,Surface };
 struct SpatialRadianceQuery {
  uint64_t grid{};

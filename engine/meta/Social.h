@@ -2,7 +2,7 @@
 #include "Meta.h"
 #include "Protocol.h"
 
-namespace aiverse::meta {
+namespace nemi::meta {
 enum class ScoreUpdate { Best, Latest, Sum };
 enum class RankStyle { Ordinal, Competition, Dense };
 struct BoardConfig {
@@ -90,4 +90,4 @@ class Chat {
     std::map<std::string, std::set<std::string>> blocked_;
     std::map<int64_t, std::set<std::string>> reports_;
 };
-} // namespace aiverse::meta
+} // namespace nemi::meta

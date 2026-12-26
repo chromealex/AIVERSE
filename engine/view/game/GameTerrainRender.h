@@ -13,7 +13,7 @@
 // Materials: optional visual `terrain` block (rules.json, game.json wins per key) with up to four
 // tiling splat layers per cell kind, a cliff texture and the water look; see docs/game-format.md
 // ("Terrain materials"). Quality: Renderer3D::materialQuality() - Low = vertex colours, Medium =
-// splat, High = splat + normal maps + triplanar cliffs (AIVERSE_TERRAIN=low|medium|high overrides).
+// splat, High = splat + normal maps + triplanar cliffs (NEMI_TERRAIN=low|medium|high overrides).
 // Without layers, Medium/High add filtered world-space grain; High also adds micro normals.
 // Low retains the classic vertex colours (docs/terrain-textures.md).
 #pragma once
@@ -39,7 +39,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct TerrainLook {
     // stochastic: High tier samples the layer through the shared sub-tile lattice
@@ -236,7 +236,7 @@ public:
     void drawWater(render::Renderer3D& r);
     // Water layout shared by the legacy mesh and the NEREID conversion.
     LegacyWaterLayout legacyWaterLayout(const MapGrid& g, bool flatDig) const;
-    // Effective water renderer: terrain.water.renderer, overridden by AIVERSE_WATER_RENDERER=legacy|nereid.
+    // Effective water renderer: terrain.water.renderer, overridden by NEMI_WATER_RENDERER=legacy|nereid.
     void setMapWater(const Json& map);
     TerrainLook::WaterRenderer waterRenderer() const;
     // NEREID manifest converted by the last water build; null = legacy mesh (or no water).
@@ -476,4 +476,4 @@ private:
     size_t geoBytes_ = 0;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

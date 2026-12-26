@@ -1,6 +1,6 @@
 #include "LiveOps.h"
 #include "Modules.h"
-namespace aiverse::meta {
+namespace nemi::meta {
 Modules modules::all() {
     Modules m;
     modules::economy(m);
@@ -45,4 +45,4 @@ Json viewLiveOps(const ServiceConfig &c, const Json &s, const std::string &p, Ti
         project(c, s, p, t, out);
     return out["liveops"];
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE mesh-fracture: analytical mass/volume/centroid/inertia integration,
+// Nemi mesh-fracture: analytical mass/volume/centroid/inertia integration,
 // tight OBB fitting, exact integer 3D convex hulls, and optional V-HACD decomposition.
 // Reuses SPATIUM OrientedBox.h, ConvexHull3.h, and ConvexDecomposition.h.
 // Zero dependency on engine/render.
@@ -18,7 +18,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::geometry::fracture {
+namespace nemi::geometry::fracture {
 
 namespace shard_detail {
 
@@ -347,4 +347,4 @@ inline void populateShardProperties(ShardOutput& shard,
     shard.props = computeShardMassProps(shard.mesh, density, fitObb, hullPts);
 }
 
-} // namespace aiverse::geometry::fracture
+} // namespace nemi::geometry::fracture

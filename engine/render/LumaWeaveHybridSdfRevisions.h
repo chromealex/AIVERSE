@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSdfGeometryChanges.h"
 #include "engine/core/HashPrimitives.h"
 #include <unordered_map>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfBrickKeyHash {
  size_t operator()(const SdfBrickKey& k)const{
   uint64_t h=kFnv64Offset;

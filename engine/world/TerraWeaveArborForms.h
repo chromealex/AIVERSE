@@ -4,7 +4,7 @@
 #include <array>
 #include <string_view>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ArborSpecies {
     std::string_view name;      // also the leaf species (leafForm) unless `leaf` says otherwise
@@ -93,4 +93,4 @@ inline const ArborSpecies* findArborSpecies(std::string_view name) {
     return nullptr;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -2,12 +2,12 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include <string>
 #include <cstdint>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Dense output must be cleared before scatter. Zero means no SDF result.
 // Two float4 records per pixel: distance/status/LOD/iterations and grid normal.
 // Screen hits remain in the original texture; never reinterpret UV as distance.
 inline std::string hybridHitScatterSource(bool metal){
- if(metal)return AIVERSE_MSL_SOURCE(R"S(
+ if(metal)return NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 struct Result {float4 trace,normal;uint4 source;};
@@ -35,7 +35,7 @@ void main(){
 )S";
 }
 inline std::string hybridHitClearSource(bool metal){
- if(metal)return AIVERSE_MSL_SOURCE(R"S(
+ if(metal)return NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 kernel void hybridHitClear(device float4* dense [[buffer(0)]],constant uint4& u [[buffer(8)]],uint i [[thread_position_in_grid]]){

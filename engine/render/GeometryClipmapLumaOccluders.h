@@ -7,7 +7,7 @@
 #include "engine/render/GiGpuBvhValidator.h"
 #include "engine/render/LumaSceneCasters.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 inline std::optional<std::vector<GiGpuBvhTri>> collectGeometryClipmapLumaOccluders(
         const GeometryClipmapGpuRenderer& owner,const GeometryClipmapGpuLease& view,
         const GeometryClipmapMaskedPlan& mask,GeometryClipmapHeightPages& pages,
@@ -65,4 +65,4 @@ inline std::optional<GiGpuBvh> buildGeometryClipmapLumaOccluders(
     if(!giValidateGpuBvh(bvh).valid)return {};
     return bvh;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

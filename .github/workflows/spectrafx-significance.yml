@@ -44,15 +44,15 @@ jobs:
       - name: Configure focused SpectraFX contracts
         run: |
           cmake -S . -B build/spectrafx-importance -G Ninja \
-            -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_FETCH_TEMPLATES=OFF \
-            -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF \
-            -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_SERVER=OFF \
-            -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_TOOLS=OFF
+            -DNEMI_BUILD_TESTS=ON -DNEMI_FETCH_TEMPLATES=OFF \
+            -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_EDITOR=OFF \
+            -DNEMI_BUILD_STUDIO_HTML5=OFF -DNEMI_BUILD_SERVER=OFF \
+            -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_TOOLS=OFF
       - name: Compile native SpectraFX contracts and header ABI
         run: |
           cmake --build build/spectrafx-importance --parallel 4 --target \
-            aiverse_spectrafx_contract_tests aiverse_spectrafx_header_smoke \
-            aiverse_vfx_graph_tests aiverse_vfx_graph_runtime_tests
+            nemi_spectrafx_contract_tests nemi_spectrafx_header_smoke \
+            nemi_vfx_graph_tests nemi_vfx_graph_runtime_tests
       - name: Test focused contracts and dependency boundary
         run: |
           ctest --test-dir build/spectrafx-importance \

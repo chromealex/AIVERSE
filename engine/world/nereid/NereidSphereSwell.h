@@ -2,7 +2,7 @@
 #include "NereidSphereWater.h"
 #include "NereidSwellFrame.h"
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 inline SwellFrame sphereSwellFrame(const WaterSphereWavesComponent& waves, Real seconds) {
     if (!validWaterSphereWaves(waves) || !q16(waves.amplitude)) return {};
     const Real turns = seconds / waves.period;
@@ -40,4 +40,4 @@ void collectSphereSwells(const World& world, uint32_t tick, Real dt, size_t bodi
         }
     }
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

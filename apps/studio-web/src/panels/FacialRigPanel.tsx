@@ -236,7 +236,7 @@ export default function FacialRigPanel({projectPath}:{projectPath:string}) {
       </StudioAlert>}
       {connected&&!projectPath&&<StudioEmptyState title="Open a project"
         icon={<FolderOpen size={22}/>}
-        description="Facial presets belong to your AIVERSE project, not a global library."/>}
+        description="Facial presets belong to your Nemi project, not a global library."/>}
       <StudioSection title="Facial model binding"
         actions={<StudioIconButton aria-label={modelLocked?'Unlock facial model':'Lock facial model'}
           icon={modelLocked?<Lock size={15}/>:<LockOpen size={15}/>}

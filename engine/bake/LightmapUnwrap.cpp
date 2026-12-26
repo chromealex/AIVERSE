@@ -3,7 +3,7 @@
 #include <cmath>
 #include "xatlas.h"
 
-namespace aiverse::bake {
+namespace nemi::bake {
 
 int unwrapLightmapUvs(render::Model& m, float texelsPerUnit, int padding, std::string& sidecar, std::string& error) {
     sidecar.clear();
@@ -79,4 +79,4 @@ int unwrapLightmapUvs(render::Model& m, float texelsPerUnit, int padding, std::s
     return int(out.size());
 }
 
-} // namespace aiverse::bake
+} // namespace nemi::bake

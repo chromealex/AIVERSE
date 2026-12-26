@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 struct Lighting {
     render::float3 ambient{}, pointPosition{}, pointColor{};
     float pointIntensity=0, pointRadius=1, albedo=.65f, anisotropy=0;
@@ -63,4 +63,4 @@ inline render::float3 scatteringSource(const Lighting& l,render::float3 p,
     }
     return irradiance*(sigma*l.albedo);
 }
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

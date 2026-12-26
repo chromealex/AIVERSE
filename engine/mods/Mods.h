@@ -32,7 +32,7 @@
 #include "Ed25519.h"
 #include "engine/data/Json.h"
 
-namespace aiverse::mods {
+namespace nemi::mods {
 
 inline constexpr const char* kModAbi = "aiverse-game-mod-1";
 
@@ -160,4 +160,4 @@ bool injectLogic(const std::map<std::string, std::string>& logic, std::string& j
 bool versionInRange(const std::string& version, const std::string& range);
 bool validRange(const std::string& range);
 
-} // namespace aiverse::mods
+} // namespace nemi::mods

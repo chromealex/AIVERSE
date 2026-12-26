@@ -3,7 +3,7 @@
 #include <cmath>
 #include "FxInternal.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 namespace {
 
@@ -282,4 +282,4 @@ bool ParticleSystem::Impl::emit(Instance& in, uint32_t owner, int effect, int em
     return true;
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

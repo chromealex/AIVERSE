@@ -1,6 +1,6 @@
-// Codec + transport coverage for aiverse_protoc / engine/grpc tests.
+// Codec + transport coverage for nemi_protoc / engine/grpc tests.
 syntax = "proto3";
-package aiverse_test;
+package nemi_test;
 
 enum Color {
   COLOR_UNSPECIFIED = 0;

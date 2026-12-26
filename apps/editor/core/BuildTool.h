@@ -5,13 +5,13 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline std::string findBuildTool(const std::string& dir, const std::string& engineDir) {
-    if (const char* env = std::getenv("AIVERSE_BUILD_TOOL"); env && *env) return env;
+    if (const char* env = std::getenv("NEMI_BUILD_TOOL"); env && *env) return env;
 #if defined(_WIN32)
-    const char* name = "aiversebuild.exe";
+    const char* name = "nemibuild.exe";
 #else
-    const char* name = "aiversebuild";
+    const char* name = "nemibuild";
 #endif
     namespace fs = std::filesystem;
     // Prefer tools belonging to this editor (or explicit --tools-from). A source-tree
@@ -32,4 +32,4 @@ inline std::string findBuildTool(const std::string& dir, const std::string& engi
     }
     return name; // Custom installations may supply the tool through PATH.
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

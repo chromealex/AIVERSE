@@ -1,6 +1,6 @@
 /**
  * Copy text from a click or key press. navigator.clipboard is missing or refused outside secure origins
- * (the macOS host serves the UI from aiverse-studio://), so fall back to a hidden textarea + execCommand,
+ * (the macOS host serves the UI from nemi-studio://), so fall back to a hidden textarea + execCommand,
  * which WebKit and WebView2 both honour inside a user gesture.
  */
 export async function copyText(text: string): Promise<boolean> {

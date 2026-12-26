@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveRayCm {
     PointCm origin{};
     // Unit direction in signed Q20; components must be normalized by caller.
@@ -114,4 +114,4 @@ inline std::vector<ChunkKey3> dirtyCaveChunks(CaveDirtyBounds b,
     });
     return keys;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

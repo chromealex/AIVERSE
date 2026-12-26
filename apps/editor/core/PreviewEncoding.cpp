@@ -1,7 +1,7 @@
 #include "BrandingOps.h"
 #include "PrismaOps.h"
 #include <algorithm>
-namespace aiverse::editor {
+namespace nemi::editor {
 std::string base64Encode(const std::string& in) {
     static const char* t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
@@ -74,4 +74,4 @@ std::string encodePngRgba(int w, int h, const std::vector<uint8_t>& rgba) {
     chunk(png, "IEND", "");
     return png;
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

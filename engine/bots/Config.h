@@ -2,7 +2,7 @@
 #include "engine/data/Json.h"
 #include <initializer_list>
 #include <string_view>
-namespace aiverse::lib::bots {
+namespace nemi::lib::bots {
 // Project-local bot configuration, not additional engine rules keys.
 inline void keys(const Json& j,std::initializer_list<std::string_view> allowed) {
     if(!j.isObject())throw JsonError("bots: expected object");

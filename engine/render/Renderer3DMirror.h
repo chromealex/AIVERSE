@@ -5,7 +5,7 @@
 #include "../gfx/Gfx.h"
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class PlanarMirrorPass {
@@ -33,4 +33,4 @@ private:
     gfx::BufferHandle mirrorVB_{};
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

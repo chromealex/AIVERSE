@@ -1,7 +1,7 @@
 #pragma once
 #include "BuildingSurfacePattern.h"
 #include "BuildingCpuCache.h"
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 class BuildingSurfaceCache {
 public:
     using Lease=BuildingCpuCache<BuildingSurfacePixels>::Lease;

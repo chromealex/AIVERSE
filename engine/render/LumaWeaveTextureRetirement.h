@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 template<class DeviceT>
 uint64_t lumaWeaveSubmittedFence(const DeviceT& device) {
@@ -106,4 +106,4 @@ private:
     bool used_=false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

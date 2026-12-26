@@ -12,7 +12,7 @@
 #include <tuple>
 
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM migration failure: "<<what<<"\n";std::exit(1);}}
-namespace tw=aiverse::terraweave;
+namespace tw=nemi::terraweave;
 
 // Former TerraWeaveFallenNavigation bins (pre stage 42).
 struct LegacyFallenBins {
@@ -139,7 +139,7 @@ static void centerClusters(){
     std::uniform_real_distribution<float> pos(-3000.f,3000.f),ext(0.f,90.f);
     struct LegacyCell{std::array<float,3> lo,hi;std::vector<size_t> members;};
     std::map<std::array<int,3>,LegacyCell> legacy;
-    aiverse::spatial::CenterCellClusters<3,float> now(32.);
+    nemi::spatial::CenterCellClusters<3,float> now(32.);
     for(size_t i=0;i<20000;++i){
         std::array<float,3> lo{},hi{},c{};
         for(int a=0;a<3;++a){lo[a]=i%97==0?float(int(pos(rng))/32*32):pos(rng);hi[a]=lo[a]+(i%5?ext(rng):0.f);c[a]=(lo[a]+hi[a])*.5f;}
@@ -167,7 +167,7 @@ static void pointNeighborhood(){
     const float radius=.035f;
     std::vector<std::array<float,3>> pts(30000);
     std::map<std::tuple<int,int,int>,std::vector<uint32_t>> legacy;
-    aiverse::spatial::CenterCellClusters<3,float> grid(radius);
+    nemi::spatial::CenterCellClusters<3,float> grid(radius);
     for(uint32_t i=0;i<pts.size();++i){
         for(auto& v:pts[i])v=pos(rng);
         legacy[{int(std::floor(pts[i][0]/radius)),int(std::floor(pts[i][1]/radius)),int(std::floor(pts[i][2]/radius))}].push_back(i);
@@ -194,7 +194,7 @@ static void pointNeighborhood(){
 // Former game Avoidance / MechCrowd one-cell linked lists (pre stage 42).
 static void denseCellLists(){
     std::mt19937_64 rng(3);
-    aiverse::spatial::DenseCellLists cells;
+    nemi::spatial::DenseCellLists cells;
     for(int round=0;round<6;++round){
         const int w=1+int(rng()%200),h=1+int(rng()%200);
         std::vector<std::array<int64_t,2>> p(1+rng()%5000);
@@ -204,7 +204,7 @@ static void denseCellLists(){
             const int cx=std::clamp(int(p[i][0]),0,w-1),cy=std::clamp(int(p[i][1]),0,h-1);
             next[i]=head[size_t(cy)*size_t(w)+size_t(cx)];head[size_t(cy)*size_t(w)+size_t(cx)]=int32_t(i);
         }
-        cells.build(w,h,p.size(),[&](size_t i){return aiverse::spatial::DenseCellLists::clampedCell(p[i][0],p[i][1],w,h);});
+        cells.build(w,h,p.size(),[&](size_t i){return nemi::spatial::DenseCellLists::clampedCell(p[i][0],p[i][1],w,h);});
         for(int q=0;q<500;++q){
             const int64_t x=int64_t(rng()%(w+40))-20,y=int64_t(rng()%(h+40))-20,r=int64_t(rng()%6);
             std::vector<size_t> want,got;
@@ -220,12 +220,12 @@ static void denseCellLists(){
 static void sortedCellEntries(){
     std::mt19937_64 rng(11);
     struct Legacy{std::array<int,3> cell;size_t id;bool operator<(const Legacy& b)const{if(cell<b.cell)return true;if(b.cell<cell)return false;return id<b.id;}};
-    aiverse::spatial::SortedCellEntries<3,size_t> now;
+    nemi::spatial::SortedCellEntries<3,size_t> now;
     for(int round=0;round<4;++round){
         std::vector<Legacy> legacy;now.clear();
         for(size_t i=0;i<20000;++i){
             std::array<int,3> c{int(rng()%30)-15,int(rng()%30)-15,int(rng()%30)-15};
-            if(!aiverse::spatial::floatCellCoord(float(c[0])*.01f+.001f,.01f,1e6f,c[0]))check(false,"float cell coord");
+            if(!nemi::spatial::floatCellCoord(float(c[0])*.01f+.001f,.01f,1e6f,c[0]))check(false,"float cell coord");
             legacy.push_back({c,i});now.push(c,i);
         }
         std::sort(legacy.begin(),legacy.end());now.sort();
@@ -243,30 +243,30 @@ static void sortedCellEntries(){
         check(covered==now.size()&&runs>0,"runs cover entries");
     }
     int c=0;
-    check(!aiverse::spatial::floatCellCoord(std::numeric_limits<float>::quiet_NaN(),1.f,1e6f,c)&&!aiverse::spatial::floatCellCoord(5e6f,1.f,1e6f,c),"float cell refusal");
+    check(!nemi::spatial::floatCellCoord(std::numeric_limits<float>::quiet_NaN(),1.f,1e6f,c)&&!nemi::spatial::floatCellCoord(5e6f,1.f,1e6f,c),"float cell refusal");
 }
 // Former VIVID garment BVH vs SPATIUM TriangleBvh any-hit (pre stage 42).
 static void triangleBvh(){
-    using aiverse::render::float3;
+    using nemi::render::float3;
     std::mt19937_64 rng(13);
     std::uniform_real_distribution<float> u(-1.f,1.f),e(-.08f,.08f);
     for(int round=0;round<3;++round){
-        aiverse::vivid::legacy_spatium::GarmentBvh legacy;
-        std::vector<aiverse::spatial::TriangleBvhTri> tris;
+        nemi::vivid::legacy_spatium::GarmentBvh legacy;
+        std::vector<nemi::spatial::TriangleBvhTri> tris;
         for(uint32_t i=0;i<4000;++i){
             const float3 a{u(rng),u(rng),u(rng)},e1{e(rng),e(rng),e(rng)},e2{e(rng),e(rng),e(rng)};
             legacy.tris.push_back({a,e1,e2});tris.push_back({a,e1,e2,i});
         }
         legacy.build();
-        aiverse::spatial::TriangleBvh now;now.build(tris);
+        nemi::spatial::TriangleBvh now;now.build(tris);
         size_t hits=0;
         for(int q=0;q<20000;++q){
             const float3 o{u(rng),u(rng),u(rng)};
-            float3 d{u(rng),u(rng),u(rng)};const float l=std::sqrt(aiverse::render::dot(d,d));if(l<1e-3f)continue;d=d*(1.f/l);
+            float3 d{u(rng),u(rng),u(rng)};const float l=std::sqrt(nemi::render::dot(d,d));if(l<1e-3f)continue;d=d*(1.f/l);
             const float tmax=.05f+.5f*(u(rng)+1.f),tmin=q%2?1e-4f:.01f;
             const bool a=legacy.occluded(o,d,tmax,tmin),b=now.occluded(o,d,tmax,tmin);
             check(a==b,"triangle any-hit parity");hits+=a;
-            aiverse::spatial::TriangleBvhHit h;
+            nemi::spatial::TriangleBvhHit h;
             if(now.intersect(o,d,tmax,h,tmin))check(b&&h.t>tmin&&h.t<tmax,"closest hit inside (tmin,tmax)");
             else check(!b,"closest miss agrees with any-hit");
         }

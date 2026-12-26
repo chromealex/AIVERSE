@@ -20,7 +20,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 bool RayTracingPass::setScene(Renderer3D& r, bool enabled) {
     if (!enabled) {
@@ -66,15 +66,15 @@ bool RayTracingPass::updatePose(Renderer3D& r, RtSourceItem& item) {
 }
 
 // Engine-wide switches for any host (client, editor, renderbench, tools), read once at init:
-//   AIVERSE_RT_SCENE=1            build the ray tracing scene (no visible change)
-//   AIVERSE_RT_DEBUG=<view>       instance|distance|mask|primitive: scene + full-screen debug view
+//   NEMI_RT_SCENE=1            build the ray tracing scene (no visible change)
+//   NEMI_RT_DEBUG=<view>       instance|distance|mask|primitive: scene + full-screen debug view
 // On a device without ray tracing both only log once; rendering is unchanged.
 void RayTracingPass::applyEnvironment(Renderer3D& r) {
-    const char* scene = std::getenv("AIVERSE_RT_SCENE");
-    const char* debug = std::getenv("AIVERSE_RT_DEBUG");
+    const char* scene = std::getenv("NEMI_RT_SCENE");
+    const char* debug = std::getenv("NEMI_RT_DEBUG");
     RtDebugView view = RtDebugView::Off;
     if (debug && *debug && !parseRtDebugView(debug, view))
-        std::fprintf(stderr, "[rt] AIVERSE_RT_DEBUG=%s: expected off|instance|distance|mask|primitive\n", debug);
+        std::fprintf(stderr, "[rt] NEMI_RT_DEBUG=%s: expected off|instance|distance|mask|primitive\n", debug);
     const bool wantScene = (scene && scene[0] == '1') || view != RtDebugView::Off;
     if (!wantScene) return;
     if (!setScene(r, true)) {
@@ -83,11 +83,11 @@ void RayTracingPass::applyEnvironment(Renderer3D& r) {
         return;
     }
     r.setRayTracingDebugView(view);
-    if (const char* distance = std::getenv("AIVERSE_RT_DISTANCE")) {   // metres, default 64
+    if (const char* distance = std::getenv("NEMI_RT_DISTANCE")) {   // metres, default 64
         const float metres = std::strtof(distance, nullptr);
         if (std::isfinite(metres) && metres > 0) rtDistance_ = metres;
     }
-    if (const char* whole = std::getenv("AIVERSE_RT_WHOLE_SCENE")) rtWholeScene_ = whole[0] == '1';
+    if (const char* whole = std::getenv("NEMI_RT_WHOLE_SCENE")) rtWholeScene_ = whole[0] == '1';
     std::fprintf(stderr, "[rt] ray tracing scene on (%s), debug view %s, ray distance %.1f m%s\n",
                  r.dev_->info().rayTracingHardware ? "hardware" : "software", rtDebugViewName(view), double(rtDistance_),
                  rtWholeScene_ ? ", whole scene when it fits" : "");
@@ -833,4 +833,4 @@ void RayTracingPass::refreshReflectionLights(Renderer3D& r, PostProcess* post) {
     post->acceptRayTracing(f);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

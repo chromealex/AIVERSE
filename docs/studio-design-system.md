@@ -1,4 +1,4 @@
-# AIVERSE Studio UI — Visual Design System v1
+# Nemi Studio UI — Visual Design System v1
 
 ## Window layout in HTML5 Studio
 
@@ -47,7 +47,7 @@ the space reclaimed by compact tabs, wrapping tool groups and the collapsible do
 
 ### Earlier visual reference
 
-> **Previous visual baseline: First Cinematic Concept (2026-11-20).** The user selected the FIRST, more atmospheric AIVERSE Studio design, not the later stricter/flat variant. For layout, screen-level rules, palette and visual acceptance criteria, read [Visual Direction](studio-visual-direction.md). For file paths, panel generation and agent steps, read [UI Agent Guide](studio-ui-agent-guide.md).
+> **Previous visual baseline: First Cinematic Concept (2026-11-20).** The user selected the FIRST, more atmospheric Nemi Studio design, not the later stricter/flat variant. For layout, screen-level rules, palette and visual acceptance criteria, read [Visual Direction](studio-visual-direction.md). For file paths, panel generation and agent steps, read [UI Agent Guide](studio-ui-agent-guide.md).
 >
 > This document specifies the **existing code library**. A chosen reference design is not proof that every window has already been migrated to it.
 

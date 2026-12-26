@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::graph {
+namespace nemi::render::graph {
 // Presentation-only, bounded DAG. Every port carries RGBA in the host domain colour space;
 // scalar constants are splatted, scalar material outputs use the red channel.
 struct Op { const char* id; int inputs; unsigned domains = 7; bool vertex = true; };

@@ -6,7 +6,7 @@
 #include <cmath>
 #include <limits>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 constexpr uint8_t screenDetailColour=1u,screenDetailHeight=2u,screenDetailGrains=4u;
 constexpr uint8_t screenDetailAll=screenDetailColour|screenDetailHeight|screenDetailGrains;
 
@@ -95,4 +95,4 @@ constexpr bool gpuIcbScreenModeAllowed(bool fused,bool automatic,uint8_t mask,ui
 constexpr uint8_t logicalScreenDetail(uint8_t permutation) noexcept {
     return permutation==3?2u:(permutation==2||permutation==4)?3u:permutation==1?1u:0u;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

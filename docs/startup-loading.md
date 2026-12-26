@@ -29,13 +29,13 @@ resources in the same queue. They must also handle types first seen later at run
 ## Diagnostics
 
 `[loading] map=... types=N/M` reports the actual initial queue. Completion logs distinguish map
-asset preparation from the first rendered menu/map frame. `AIVERSE_BENCH_STARTUP=1` exits after
-that first frame. `AIVERSE_EAGER_LOADING=1` restores eager type loading for same-binary A/B checks.
-`AIVERSE_LOAD_TRACE=1` logs render-thread type finalization costs.
-Use identical content, seed, resolution, splash mode and machine load. `AIVERSE_SPLASH=off`
+asset preparation from the first rendered menu/map frame. `NEMI_BENCH_STARTUP=1` exits after
+that first frame. `NEMI_EAGER_LOADING=1` restores eager type loading for same-binary A/B checks.
+`NEMI_LOAD_TRACE=1` logs render-thread type finalization costs.
+Use identical content, seed, resolution, splash mode and machine load. `NEMI_SPLASH=off`
 removes the branding minimum delay but does not disable the map asset progress screen.
 
-Test target: `aiverse_deferred_loading_tests` (subset, idempotence, runtime type, missing file,
+Test target: `nemi_deferred_loading_tests` (subset, idempotence, runtime type, missing file,
 reinitialization, eager editor behavior). Also run the native game client and inspect loading and
 completed map screenshots. A single GPU upload or native asset finalization may still cause a short hitch; numbers from a
 warm OS cache must not be described as cold disk results.
@@ -59,9 +59,9 @@ of shared decoded pixels still keep their own references).
 Sprite/terrain/custom renderer caches have their
 own lifecycles and are **not covered by this model eviction policy**.
 
-**A/B rollback:** launch with `AIVERSE_EDITOR_EAGER_MODELS=1` to restore the old
+**A/B rollback:** launch with `NEMI_EDITOR_EAGER_MODELS=1` to restore the old
 editor behavior without reverting code. This setting affects only the editor; the
-standalone client still uses `AIVERSE_EAGER_LOADING` to configure its asset loader.
+standalone client still uses `NEMI_EAGER_LOADING` to configure its asset loader.
 
 The Statistics tab distinguishes **GPU pool occupied / allocated bytes**, pooled and
 cached model counts, loaded types, decoded CPU image-cache bytes and number of shared
@@ -74,9 +74,9 @@ A/B, model variants, and reopening a type after the trim interval.
 
 ```sh
 cmake -S . -B build-metal -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
-  -DAIVERSE_BUILD_EDITOR=ON -DAIVERSE_BUILD_TESTS=ON
-cmake --build build-metal --target aiverse_editor aiverse_deferred_loading_tests -j8
-ctest --test-dir build-metal -R '^aiverse_deferred_loading_tests
+  -DNEMI_BUILD_EDITOR=ON -DNEMI_BUILD_TESTS=ON
+cmake --build build-metal --target nemi_editor nemi_deferred_loading_tests -j8
+ctest --test-dir build-metal -R '^nemi_deferred_loading_tests
 
 A game can set `loading.initialModelsPerType` and an explicit `loading.streamTypes` ID array
 in game.json. The client applies `view.streaming.initialModels` to those presentation types.
@@ -85,7 +85,7 @@ map startup. Remaining choices append during play, with native CPU preparation i
 and a cooperative 2 ms main-thread finalization budget. Individual GPU uploads may exceed it.
 Existing entity choice indices and animation state stay unchanged; newly seen entities use
 the expanded pool. The editor keeps all choices **for each requested type**. Other types are not eagerly uploaded.
-`AIVERSE_STREAM_MODELS=off` disables the manifest policy for same-binary comparisons.
+`NEMI_STREAM_MODELS=off` disables the manifest policy for same-binary comparisons.
 `[streaming]` logs queue size and the simulation tick when background work finishes.
 
 ## Shared textures and spatial loading
@@ -104,7 +104,7 @@ footprint plus a margin. `loading.typeRadii` supplies conservative extents for l
 traffic light states). All simulation rules/entities remain present. Remaining map types load
 in distance order and stay cached. A camera jump into an unready area pauses offline play and
 shows progress instead of missing models. Individual uploads/native callbacks can exceed 2 ms.
-`AIVERSE_FULL_MAP_LOADING=1` disables spatial selection for diagnostics.
+`NEMI_FULL_MAP_LOADING=1` disables spatial selection for diagnostics.
 
 ## Asynchronous shader warmup
 
@@ -118,7 +118,7 @@ synchronous default.
 On Android GLES without `KHR_parallel_shader_compile`, a host that uses deferred builds
 (`Device::setDeferredShaderBuild`) gets programs linked on a background thread with its own EGL
 context; the device thread loads the result as a program binary at the first bind, and draws whose
-program is still pending are skipped. `AIVERSE_GL_BUILD_THREADS` sets the number of threads (default 1,
+program is still pending are skipped. `NEMI_GL_BUILD_THREADS` sets the number of threads (default 1,
 0: off; on an Adreno 610 more threads were slower). Programs the scene draws with are built first, the
 smallest first; one that nothing drew with for 30 drawn frames waits for its first bind. The build thread
 writes each binary to the program cache itself. Programs that a pass requires linked still build on
@@ -129,13 +129,13 @@ individual shader handles retain their normal independent ownership.
 Unknown variants requested directly by rendering still compile synchronously. Non-model
 render passes are not covered by this model warmup. Errors follow the normal renderer error path.
 
-`AIVERSE_STREAM_TRACE=1` records frame intervals, CPU/background/world-update durations,
+`NEMI_STREAM_TRACE=1` records frame intervals, CPU/background/world-update durations,
 nearby missing types and readiness waits. It also logs uncached shader/pipeline variants.
 These diagnostics measure content readiness, not pixel-perfect visibility or GPU residency.
 
 ## Build-time Metal compilation (macOS)
 
-Release builds can remove runtime source compilation with `-DAIVERSE_PRECOMPILE_METAL=ON`.
+Release builds can remove runtime source compilation with `-DNEMI_PRECOMPILE_METAL=ON`.
 The post-link step captures the actual startup variants, compiles each full source with the
 Xcode Metal Toolchain into a content-addressed `.metallib`, then runs the client against those
 exact libraries to create a host-GPU `MTLBinaryArchive`. A third launch requires both packaged
@@ -143,13 +143,13 @@ libraries and archive hits (`MTLPipelineOptionFailOnBinaryArchiveMiss`); missing
 artifacts fail packaging. The stage needs a macOS GUI session and runs before signing/packing.
 It is off by default for developer/headless builds. For content-only changes without a relink,
 rerun the standalone command below before packaging. The default scenario is map index 0;
-`AIVERSE_METAL_CAPTURE_MAP` selects another map. Native launchers with separately resolved content
-set `AIVERSE_METAL_CONTENT_DIR` to that loose content folder.
+`NEMI_METAL_CAPTURE_MAP` selects another map. Native launchers with separately resolved content
+set `NEMI_METAL_CONTENT_DIR` to that loose content folder.
 
 Standalone equivalent:
 
 ```sh
-python3 tools/metal/precompile.py --executable /path/AiverseGame.app/Contents/MacOS/AiverseGame \
+python3 tools/metal/precompile.py --executable /path/NemiGame.app/Contents/MacOS/NemiGame \
   --content /path/resolved-content --work-dir /path/Builds/.temp/metal-precompile
 ```
 
@@ -168,14 +168,14 @@ Metal's archive API requires a URL. Missing/corrupt artifacts retain the ordinar
 Generate artifacts before creating `content.rpak`; the opt-in CMake stage rejects an already-packed
 content input. Runtime capture does not modify a signed bundle.
 
-Diagnostics: `AIVERSE_METAL_PRECOMPILED=off` disables packaged artifacts for an A/B run;
-`AIVERSE_METAL_REQUIRE_PRECOMPILED=1` rejects source compilation and archive misses for verification;
-`AIVERSE_METAL_SOURCE_CAPTURE=<directory>` and `AIVERSE_METAL_ARCHIVE_CAPTURE=<file>` are build-only
+Diagnostics: `NEMI_METAL_PRECOMPILED=off` disables packaged artifacts for an A/B run;
+`NEMI_METAL_REQUIRE_PRECOMPILED=1` rejects source compilation and archive misses for verification;
+`NEMI_METAL_SOURCE_CAPTURE=<directory>` and `NEMI_METAL_ARCHIVE_CAPTURE=<file>` are build-only
 capture switches. `[metal-assets]` reports unique loaded libraries, source misses and pipeline
 requests. First-launch benchmarks must report whether strict mode was used and whether driver
 caches were reset; warm build-machine driver state alone does not prove a portable cold start.
  --output-on-failure
-./build-metal/AiverseEditor.app/Contents/MacOS/AiverseEditor
+./build-metal/NemiEditor.app/Contents/MacOS/NemiEditor
 ```
 
 ## Background appearance variants
@@ -187,7 +187,7 @@ map startup. Remaining choices append during play, with native CPU preparation i
 and a cooperative 2 ms main-thread finalization budget. Individual GPU uploads may exceed it.
 Existing entity choice indices and animation state stay unchanged; newly seen entities use
 the expanded pool. The editor keeps all choices. Other maps/types are not eagerly streamed.
-`AIVERSE_STREAM_MODELS=off` disables the manifest policy for same-binary comparisons.
+`NEMI_STREAM_MODELS=off` disables the manifest policy for same-binary comparisons.
 `[streaming]` logs queue size and the simulation tick when background work finishes.
 
 ## Shared textures and spatial loading
@@ -206,7 +206,7 @@ footprint plus a margin. `loading.typeRadii` supplies conservative extents for l
 traffic light states). All simulation rules/entities remain present. Remaining map types load
 in distance order and stay cached. A camera jump into an unready area pauses offline play and
 shows progress instead of missing models. Individual uploads/native callbacks can exceed 2 ms.
-`AIVERSE_FULL_MAP_LOADING=1` disables spatial selection for diagnostics.
+`NEMI_FULL_MAP_LOADING=1` disables spatial selection for diagnostics.
 
 ## Asynchronous shader warmup
 
@@ -220,7 +220,7 @@ synchronous default.
 On Android GLES without `KHR_parallel_shader_compile`, a host that uses deferred builds
 (`Device::setDeferredShaderBuild`) gets programs linked on a background thread with its own EGL
 context; the device thread loads the result as a program binary at the first bind, and draws whose
-program is still pending are skipped. `AIVERSE_GL_BUILD_THREADS` sets the number of threads (default 1,
+program is still pending are skipped. `NEMI_GL_BUILD_THREADS` sets the number of threads (default 1,
 0: off; on an Adreno 610 more threads were slower). Programs the scene draws with are built first, the
 smallest first; one that nothing drew with for 30 drawn frames waits for its first bind. The build thread
 writes each binary to the program cache itself. Programs that a pass requires linked still build on
@@ -231,7 +231,7 @@ individual shader handles retain their normal independent ownership.
 Unknown variants requested directly by rendering still compile synchronously. Non-model
 render passes are not covered by this model warmup. Errors follow the normal renderer error path.
 
-`AIVERSE_STREAM_TRACE=1` records frame intervals, CPU/background/world-update durations,
+`NEMI_STREAM_TRACE=1` records frame intervals, CPU/background/world-update durations,
 nearby missing types and readiness waits. It also logs uncached shader/pipeline variants.
 These diagnostics measure content readiness, not pixel-perfect visibility or GPU residency.
 
@@ -248,9 +248,9 @@ first map frame:
 | `visible` | types with an object within the first camera footprint, unit types, `loading.warmTypes` | the other types, one program per frame |
 | `after-first-frame` | nothing | all types, one program per frame |
 
-Set it in game.json, pass `aiversebuild --shader-warmup <mode>` (wins over game.json) or MCP
+Set it in game.json, pass `nemibuild --shader-warmup <mode>` (wins over game.json) or MCP
 `build_start {shaderWarmup}`. The build turns it into the CMake cache variable
-`AIVERSE_WEB_SHADER_WARMUP` (`platform/cmake/WebShaderWarmup.cmake`). A web build can be tried with
+`NEMI_WEB_SHADER_WARMUP` (`platform/cmake/WebShaderWarmup.cmake`). A web build can be tried with
 another mode without rebuilding through the URL `?shader-warmup=<mode>` (client `--shader-warmup`). A model that draws
 before its program is linked still links at that draw (a short hitch). Browsers with the extension
 always use the deferred path and ignore the option. The default stays `all`: on a Nord 2 (#427) `after-first-frame`
@@ -260,7 +260,7 @@ frame: N types` and `... done`.
 
 ## Build-time Metal compilation (macOS)
 
-Release builds can remove runtime source compilation with `-DAIVERSE_PRECOMPILE_METAL=ON`.
+Release builds can remove runtime source compilation with `-DNEMI_PRECOMPILE_METAL=ON`.
 The post-link step captures the actual startup variants, compiles each full source with the
 Xcode Metal Toolchain into a content-addressed `.metallib`, then runs the client against those
 exact libraries to create a host-GPU `MTLBinaryArchive`. A third launch requires both packaged
@@ -268,13 +268,13 @@ libraries and archive hits (`MTLPipelineOptionFailOnBinaryArchiveMiss`); missing
 artifacts fail packaging. The stage needs a macOS GUI session and runs before signing/packing.
 It is off by default for developer/headless builds. For content-only changes without a relink,
 rerun the standalone command below before packaging. The default scenario is map index 0;
-`AIVERSE_METAL_CAPTURE_MAP` selects another map. Native launchers with separately resolved content
-set `AIVERSE_METAL_CONTENT_DIR` to that loose content folder.
+`NEMI_METAL_CAPTURE_MAP` selects another map. Native launchers with separately resolved content
+set `NEMI_METAL_CONTENT_DIR` to that loose content folder.
 
 Standalone equivalent:
 
 ```sh
-python3 tools/metal/precompile.py --executable /path/AiverseGame.app/Contents/MacOS/AiverseGame \
+python3 tools/metal/precompile.py --executable /path/NemiGame.app/Contents/MacOS/NemiGame \
   --content /path/resolved-content --work-dir /path/Builds/.temp/metal-precompile
 ```
 
@@ -293,9 +293,9 @@ Metal's archive API requires a URL. Missing/corrupt artifacts retain the ordinar
 Generate artifacts before creating `content.rpak`; the opt-in CMake stage rejects an already-packed
 content input. Runtime capture does not modify a signed bundle.
 
-Diagnostics: `AIVERSE_METAL_PRECOMPILED=off` disables packaged artifacts for an A/B run;
-`AIVERSE_METAL_REQUIRE_PRECOMPILED=1` rejects source compilation and archive misses for verification;
-`AIVERSE_METAL_SOURCE_CAPTURE=<directory>` and `AIVERSE_METAL_ARCHIVE_CAPTURE=<file>` are build-only
+Diagnostics: `NEMI_METAL_PRECOMPILED=off` disables packaged artifacts for an A/B run;
+`NEMI_METAL_REQUIRE_PRECOMPILED=1` rejects source compilation and archive misses for verification;
+`NEMI_METAL_SOURCE_CAPTURE=<directory>` and `NEMI_METAL_ARCHIVE_CAPTURE=<file>` are build-only
 capture switches. `[metal-assets]` reports unique loaded libraries, source misses and pipeline
 requests. First-launch benchmarks must report whether strict mode was used and whether driver
 caches were reset; warm build-machine driver state alone does not prove a portable cold start.

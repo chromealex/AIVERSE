@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::world {
+namespace nemi::world {
 struct NereidRippleIndexEntry {
     uint64_t body=0;
     double minX=0,maxX=0,minZ=0,maxZ=0;

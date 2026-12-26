@@ -8,7 +8,7 @@
 #include "engine/mechanics/MatchObjectives.h"
 #include "engine/mechanics/VehicleControllers.h"
 #include <map>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr std::size_t kRaceMaxCheckpoints=1024,kRaceMaxRacers=256;
 struct RaceCheckpoint{RouteGate gate{};Vec3 respawn{};Real respawnYaw{};};
 struct RaceGridSlot{Vec3 position{};Real yaw{};};

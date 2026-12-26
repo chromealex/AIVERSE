@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Points on a sphere (SPATIUM stage 48): unit directions in Q16 raw units (Fixed raw, |v| = 65536), bucketed by
 // the cells of a CubeSphere. Distances are exact integer squared chords |p - q|^2 in raw units, so results are
@@ -140,4 +140,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

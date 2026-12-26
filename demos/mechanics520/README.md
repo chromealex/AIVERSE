@@ -1,4 +1,4 @@
-# AIVERSE · лаборатория механик 5.1.0
+# Nemi · лаборатория механик 5.1.0
 
 В одном приложении работают 11 независимых миров. Выберите механику, прочитайте задачу и попробуйте обе команды. Сброс создаёт исходный мир. Переключение сцены также удаляет старый мир и ожидающие команды. У выбранной сцены есть прямая ссылка, например `?scene=chronos&lang=ru`. Для английской версии укажите `lang=en`.
 
@@ -24,10 +24,10 @@
 
 ## Нативная проверка
 
-Запустите команды для каждой сборки с включённым AIVERSE_BUILD_TESTS, указав её каталог в CMAKE_BUILD.
+Запустите команды для каждой сборки с включённым NEMI_BUILD_TESTS, указав её каталог в CMAKE_BUILD.
 
 ```sh
-cmake --build "$CMAKE_BUILD" --target aiverse_mechanics520_lab_tests
+cmake --build "$CMAKE_BUILD" --target nemi_mechanics520_lab_tests
 ctest --test-dir "$CMAKE_BUILD" -R '^mechanics520_lab$' --no-tests=error --output-on-failure
 ```
 

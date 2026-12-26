@@ -21,7 +21,7 @@
 #include <emscripten.h>
 #endif
 
-namespace aiverse::client {
+namespace nemi::client {
 
 namespace {
 // Web: a saved clip lives in the page's file system, out of the player's reach; hand it to the browser as a download.
@@ -59,14 +59,14 @@ struct ClientClip::Impl {
     bool replayAsked = false;
     video::ClipStatus last;
     std::chrono::steady_clock::time_point started;
-    // Tools: AIVERSE_CLIP / AIVERSE_CLIP_SECONDS; capture runs (AIVERSE_EXIT_AFTER_FRAMES) use game time.
+    // Tools: NEMI_CLIP / NEMI_CLIP_SECONDS; capture runs (NEMI_EXIT_AFTER_FRAMES) use game time.
     std::string envPath;
     double envSeconds = 0;
     bool envStarted = false, envWaitMatch = false, envQuit = false;
     double envReplay = 0;
     long exitAfterFrames = 0;
     bool screenshotRun = false;
-    bool announcePending = false;       // a stopped clip still finishing (asynchronous encoder, unthreaded)         // AIVERSE_SCREENSHOT: the platform owns the frame read-back slot
+    bool announcePending = false;       // a stopped clip still finishing (asynchronous encoder, unthreaded)         // NEMI_SCREENSHOT: the platform owns the frame read-back slot
     long frameNo = 0;
     double gameUs = 0;
 
@@ -172,13 +172,13 @@ struct ClientClip::Impl {
 ClientClip::ClientClip() : impl_(std::make_unique<Impl>()) {
     video::installClipInput(impl_->flow);
     video::activateClipInput(impl_->flow);
-    if (const char* p = std::getenv("AIVERSE_CLIP"); p && *p) impl_->envPath = p;
-    if (const char* s = std::getenv("AIVERSE_CLIP_SECONDS")) impl_->envSeconds = std::atof(s);
-    if (const char* n = std::getenv("AIVERSE_EXIT_AFTER_FRAMES")) impl_->exitAfterFrames = std::atol(n);
-    if (const char* s = std::getenv("AIVERSE_SCREENSHOT")) impl_->screenshotRun = *s != 0;
-    if (const char* w = std::getenv("AIVERSE_CLIP_WAIT_MATCH")) impl_->envWaitMatch = std::atoi(w) != 0;
-    if (const char* q = std::getenv("AIVERSE_CLIP_QUIT")) impl_->envQuit = std::atoi(q) != 0;
-    if (const char* r = std::getenv("AIVERSE_CLIP_REPLAY")) impl_->envReplay = std::max(0.0, std::atof(r));
+    if (const char* p = std::getenv("NEMI_CLIP"); p && *p) impl_->envPath = p;
+    if (const char* s = std::getenv("NEMI_CLIP_SECONDS")) impl_->envSeconds = std::atof(s);
+    if (const char* n = std::getenv("NEMI_EXIT_AFTER_FRAMES")) impl_->exitAfterFrames = std::atol(n);
+    if (const char* s = std::getenv("NEMI_SCREENSHOT")) impl_->screenshotRun = *s != 0;
+    if (const char* w = std::getenv("NEMI_CLIP_WAIT_MATCH")) impl_->envWaitMatch = std::atoi(w) != 0;
+    if (const char* q = std::getenv("NEMI_CLIP_QUIT")) impl_->envQuit = std::atoi(q) != 0;
+    if (const char* r = std::getenv("NEMI_CLIP_REPLAY")) impl_->envReplay = std::max(0.0, std::atof(r));
 }
 
 ClientClip::~ClientClip() { shutdown(); }
@@ -197,7 +197,7 @@ bool ClientClip::configure(const Json& manifest) {
         m.config.replaySeconds = std::clamp(c["replaySeconds"].toDouble(0), 0.0, 300.0);
     }
     if (m.envReplay > 0) m.config.replaySeconds = std::min(m.envReplay, 300.0);
-    if (const char* f = std::getenv("AIVERSE_CLIP_FPS")) m.config.fps = std::max(1, std::atoi(f));
+    if (const char* f = std::getenv("NEMI_CLIP_FPS")) m.config.fps = std::max(1, std::atoi(f));
     if (!m.envPath.empty()) m.enabled = true;   // a tool asked for a clip
     return m.enabled;
 }
@@ -221,7 +221,7 @@ void ClientClip::frame(gfx::Device& device, audio::AudioEngine& audio, double dt
     if (video::replaySaveRequested(events)) saveReplay(notice);
     // Instant replay: kept during matches (a tool run without a map keeps it from the first frame).
     // A screenshot run keeps the frame read-back for the platform (one capture slot per frame, the last request
-    // wins), so a replay from game.json stays off there; one asked for by AIVERSE_CLIP_REPLAY still runs.
+    // wins), so a replay from game.json stays off there; one asked for by NEMI_CLIP_REPLAY still runs.
     const bool replayWanted = m.config.replaySeconds > 0 && !m.capture.recording() &&
                               (!m.screenshotRun || m.envReplay > 0) &&
                               (inMatch || (m.envReplay > 0 && !m.envWaitMatch));
@@ -287,4 +287,4 @@ void ClientClip::shutdown(const Notice& notice) {
 
 const video::ClipStatus& ClientClip::last() const { return impl_->last; }
 
-} // namespace aiverse::client
+} // namespace nemi::client

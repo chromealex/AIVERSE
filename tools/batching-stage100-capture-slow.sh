@@ -2,7 +2,7 @@
 # Bounded replay: stop at first reproducibly slow forced CPU-MDI process.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-BIN="${AIVERSE_BATCH_BENCH_BIN:-build/batching-stage98/aiverse_material_batches}"
+BIN="${NEMI_BATCH_BENCH_BIN:-build/batching-stage98/nemi_material_batches}"
 OUT="${1:-build/batching-stage98/slow-capture}"
 MAX_RUNS="${2:-8}"
 if ! [[ "$MAX_RUNS" =~ ^[0-9]+$ ]] || (( MAX_RUNS < 1 || MAX_RUNS > 20 )); then
@@ -15,15 +15,15 @@ found=0
 for (( run=1; run<=MAX_RUNS; run++ )); do
   name="$OUT/mdi-$run"
   echo "Stage 100 forced CPU MDI run $run/$MAX_RUNS"
-  env -u AIVERSE_BATCH_AUTO -u AIVERSE_BATCH_AUTO_COST_TRACE \
-      -u AIVERSE_BATCH_AUTO_TRACE -u AIVERSE_ICB_PROFILE \
-      -u AIVERSE_ICB_SLOW_TRACE -u AIVERSE_EXPERIMENTAL_METAL_ICB \
-      -u AIVERSE_GPU_ENCODED_ICB -u AIVERSE_GPU_AUTHORED_DRAWS \
-      AIVERSE_PALETTE_TEST_CASE=auto_stress \
-      AIVERSE_BATCH_STRESS_ITEMS=1024 AIVERSE_BATCH_STRESS_POLICY=mdi \
-      AIVERSE_METAL_CPU_MDI=1 AIVERSE_BATCH_CPU_TIMING=1 \
-      AIVERSE_BATCH_THREAD_CPU_TIMING=1 AIVERSE_BATCH_FRAME_TIMELINE=1 \
-      AIVERSE_CAPTURE_SUCCESSFUL_MDI=1 \
+  env -u NEMI_BATCH_AUTO -u NEMI_BATCH_AUTO_COST_TRACE \
+      -u NEMI_BATCH_AUTO_TRACE -u NEMI_ICB_PROFILE \
+      -u NEMI_ICB_SLOW_TRACE -u NEMI_EXPERIMENTAL_METAL_ICB \
+      -u NEMI_GPU_ENCODED_ICB -u NEMI_GPU_AUTHORED_DRAWS \
+      NEMI_PALETTE_TEST_CASE=auto_stress \
+      NEMI_BATCH_STRESS_ITEMS=1024 NEMI_BATCH_STRESS_POLICY=mdi \
+      NEMI_METAL_CPU_MDI=1 NEMI_BATCH_CPU_TIMING=1 \
+      NEMI_BATCH_THREAD_CPU_TIMING=1 NEMI_BATCH_FRAME_TIMELINE=1 \
+      NEMI_CAPTURE_SUCCESSFUL_MDI=1 \
       "$BIN" unused.obj "$name" 2>&1 | tee "$name.log"
   grep -Eq 'material palette CPU checks=[0-9]+ result=passed' "$name.log"
   grep -Eq 'actual MDI pixel parity frame=[0-9]+ changed_channels=0' "$name.log"

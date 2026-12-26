@@ -3,7 +3,7 @@
 // Gameplay device state is stored only in ECS; this cache is presentation
 // reconciliation and is invalidated after rollback/replay.
 #pragma once
-#include "aiverselib/world/CircuitDevices.h"
+#include "nemilib/world/CircuitDevices.h"
 #include "engine/physics/Scene.h"
 #include <algorithm>
 #include <cmath>
@@ -13,7 +13,7 @@
 #include <set>
 #include <vector>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 struct CircuitDoorBinding {
     physics::BodyHandle body=physics::kNoBody;
     b3Vec3 closedPosition{},openPosition{};
@@ -82,4 +82,4 @@ private:
     std::map<std::uint64_t,std::pair<std::uint32_t,bool>> acknowledged_;
     Callback callback_;
 };
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

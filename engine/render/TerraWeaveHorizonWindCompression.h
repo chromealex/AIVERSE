@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 // Bytewise zero-run/literal codec. Each token encodes 1..128 bytes.
 // The high bit selects a run of zeros, otherwise the count is literal.
 // This preserves exact float bit patterns, vertex colour and padding bytes.
@@ -99,4 +99,4 @@ inline bool restoreHorizonForestWindOverlay(
     overlay.packedVertexCount=0;
     return true;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -1,6 +1,6 @@
 #pragma once
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Inputs are conservative signed intervals, including interpolation error.
 // Unknown interval uses lo > hi. No unsigned interval may enter refinement.
 inline constexpr char sdfGpuRefineMath[]=R"S(

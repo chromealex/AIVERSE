@@ -12,7 +12,7 @@
 #include "engine/splash/SplashData.h"
 #include "tools/branding/Icons.h"
 
-namespace aiverse::branding {
+namespace nemi::branding {
 
 struct NativeSplash {
     bool enabled = false;      // a "splash" block exists
@@ -30,13 +30,13 @@ std::vector<std::string> splashBaseFiles(const Json& game);
 // iOS: <genDir>/LaunchScreen.storyboard (image view centred on the colour) + LaunchImage.imageset and
 // LaunchBackground.colorset in <xcassets> (also referenced by Info.plist UILaunchScreen).
 void generateIOSLaunch(const NativeSplash& n, const std::string& projectDir, const std::string& xcassets, const std::string& genDir, Generated& g);
-// Android: res/values/aiverse_splash.xml (colour), values/aiverse_themes.xml (pre-12: windowBackground =
-// drawable/aiverse_launch.xml, colour + centred logo), values-v31/aiverse_themes.xml (Android 12+ splash
-// API: windowSplashScreenBackground / AnimatedIcon), drawable-*dpi/aiverse_splash_{logo,icon}.png.
-// The activity uses @style/AiverseLaunchTheme (aiversebuild patches AndroidManifest.xml).
+// Android: res/values/nemi_splash.xml (colour), values/nemi_themes.xml (pre-12: windowBackground =
+// drawable/nemi_launch.xml, colour + centred logo), values-v31/nemi_themes.xml (Android 12+ splash
+// API: windowSplashScreenBackground / AnimatedIcon), drawable-*dpi/nemi_splash_{logo,icon}.png.
+// The activity uses @style/NemiLaunchTheme (nemibuild patches AndroidManifest.xml).
 void generateAndroidLaunch(const NativeSplash& n, const std::string& projectDir, const std::string& resDir, Generated& g);
 // Web: splash-logo.png in <outDir>; returns the <head> snippet (favicon/manifest links + splash
-// colours) that aiversebuild injects into index.html.
+// colours) that nemibuild injects into index.html.
 std::string generateWebLaunch(const NativeSplash& n, const std::string& projectDir, const std::string& outDir, Generated& g);
 
 // CPU render of the in-engine splash at timeline time t, `progress` 0..1, W x H pixels.
@@ -51,4 +51,4 @@ Image renderSplashFrame(const splash::Spec& s, const SplashImages& imgs, float t
 // Strip of frames side by side at the given times (labelled with the time), for agents.
 Image splashStrip(const splash::Spec& s, const std::string& projectDir, const std::vector<float>& times, int W, int H, std::vector<std::string>* warnings, const std::string& engineDir = {});
 
-} // namespace aiverse::branding
+} // namespace nemi::branding

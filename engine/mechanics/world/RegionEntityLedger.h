@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 // Never use a transient array index for persistent identity. The host allocates a
 // stable nonzero id and stores its mapping to an ECS Entity separately.
@@ -458,4 +458,4 @@ void registerRegionEntityLedger(SimulationT& sim) {
         "aiverse.world.region_entity_ledger",1,[](Archive& a,RegionEntityLedger& ledger){io(a,ledger);});
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

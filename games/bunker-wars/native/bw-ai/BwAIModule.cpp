@@ -4,9 +4,9 @@
 
 namespace {
 struct BwAIModule {
-    static void setup(aiverse::Simulation&, const aiverse::Json&) {}
+    static void setup(nemi::Simulation&, const nemi::Json&) {}
 };
 }
-std::unique_ptr<aiverse::game::NativeModule> createBwAIModule() {
-    return aiverse::game::NativeSystem::installer<BwAIModule>();
+std::unique_ptr<nemi::game::NativeModule> createBwAIModule() {
+    return nemi::game::NativeSystem::installer<BwAIModule>();
 }

@@ -2,8 +2,8 @@
 #include "demos/contact-sound/Workshop.h"
 #include <cmath>
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::contactdemo;
+using namespace nemi;
+using namespace nemi::contactdemo;
 static int failed = 0;
 #define CHECK(x, ...) do { if (!(x)) { ++failed; std::printf("FAIL line %d: %s ", __LINE__, #x); std::printf(__VA_ARGS__); std::puts(""); } } while (0)
 int main() {

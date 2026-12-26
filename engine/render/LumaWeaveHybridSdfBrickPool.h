@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSparseSdfPolicy.h"
 #include <vector>
 #include <algorithm>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfBrickHandle {uint32_t slot=UINT32_MAX;uint64_t generation{};};
 class SdfBrickPool {
  struct Slot {

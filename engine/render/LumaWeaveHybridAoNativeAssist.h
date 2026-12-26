@@ -5,7 +5,7 @@
 #include <memory>
 #include <cstring>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Hardware hits are distance hints only. Trace a shorter segment with the
 // existing conservative opaque BVH algorithm, then accept only a proved
 // nearest HIT strictly inside that prefix. No native miss is trusted.

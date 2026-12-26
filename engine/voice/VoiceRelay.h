@@ -1,4 +1,4 @@
-// AIVERSE VOICE · server-side routing of voice packets. Transport-agnostic, no codec, never decodes or records.
+// Nemi VOICE · server-side routing of voice packets. Transport-agnostic, no codec, never decodes or records.
 //
 // A host server (the lobby/match server, the replica server, a standalone relay) registers members in groups (a room,
 // a match, a party) and hands every received voice datagram to route(). The relay:
@@ -23,7 +23,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 struct RelaySettings {
     float proximityRadius = 30.f;        // metres (world units) for the Proximity channel
@@ -88,4 +88,4 @@ private:
     std::vector<uint8_t> scratch_;
 };
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

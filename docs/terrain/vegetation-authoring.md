@@ -1,7 +1,7 @@
 # Native vegetation authoring
 
-Use TerraWeave first: [world workflow](../../skills/workflow/aiverse-terra-first/SKILL.md)
-and [vegetation workflow](../../skills/world/aiverse-terra-vegetation/SKILL.md).
+Use TerraWeave first: [world workflow](../../skills/workflow/nemi-terra-first/SKILL.md)
+and [vegetation workflow](../../skills/world/nemi-terra-vegetation/SKILL.md).
 
 The optional `ArborMeshSettings::naturalConifer` mode extends the existing Arbor
 mesh builder with curved bark centre lines and branch-attached needle sprays.
@@ -60,13 +60,13 @@ to `terrain_scatter` on a flat map that defines both types.
 
 ### Command line
 
-Build the desktop target `aiverse_terraweave_vegetation` with tools and tests enabled.
+Build the desktop target `nemi_terraweave_vegetation` with tools and tests enabled.
 Photograph a single upright plant on a contrasting, plain background. Leave a margin
 around the leaves and show the stem down to the soil line. Crop out the pot and shadows.
 Alternatively supply a transparent PNG. Orient the pixels upright before import.
 
 ```sh
-aiverse_terraweave_vegetation --photo poppy.jpg --out models/poppy --height-cm 65 --threshold 48
+nemi_terraweave_vegetation --photo poppy.jpg --out models/poppy --height-cm 65 --threshold 48
 ```
 
 The source must be a PNG or JPEG up to 16 MiB and 4096 pixels per side. The bake
@@ -81,8 +81,8 @@ To review the mask before building a mesh, run the first command below. Edit the
 alpha of `review/preview.png` in a PNG editor if needed, then run the second command.
 
 ```sh
-aiverse_terraweave_vegetation --photo poppy.jpg --mode preview --out review --threshold 48
-aiverse_terraweave_vegetation --photo review/preview.png --mask alpha --texture-size 512 --out models/edited --height-cm 65
+nemi_terraweave_vegetation --photo poppy.jpg --mode preview --out review --threshold 48
+nemi_terraweave_vegetation --photo review/preview.png --mask alpha --texture-size 512 --out models/edited --height-cm 65
 ```
 
 Preview retains the working frame and writes only the transparent PNG. Pixels removed
@@ -105,7 +105,7 @@ Use a new directory. Copy the whole folder to reuse the asset in another project
 - `catalog.json` records the relative file names, mask mode, threshold, physical height,
   texture dimensions, notes and triangle counts under `plants`. No source path, service key or photo is required at runtime.
 
-The host target `aiverse_photo_foliage` exposes `aiverse::terrain_export::bakePhotoFoliage`
+The host target `nemi_photo_foliage` exposes `nemi::terrain_export::bakePhotoFoliage`
 and `previewPhotoFoliage` for in-memory input and `exportPhotoFoliage` for files in `tools/terrain/PhotoFoliage.h`.
 Run CTest `terraweave_photo_foliage` to round-trip through the engine model loader.
 GPU-TWIN: exempt — bounded one-off authoring bake with no per-frame work.
@@ -120,11 +120,11 @@ default mode for multiple blooms or gaps in the upper silhouette.
 
 ## Host exporter
 
-Build target `aiverse_terraweave_vegetation`. Example:
+Build target `nemi_terraweave_vegetation`. Example:
 
 ```sh
-aiverse_terraweave_vegetation --out /new/forest-pack \
-  --materials "$(python3 tools/pkg/aiverse_pkg.py fetch vegetation-pbr)/textures" \
+nemi_terraweave_vegetation --out /new/forest-pack \
+  --materials "$(python3 tools/pkg/nemi_pkg.py fetch vegetation-pbr)/textures" \
   --seed 2718 --ground /project/ground.json
 ```
 
@@ -179,7 +179,7 @@ The opt-in path bypasses experimental immutable CPU packets and GPU LOD, keeping
 those paths unchanged rather than replaying a packet with incompatible selections.
 High-resolution shadows no longer hold all visible vegetation at LOD0.
 
-Native editor diagnostics can be enabled with AIVERSE_LOD_DIAGNOSTICS=1;
+Native editor diagnostics can be enabled with NEMI_LOD_DIAGNOSTICS=1;
 geometry_stats returns cameraLodNodes, lodChains, lodBlocked and shadowLimitedLod.
 Renderbench reports the same main-view counters. Counts describe source mesh
 nodes, not draw calls, triangles, GPU time or measured performance improvement.
@@ -213,7 +213,7 @@ explicitDeciduous fixes larch without treating every conifer as evergreen.
 Native ForestAdapter consumes this habit for seasonal materials.
 
 ```
-aiverse_terraweave_vegetation --out NEW_DIR --materials "$(python3 tools/pkg/aiverse_pkg.py fetch vegetation-pbr)/textures" --catalog botanical --variants 4 --seed 2718 --season summer --age-ticks 100 --mature-ticks 100
+nemi_terraweave_vegetation --out NEW_DIR --materials "$(python3 tools/pkg/nemi_pkg.py fetch vegetation-pbr)/textures" --catalog botanical --variants 4 --seed 2718 --season summer --age-ticks 100 --mature-ticks 100
 ```
 
 `--season winter` removes deciduous foliage while preserving bark; evergreen
@@ -254,7 +254,7 @@ PBR materials use dielectric metallic0, roughness/normal/ORM/AO and cutout alpha
 
 ### Neighbor-aware botanical placement palette
 
-`aiverse_terraweave_vegetation --catalog botanical --variants 4 --seed 2718
+`nemi_terraweave_vegetation --catalog botanical --variants 4 --seed 2718
 --placements LANDSCAPE/catalog.json --placement-spacing-cm 550` appends a
 `placements` array to its output catalog. Existing landscape tree poses remain
 unchanged; `variant` selects the exported prototype, with `kind` and
@@ -351,7 +351,7 @@ intersect beneath bark; this is not a welded mesh or slope-fitted root system.
 Material.thinTransmission defaults to0. Native botanical mesh recipes and bundled
 leaf libraries opt into.35. The generic material-library key is thinTransmission
 (clamped0..1); modeling documents validate0..1. Native glTF/GLB roundtrip stores
-extras.aiverseThinTransmission; standard viewers may ignore this native extra.
+extras.nemiThinTransmission; standard viewers may ignore this native extra.
 It divides directional diffuse energy into reflected and opposite-hemisphere
 transmitted fractions, keeps PBR specular/alpha masks, and samples normal shadow
 visibility from the light-facing side. It does not emit light with the sun off.
@@ -443,7 +443,7 @@ the existing patches from them:
 
 ```sh
 # 1. prototypes: a flat ground.json with 6..8 patches of ~120x120 cm, ~160 blades
-aiverse_terraweave_vegetation --out /new/clumps --materials "$(python3 tools/pkg/aiverse_pkg.py fetch vegetation-pbr)/textures" \
+nemi_terraweave_vegetation --out /new/clumps --materials "$(python3 tools/pkg/nemi_pkg.py fetch vegetation-pbr)/textures" \
   --ground clumps-ground.json --seed 4242
 # 2. replace the patch entities of a map (run on a copy: map and rules are rewritten)
 python3 tools/terrain/grass_clump_field.py --project P --map maps/valley.json --clumps /new/clumps \

@@ -10,7 +10,7 @@
 #include "engine/spatial/GpuComputeKernel.h"
 #include <string>
 
-namespace aiverse::ground {
+namespace nemi::ground {
 
 struct alignas(16) GpuGroundParams { std::array<int32_t, 4> size{}, limit{}; };       // size, first thread; straight, corner
 
@@ -58,4 +58,4 @@ private:
     spatial::GpuKernelSet set_;
 };
 
-} // namespace aiverse::ground
+} // namespace nemi::ground

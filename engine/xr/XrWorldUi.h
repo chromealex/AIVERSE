@@ -1,4 +1,4 @@
-// AIVERSE XR · in-world UI panels (roadmap xr-ar, stage X6).
+// Nemi XR · in-world UI panels (roadmap xr-ar, stage X6).
 //
 //  * Scene (ECS): a panel is an Entity with Transform (centre, yaw) + XrWorldPanel (size in metres, pitch, pixel
 //    size and density of its UI document, which interactions it accepts). Saved and edited like any component.
@@ -9,7 +9,7 @@
 //    no second UI system. The driver activates the XR.UI InputFlow context only while a ray is on a panel, keeps
 //    a pressed pointer captured by its panel, and reports per hand whether it points at UI (so grab and teleport
 //    can stand down), the hit point for drawing a laser and cursor, and hover/press edges for a vibration tick.
-// Coordinates: AIVERSE right-handed, +Y up, metres. A panel's face looks along its local +Z (towards a viewer
+// Coordinates: Nemi right-handed, +Y up, metres. A panel's face looks along its local +Z (towards a viewer
 // standing in front of it); pitch tilts the face upward, in turns.
 //
 // GPU-TWIN: exempt — a handful of panels × two hands of ray/plane tests per frame; control code.
@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 using lib::gameplay::enhanced::XrVec3;
 
@@ -281,4 +281,4 @@ private:
     std::array<Hand, 2> hands_{};
 };
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

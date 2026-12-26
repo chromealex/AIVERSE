@@ -7,7 +7,7 @@
 #define CHECK(...) do { if (!(__VA_ARGS__)) { \
     std::cerr << "ECS regression failed at " << __FILE__ << ":" << __LINE__ \
               << ": " << #__VA_ARGS__ << "\n"; std::abort(); } } while(false)
-using namespace aiverse;
+using namespace nemi;
 static LocalTransform local(int x,int y=0,int z=0){
     LocalTransform t;t.position={Real::fromInt(x),Real::fromInt(y),Real::fromInt(z)};
     return t;

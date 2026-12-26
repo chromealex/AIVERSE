@@ -10,9 +10,9 @@
 #include "engine/mechanics/world/RegionOwnershipDiagnostics.h"
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
-using namespace aiverse::game;
+using namespace nemi::game;
 
 namespace {
 // Index = GameEvent value (GameCore.h). Keep in the enum's order; new events go at the end.
@@ -491,7 +491,7 @@ Json playCommandSubmit(const SimRefs& refs, const Json& p, uint8_t defPlayer) {
 
 Json regionOwnershipJson(const World* world) {
     Json r = Json::object();
-    const auto* d = world ? world->resourceConst<::aiverse::world::RegionOwnershipDiagnostics>() : nullptr;
+    const auto* d = world ? world->resourceConst<::nemi::world::RegionOwnershipDiagnostics>() : nullptr;
     r.set("available", Json::fromBool(d != nullptr));
     if (!d) {
         r.set("reason", Json::string(world ? "No live region ownership diagnostics" : "No local match is running"));
@@ -509,4 +509,4 @@ Json regionOwnershipJson(const World* world) {
     return r;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

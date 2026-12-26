@@ -5,7 +5,7 @@
 #
 #   tools/webgpu/record_twins.sh $DIR $CORPUS $TINT $GLSL_TOOL $FAMILIES [record_misses args ...]
 #
-# $DIR       build directory with compute-gpu-web.html (CMake target aiverse_compute_gpu_web, AIVERSE_WEBGPU=ON)
+# $DIR       build directory with compute-gpu-web.html (CMake target nemi_compute_gpu_web, NEMI_WEBGPU=ON)
 # $CORPUS    compute corpus directory (kept between runs)
 # $FAMILIES  comma-separated families (?only=), e.g. noise,grid-fields; the strict check requires all of them
 # extra      passed to every record_misses.mjs run, e.g. --channel chrome --require-adapter metal (check run only

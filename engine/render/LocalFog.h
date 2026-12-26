@@ -7,7 +7,7 @@
 #include <array>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct PostFrame;
 // Cosmetic world-space data. Never authoritative visibility or PHYSIS state.
 enum class FogShape { Sphere, Obb };

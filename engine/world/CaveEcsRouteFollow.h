@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 // Persistent coordinate domain, not a process-local publication epoch.
 struct CaveRouteScope {uint64_t id=0;};
 inline uint64_t caveRouteScope(const World& world,Entity entity){
@@ -171,4 +171,4 @@ inline CaveRouteTickStats updateCaveRouteFollowers(
     });
     return stats;
 }
-} // namespace aiverse::nav
+} // namespace nemi::nav

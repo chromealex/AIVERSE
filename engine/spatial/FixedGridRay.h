@@ -1,14 +1,14 @@
 #pragma once
 // SPATIUM deterministic fixed-point grid ray walk (Amanatides-Woo DDA in a
 // 1-unit cell lattice) for authoritative simulation code that works in
-// aiverse::Fixed (or any type with the same raw/fromRaw/fromInt/floorInt and
+// nemi::Fixed (or any type with the same raw/fromRaw/fromInt/floorInt and
 // arithmetic API). Every step is fixed-point, so results are bit-identical on
 // every platform and replays stay valid. Floating-point walks over arbitrary
 // cell sizes live in GridDda.h / GridSegment.h.
 #include <array>
 #include <cstdint>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Visits the cells after the start cell crossed by start..start+delta,
 // t in [0,1]. Ties between axes step x before y before z. enter(cell, before,
@@ -39,4 +39,4 @@ bool walkFixedGridRay(const std::array<T,3>& start,const std::array<T,3>& delta,
     return false;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

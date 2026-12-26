@@ -1,8 +1,8 @@
 // Example forwarding adapter; source collision publisher is shared.
 #pragma once
-#include "aiverselib/world/PlanetSourcePublisher.h"
+#include "nemilib/world/PlanetSourcePublisher.h"
 #include "engine/render/Renderer3D.h"
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 using lib::worldprocess::PlanetSourceCollider;
 using lib::worldprocess::PlanetSourcePublisher;
 inline std::optional<render::mat4> consequenceModelMatrix(
@@ -21,4 +21,4 @@ inline std::optional<render::mat4> consequenceModelMatrix(
     pose.at(0,3)+=translation.x;pose.at(1,3)+=translation.y;pose.at(2,3)+=translation.z;
     return pose*modelFromBody;
 }
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

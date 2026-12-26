@@ -18,7 +18,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-namespace aiverse::i18n {
+namespace nemi::i18n {
 
 struct FontSet::Font {
     std::string bytes, name;
@@ -109,4 +109,4 @@ const char* suggestedFont(std::string_view tag) {
     return "";
 }
 
-} // namespace aiverse::i18n
+} // namespace nemi::i18n

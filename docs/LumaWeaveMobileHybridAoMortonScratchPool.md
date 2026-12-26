@@ -36,7 +36,7 @@ Independent JS CPU model of the committed scratch-selection policy completed 131
 GitHub source and diff reviewed. The existing registered CTest was extended but not executed; no full repository C++ build, real GLSL/MSL compilation, Metal/Vulkan driver validation, image parity or timings were performed in this session.
 
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_lumaweave_hybrid_ao_gpu_layout_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_lumaweave_hybrid_ao_gpu_layout_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^lumaweave_hybrid_ao_gpu_layout$'
 ```
 

@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveShardSnapshot {
     CaveShardKey shard{};
     uint64_t revision=0;
@@ -233,4 +233,4 @@ inline CaveBatchPrepared prepareFullCaveShardPresentation(
     }
     return prepareCaveBatch(std::move(visualChunks),spec);
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

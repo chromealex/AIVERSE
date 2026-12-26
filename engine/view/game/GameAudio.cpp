@@ -6,7 +6,7 @@
 #include <filesystem>
 #include "engine/game/GameCore.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using audio::kNoSound;
 using audio::SoundId;
@@ -497,4 +497,4 @@ audio::ListenerPose GameAudio::cameraListener(const float target[3], const float
     return pose;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

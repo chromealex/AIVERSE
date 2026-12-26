@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::audio::gen {
+namespace nemi::audio::gen {
 
 enum class SoundKind : uint8_t { Effect, Ambient, Music };
 const char* soundKindName(SoundKind k);
@@ -129,4 +129,4 @@ private:
 SoundResult generateSound(const SoundRequest& request, const std::string& providerId = {},
                           SoundProgress* progress = nullptr, SoundProviderRegistry* registry = nullptr);
 
-} // namespace aiverse::audio::gen
+} // namespace nemi::audio::gen

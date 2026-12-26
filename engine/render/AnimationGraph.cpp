@@ -8,7 +8,7 @@
 #include <functional>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 // A node has at most one subgraph, motion search, or layer controller.
 // Exclusive ownership makes copies independent even several subgraphs deep.
 struct GraphNodePlayback {
@@ -958,4 +958,4 @@ void AnimationGraphInstance::evaluate(AnimationGraphPlayback& playback, Pose& re
     }
     assignPose(playback.last_, result, !playback.graph_->morphFree());
 }
-} // namespace aiverse::render
+} // namespace nemi::render

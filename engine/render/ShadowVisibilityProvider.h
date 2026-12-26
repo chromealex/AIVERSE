@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <tuple>
 
-namespace aiverse::render {
+namespace nemi::render {
 enum class ShadowVisibilityMode : uint8_t { Auto,VirtualShadowMaps,RayTraced,Hybrid,Off };
 enum class ShadowSourceOwner : uint8_t { Legacy,Luma,Directional };
 enum class ShadowVisibilityPath : uint8_t { Unavailable,Unshadowed,VirtualMap,Ray,Conventional };
@@ -77,4 +77,4 @@ ShadowVisibilitySelection resolveShadowVisibility(ShadowVisibilityMode mode,bool
         candidate.path==ShadowVisibilityPath::Conventional))out.result=candidate;
     return out;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

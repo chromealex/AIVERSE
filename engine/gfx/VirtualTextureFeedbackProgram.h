@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 // One per-draw U0 block, matching GLSL std140 and MSL float4 alignment.
 // clipFromLocal = camera viewProjection * model transform, column-major.
@@ -81,7 +81,7 @@ layout(location=0) out vec4 outFeedback;
     src.glslFragment += "void main() {\n";
     if (automaticMip)
         src.glslFragment +=
-            " int mip=aiverseFeedbackMipFromDerivatives(vVirtualUV,"
+            " int mip=nemiFeedbackMipFromDerivatives(vVirtualUV,"
             "uTexels.xy,int(uTexels.z),uTexels.w);\n";
     else
         src.glslFragment += " int mip=int(uPage.w);\n";
@@ -104,11 +104,11 @@ layout(location=0) out vec4 outFeedback;
             " if(uCoverage.w>0.5 ? noise<uCoverage.z : noise>=uCoverage.z)"
             " discard;\n";
     src.glslFragment +=
-        " outFeedback=aiverseMaterialFeedback(vVirtualUV,mip,"
+        " outFeedback=nemiMaterialFeedback(vVirtualUV,mip,"
         "int(uPage.z),ivec2(uPage.xy),"
         "int(uAddressModes.x),int(uAddressModes.y));\n}\n";
 
-    src.msl = AIVERSE_MSL_SOURCE(R"MSL(
+    src.msl = NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct FeedbackU0 {
@@ -147,7 +147,7 @@ vertex FeedbackOut vs_main(FeedbackIn in [[stage_in]],
     src.msl += ") {\n";
     if (automaticMip)
         src.msl +=
-            " int mip=aiverse_feedback_mip_from_derivatives(in.uv,"
+            " int mip=nemi_feedback_mip_from_derivatives(in.uv,"
             "u.texels.xy,int(u.texels.z),u.texels.w);\n";
     else
         src.msl += " int mip=int(u.page.w);\n";
@@ -171,7 +171,7 @@ vertex FeedbackOut vs_main(FeedbackIn in [[stage_in]],
             " if(u.coverage.w>0.5 ? noise<u.coverage.z : noise>=u.coverage.z)"
             " discard_fragment();\n";
     src.msl +=
-        " return aiverse_material_feedback(in.uv,mip,"
+        " return nemi_material_feedback(in.uv,mip,"
         "int(u.page.z),int2(u.page.xy),"
         "uint(u.addressModes.x),uint(u.addressModes.y));\n}\n";
     return src;
@@ -263,4 +263,4 @@ private:
     bool alphaMask_ = false;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

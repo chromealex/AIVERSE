@@ -7,7 +7,7 @@
 #include <map>
 #include <memory>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveRimReplacement {
     uint64_t entranceId=0,surfaceEpoch=0,authorityRevision=0;
     CaveRimTransition collar;
@@ -109,4 +109,4 @@ inline bool preparedRimMatchesGroup(const CaveSurfaceGroupPlan& group,
     }
     return true;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

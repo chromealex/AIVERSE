@@ -18,12 +18,12 @@ import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys, zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WORK = os.path.join(ROOT, "build", ".temp", "builds")
-NAME = re.compile(r"^(?:AIVERSE|RTS)-([0-9.]+)-([0-9a-f]+)-(\w+)\.zip$")
+NAME = re.compile(r"^(?:Nemi|RTS)-([0-9.]+)-([0-9a-f]+)-(\w+)\.zip$")
 INDEX_SCHEMA = 1
-# executables inside a package, by platform (package_engine.py: AIVERSE/bin/...)
-EXE = {"windows": {"rtsmcp": "aiversemcp.exe", "editor": "aiverse_editor.exe", "headless": "aiverse_headless.exe"},
-       "macos": {"rtsmcp": "aiversemcp", "editor": "AiverseEditor.app", "headless": "aiverse_headless"},
-       "linux": {"rtsmcp": "aiversemcp", "editor": "aiverse_editor", "headless": "aiverse_headless"}}
+# executables inside a package, by platform (package_engine.py: Nemi/bin/...)
+EXE = {"windows": {"rtsmcp": "nemimcp.exe", "editor": "nemi_editor.exe", "headless": "nemi_headless.exe"},
+       "macos": {"rtsmcp": "nemimcp", "editor": "NemiEditor.app", "headless": "nemi_headless"},
+       "linux": {"rtsmcp": "nemimcp", "editor": "nemi_editor", "headless": "nemi_headless"}}
 
 
 def binary_arch(head):
@@ -50,19 +50,19 @@ def package_entry(work, rel, repo, branch):
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     legacy = os.path.basename(rel).startswith("RTS-")
-    package_root = "RTS" if legacy else "AIVERSE"
+    package_root = "RTS" if legacy else "Nemi"
     names = dict(EXE.get(plat, EXE["linux"]))
     if legacy:
-        names = {k: v.replace("aiversemcp", "rtsmcp").replace("aiverse_", "rts_").replace("AiverseEditor", "RTSEditor") for k, v in names.items()}
+        names = {k: v.replace("nemimcp", "rtsmcp").replace("nemi_", "rts_").replace("NemiEditor", "RTSEditor") for k, v in names.items()}
     found, arch = {}, None
     with zipfile.ZipFile(path) as z:
         listed = set(z.namelist())
-        if plat == "macos" and "AIVERSE/bin/AiverseStudioHTML5.app/Contents/MacOS/AiverseStudioHTML5" in listed:
-            names["editor"] = "AiverseStudioHTML5.app"
-        if plat == "windows" and "AIVERSE/bin/AiverseStudio.exe" in listed:
-            names["editor"] = "AiverseStudio.exe"
-        if plat == "linux" and "AIVERSE/bin/AiverseStudio" in listed:
-            names["editor"] = "AiverseStudio"
+        if plat == "macos" and "Nemi/bin/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5" in listed:
+            names["editor"] = "NemiStudioHTML5.app"
+        if plat == "windows" and "Nemi/bin/NemiStudio.exe" in listed:
+            names["editor"] = "NemiStudio.exe"
+        if plat == "linux" and "Nemi/bin/NemiStudio" in listed:
+            names["editor"] = "NemiStudio"
         for key, exe in names.items():
             inner = package_root + "/bin/" + exe
             if inner in listed or inner + "/" in listed or any(n.startswith(inner + "/") for n in listed):
@@ -154,12 +154,12 @@ def main():
     order = [l.strip() for l in open(idx, encoding="utf-8")] if os.path.exists(idx) else []
     new = [NAME.match(os.path.basename(z)).group(3) + "/" + os.path.basename(z) for z in a.zips]
     order = new + [o for o in order if o and o not in new and present(o)]
-    lines = ["# AIVERSE builds", "",
+    lines = ["# Nemi builds", "",
              "Ready-to-run editor + tools. Unpack the zip anywhere and launch the editor at the path listed in index.json for your package. "
-             "The folder also holds the engine sources at that commit, which aiversebuild and the MCP server "
-             "(`AIVERSE/bin/aiversemcp`) use.", "",
+             "The folder also holds the engine sources at that commit, which nemibuild and the MCP server "
+             "(`Nemi/bin/nemimcp`) use.", "",
              "Programs that download a build read [index.json](index.json): every package with platform, arch, "
-             "version, commit, URL, size, sha256 and the paths of aiversemcp / the editor inside the zip.", "",
+             "version, commit, URL, size, sha256 and the paths of nemimcp / the editor inside the zip.", "",
              "Published by tools/release/publish_builds.py; this branch is a single commit that is replaced on "
              f"every publish (the newest {a.keep} versions per platform are kept).", ""]
     kept = []

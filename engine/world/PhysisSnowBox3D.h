@@ -12,7 +12,7 @@
 #include <map>
 #include <span>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 struct SnowBoxLoadSource {
     BodyHandle body=kNoBody;
     uint64_t footprintAreaCm2=0; // authored total effective area, not measured manifold area
@@ -34,7 +34,7 @@ constexpr size_t snowBoxMaxSources=128,snowBoxMaxContactsPerBody=256,snowBoxMaxP
 // These locators only map a real solver/host contact. The ground-owner
 // predicate must identify the current snow-covered terrain collider, not
 // all static shapes. Translation-only body-local scenes use anchor offset.
-inline std::optional<SnowBoxSite> planarSnowBoxSite(const aiverse::World& world,
+inline std::optional<SnowBoxSite> planarSnowBoxSite(const nemi::World& world,
                                                    Vec3 point,uint64_t tick){
     const auto site=physis::locatePlanarSnowContact(world,point);
     const auto* state=world.resourceConst<physis::SnowContactState>();
@@ -45,7 +45,7 @@ inline std::optional<SnowBoxSite> planarSnowBoxSite(const aiverse::World& world,
     if(!area)return {};
     return SnowBoxSite{*site,{Real{},1_fx,Real{}},area};
 }
-inline std::optional<SnowBoxSite> planetSnowBoxSite(const aiverse::World& world,
+inline std::optional<SnowBoxSite> planetSnowBoxSite(const nemi::World& world,
         const game::Surface& surface,const std::string& bodyId,Vec3 bodyLocalPoint,uint64_t tick){
     const int body=surface.findBody(bodyId);
     if(body<0)return {};
@@ -80,7 +80,7 @@ struct Bin {uint64_t impulseMicroNs=0,area=0;};
 // Floats are quantized at the single native authority; replay/replication
 // must use recorded SnowLoadContact values, not rerun float manifolds on peers.
 inline std::optional<SnowBoxContactBatch> collectSnowBoxContacts(
-        const Scene& scene,const aiverse::World& world,uint64_t completedTick,uint64_t expectedSceneTick,
+        const Scene& scene,const nemi::World& world,uint64_t completedTick,uint64_t expectedSceneTick,
         std::span<const SnowBoxLoadSource> sources,const SnowGroundOwner& ownsGround,
         const SnowBoxSiteResolver& resolve){
     using namespace physis;
@@ -209,4 +209,4 @@ inline bool publishSnowBoxContacts(Simulation& sim,const SnowBoxContactBatch& ba
            batch.completedTick==uint64_t(sim.tick())+1&&
            physis::publishSnowContactSamples(sim.world(),batch.completedTick,slots,batch.samples);
 }
-} // namespace aiverse::physics
+} // namespace nemi::physics

@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 // Restricted reader for trusted, already opened local projects. Rejects
 // symlink components, traversal, absolute paths and non-regular files.
 // Not a sandbox against concurrent hostile filesystem mutation.

@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioGameDevice {
     std::string id="none";
     bool landscape=true, safeArea=true;

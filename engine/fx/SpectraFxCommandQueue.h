@@ -13,7 +13,7 @@
 
 #include "ParticleSystem.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 // Stable keys are supplied by the host (e.g. generation-safe ECS entity + cue ID).
 // A zero key is a one-shot; nonzero keys identify attached/looping instances.
@@ -145,4 +145,4 @@ private:
     Stats stats_{};
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

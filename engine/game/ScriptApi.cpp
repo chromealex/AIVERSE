@@ -11,7 +11,7 @@
 #include "Internal.h"
 #include "UnitVitals.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace script;
 using namespace detail;
 namespace detail { void changeUnitType(GameCore& m, Simulation& sim, Entity e, uint16_t type); }   // Effects.cpp
@@ -1854,4 +1854,4 @@ Json scriptApiReference() {
     return r;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

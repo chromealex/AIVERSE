@@ -1,13 +1,13 @@
 #pragma once
 // Canonical InputFlow controller for the Schism Anatomy & Mesh-Split FPS Showcase Range.
-// Routes ALL interactive controls strictly through AIVERSE's canonical InputFlow pipeline.
+// Routes ALL interactive controls strictly through Nemi's canonical InputFlow pipeline.
 // Escape (toggle_pause) always passes through even when ImGui has keyboard focus so the
 // user can toggle between Menu and FPS mode reliably any number of times.
 
 #include "engine/platform/InputFlow.h"
 #include "engine/platform/Platform.h"
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct SpasInputFrame {
     float moveForward = 0.0f;
@@ -265,4 +265,4 @@ private:
     bool swallowNextEngageFrame_ = false;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline LumaLight lumaFromLegacy(const PointLight& old,uint64_t stableKey,
                                bool contributesToGi=false) {
@@ -64,4 +64,4 @@ inline std::vector<GiMovingLight> lumaGiPointSources(
     return lumaGiMovingSources(registry,maxSources);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

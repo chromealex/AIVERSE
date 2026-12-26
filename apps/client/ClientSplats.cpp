@@ -11,7 +11,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 using namespace render::splat;
 
@@ -212,4 +212,4 @@ void ClientSplats::shutdown() {
     initFailed_ = false;
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

@@ -1,4 +1,4 @@
-// AIVERSE MotionWeave — scene publication transaction for cosmetic ECS.
+// Nemi MotionWeave — scene publication transaction for cosmetic ECS.
 // Game-independent: no SceneOwner, gameplay World, simulation or network writes.
 // A native scene loader calls replaceScene() ONLY after its commit succeeds
 // at the presentation owner barrier, and unload() at its unload barrier.
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 class MotionWeaveScenePublication final {
 public:
@@ -388,4 +388,4 @@ private:
     SceneRows<SceneGenerations, true> scenes_;
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

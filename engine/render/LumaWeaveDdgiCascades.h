@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveDdgiVolume.h"
 #include "LumaWeaveDdgiAtlas.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct DdgiCascadePlan { DdgiVolumeDesc volume; DdgiAtlasLayout irradiance,visibility; uint64_t bytes{}; };
 inline bool planDdgiCascades(uint64_t grid,uint64_t firstVolume,const std::array<double,3>& eye,
  std::array<uint32_t,3> dims,double baseSpacing,uint32_t levels,uint32_t irrRes,uint32_t visRes,

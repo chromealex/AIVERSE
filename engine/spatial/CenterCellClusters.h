@@ -7,7 +7,7 @@
 #include <map>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Coarse cluster culling: items are grouped by the uniform cell that holds
 // the centre of their AABB, and each cluster keeps the union of its members'
@@ -90,4 +90,4 @@ private:
     std::map<Key,Cluster> cells_;
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -3,7 +3,7 @@
 #pragma once
 #include "Physis.h"
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct ClimateZone {
     Real temperatureOffset{}; // constant regional delta in degrees C
@@ -99,4 +99,4 @@ inline void advanceClimate(World& world) {
     advanceClimateWithSurface(world, [](const Cell&) { return SurfaceParameters{}; });
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

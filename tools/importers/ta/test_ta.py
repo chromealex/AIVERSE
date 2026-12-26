@@ -3,7 +3,7 @@
 
 Builds a small game in the TA layouts (FBI units, TDF weapons / features, GUI build menus, a TNT map + OTA), packs
 part of it into an HPI archive with the header cipher, zlib and LZ77 chunks, imports it and checks the rules and the
-map. With AIVERSE_PORT_HEADLESS (the aiverse_headless binary) the imported game also plays a bot match."""
+map. With NEMI_PORT_HEADLESS (the nemi_headless binary) the imported game also plays a bot match."""
 import json
 import os
 import struct
@@ -258,7 +258,7 @@ def main():
                              os.path.join(HERE, '..', '..', '..', 'templates', 'ta_import_test')], capture_output=True, text=True)
         check(r2.returncode != 0, 'refuses templates/')
         # the imported game plays (a bot match on the imported map)
-        headless = os.environ.get('AIVERSE_PORT_HEADLESS')
+        headless = os.environ.get('NEMI_PORT_HEADLESS')
         if headless:
             r3 = subprocess.run([headless, '--project', out, '--seed', '1', '--quiet'], capture_output=True, text=True)
             check(r3.returncode == 0 and 'Checksum:' in r3.stdout + r3.stderr, 'headless match on the imported game: ' + (r3.stdout + r3.stderr)[-600:])

@@ -99,8 +99,8 @@ def main():
     args = parser.parse_args()
     if args.verify:
         return verify(args.verify)
-    if not args.build_device and os.getenv("AIVERSE_PULSE_IOS_METAL") != "1":
-        print("SKIP iOS Metal requires explicit AIVERSE_PULSE_IOS_METAL=1")
+    if not args.build_device and os.getenv("NEMI_PULSE_IOS_METAL") != "1":
+        print("SKIP iOS Metal requires explicit NEMI_PULSE_IOS_METAL=1")
         return
     require(platform.system() == "Darwin" and platform.machine() == "arm64", "requires Apple Silicon and Xcode")
     volume = require_build_volume().resolve()
@@ -109,7 +109,7 @@ def main():
     base.mkdir(exist_ok=True, parents=True)
     out = Path(tempfile.mkdtemp(dir=base, prefix="device-" if args.build_device else "sim-"))
     os.environ.update(TMPDIR=str(out), CLANG_MODULE_CACHE_PATH=str(out / "modules"),
-                      AIVERSE_NO_FOCUS="1", AIVERSE_BACKGROUND="1")
+                      NEMI_NO_FOCUS="1", NEMI_BACKGROUND="1")
     binary = build(out, args.build_device)
     if args.build_device:
         print(f"Build only, $BUILD_VOLUME/AIVERSE-builds/pulse-ios/{out.name}/PulseMetal")

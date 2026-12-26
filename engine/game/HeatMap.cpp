@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 constexpr float kStep = .45f, kDeep = .45f, kHead = 1.8f;      // metres: a step that is no wall, water one can wade, room for a body
 
@@ -77,4 +77,4 @@ void setupHeat(Simulation& sim, GameCore& core, const Json& map) {
     updateWalls(sim, core);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

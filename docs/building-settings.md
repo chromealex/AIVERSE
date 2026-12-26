@@ -1,4 +1,4 @@
-# AIVERSE — procedural building architecture settings
+# Nemi — procedural building architecture settings
 
 **Branch:** feature/aiv20261123_building-grammar
 **Scope:** appearance data and portable PBR textures; functionality is independent of visual setting.
@@ -109,9 +109,9 @@ to use the same Assets / GUID and PBR editing pipeline.
 
 All twelve setting skills are registered in
 `skills/catalog.json` under
-`skills/world/aiverse-building-<setting-id>/SKILL.md`.
+`skills/world/nemi-building-<setting-id>/SKILL.md`.
 The shared parent is
-`skills/world/aiverse-building-style/SKILL.md`.
+`skills/world/nemi-building-style/SKILL.md`.
 Each setting skill names its visual grammar, material family, usable
 decorations, neutral structures, and the common functional API.
 All agents should read the shared parent first, preserve the strict

@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct RegionResidencyConfig {
     bool enabled=false;
@@ -82,4 +82,4 @@ inline Json regionOwnershipRulesJson(const RegionResidencyConfig& c) {
     return ownership;
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

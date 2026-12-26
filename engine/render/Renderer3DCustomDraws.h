@@ -13,7 +13,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class PostProcess;
 class Renderer3D;
 
@@ -97,4 +97,4 @@ private:
     std::vector<DisplayDraw> displayDraws_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

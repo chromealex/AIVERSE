@@ -12,7 +12,7 @@
 #include <vector>
 #include <string>
 
-namespace aiverse::spectra::gpu_program {
+namespace nemi::spectra::gpu_program {
 
 struct DispatchUniforms {
     uint32_t particleCount = 0;
@@ -231,4 +231,4 @@ private:
     std::vector<ParticleParams> uploadedSnapshots_;
     std::string reason_;
 };
-} // namespace aiverse::spectra::gpu_program
+} // namespace nemi::spectra::gpu_program

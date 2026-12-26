@@ -1,7 +1,7 @@
 # In-match progression on real units (rules `progression`)
 
 Hero xp, levels and level-up cards for hero-squad shooters, survivors / bullet-heaven runs and roguelites (reference
-port: Drone Fall). The policy is the `match-progression` library package (`libraries/include/aiverselib/mechanics/`
+port: Drone Fall). The policy is the `match-progression` library package (`libraries/include/nemilib/mechanics/`
 `Perks.h`, `XpPickups.h`, `Summons.h`, `BattleDeck.h`; docs/mechanics-packages.md § Match progression); this block
 connects it to the RTS simulation: kills of real units drop xp orbs, the hero picks them up, banked levels open seeded
 offers, a player command (UI, bot, Lua, MCP) picks a card, and the perks act on the units' real stats, bullets and hits.
@@ -12,7 +12,7 @@ hashed, saved, copied by rollback snapshots). A game without a `progression` blo
 exactly as before.
 
 Code: `modules/rts/RtsProgressionData.*` (parsing, bullet variants), `RtsProgression.*` (store, system, hooks, bot),
-`ProgressionApi.cpp` (Lua `progression`). Sample: `templates/perk_arena`. Tests: `aiverse_tests progression_`.
+`ProgressionApi.cpp` (Lua `progression`). Sample: `templates/perk_arena`. Tests: `nemi_tests progression_`.
 
 ## What is reused
 
@@ -228,7 +228,7 @@ level-up VFX is the game's view script on `progression_perk`.
 
 ## Verification (2026-11-12, container gcc 13 Release)
 
-`aiverse_tests` 9663 checks / 0 failed (7 `progression_` tests); `tests/checksums/check.sh`: every existing line
+`nemi_tests` 9663 checks / 0 failed (7 `progression_` tests); `tests/checksums/check.sh`: every existing line
 identical, `perk_arena` added (Pilot wins seeds 1..3); `perk_arena --verify-restore-at 20`: snapshot / serialized /
 fresh restore OK. Drone Fall project (main branch, converter draft `tools/out/progression.draft.json` + circles
 from the `summon_N` areas, a few perks): Bridge loads and plays to a result; with a 30 m pickup radius the bot hero

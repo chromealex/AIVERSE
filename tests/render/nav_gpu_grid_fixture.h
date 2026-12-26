@@ -2,7 +2,7 @@
 #include "spatium_gpu45_common.h"
 #include "engine/nav/GpuGridNavigation.h"
 
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 using spatial::test45::Buffers;
 using spatial::test45::Rng;
 using spatial::test45::require;
@@ -65,4 +65,4 @@ inline void runNavigation(gfx::Device& d){
     nav.shutdown(d);
     std::cout<<"NAV GPU flow field / HPA* tables parity PASS (bit-identical)\n";
 }
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

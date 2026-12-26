@@ -7,7 +7,7 @@
 #include <fstream>
 #include <random>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace difficulty {
 // GPU-TWIN: exempt — bounded editor document I/O and offline solver invocation.
 // Keep user data out of shell arguments, including 1024-level specifications.
@@ -16,7 +16,7 @@ struct Request {
     Request() {
         std::random_device random;
         dir = std::filesystem::temp_directory_path() /
-              ("aiverse-curve-" + std::to_string(random()) + "-" + std::to_string(random()));
+              ("nemi-curve-" + std::to_string(random()) + "-" + std::to_string(random()));
         if (!std::filesystem::create_directory(dir)) throw std::runtime_error("Cannot create curve request");
     }
     ~Request() {
@@ -229,4 +229,4 @@ inline void registerBalanceCurveOps(Workspace& ws) {
         Json::parse(R"({"properties":{"action":{"type":"string","enum":["start","promote","rollback","finish"]},"spec":{"type":"object"},"id":{"type":"string"},"percentB":{"type":"integer"},"expectedVersion":{"type":"string"}},"required":["action","expectedVersion"]})"),
         [&ws](const Json& p) { return difficulty::experiment(ws,p); }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

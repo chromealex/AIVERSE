@@ -1,7 +1,7 @@
 #pragma once
 #include "Spatial.h"
 
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 
 // Sparse multi-resolution grid: each ID belongs to exactly one level.
 // Reuse the shared hash grid for per-level cell memberships and exact tests.
@@ -115,4 +115,4 @@ public:
         std::sort(out.begin(),out.end());
     }
 };
-} // namespace aiverse::lib::algorithms
+} // namespace nemi::lib::algorithms

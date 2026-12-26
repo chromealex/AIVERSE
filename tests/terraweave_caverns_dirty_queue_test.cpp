@@ -1,7 +1,7 @@
 #include "engine/world/TerraWeaveCavernsDirtyQueue.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 int main(){
     CaveDirtyQueue queue(64);
     CaveSphereStamp stamp{1,{-20,-20,-20},100,CaveStampMode::Carve};

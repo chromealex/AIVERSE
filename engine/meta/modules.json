@@ -3,13 +3,13 @@
   "modules": [
     {
       "id": "economy",
-      "target": "AIVERSE::meta_economy",
+      "target": "NEMI::meta_economy",
       "register": "economy",
       "dependencies": []
     },
     {
       "id": "progression",
-      "target": "AIVERSE::meta_progression",
+      "target": "NEMI::meta_progression",
       "register": "progression",
       "dependencies": [
         "economy"
@@ -17,7 +17,7 @@
     },
     {
       "id": "social",
-      "target": "AIVERSE::meta_social",
+      "target": "NEMI::meta_social",
       "register": "social",
       "dependencies": [
         "economy"
@@ -25,7 +25,7 @@
     },
     {
       "id": "clans",
-      "target": "AIVERSE::meta_clans",
+      "target": "NEMI::meta_clans",
       "register": "clans",
       "dependencies": [
         "social"
@@ -33,7 +33,7 @@
     },
     {
       "id": "items",
-      "target": "AIVERSE::meta_items",
+      "target": "NEMI::meta_items",
       "register": "items",
       "dependencies": [
         "economy"
@@ -41,7 +41,7 @@
     },
     {
       "id": "backend",
-      "target": "AIVERSE::meta_backend",
+      "target": "NEMI::meta_backend",
       "register": "backend",
       "dependencies": [
         "economy"
@@ -49,7 +49,7 @@
     },
     {
       "id": "tournaments",
-      "target": "AIVERSE::meta_tournaments",
+      "target": "NEMI::meta_tournaments",
       "register": "tournaments",
       "dependencies": [
         "social"
@@ -57,7 +57,7 @@
     },
     {
       "id": "loot",
-      "target": "AIVERSE::meta_loot",
+      "target": "NEMI::meta_loot",
       "register": "loot",
       "dependencies": [
         "economy"
@@ -65,7 +65,7 @@
     },
     {
       "id": "albums",
-      "target": "AIVERSE::meta_albums",
+      "target": "NEMI::meta_albums",
       "register": "albums",
       "dependencies": [
         "economy"
@@ -73,7 +73,7 @@
     },
     {
       "id": "research",
-      "target": "AIVERSE::meta_research",
+      "target": "NEMI::meta_research",
       "register": "research",
       "dependencies": [
         "economy"
@@ -81,7 +81,7 @@
     },
     {
       "id": "offline",
-      "target": "AIVERSE::meta_offline",
+      "target": "NEMI::meta_offline",
       "register": "offline",
       "dependencies": [
         "economy"
@@ -89,7 +89,7 @@
     },
     {
       "id": "jobs",
-      "target": "AIVERSE::meta_jobs",
+      "target": "NEMI::meta_jobs",
       "register": "jobs",
       "dependencies": [
         "economy"
@@ -97,7 +97,7 @@
     },
     {
       "id": "quests",
-      "target": "AIVERSE::meta_quests",
+      "target": "NEMI::meta_quests",
       "register": "quests",
       "dependencies": [
         "progression"
@@ -105,7 +105,7 @@
     },
     {
       "id": "events",
-      "target": "AIVERSE::meta_events",
+      "target": "NEMI::meta_events",
       "register": "events",
       "dependencies": [
         "economy"
@@ -113,7 +113,7 @@
     },
     {
       "id": "notifications",
-      "target": "AIVERSE::meta_notifications",
+      "target": "NEMI::meta_notifications",
       "register": "notifications",
       "dependencies": [
         "economy"
@@ -121,7 +121,7 @@
     },
     {
       "id": "referrals",
-      "target": "AIVERSE::meta_referrals",
+      "target": "NEMI::meta_referrals",
       "register": "referrals",
       "dependencies": [
         "economy"
@@ -129,7 +129,7 @@
     },
     {
       "id": "ads",
-      "target": "AIVERSE::meta_ads",
+      "target": "NEMI::meta_ads",
       "register": "ads",
       "dependencies": [
         "economy"
@@ -137,7 +137,7 @@
     },
     {
       "id": "offer-chains",
-      "target": "AIVERSE::meta_offer_chains",
+      "target": "NEMI::meta_offer_chains",
       "register": "chains",
       "dependencies": [
         "economy"
@@ -145,7 +145,7 @@
     },
     {
       "id": "wars",
-      "target": "AIVERSE::meta_wars",
+      "target": "NEMI::meta_wars",
       "register": "wars",
       "dependencies": [
         "clans"
@@ -153,7 +153,7 @@
     },
     {
       "id": "async-pvp",
-      "target": "AIVERSE::meta_async_pvp",
+      "target": "NEMI::meta_async_pvp",
       "register": "asyncPvp",
       "dependencies": [
         "economy"
@@ -161,7 +161,7 @@
     },
     {
       "id": "ratings",
-      "target": "AIVERSE::meta_ratings",
+      "target": "NEMI::meta_ratings",
       "register": "ratings",
       "dependencies": [
         "economy"
@@ -169,7 +169,7 @@
     },
     {
       "id": "matchmaking",
-      "target": "AIVERSE::meta_matchmaking",
+      "target": "NEMI::meta_matchmaking",
       "register": "matchmaking",
       "dependencies": [
         "ratings"

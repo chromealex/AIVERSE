@@ -2,7 +2,7 @@
 #pragma once
 #include "Workspace.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 void registerSoundGenOps(Workspace& ws);
 void registerSoundSpaceOps(Workspace& ws);      // SoundSpaceOps.cpp
 // audio.json of the open game. Saving first loads the bank into a silent engine and throws when it is refused.

@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfDoubleArena.h"
 #include "LumaWeaveHybridSdfClipDoubleUpload.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfSnapshotCoordinator {
  SdfDoubleArena atlas_;
  SdfClipDoubleUpload descriptors_;

@@ -1,6 +1,6 @@
 // On-device macOS Metal RHI texture acceptance (opt-in).
 // This is NOT a mock: createMetalDevice, updateTextureRegion and
-// readTextureAsync run through the same backend as AIVERSE applications.
+// readTextureAsync run through the same backend as Nemi applications.
 // Call only on a Mac with a real Metal device. No silent device skip.
 #include "engine/gfx/Gfx.h"
 #include "engine/render/AlphaCoverageMips.h"
@@ -29,14 +29,14 @@
 
 // MetalShaderAssets probes optional precompiled shader archives through this
 // platform function. This texture test creates no shaders or game content.
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&, std::string& out) {
     out.clear();
     return false;
 }
 }
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 
 namespace {
 int failures = 0;
@@ -321,7 +321,7 @@ void dataTexturePreviews(Device& dev) {
         auto read = probe(texture, 0, 0, 1, 1, bytes, name);
         read->expectedFormat = format;
         verifyReads(dev, {read}, name);
-        const auto grid = aiverse::render::texturePreviewGrid(read->output, true);
+        const auto grid = nemi::render::texturePreviewGrid(read->output, true);
         check(grid.colors.size() == 1 && grid.colors.front() == expected, name);
         dev.destroyTexture(texture);
     };
@@ -345,7 +345,7 @@ void redTexturePreview(Device& dev) {
     auto read = probe(texture, 0, 0, 3, 2, pixels, "R8 packed rows");
     read->expectedFormat = desc.format;
     verifyReads(dev, {read}, "Studio R8 preview");
-    const auto grid = aiverse::render::texturePreviewGrid(read->output, true);
+    const auto grid = nemi::render::texturePreviewGrid(read->output, true);
     std::vector<std::array<uint8_t, 3>> expected;
     for (auto value : pixels) expected.push_back({value, value, value});
     check(grid.colors == expected, "R8 Metal preview displays grayscale");
@@ -367,7 +367,7 @@ void floatTexturePreview(Device& dev) {
     auto read = probe(texture, 0, 0, 2, 1, bytes, "RGBA32F authored preview colors");
     read->expectedFormat = desc.format;
     verifyReads(dev, {read}, "Studio RGBA32F preview");
-    const auto grid = aiverse::render::texturePreviewGrid(read->output, true);
+    const auto grid = nemi::render::texturePreviewGrid(read->output, true);
     const std::vector<std::array<uint8_t, 3>> expected{{0,188,225}, {0,124,0}};
     check(grid.colors == expected, "RGBA32F Metal preview tone maps authored channels");
     dev.destroyTexture(texture);
@@ -412,7 +412,7 @@ void layered(Device& dev, TextureDimension dimension,int layers,
     };
     verifyReads(dev,faces,name);
     for (const auto& face : faces) {
-        const auto grid = aiverse::render::texturePreviewGrid(face->output);
+        const auto grid = nemi::render::texturePreviewGrid(face->output);
         const auto& expected = face->expected;
         const bool matches = grid.error.empty() && grid.columns == face->width &&
             grid.rows == face->height && grid.colors.size() == expected.size()/4 &&
@@ -566,8 +566,8 @@ void shaderSampleAlphaCoverage(Device& dev) {
         pixels[at]=20;pixels[at+1]=150;pixels[at+2]=40;
         pixels[at+3]=unsigned((y%4)*4+x%4)<count?255:0;
     }
-    std::vector<aiverse::render::AlphaCoverageMip> levels;
-    check(aiverse::render::buildAlphaCoverageMips(32,32,pixels,128,levels),"alpha coverage CPU chain");
+    std::vector<nemi::render::AlphaCoverageMip> levels;
+    check(nemi::render::buildAlphaCoverageMips(32,32,pixels,128,levels),"alpha coverage CPU chain");
     if(levels.size()<2)return;
     const auto& selected=levels[1];size_t pixel=0;
     while(pixel<selected.rgba.size()/4&&selected.rgba[pixel*4+3]<128)++pixel;
@@ -689,7 +689,7 @@ vertex FeedbackVertexOut vs_main(uint index [[vertex_id]]) {
     source+=R"MSL(
 fragment float4 fs_main(FeedbackVertexOut in [[stage_in]],
                         constant float4& params [[buffer(1)]]) {
-    return aiverse_material_feedback(params.xy,int(params.z),
+    return nemi_material_feedback(params.xy,int(params.z),
                                      int(params.w),int2(8,8));
 }
 )MSL";
@@ -1012,7 +1012,7 @@ fragment float4 fs_main(
         texture2d_array<float, access::read> pageTable [[texture(1)]],
         sampler physicalSampler [[sampler(0)]],
         constant float4& uv [[buffer(1)]]) {
-    return aiverse_sample_virtual(
+    return nemi_sample_virtual(
         physical,pageTable,physicalSampler,uv.xy,0u,0.0f,
         float4(18.0f/255.0f,79.0f/255.0f,181.0f/255.0f,1.0f),
         0u,0u);
@@ -1107,7 +1107,7 @@ struct VtDiskFixture {
         std::error_code ec;
         const auto temp = std::filesystem::temp_directory_path(ec);
         if (ec) return;
-        root = temp / ("aiverse-metal-vt-disk-" +
+        root = temp / ("nemi-metal-vt-disk-" +
                        std::to_string(Clock::now().time_since_epoch().count()));
         ready = std::filesystem::create_directories(root,ec) && !ec;
     }
@@ -1376,7 +1376,7 @@ int main() {
         layer.drawableSize=CGSizeMake(16,16);
         auto device=createMetalDevice((__bridge void*)layer);
         if (!device || device->info().backend != Backend::Metal) {
-            std::fprintf(stderr,"FAIL: AIVERSE Metal backend unavailable\n");
+            std::fprintf(stderr,"FAIL: Nemi Metal backend unavailable\n");
             return 2;
         }
         const auto deviceReady=Clock::now();

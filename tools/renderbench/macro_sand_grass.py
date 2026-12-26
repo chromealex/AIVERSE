@@ -363,7 +363,7 @@ def build(out, tree_species="apple", season="summer"):
     mixed=material("Quartz and meadow earth - particle shoulder",(1,1,1),sand,sand_profile)
     particle_mix=dict(version=1,material=soil,fraction=1.,weightSource="COLOR_0.a",
                       cellMetres=.00020,seed=315876)
-    materials[mixed]["extras"]["aiverseMacroParticleMix"]=particle_mix
+    materials[mixed]["extras"]["nemiMacroParticleMix"]=particle_mix
     leaf_profile = grass_material_profile(tex(grass["height"]))
     gm = [material("Grass blade "+str(i), tone, grass, leaf_profile, True)
           for i, tone in enumerate(((.74,.81,.65), (1.,1.,1.), (1.,.91,.67)))]
@@ -605,7 +605,7 @@ def build(out, tree_species="apple", season="summer"):
     tree_points = np.concatenate(tree_vertices)
     tree["boundsMetres"] = [tree_points.min(0).tolist(),tree_points.max(0).tolist()]
     (out/"scene.bin").write_bytes(blob)
-    gltf = dict(asset=dict(version="2.0", generator="AIVERSE MACRO sand/grass"),
+    gltf = dict(asset=dict(version="2.0", generator="Nemi MACRO sand/grass"),
          scene=0, scenes=[dict(nodes=list(range(len(nodes))))], nodes=nodes, meshes=meshes,
          materials=materials, images=[dict(uri=u) for u in images], textures=textures,
          samplers=[dict(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)],
@@ -769,7 +769,7 @@ def build(out, tree_species="apple", season="summer"):
     dump(out/"scene-off.json", dict(recipe, id="macro-sand-grass-off", macroMode="off"))
     # Aim a separate shadow diagnostic at the actual projected hero-leaf
     # shadow on the sand. Fixed HDR exposure, no AO or temporal history;
-    # AIVERSE_SHADOW_SAMPLE toggles only the native shadow-map receiver.
+    # NEMI_SHADOW_SAMPLE toggles only the native shadow-map receiver.
     sun=np.asarray(recipe["sunDirection"])
     shadow_target=target-sun*(target[1]/sun[1])
     shadow_target[1]=0.

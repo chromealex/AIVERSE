@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline bool confirmStudioDiscard(GtkWindow* parent, const std::string& title,
                                  const std::string& message, const std::string& discardLabel) {
     auto* dialog = gtk_message_dialog_new(parent,

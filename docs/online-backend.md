@@ -8,10 +8,10 @@ reference for a production backend.
 | Piece | Where | What |
 |---|---|---|
 | Reference server | `tools/online/server.py`, `tools/online/db/*.sql` (schema migrations, applied in order) | HTTP/JSON over SQLite: accounts, saves, leaderboards, matchmaking, parties |
-| C++ client | `engine/net/online/Online.h` (`AIVERSE::online`) | `OnlineClient` on the platform HTTP stack, completions on `pump()` |
+| C++ client | `engine/net/online/Online.h` (`NEMI::online`) | `OnlineClient` on the platform HTTP stack, completions on `pump()` |
 | Lua | `engine/net/online/OnlineLua.h` | the `online` table of the game client's UI Lua |
 | MCP / Studio | `online_project_get/set`, `online_server_config_set/get`; Online backend panel | project settings and server configuration |
-| Skill | `skills/network/aiverse-online-backend` | how agents set it up |
+| Skill | `skills/network/nemi-online-backend` | how agents set it up |
 | Tests | `tests/online/` (CTest `online_backend`), `tests/online_mcp.py` (CTest `online_mcp`) | end to end with a real battle server |
 
 ## What it reuses
@@ -20,11 +20,11 @@ The online server composes engine pieces that already exist and adds only what w
 
 - **Leaderboards, profiles, chat, economy**: the C++ meta service (`docs/meta-service.md`) through its reference host
   (`tools/meta/server.py`, `Host.dispatch`). One session token works for `/v1` and for the meta service's `/rpc`.
-- **Match tickets**: `engine/net/MatchTicket.h`, issued with `aiverse_battle ticket` and sealed for the battle servers' key.
-- **Battles**: `aiverse_server --battle-port ... --control-port ...` (`docs/battle-net.md`). The matchmaker allocates
+- **Match tickets**: `engine/net/MatchTicket.h`, issued with `nemi_battle ticket` and sealed for the battle servers' key.
+- **Battles**: `nemi_server --battle-port ... --control-port ...` (`docs/battle-net.md`). The matchmaker allocates
   matches over the signed control channel (`BattleControl.h`) and collects their reports.
-- **Party voice**: the standalone voice relay (`aiverse_voicerelay`, `engine/voice/VoiceRelayServer.h`,
-  `docs/voice-chat.md`). The server issues voice tickets with `aiverse_voicerelay ticket` for the party's room.
+- **Party voice**: the standalone voice relay (`nemi_voicerelay`, `engine/voice/VoiceRelayServer.h`,
+  `docs/voice-chat.md`). The server issues voice tickets with `nemi_voicerelay ticket` for the party's room.
 - **Lockstep guard**: a float build's compatibility key ends in `|numeric:float` (`engine/net/LockstepMode.h`);
   lockstep queues refuse it, so float and deterministic builds never meet.
 
@@ -33,18 +33,18 @@ New: accounts, cloud saves, the HTTP matchmaker and parties.
 ## Quick start
 
 ```sh
-aiverse_battle keygen > server.key; aiverse_battle keygen > control.key; chmod 600 *.key
-aiverse_server --udp-port 0 --ws-port 0 --hosted-only --battle-port 27017 --server-key-file server.key \
+nemi_battle keygen > server.key; nemi_battle keygen > control.key; chmod 600 *.key
+nemi_server --udp-port 0 --ws-port 0 --hosted-only --battle-port 27017 --server-key-file server.key \
   --control-port 27018 --control-key-file control.key --public-address play.example.com:27017
 python3 tools/online/server.py --db online.sqlite init --config online/online.json
 python3 tools/online/server.py --db online.sqlite authority battle-eu1     # credential for game servers, never for players
 python3 tools/online/server.py --db online.sqlite serve --config online/online.json \
-  --meta-binary aiverse_meta_service --meta-config online/meta-service.json \
-  --battle-tool aiverse_battle --server-key-file server.key --control-key-file control.key
+  --meta-binary nemi_meta_service --meta-config online/meta-service.json \
+  --battle-tool nemi_battle --server-key-file server.key --control-key-file control.key
 ```
 
 `online_server_config_set` writes both configuration files from the project and returns this `serve` command.
-`aiverse_meta_service` is built with `AIVERSE_BUILD_TOOLS` (or `tests/meta`). Without `--meta-binary` the
+`nemi_meta_service` is built with `NEMI_BUILD_TOOLS` (or `tests/meta`). Without `--meta-binary` the
 leaderboard endpoints answer 501; without `--battle-tool` / `--server-key-file` queues that name servers cannot issue tickets.
 
 game.json:
@@ -81,7 +81,7 @@ the `version` of game.json they form the compatibility key `"<version>|protocol:
 ```
 
 `parties` turns parties on (2..64 players). `voice` (needs `parties`) lists the voice relays; start the server with
-`--voice-tool aiverse_voicerelay --voice-key-file relay.key` (the key from `aiverse_voicerelay keygen`, shared with the
+`--voice-tool nemi_voicerelay --voice-key-file relay.key` (the key from `nemi_voicerelay keygen`, shared with the
 relays).
 
 `allocate` holds the battle-allocation fields of `BattleControl.h` (map, tick rate, game data, allowed commands);
@@ -165,7 +165,7 @@ Keep the operator configuration and keys out of client builds.
 Example for the first host, with the key files supplied by the operator.
 
 ```sh
-aiverse_server --hosted-only --udp-port 0 --ws-port 0 \
+nemi_server --hosted-only --udp-port 0 --ws-port 0 \
   --battle-port 27017 --public-address east.example.com:27017 \
   --control-port 27018 --max-matches 4 \
   --server-key-file "$SERVER_KEY" --control-key-file "$CONTROL_KEY"
@@ -335,7 +335,7 @@ extra checksum alongside the regular cadence. A late input correction recomputes
 it before publication. Only confirmed ticks agreed by all participating seats
 can advance the checkpoint. A missing or invalid snapshot still requires replay.
 
-On macOS build aiverse_client, aiverse_server, aiverse_battle and aiverse_online_tests
+On macOS build nemi_client, nemi_server, nemi_battle and nemi_online_tests
 in the same deterministic build. For example, run
 
 ```sh
@@ -353,8 +353,8 @@ a bound for a WAN or a cold worker.
 ### Workshop transfer check
 
 Use a deterministic Debug build with the Workshop native module linked into the
-client. Build aiverse_client, aiverse_server, aiverse_battle, aiverse_online_tests
-and aiverse_mechanics520_network_tests. On a Mac with a graphical session run
+client. Build nemi_client, nemi_server, nemi_battle, nemi_online_tests
+and nemi_mechanics520_network_tests. On a Mac with a graphical session run
 
 ```sh
 python3.12 -B tests/online/graphical_recovery.py "$BUILD_ROOT" --workshop
@@ -400,7 +400,7 @@ Keep the worker control key local to the agent and its child process.
 ```sh
 python3 tools/online/worker_agent.py --port 28101 --worker-port 28102 \
   --battle-port 28100 --public-address 127.0.0.1:28100 --loopback \
-  --worker-binary "$BIN/aiverse_server" --capacity 2 --idle 60 \
+  --worker-binary "$BIN/nemi_server" --capacity 2 --idle 60 \
   --control-key-file "$CONTROL_KEY" --worker-key-file "$WORKER_KEY" \
   --server-key-file "$SERVER_KEY"
 ```
@@ -459,8 +459,8 @@ For a local test with an existing config and two distinct key files, run
 
 ```sh
 python3 tools/online/server.py --db online.sqlite serve --config online/online.json \
-  --battle-tool "$BIN/aiverse_battle" --server-key-file server.key --control-key-file control.key \
-  --worker-binary "$BIN/aiverse_server" --worker-count 2 --worker-port 28000 \
+  --battle-tool "$BIN/nemi_battle" --server-key-file server.key --control-key-file control.key \
+  --worker-binary "$BIN/nemi_server" --worker-count 2 --worker-port 28000 \
   --worker-capacity 4 --worker-idle 60
 ```
 
@@ -510,7 +510,7 @@ GPU-TWIN: exempt — process supervision, signed control I/O and queue lifecycle
 
 ## Authoritative world handoff
 
-For persistent Actor projects, use `aiverse_actor_server` on both hosts. This path uses
+For persistent Actor projects, use `nemi_actor_server` on both hosts. This path uses
 `net::authority::Server` and the unified checkpoint and write-ahead log (WAL) for
 finalized simulation ticks. The Online battle pool above runs its own relay protocol.
 It does not start Actor authorities.
@@ -532,7 +532,7 @@ It does not start Actor authorities.
    listeners, suitable behind a separately managed gateway.
 
 ```sh
-aiverse_actor_server --loopback --project "$PROJECT" --world-dir "$SHARED_WORLD" \
+nemi_actor_server --loopback --project "$PROJECT" --world-dir "$SHARED_WORLD" \
   --world-id "$WORLD_ID" --world-seed "$SEED" --world-min-tick "$MIN_TICK" \
   --world-checkpoint-ticks 300 --world-handoff-tick "$CUT"
 ```
@@ -542,7 +542,7 @@ aiverse_actor_server --loopback --project "$PROJECT" --world-dir "$SHARED_WORLD"
    For crash takeover use the last acceptable durable tick instead.
 
 ```sh
-aiverse_actor_server --loopback --project "$PROJECT" --world-dir "$SHARED_WORLD" \
+nemi_actor_server --loopback --project "$PROJECT" --world-dir "$SHARED_WORLD" \
   --world-id "$WORLD_ID" --world-seed "$SEED" --world-min-tick "$CUT" \
   --world-standby-seconds 120 --world-checkpoint-ticks 300
 ```
@@ -582,7 +582,7 @@ For example, with local UDP listeners on 27100 and 27200, use the same UUID as
 both servers. The server also reserves the following port for WebSocket.
 
 ```sh
-AiverseGame --project "$PROJECT" --connect udp://127.0.0.1:27100 \
+NemiGame --project "$PROJECT" --connect udp://127.0.0.1:27100 \
   --standby udp://127.0.0.1:27200 --world-id "$WORLD_ID" --failover-ms 3000
 ```
 
@@ -752,7 +752,7 @@ ticket itself stays in C++.
 ## C++
 
 ```cpp
-#include "engine/net/online/Online.h"   // link AIVERSE::online
+#include "engine/net/online/Online.h"   // link NEMI::online
 online::OnlineClient online("https://play.example.com");
 online.onSession = [](const online::Session& s) { secureStore(s.toJson()); };
 online.signInGuest(deviceSecret, [](const online::Reply& r) { /* r.ok(), r.code, r.data */ });
@@ -781,8 +781,8 @@ contract; a production backend can implement it on other storage and keep the en
 
 ## Verification
 
-- `tests/online/online_backend_test.py` (CTest `online_backend`): starts `aiverse_server` with battle and control
-  ports, the online server with the meta service, and runs `aiverse_online_tests`: config validation, HTTP limits,
+- `tests/online/online_backend_test.py` (CTest `online_backend`): starts `nemi_server` with battle and control
+  ports, the online server with the meta service, and runs `nemi_online_tests`: config validation, HTTP limits,
   accounts and linking, throttle, saves with conflicts and the numeric-mode rule, lockstep queue refusing a float key,
   real allocation and tickets opened with the server key, results to ratings and the leaderboard, client score policy,
   the meta service through the same session, the Lua table, and battle reports through a signed control channel.

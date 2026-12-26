@@ -16,8 +16,8 @@
     "tests/agent_bridge/test_carry_over.py",
     "docs/livepatch.md",
     "docs/native-modules.md",
-    "aiverse-lua-gameplay",
-    "skills/core/aiverse-hot-reload/SKILL.md",
+    "nemi-lua-gameplay",
+    "skills/core/nemi-hot-reload/SKILL.md",
     "CMakeLists.txt",
     "engine/livepatch/LuaTwinParity.h",
     "apps/headless/main.cpp",
@@ -64,10 +64,10 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-lua-gameplay and aiverse-hot-reload describe twins and lua:<id>.",
+      "note": "nemi-lua-gameplay and nemi-hot-reload describe twins and lua:<id>.",
       "evidence": [
-        "skills/workflow/aiverse-lua-gameplay/SKILL.md",
-        "skills/core/aiverse-hot-reload/SKILL.md"
+        "skills/workflow/nemi-lua-gameplay/SKILL.md",
+        "skills/core/nemi-hot-reload/SKILL.md"
       ]
     },
     "mcp": {
@@ -120,7 +120,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "aiverse_headless --lua-twin-parity: skirmish + income twin equal for 6000 ticks (seeds 1, 3, 7) on Linux Debug; a wrong twin diverges at tick 1.",
+      "note": "nemi_headless --lua-twin-parity: skirmish + income twin equal for 6000 ticks (seeds 1, 3, 7) on Linux Debug; a wrong twin diverges at tick 1.",
       "evidence": [
         "apps/headless/main.cpp",
         "engine/livepatch/LuaTwinParity.h"
@@ -164,8 +164,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lua-gameplay",
-      "aiverse-hot-reload"
+      "nemi-lua-gameplay",
+      "nemi-hot-reload"
     ],
     "mcp_tools": [],
     "studio_panels": [],

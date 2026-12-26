@@ -16,7 +16,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Hosted GLES forest CTest sets surfaceless EGL. Vulkan visibility and VIVID compile through aiverseMain.",
+      "note": "Hosted GLES forest CTest sets surfaceless EGL. Vulkan visibility and VIVID compile through nemiMain.",
       "evidence": [
         "CMakeLists.txt",
         "tests/render/rt_deform_visibility_vulkan.cpp",

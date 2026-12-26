@@ -1,14 +1,14 @@
 // Local Play observation of CROWD reservations and the actual movement owner.
 // No route generation, movement command, reservation planning or ECS writes.
 #pragma once
-#include "aiverselib/world/CrowdGameCoreSurface.h"
+#include "nemilib/world/CrowdGameCoreSurface.h"
 #include "engine/data/Json.h"
 #include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline Json samplePlanetCrowd(const World& ecs,const game::Surface& surface,
         uint32_t completedTick,bool gravityEnabled,const game::GameCore* host=nullptr,
         size_t agentLimit=256,size_t slotLimit=512,size_t routeBudget=2048){
@@ -154,4 +154,4 @@ inline Json samplePlanetCrowd(const World& ecs,const game::Surface& surface,
     out.set("routePoints",Json::number(int64_t(routePoints)));
     out.set("agents",std::move(agents));out.set("slots",std::move(slots));return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

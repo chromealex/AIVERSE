@@ -1,7 +1,7 @@
-// Where the engine's files are (engine/assets, tools, sources for aiversebuild) for host tools: the editor,
-// aiversebuild, assetpipe. A developer build uses the source tree it was compiled from; a packaged engine
+// Where the engine's files are (engine/assets, tools, sources for nemibuild) for host tools: the editor,
+// nemibuild, assetpipe. A developer build uses the source tree it was compiled from; a packaged engine
 // (e.g. the Windows build: <root>/bin/*.exe next to <root>/engine) is found next to the executable,
-// so the folder can be moved or unpacked anywhere. AIVERSE_ENGINE_DIR overrides both.
+// so the folder can be moved or unpacked anywhere. NEMI_ENGINE_DIR overrides both.
 #pragma once
 #include <cstdlib>
 #include <filesystem>
@@ -18,7 +18,7 @@
 #include <windows.h>
 #endif
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 inline std::filesystem::path hostExecutablePath(const char* argv0) {
     namespace fs = std::filesystem;
@@ -51,7 +51,7 @@ inline bool looksLikeEngineDir(const std::filesystem::path& d) {
 
 inline std::string resolveEngineDir(const std::string& compiled, const char* argv0) {
     namespace fs = std::filesystem;
-    if (const char* e = std::getenv("AIVERSE_ENGINE_DIR"); e && *e && looksLikeEngineDir(e)) return e;
+    if (const char* e = std::getenv("NEMI_ENGINE_DIR"); e && *e && looksLikeEngineDir(e)) return e;
     if (looksLikeEngineDir(compiled)) return compiled;
     fs::path d = hostExecutablePath(argv0).parent_path();
     for (int up = 0; up < 5 && !d.empty(); ++up, d = d.parent_path()) {   // bin/, App.app/Contents/MacOS/, ...
@@ -61,4 +61,4 @@ inline std::string resolveEngineDir(const std::string& compiled, const char* arg
     return compiled;
 }
 
-} // namespace aiverse::platform
+} // namespace nemi::platform

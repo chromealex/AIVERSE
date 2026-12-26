@@ -25,8 +25,8 @@
 #include "engine/world/TerraWeaveCavernsPlanetBodyCut.h"
 #include <functional>
 
-namespace aiverse::terraweave { struct PlanetSnowFineMeshSet; }
-namespace aiverse::game {
+namespace nemi::terraweave { struct PlanetSnowFineMeshSet; }
+namespace nemi::game {
 
 class PlanetRenderer {
 public:
@@ -216,4 +216,4 @@ private:
     bool snowFineDirty_=false;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

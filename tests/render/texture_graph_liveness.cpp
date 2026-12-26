@@ -1,7 +1,7 @@
 #include "engine/render/graph/TextureGraphLiveness.h"
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::render::texture_graph;
+using namespace nemi::render::texture_graph;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     // Diamond, duplicated input, an unreachable branch, pinned producer and duplicate output.

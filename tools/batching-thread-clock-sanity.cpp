@@ -1,7 +1,7 @@
 // Diagnostic only: validate CPU time clocks before attributing wall-time
 // differences in the Metal rendering fixture to thread descheduling.
 // Compile standalone on macOS: clang++ -std=c++17 -O2 -Wall -Wextra
-//   -Werror tools/batching-thread-clock-sanity.cpp -o /tmp/aiverse-clock-sanity
+//   -Werror tools/batching-thread-clock-sanity.cpp -o /tmp/nemi-clock-sanity
 #include <chrono>
 #include <cstdint>
 #include <cstdio>

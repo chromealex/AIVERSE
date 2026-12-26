@@ -18,7 +18,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "In a browser a kind of framebuffer is checked once, the error flag is read once in 600 frames, allocations of 4 MB and more and render targets still ask. AIVERSE_GL_CHECKS restores every query.",
+      "note": "In a browser a kind of framebuffer is checked once, the error flag is read once in 600 frames, allocations of 4 MB and more and render targets still ask. NEMI_GL_CHECKS restores every query.",
       "evidence": [
         "engine/gfx/gl/GfxGL.cpp"
       ]

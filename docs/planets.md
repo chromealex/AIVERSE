@@ -62,7 +62,7 @@ is updated, including while a ship is idle. Airborne, transported and directly c
 units stay under their own movement systems. Only the pure naval layer participates.
 
 For loose debris, include `engine/world/nereid/NereidSphereDrift.h` and add
-`world.add<aiverse::lib::nereid::WaterDrifterComponent>(piece)` to a non-unit entity with a
+`world.add<nemi::lib::nereid::WaterDrifterComponent>(piece)` to a non-unit entity with a
 `Transform` in the water. Set `enabled = false` to anchor it. A drifter preserves its radial
 distance, so buoyancy and rigid-body drag should not also drive the same object.
 A step that would leave the water, cut a blocked corner or skip a cell is rejected.
@@ -106,7 +106,7 @@ Face order and basis (cubemap convention). A face point is `n + u * s' + v * t'`
   loaders average duplicates defensively; tools must write them equal.
 - Per-face gameplay layers use the flat-map characters (`rows`, `levels`, fields, ...) per face.
 - Neighbours across a face edge follow from the basis above (helper functions live in the sim; the view and
-  the generator use the same code, `engine/spatial/CubeSphere.h` (SPATIUM, namespace `aiverse::spatial`)).
+  the generator use the same code, `engine/spatial/CubeSphere.h` (SPATIUM, namespace `nemi::spatial`)).
 - Map objects/players on a planet: `"at": {"body": "terra", "face": 2, "x": 10.5, "y": 7}` (cell coordinates).
 
 ## 3. Simulation model (agent-planet-sim) — implemented
@@ -127,7 +127,7 @@ Face order and basis (cubemap convention). A face point is `n + u * s' + v * t'`
 - **HPA\* on planets** (`MapHpaSphere.cpp`, the counterpart of `MapHpa.cpp`: same 10/14 costs, entrance rule, A\*
   refinement). Bodies with >= `rules movement.planetHpaCells` cells (default 65,536 = the flat 256x256 threshold, i.e.
   faceSize >= 105) route trips longer than 2 clusters through it; smaller bodies (templates/planets) keep plain A\*.
-  `AIVERSE_PLANET_HPA=1|0` / headless `--planet-hpa on|off` force it (tests, benchmarks; all peers must agree).
+  `NEMI_PLANET_HPA=1|0` / headless `--planet-hpa on|off` force it (tests, benchmarks; all peers must agree).
   - Clusters: 16x16 tiles of each face; the last row / column is partial when faceSize is not a multiple of 16.
     A cluster is a rect of grid rows, so cluster costs are a Dijkstra on the neighbour table inside the rect.
   - Borders: every orthogonal cell step between two clusters, taken from the surface neighbour table — inside a face
@@ -254,7 +254,7 @@ gold nuggets / gem crystals per diggable kind, the viewer's dig marks with a dig
 road networks), MW2 lanes (the sim's surface lanes) and map `roads` between buildings (great-circle ribbons). Meshes
 are body-local per 32x32 tile of a face; a tile rebuilds only when a layer changes in it or next to it (across seams).
 Fog-of-war memory as on flat maps (territory and rock learned by seeing them); a dug cell the viewer saw updates the
-planet terrain's cell flags. Real territory comes from the simulation (the former `AIVERSE_PLANET_TERRITORY_DEMO` knob is
+planet terrain's cell flags. Real territory comes from the simulation (the former `NEMI_PLANET_TERRITORY_DEMO` knob is
 gone).
 
 Fog blur on planets (`PlanetFieldBlur`, installed through `FogOfWar::setBlur`): every face is box-blurred as an
@@ -267,11 +267,11 @@ Quality: Low material tier = vertex colours by cell kind, no atmosphere shell; M
 visual `terrain.layers` by cell kind + slope cliff texture (no normal maps on spheres yet) + atmosphere. Shadows only
 at surface zoom (the shadow map fit follows the RTS camera).
 
-Test knobs: `AIVERSE_PLANET_CAM="distance[,pitch degrees[,body id]]"` overrides the start view (with a body id: looks at
-the player's / an orbit unit there), `AIVERSE_SEED=n` fixes the match seed, `AIVERSE_FAST_FORWARD=seconds` lets bots play
-(the human slot too) before the first frame, `AIVERSE_PLANET_DEBUG=1` prints transit / orbit / other-body counts, `AIVERSE_PLANET_CAM_FIGHT=1` looks at a fighting
-unit, `AIVERSE_FX_DEBUG=1` prints effect counters, `AIVERSE_TERRAIN_STATS=1`
-prints `[planet] chunks / drawn / culled / tris`, `AIVERSE_MINIMAP_DUMP=file.ppm` writes the planet minimap (the HUD is
+Test knobs: `NEMI_PLANET_CAM="distance[,pitch degrees[,body id]]"` overrides the start view (with a body id: looks at
+the player's / an orbit unit there), `NEMI_SEED=n` fixes the match seed, `NEMI_FAST_FORWARD=seconds` lets bots play
+(the human slot too) before the first frame, `NEMI_PLANET_DEBUG=1` prints transit / orbit / other-body counts, `NEMI_PLANET_CAM_FIGHT=1` looks at a fighting
+unit, `NEMI_FX_DEBUG=1` prints effect counters, `NEMI_TERRAIN_STATS=1`
+prints `[planet] chunks / drawn / culled / tris`, `NEMI_MINIMAP_DUMP=file.ppm` writes the planet minimap (the HUD is
 not in screenshots).
 
 Measured (llvmpipe software GL, 1280 x 760, faceSize 128 planet with radius 81 + a 32 moon + a 64 planet + star):

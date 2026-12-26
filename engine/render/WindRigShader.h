@@ -12,7 +12,7 @@
 #include "engine/render/Math3D.h"
 #include <memory>
 
-namespace aiverse::render::wind {
+namespace nemi::render::wind {
 
 namespace shader_detail {
 // %VEC%, %VEC3%, %VEC2%, %MAT3%, %INT% are replaced per language.
@@ -252,4 +252,4 @@ inline render::float4 windRigVertexParameters(const WindDrawParams& w) {
     return {w.windX, w.windZ, w.phase, w.gust};
 }
 
-} // namespace aiverse::render::wind
+} // namespace nemi::render::wind

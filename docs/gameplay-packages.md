@@ -13,19 +13,19 @@
 ## Подключение
 
 ```cmake
-aiverse_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
-target_link_libraries(aiverse_native_my_game PRIVATE AIVERSE::gameplay_native)
+nemi_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
+target_link_libraries(nemi_native_my_game PRIVATE NEMI::gameplay_native)
 ```
 
-Чистые компоненты можно подключать через `AIVERSE::libraries`; `gameplay_native`
+Чистые компоненты можно подключать через `NEMI::libraries`; `gameplay_native`
 добавляет пути для адаптера штатных Command. Ни одна библиотека не требует Lua.
 Оба target объявлены до загрузки native проекта и доступны после source export.
 
 ```cpp
-#include <aiverselib/gameplay/NativeCommands.h>
-#include <aiverselib/gameplay/Configured.h>
+#include <nemilib/gameplay/NativeCommands.h>
+#include <nemilib/gameplay/Configured.h>
 // In the host input/network layer, with validated tick, player, sequence and selection:
-// auto command = aiverse::lib::gameplay::buildCommand(tick, player, sequence, builders, type, point);
+// auto command = nemi::lib::gameplay::buildCommand(tick, player, sequence, builders, type, point);
 // sim.submit(command);
 ```
 
@@ -124,7 +124,7 @@ Payload faction содержит `id` и `definition` с `start` штатног�
 
 ```sh
 python3 tools/libraries/gameplay.py recipe --project /path/game --recipe building --input building.json --output plan.json
-python3 tools/libraries/gameplay.py apply --project /path/game --input plan.json --headless /path/project/aiverse_headless
+python3 tools/libraries/gameplay.py apply --project /path/game --input plan.json --headless /path/project/nemi_headless
 ```
 
 Plan сохраняет hash исходных rules.json. Apply запускает loader на отдельной копии проекта,
@@ -138,8 +138,8 @@ Plan сохраняет hash исходных rules.json. Apply запускае
 
 ```sh
 python3 tools/libraries/gameplay.py audit --project /path/game --config libraries/presets/mobile-touch.json --output audit.json
-python3 tools/libraries/gameplay.py pipeline --project /path/game --modelconv /path/modelconv --audiopack /path/aiverse_audiopack --profile mobile --output /path/converted-audio
-python3 tools/libraries/gameplay.py verify --project /path/game --headless /path/aiverse_headless --output verification.json
+python3 tools/libraries/gameplay.py pipeline --project /path/game --modelconv /path/modelconv --audiopack /path/nemi_audiopack --profile mobile --output /path/converted-audio
+python3 tools/libraries/gameplay.py verify --project /path/game --headless /path/nemi_headless --output verification.json
 ```
 
 Pipeline использует штатные конвертеры; нужные SDK/кодеки должны присутствовать в их сборке.

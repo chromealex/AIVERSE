@@ -3,7 +3,7 @@
 #pragma once
 #include "CommonComponents.h"
 #include <cstdint>
-namespace aiverse {
+namespace nemi {
 struct CameraViewportComponent {
     Real x{},y{},width=1_fx,height=1_fx; // normalized top-left pixels
     bool enabled=false;                 // false = full screen
@@ -15,4 +15,4 @@ struct CameraStackComponent {
     bool overlay=false;               // enable full-screen overlay
     constexpr bool operator==(const CameraStackComponent&)const=default;
 };
-} // namespace aiverse
+} // namespace nemi

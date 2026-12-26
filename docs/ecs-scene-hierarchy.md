@@ -2,7 +2,7 @@
 
 ## Why a separate hierarchy
 
-AIVERSE already has two different transform usages:
+Nemi already has two different transform usages:
 
 - `engine/sim/CommonComponents.h::Transform`: RTS **world-space** `pos`, `prevPos`, yaw. RTS movement, spatial hashing and legacy saves depend on this meaning.
 - `engine/view/game/EntityHierarchy.h`: presentation-only `EntityParent` links evaluated into `render::mat4` using floats. This is appropriate for effect attachments and rendering but not authoritative physics / lockstep.
@@ -33,15 +33,15 @@ Gameplay uses `Fixed` (Q47.16) only. Rendering converts after the tick using `re
 #include "engine/sim/SceneHierarchySystem.h"
 #include "engine/render/SceneHierarchyRender.h"
 
-auto hierarchy=std::make_shared<aiverse::SceneHierarchy>();
+auto hierarchy=std::make_shared<nemi::SceneHierarchy>();
 
 // During GameModule::setup, or after initial Entity creation:
-hierarchy->attach(sim.world(),car,aiverse::LocalTransform{});
+hierarchy->attach(sim.world(),car,nemi::LocalTransform{});
 hierarchy->attach(sim.world(),wheel,wheelLocal);
 hierarchy->setParent(sim.world(),wheel,car);
 
 // Register once after movement, before dependent gameplay/view systems:
-aiverse::installSceneHierarchy(sim,hierarchy);
+nemi::installSceneHierarchy(sim,hierarchy);
 
 // Change local transform through API; this marks its subtree dirty:
 hierarchy->setLocal(sim.world(),car,newCarLocal);
@@ -80,7 +80,7 @@ bash tests/run_ecs_experiment_suite.sh --bench
 
 Only one thread should perform structural hierarchy changes. Update happens at a Simulation system barrier, after movement writes finish. For parallel future updates, process disjoint branches or depth levels and prepare writable `WorldTransform` COW pages on the caller first. The current hierarchy evaluator is sequential; dirty-branch pruning usually wins for predominantly static trees.
 
-A cached `SceneHierarchy` instance is not included in `SimSnapshot`; `Parent` and `LocalTransform` are part of the authoritative `World`. The post-load hook rebuilds derived indices. Modules with custom binary serialization must explicitly serialize these new component types. AIVERSE does not yet serialize arbitrary components automatically.
+A cached `SceneHierarchy` instance is not included in `SimSnapshot`; `Parent` and `LocalTransform` are part of the authoritative `World`. The post-load hook rebuilds derived indices. Modules with custom binary serialization must explicitly serialize these new component types. Nemi does not yet serialize arbitrary components automatically.
 
 ### Tests
 

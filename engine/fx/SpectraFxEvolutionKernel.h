@@ -14,7 +14,7 @@
 #include <algorithm>
 #include "../render/Math3D.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 struct SpectraFxEvolutionParams {
     float dt = 0;
@@ -57,4 +57,4 @@ inline bool spectraFxEvolveParticle(render::float4& a, render::float4& v,
     return hitGround;
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

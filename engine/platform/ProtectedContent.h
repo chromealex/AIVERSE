@@ -6,6 +6,6 @@
 #pragma once
 #include "engine/pack/PackCrypto.h"
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool protectedContentKey(pack::Key& out);   // wipe `out` (pack::wipeBytes) when done
 }

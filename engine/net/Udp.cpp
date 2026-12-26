@@ -6,7 +6,7 @@
 #include <random>
 #include "../core/Random.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 namespace {
 constexpr uint64_t kConnectRetryMs = 250;
@@ -195,5 +195,5 @@ std::vector<std::unique_ptr<Conn>> UdpListener::poll(uint64_t now) {
     return fresh;
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net
 #endif

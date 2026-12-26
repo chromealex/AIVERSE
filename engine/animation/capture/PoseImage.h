@@ -21,7 +21,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 // One picture as the decoder delivers it: RGBA8 words (R in the low byte), rows top-down, plus the display rotation
 // (clockwise degrees: 0, 90, 180, 270) that turns the stored picture upright.
@@ -151,4 +151,4 @@ inline std::vector<DecodedKeypoint> decodeSimcc(const float* sx, const float* sy
     return out;
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

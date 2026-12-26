@@ -43,7 +43,7 @@
     "engine/toolkit/archon/buildings/BuildingSolidDresser.h",
     "engine/toolkit/archon/buildings/FunctionalRecipeReader.h",
     "skills/catalog.json",
-    "skills/world/aiverse-building-modules/SKILL.md",
+    "skills/world/nemi-building-modules/SKILL.md",
     "tests/building_modules_test.cpp",
     "tools/buildings/building_modules_capture.cpp",
     "tools/mcp/audit_registry.py",
@@ -83,15 +83,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "New catalog skill aiverse-building-modules.",
+      "note": "New catalog skill nemi-building-modules.",
       "evidence": [
-        "skills/world/aiverse-building-modules/SKILL.md",
+        "skills/world/nemi-building-modules/SKILL.md",
         "skills/catalog.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "building_module_simulate and building_module_list exercised through a real aiversemcp stdio process on the Mac (job 83, PASS). Live list against a running play session not run.",
+      "note": "building_module_simulate and building_module_list exercised through a real nemimcp stdio process on the Mac (job 83, PASS). Live list against a running play session not run.",
       "evidence": [
         "tools/mcp/test_building_modules_stdio.py",
         "apps/editor/core/BuildingModuleOps.cpp"
@@ -143,7 +143,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new library; editor core links aiverse_models privately for the sandbox.",
+      "note": "No new library; editor core links nemi_models privately for the sandbox.",
       "evidence": [
         "CMakeLists.txt"
       ]
@@ -191,7 +191,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-building-modules"
+      "nemi-building-modules"
     ],
     "mcp_tools": [
       "building_module_simulate",

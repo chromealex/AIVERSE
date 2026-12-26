@@ -23,7 +23,7 @@
 #include "engine/render/TerraWeaveArborLifeModel.h"
 #include "engine/world/TerraWeaveBotanicalAppearance.h"
 #include "engine/world/TerraWeaveTreeLimbColliders.h"
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
 #include "engine/world/TerraWeaveTreeCollidersBox3D.h"
 #endif
 #include "imgui.h"
@@ -35,7 +35,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 
 struct WalkTreeStage { std::string name; float ageTicks=0; };
 
@@ -65,7 +65,7 @@ struct WalkTree {
     terraweave::TreeLimbColliderSettings colliderSettings;
     terraweave::ArborLifeState shownState;
     double generateMs=0,colliderClock=0; size_t colliderCount=0; int64_t colliderTick=-1,materialTick=-1;
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
     physics::Scene* physicsScene=nullptr;
     std::vector<physics::BodyHandle> bodies;
 #endif
@@ -144,20 +144,20 @@ struct WalkTree {
         barkBase=bark;leafBase=leaf;
         model.markMaterialChanged();
         device=&d;
-        const char* forced=std::getenv("AIVERSE_WALK_TREE_AGE");
+        const char* forced=std::getenv("NEMI_WALK_TREE_AGE");
         setAge(forced?float(std::atof(forced)):float(settings["ageTicks"].toDouble(mature)));
         resident.upload(d,keys,age);
         slot->model=std::move(keys.model);   // the scene slot draws the one life model
         generateMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
         std::fprintf(stderr,"walk tree: %s life model, %zu keys x %zu vertices (one topology) built and uploaded in %.0f ms\n",
             std::string(preset->name).c_str(),keys.keys.size(),keys.vertexCount(),generateMs);
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
         physicsScene=static_cast<physics::Scene*>(physicsWorld);
 #else
         (void)physicsWorld;
 #endif
         enabled=true;
-        playing=std::getenv("AIVERSE_WALK_TREE_PLAY")!=nullptr;
+        playing=std::getenv("NEMI_WALK_TREE_PLAY")!=nullptr;
         applyMaterial();
         selectAuthoredTree(!playing && age==authoredAge);
         rebuildColliders();
@@ -190,7 +190,7 @@ struct WalkTree {
         if(colliderSettings.maxLowestPointCm<100000)settings.maxLowestPointCm=int32_t(float(colliderSettings.maxLowestPointCm)/size);
         const auto capsules=terraweave::treeLimbCapsules(view,mesh,settings);
         colliderCount=capsules.size();
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
         if(!physicsScene)return;
         for(auto h:bodies)if(physicsScene->valid(h))physicsScene->destroy(h);
         bodies.clear();

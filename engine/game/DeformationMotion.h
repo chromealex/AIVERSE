@@ -3,7 +3,7 @@
 #include "engine/data/Json.h"
 #include "engine/physics/MeshImpactLimit.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 // Transform carries the position. Native handles stay with the host.
 struct DeformationMotion {
     Vec3 rotation{},linear{},angular{};
@@ -46,4 +46,4 @@ struct DeformationMotion {
 inline bool dynamicDeformationMesh(const Json& recipe){
     return recipe.getBool("box3dMesh")&&recipe.getBool("collision",true)&&recipe.getBool("box3dDynamic");
 }
-} // namespace aiverse::game
+} // namespace nemi::game

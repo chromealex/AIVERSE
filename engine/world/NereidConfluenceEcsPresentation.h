@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 inline std::vector<NereidConfluenceSource> snapshotNereidEcsConfluences(
         const World& ecs) {
     std::vector<NereidConfluenceSource> out;
@@ -45,4 +45,4 @@ inline std::vector<NereidConfluenceSource> snapshotNereidEcsConfluences(
     });
     return out;
 }
-} // namespace aiverse::world
+} // namespace nemi::world

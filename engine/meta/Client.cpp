@@ -1,7 +1,7 @@
 #include "Client.h"
 #include <stdexcept>
 
-namespace aiverse::meta {
+namespace nemi::meta {
 namespace {
 Json encode(const ServiceRequest &r) {
     auto j = Json::object();
@@ -121,4 +121,4 @@ ServiceRequest boardSubmit(std::string board, int64_t score, std::string operati
     return {"board", "submit", std::move(operation), a};
 }
 } // namespace requests
-} // namespace aiverse::meta
+} // namespace nemi::meta

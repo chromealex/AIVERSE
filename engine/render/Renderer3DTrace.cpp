@@ -1,4 +1,4 @@
-// Traced lighting ("trace" tier, Shaders.h AIVERSE_*_TRACE / AIVERSE_*_SSR). No ray-tracing API: the GLES 3.0
+// Traced lighting ("trace" tier, Shaders.h NEMI_*_TRACE / NEMI_*_SSR). No ray-tracing API: the GLES 3.0
 // floor has none, so the rays are marched in the fragment shaders against data every backend has.
 //
 //   * Terrain shadows: every lit shader marches the sun ray over a 16-bit height map of the whole
@@ -18,20 +18,20 @@
 #include <cstring>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 struct BlitUniforms { float params[4]; };
 } // namespace
 
 bool Renderer3D::defaultTraceFor(const gfx::Device& dev, bool mobile) {
-    if (const char* e = std::getenv("AIVERSE_TRACE")) { std::string v = e; return v != "off" && v != "0"; }
+    if (const char* e = std::getenv("NEMI_TRACE")) { std::string v = e; return v != "off" && v != "0"; }
     return defaultQualityFor(dev, mobile) == ShadowQuality::High;
 }
 
 bool Renderer3D::traceActive() const {
     if (!sceneCapture_.traceWanted_ || sunShadow_.quality_ != ShadowQuality::High || !dev_) return false;
-    if (const char* e = std::getenv("AIVERSE_TRACE")) { std::string v = e; if (v == "off" || v == "0") return false; }
+    if (const char* e = std::getenv("NEMI_TRACE")) { std::string v = e; if (v == "off" || v == "0") return false; }
     return true;
 }
 
@@ -199,4 +199,4 @@ void SceneCapturePass::setScreenReflections(float maxDistance, float thickness, 
     if (steps > 0) ssrSteps_ = std::clamp(steps, 4, 64);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -282,7 +282,7 @@ async function bakeMaterials(doc,mapping,directory,sharp) {
    w=h=2048;output=bakeEyePixels(atlas,p,w,h);
    const radiusOuter=(p.iris_radius_in+p.iris_radius_out)*.5;
    material.setBaseColorFactor([1,1,1,1]).setRoughnessFactor(.6).setMetallicFactor(0);
-   material.setExtras({...material.getExtras(),aiverseEye:{version:1,optics:[...p.eye_pole_uv,radiusOuter,.012],ior:1.376,tearFilm:.7}});
+   material.setExtras({...material.getExtras(),nemiEye:{version:1,optics:[...p.eye_pole_uv,radiusOuter,.012],ior:1.376,tearFilm:.7}});
    mode='authored iris fibers/crypts, radial limbus, sclera vascularity; layered native cornea with portable PBR fallback';
   }
   if(output) {

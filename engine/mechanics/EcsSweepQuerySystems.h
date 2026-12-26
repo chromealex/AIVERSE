@@ -8,7 +8,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 template<class Candidate>
 struct SweptProjectileContact {
@@ -50,4 +50,4 @@ auto selectSweptProjectileContact(
     return result;
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

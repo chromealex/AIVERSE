@@ -6,7 +6,7 @@
 // Separate opt-in program; ordinary billboard shader/ABI is untouched.
 // One shared indexed quad per particle instance; the resolved fragment
 // analytically intersects the same normalized crystal solid as MACRO.
-namespace aiverse::fx::gpu_render_shaders {
+namespace nemi::fx::gpu_render_shaders {
 inline constexpr const char* kCrystalParticleVS=R"GLSL(
 precision highp float;
 precision highp int;
@@ -223,7 +223,7 @@ void main(){
 }
 )GLSL";
 // WebGL has no Metal backend; keep the source interface without its payload.
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline const std::string kCrystalParticleMetal;
 #else
 inline const std::string kCrystalParticleMetal=std::string(R"MSL(
@@ -415,4 +415,4 @@ fragment CrystalOut fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]]){
 }
 )MSL";
 #endif
-} // namespace aiverse::fx::gpu_render_shaders
+} // namespace nemi::fx::gpu_render_shaders

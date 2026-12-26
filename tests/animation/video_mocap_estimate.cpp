@@ -14,10 +14,10 @@
 #include <chrono>
 #include <thread>
 
-namespace aiverse::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
+namespace nemi::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
 
-using namespace aiverse;
-using namespace aiverse::animation::capture;
+using namespace nemi;
+using namespace nemi::animation::capture;
 using render::float3;
 using J = CaptureJoint;
 
@@ -214,7 +214,7 @@ int main(int argc, char** argv) {
         check(heatTracked < 1.5f, "heatmap tracked crop within 1.5 px");
     }
     // Options and registry: the model file, COCO 17 through a 1x1 conv (K = 17), errors.
-    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "aiverse_mimic_estimate";
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nemi_mimic_estimate";
     std::filesystem::create_directories(dir);
     const std::string modelPath = (dir / "simcc17.onnx").string();
     {

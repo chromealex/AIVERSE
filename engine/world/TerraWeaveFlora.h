@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct FloraView {
     int64_t cameraXcm = 0, cameraZcm = 0;
@@ -107,4 +107,4 @@ inline std::vector<FloraBatch> buildFloraBatches(
     return output;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

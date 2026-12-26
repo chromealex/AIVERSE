@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 #include <utility>
-namespace aiverse::editor {
+namespace nemi::editor {
 struct ProjectFileEdit {
     std::filesystem::path path;
     std::string before, after;
@@ -47,4 +47,4 @@ void syncProjectFilePath(const std::filesystem::path& path);
 void renameProjectFilePath(const std::filesystem::path& source,const std::filesystem::path& target,bool replaceExisting=false);
 bool recoverProjectFileEdits(const std::filesystem::path& project);
 void applyProjectFileEdits(const std::filesystem::path& project,const std::vector<ProjectFileEdit>& edits);
-} // namespace aiverse::editor
+} // namespace nemi::editor

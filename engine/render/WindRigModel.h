@@ -27,7 +27,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::wind {
+namespace nemi::render::wind {
 
 class WindMaskAtlas {
 public:
@@ -556,4 +556,4 @@ inline bool applyWindSidecar(Model& model, const std::string& path, const FileRe
     }
 }
 
-} // namespace aiverse::render::wind
+} // namespace nemi::render::wind

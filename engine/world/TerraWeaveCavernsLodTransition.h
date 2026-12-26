@@ -10,7 +10,7 @@
 #include <map>
 #include <stdexcept>
 #include <vector>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveTransitionResult {
     CaveMesh coarseStitched;
     size_t splitTriangles=0;
@@ -152,4 +152,4 @@ inline CaveTransitionResult stitchCaveCollinearBoundary(
     out.supported=true;
     return out;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

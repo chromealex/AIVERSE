@@ -1,14 +1,14 @@
 // Tests for the policy packages added on 2026-11-22: follow-camera, nav-links, volume-nav,
 // structure-destruction, portals-rewind (batch 1) and the later batches appended below.
-#include <aiverselib/gameplay/ThirdPersonCamera.h>
-#include <aiverselib/bots/NavLinks.h>
-#include <aiverselib/bots/VolumeNav.h>
+#include <nemilib/gameplay/ThirdPersonCamera.h>
+#include <nemilib/bots/NavLinks.h>
+#include <nemilib/bots/VolumeNav.h>
 #include <engine/mechanics/StructureDestruction.h>
-#include <aiverselib/mechanics/PortalsRewind.h>
+#include <nemilib/mechanics/PortalsRewind.h>
 #include <iostream>
 #include <stdexcept>
 #include <utility>
-using namespace aiverse;using namespace aiverse::lib::mechanics;
+using namespace nemi;using namespace nemi::lib::mechanics;
 #define CHECK(...) do{if(!(__VA_ARGS__))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #__VA_ARGS__);}while(false)
 template<class State> void roundtrip(const State& s){auto bytes=save(s);CHECK(!bytes.empty());State copy;CHECK(load(bytes,copy));CHECK(save(copy)==bytes);
     CHECK(!load(bytes+"x",copy));CHECK(!load(bytes.substr(0,bytes.size()-1),copy));CHECK(policyHash(copy)==policyHash(s));}
@@ -16,7 +16,7 @@ const Real dt=Real::fromRatio(1,60);
 #include "policy_mechanics_batch2.inc"
 
 void camera(){
-    namespace cam=aiverse::lib::gameplay::camera;
+    namespace cam=nemi::lib::gameplay::camera;
     cam::BoomProfile base;cam::ProfileStack stack;cam::BoomState s;cam::BoomPose pose;
     auto clear=[](cam::V3,cam::V3,float max,float){return max;};
     cam::BoomInput in{{0,0,0},0,0,0,1.0f/60};
@@ -32,7 +32,7 @@ void camera(){
 }
 
 void navLinks(){
-    using namespace aiverse::lib::bots;
+    using namespace nemi::lib::bots;
     // Two islands: walking works inside |x|<=10 and inside x in [20,30]; a jump link and a ladder join them.
     auto island=[](Vec3 p){return p.x<=10_fx?0:p.x>=20_fx?1:-1;};
     auto mesh=[&](Vec3 a,Vec3 b)->std::optional<Real>{if(island(a)<0||island(a)!=island(b))return std::nullopt;return (b-a).length();};
@@ -57,7 +57,7 @@ void navLinks(){
 }
 
 void volumeNav(){
-    using namespace aiverse::lib::bots;
+    using namespace nemi::lib::bots;
     // A wall across the volume with a hole high up: the path must climb through the hole.
     std::vector<world::Bounds> walls{{{10_fx,0_fx,0_fx},{12_fx,16_fx,20_fx}},{{10_fx,16_fx,0_fx},{12_fx,20_fx,8_fx}},{{10_fx,16_fx,12_fx},{12_fx,20_fx,20_fx}}};
     auto g=buildVolumeGrid({{0_fx,0_fx,0_fx},{24_fx,20_fx,20_fx}},1_fx,{},walls);CHECK(g&&g->nx==24&&g->ny==20&&g->nz==20);

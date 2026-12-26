@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 
 enum class BridgeScheme : uint8_t {
     Beam = 0,            // разрезной балочный
@@ -169,4 +169,4 @@ inline const char* validateBridgeSpec(const BridgeSpec& spec, uint32_t yaw) {
 }
 
 } // namespace bridgeDetail
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

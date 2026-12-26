@@ -7,7 +7,7 @@ export const STUDIO_LOCALES: ReadonlyArray<{ id: StudioLocale; label: string }> 
   { id: 'ru', label: 'Русский' },
 ];
 const KEY = 'aiverse.studio.locale';
-const EVENT = 'aiverse:locale-change';
+const EVENT = 'nemi:locale-change';
 
 export function isLocale(value: unknown): value is StudioLocale {
   return value === 'en' || value === 'ru';
@@ -48,10 +48,10 @@ export function pickText(texts: Record<string, string> | undefined, locale: Stud
 }
 
 /** Plugin locale protocol (aiverse-panel-1 windows, see docs/handoff/studio-html5/plugin-windows.md):
- * the panel posts {type:'aiverse:get-locale'} to its parent; Studio answers {type:'aiverse:locale', locale}
+ * the panel posts {type:'nemi:get-locale'} to its parent; Studio answers {type:'nemi:locale', locale}
  * and sends the same message again on every change. A panel that gets no answer uses 'en'. */
-export const LOCALE_REQUEST = 'aiverse:get-locale';
-export const LOCALE_MESSAGE = 'aiverse:locale';
+export const LOCALE_REQUEST = 'nemi:get-locale';
+export const LOCALE_MESSAGE = 'nemi:locale';
 export function localeMessage(locale: StudioLocale) { return { type: LOCALE_MESSAGE, locale } as const; }
 export function isLocaleRequest(data: unknown): boolean {
   return !!data && typeof data === 'object' && (data as { type?: unknown }).type === LOCALE_REQUEST;
@@ -74,11 +74,11 @@ const RU: Strings = {
   'Improved':'Улучшение', 'Regressed':'Регрессия', 'Unchanged':'Без изменений',
   'Camera replay':'Повтор камеры', 'Match and camera replay':'Повтор матча и камеры',
   'Same build':'Одна сборка', 'Maximum repeat drift':'Максимальная разница при повторе',
-  'Check AIVERSE_PULSE_REPRODUCTION and reload the report.':'Проверьте AIVERSE_PULSE_REPRODUCTION и обновите отчёт.',
+  'Check NEMI_PULSE_REPRODUCTION and reload the report.':'Проверьте NEMI_PULSE_REPRODUCTION и обновите отчёт.',
   'Data source':'Источник данных', 'Capture':'Запись', 'Map survey':'Обход карты', 'Experiment':'Эксперимент',
   'Report snapshot':'Снимок отчёта', 'Reading report':'Чтение отчёта', 'Reload report':'Обновить отчёт',
-  'Check AIVERSE_PULSE_SURVEY and reload the report.':'Проверьте AIVERSE_PULSE_SURVEY и обновите отчёт.',
-  'Check AIVERSE_PULSE_EXPERIMENT and reload the report.':'Проверьте AIVERSE_PULSE_EXPERIMENT и обновите отчёт.',
+  'Check NEMI_PULSE_SURVEY and reload the report.':'Проверьте NEMI_PULSE_SURVEY и обновите отчёт.',
+  'Check NEMI_PULSE_EXPERIMENT and reload the report.':'Проверьте NEMI_PULSE_EXPERIMENT и обновите отчёт.',
   'Timeline':'Шкала времени', 'Resources':'Ресурсы', 'Peak frame time by interval':'Пик времени кадра по интервалам',
   'GPU peak':'Пик GPU', 'No intervals recorded':'Нет измеренных интервалов', 'Budget line':'Порог кадра',
   'Peaks in one interval can come from different frames.':'Внутри интервала пики могут приходиться на разные кадры.',
@@ -96,7 +96,7 @@ const RU: Strings = {
   'Cached models':'Моделей в кеше', 'GPU textures':'Текстуры GPU', 'Wait':'Ожидание', 'Prepare':'Подготовка', 'Load':'Загрузка',
   'Through endFrame':'До завершения endFrame', 'Until next host frame':'До входа в следующий кадр хоста',
   'Lanes':'Полосы', 'Lane':'Полоса',
-  'Inspect a lane by selecting its recording in AIVERSE_PULSE_CAPTURE before launching Studio.':'Для разбора полосы укажите её запись в AIVERSE_PULSE_CAPTURE до запуска Studio.',
+  'Inspect a lane by selecting its recording in NEMI_PULSE_CAPTURE before launching Studio.':'Для разбора полосы укажите её запись в NEMI_PULSE_CAPTURE до запуска Studio.',
   'Model LOD':'Детализация моделей', 'Texture detail':'Детализация текстур', 'Changed pixels (>16/255)':'Изменённые пиксели (>16/255)',
   'Shadows':'Тени', 'Post-processing':'Постобработка', 'Run':'Прогон', 'Level':'Уровень',
   'Paired differences':'Попарные разницы', 'Repeat drift':'Разница при повторе',
@@ -117,9 +117,9 @@ const RU: Strings = {
   'Current':'Текущая', 'GPU samples':'Замеры GPU', 'Positioned frames':'Кадры с позицией',
   'Compare identical hardware, settings and cache conditions. These differences do not establish a cause.':'Сравнивайте на одном устройстве с одинаковыми настройками и состоянием кеша. Разница сама по себе не доказывает причину.',
   'Capture changed. Reload the overview.':'Запись изменилась. Обновите сводку.',
-  'Check AIVERSE_PULSE_BASELINE and retry.':'Проверьте AIVERSE_PULSE_BASELINE и повторите сравнение.',
+  'Check NEMI_PULSE_BASELINE and retry.':'Проверьте NEMI_PULSE_BASELINE и повторите сравнение.',
   'Could not load this frame. Check the ID and reload.':'Кадр недоступен. Проверьте номер и обновите данные.',
-  'Set AIVERSE_PULSE_CAPTURE before launching Studio, then open a valid recording.':'До запуска Studio укажите корректную запись в AIVERSE_PULSE_CAPTURE.',
+  'Set NEMI_PULSE_CAPTURE before launching Studio, then open a valid recording.':'До запуска Studio укажите корректную запись в NEMI_PULSE_CAPTURE.',
   'Target FPS':'Цель FPS', 'Cell size':'Размер клетки', 'Reload capture':'Обновить запись',
   'Native Studio required':'Откройте панель в Studio', 'Reading capture':'Чтение записи',
   'Situations':'Ситуации', 'Frame':'Кадр', 'Compare':'Сравнить', 'Worst frame':'Самый долгий кадр',

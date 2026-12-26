@@ -1,10 +1,10 @@
-# AIVERSE mandatory architecture-common rules
+# Nemi mandatory architecture-common rules
 
 Extracted verbatim from the previous root AGENTS.md; original section numbering and repository-root-relative paths remain intentional. Follow cross-references via the root routing table. These rules are binding, not optional guidance.
 
 ## NO GENRE SPLIT — EVER (owner rule, 2026-11-21, highest priority for every agent)
 
-**Features are never divided, gated or duplicated by genre.** AIVERSE has no "RTS features", "FPS features",
+**Features are never divided, gated or duplicated by genre.** Nemi has no "RTS features", "FPS features",
 "racing features" or "city-game features": every mechanic, system, view feature, editor tool, asset pipeline and
 data block must be usable by any project, whatever its genre or legacy module.
 
@@ -28,7 +28,7 @@ data block must be usable by any project, whatever its genre or legacy module.
   it moves out of `modules/`. Old paths are deleted when replaced: no compatibility mirrors, dual "legacy / ECS"
   modes or authority switches are kept (old saves and replays may break; record the break in the handoff and update
   checksum baselines on purpose). Only templates are per genre; every skill and library works with any project.
-- Recipe: `skills/workflow/aiverse-shared-capability/SKILL.md` (move without compatibility headers, data blocks,
+- Recipe: `skills/workflow/nemi-shared-capability/SKILL.md` (move without compatibility headers, data blocks,
   adapters, checksum A/B). Examples: races (`docs/races.md`), spline roads (`engine/roads`), `mechanics/VehicleDrive.h`.
 
 ## GPU twin for every computational algorithm (owner rule, 2026-12-12)
@@ -64,8 +64,8 @@ other bulk per-element computation.
   presentation-only results stay in float in every mode: do not convert them to fixed point. Their GPU twin is compared
   with the CPU reference by a stated tolerance (maximum absolute / relative error, or PSNR for images). If such a
   result later starts to feed simulation state, it follows the per-mode rule above.
-- **Register the fixture** in the per-backend GPU test targets of the owning library (pattern: `aiverse_nav_gpu_vulkan`,
-  `aiverse_nav_gpu_gles`, `aiverse_nav_gpu_metal`; `aiverse_spatium_gpu_vulkan`). Record which backends really ran
+- **Register the fixture** in the per-backend GPU test targets of the owning library (pattern: `nemi_nav_gpu_vulkan`,
+  `nemi_nav_gpu_gles`, `nemi_nav_gpu_metal`; `nemi_spatium_gpu_vulkan`). Record which backends really ran
   in the handoff; an unrun backend is NOT RUN, never PASS.
 - **Document the twin.** The owning area doc lists each algorithm with its CPU header and its GPU twin header
   (model: the algorithm table in `docs/nav.md`). A missing twin is shown as `-` with its reason.
@@ -89,8 +89,8 @@ twin moves large batches to the GPU, the SIMD path makes the CPU reference and t
 - **One shared layer.** Include `engine/core/simd/Simd.h` (foundation tier, usable from `engine/` and
   `libraries/`). It detects SSE2 (x86 baseline), AVX2 (compiled with a per-function target attribute and chosen at run
   time from CPU and OS support, never assumed), NEON (AArch64 baseline: Apple silicon, Android arm64-v8a) and WASM
-  SIMD128 (web builds pass `-msimd128`, option `AIVERSE_WEB_SIMD`). Kernels take a `SimdBackend` argument with `Auto`
-  as the default and resolve it with `simdResolve`; `AIVERSE_SIMD=scalar|sse2|avx2|neon|wasm128` caps the choice for a
+  SIMD128 (web builds pass `-msimd128`, option `NEMI_WEB_SIMD`). Kernels take a `SimdBackend` argument with `Auto`
+  as the default and resolve it with `simdResolve`; `NEMI_SIMD=scalar|sse2|avx2|neon|wasm128` caps the choice for a
   whole process (A/B timing, bisecting). Do not add another detection header or a private dispatcher; do not raise the
   x86 baseline with `-mavx`/`-march` (players' CPUs differ).
 - **Scalar reference stays.** Every vector path has a scalar path next to it that defines the result (usually the code
@@ -99,8 +99,8 @@ twin moves large batches to the GPU, the SIMD path makes the CPU reference and t
   the GPU twin's oracle:
   - integer and fixed-point kernels: any lane order is fine; keep the scalar wrap, truncation-toward-zero and
     saturation rules exactly (for example sign-magnitude shifts instead of arithmetic shifts for division);
-  - float kernels: the same IEEE operations in the same order per lane; put `AIVERSE_SIMD_STRICT_FP` at the start of
-    the scalar reference body and of every vector body and `AIVERSE_SIMD_NO_CONTRACT` before them, so no compiler
+  - float kernels: the same IEEE operations in the same order per lane; put `NEMI_SIMD_STRICT_FP` at the start of
+    the scalar reference body and of every vector body and `NEMI_SIMD_NO_CONTRACT` before them, so no compiler
     fuses `a*b+c` into an FMA in one path and not in the other; never `-ffast-math`, approximate `rcp`/`rsqrt`,
     reassociated horizontal sums or a different reduction order;
   - lockstep simulation (deterministic numeric mode) gets integer/fixed-point SIMD freely and float SIMD only when it
@@ -109,7 +109,7 @@ twin moves large batches to the GPU, the SIMD path makes the CPU reference and t
   scalar reference on random and edge-case input (NaN, infinities, signed zero, extreme values, sizes below and around
   the lane width) and is registered in CTest (pattern: `tests/simd/`). Record which backends really ran: NEON on a Mac
   or under `qemu-aarch64`, WASM SIMD128 under node; an unrun backend is NOT RUN. The handoff and the area doc state
-  before/after timings from `aiverse_simd_bench` or the area bench (same workload, median of runs, machine named).
+  before/after timings from `nemi_simd_bench` or the area bench (same workload, median of runs, machine named).
 - **Use it where it pays.** Vectorize loops whose per-element work is independent or row/column separable. Control
   flow, orchestration, I/O, parsing and rarely run code are out of scope. A hot loop that cannot be vectorized
   (sequential dependence, data-dependent recursion, scattered memory) carries a `SIMD: exempt — <reason>` comment at
@@ -120,7 +120,7 @@ twin moves large batches to the GPU, the SIMD path makes the CPU reference and t
 
 ## ECS only — no object model, ever (owner rule, 2026-12-14)
 
-**Every engine and game system is written for ECS: data lives in components, logic lives in systems. AIVERSE never
+**Every engine and game system is written for ECS: data lives in components, logic lives in systems. Nemi never
 builds game objects.** This applies to all new work in `engine/`, `libraries/`, `modules/`, `games/*/native`, SDKs,
 plugins, mods, Lua and every other place where world, scene or gameplay state is created or changed.
 
@@ -180,10 +180,10 @@ plugins, mods, Lua and every other place where world, scene or gameplay state is
 - Общее окружение/настройки сцены и определения ресурсов сами по себе не являются
   размещёнными объектами. Любой их экземпляр в мире подчиняется правилу entity.
 
-## AIVERSE View — canonical scene for EVERY genre (2026-11-18)
+## Nemi View — canonical scene for EVERY genre (2026-11-18)
 
-The canonical engine View is `aiverse::View` from
-`engine/view/View.h` and CMake `AIVERSE::View`. Never include
+The canonical engine View is `nemi::View` from
+`engine/view/View.h` and CMake `NEMI::View`. Never include
 RTS/FPS/game/editor modules in `engine/view`. The dependency
 direction is always host adapter -> View -> Renderer/MotionWeave.
 
@@ -199,7 +199,7 @@ color/flags), and common presentation ECS records. Existing
 host adapters may migrate incrementally but must NOT evaluate
 or draw a source twice.
 
-Read `docs/view.md` and `skills/gameplay/aiverse-view/SKILL.md`.
+Read `docs/view.md` and `skills/gameplay/nemi-view/SKILL.md`.
 Every bounded implementation must be followed by its own
 committed agent handoff. User deferred actual tests: mark
 NOT RUN until executed.
@@ -220,7 +220,7 @@ this file or in skills. Every new or refactored gameplay mechanic MUST have:
    stage. A system consumes the components it needs; no requirement that the
    hosting game is RTS, FPS, racing, RPG or another predefined genre.
 3. **Pure/shared algorithms or policies** when possible, located in
-   `libraries/include/aiverselib/` (or shared `engine/` when engine-owned).
+   `libraries/include/nemilib/` (or shared `engine/` when engine-owned).
    Genre-specific modules only map input/config/presentation and assemble
    shared systems. Never duplicate the same core algorithm in RTS and FPS.
 4. **Composable execution**: systems opt in per project through data/config,
@@ -236,7 +236,7 @@ this file or in skills. Every new or refactored gameplay mechanic MUST have:
    in authoritative logic.
 6. **Native-project usability**: a standalone game's C++ source must be able
    to include, configure and register the components and systems through public
-   AIVERSE targets, without editing the engine or depending on `GameCore&`
+   Nemi targets, without editing the engine or depending on `GameCore&`
    / `fps::Module`. Optional adapters for legacy modules are allowed, but the
    reusable mechanic itself must have no such dependency.
 7. **Cross-genre proof**: before calling a mechanic reusable, compile and
@@ -263,11 +263,11 @@ considered universal simply because both run on an ECS World. Extract common
 mechanic state + behavior into reusable ECS units, keep old public/save/network
 contracts through thin adapters until parity tests pass, then remove duplicated
 implementations. See `docs/ecs-mechanic-composition.md` and
-`skills/workflow/aiverse-new-mechanic/SKILL.md`.
+`skills/workflow/nemi-new-mechanic/SKILL.md`.
 
 ## 1. What this is
 
-AIVERSE is a from-scratch C++20 game engine with RTS and FPS modules. The RTS module covers
+Nemi is a from-scratch C++20 game engine with RTS and FPS modules. The RTS module covers
 real-time strategy games (Warcraft, StarCraft, Red Alert, Dune II,
 Total Annihilation, Age of Empires, Company of Heroes, They Are Billions, Northgard, Mushroom
 Wars, lane battlers, ...). Targets: Windows, macOS, iOS, Android, HTML5. No third-party engine.
@@ -279,15 +279,15 @@ the *engine* add mechanics generically — never a special case for one game.
 
 ## Engine naming (all agents)
 
-- Product name: **AIVERSE**. Use this name in UI, documentation, logs and agent responses.
-- Shared C++ namespace: `aiverse`; CMake project/exports: `AIVERSE` / `AIVERSE::`.
-- Common targets, macros and environment variables use `aiverse_` / `AIVERSE_`.
-- Apps: `AiverseStudio` (HTML5 Studio), `AiverseGame`; tools: `aiversebuild`, `aiversemcp`.
+- Product name: **Nemi**. Use this name in UI, documentation, logs and agent responses.
+- Shared C++ namespace: `nemi`; CMake project/exports: `Nemi` / `NEMI::`.
+- Common targets, macros and environment variables use `nemi_` / `NEMI_`.
+- Apps: `NemiStudio` (HTML5 Studio), `NemiGame`; tools: `nemibuild`, `nemimcp`.
 - RTS is a genre, not the engine name: keep `modules/rts`, `GameCore`, `RtsData`,
   `Rts*` gameplay types and JSON `module: "rts"`. FPS remains `modules/fps`.
 - Keep existing project/save/pack formats, published URLs and compatibility fields stable.
   Binary magic values and the release-index `rtsmcp` key are intentional legacy names. Project files are
-  `<Title>.aiverse`; the legacy `<Title>.rtsproj` is still read, rewritten in place and never renamed.
+  `<Title>.nemi`; the legacy `<Title>.rtsproj` is still read, rewritten in place and never renamed.
 - See `docs/aiverse-migration.md` for native project and build configuration migration.
 
 ## 2. Layout
@@ -304,21 +304,21 @@ the *engine* add mechanics generically — never a special case for one game.
 | `engine/platform` | Cocoa, UIKit, Android NativeActivity, Emscripten, Win32, X11 | `Platform.h` is the only API |
 | `engine/services`, `plugins/` | store / ads / analytics / privacy APIs over native plugins (Java, Obj-C, JS, C++); ready plugins: App Store, Google Play, RuStore, Yandex Games, Steam, Yandex Ads, AdMob, AppLovin MAX, ironSource LevelPlay, GameAnalytics, Facebook, AppMetrica, ATT; a build carries only the plugins the game selects (CI: check-plugin-isolation.py) | docs/plugins.md |
 | `engine/assets` | fonts, default assets copied into every build | data only (no code: it is bundled) |
-| `tools/pkg` | package catalog client `aiverse_pkg.py`: search / add / install / verify optional content from AIVERSE-PACKAGES into projects (`game.json` "packages" + `aiverse.lock`); `engine/pack/Packages.h` finds cached packages for host tools | docs/packages.md, skill `aiverse-packages` |
+| `tools/pkg` | package catalog client `nemi_pkg.py`: search / add / install / verify optional content from AIVERSE-PACKAGES into projects (`game.json` "packages" + `aiverse.lock`); `engine/pack/Packages.h` finds cached packages for host tools | docs/packages.md, skill `nemi-packages` |
 | `engine/atlas` | texture atlas manifest + `.rtex` pages, `TextureLibrary` (path -> texture + uv + trim) | packer in `tools/atlas` (host only) |
 | `engine/pack` | resource packs `.rpak`: reader (`Pack`), writer (`PackWriter`, host tools only) | zstd, reproducible output |
 | `modules/rts` | generic RTS gameplay: data model (`RtsData`), map/pathfinding (`RtsMap`), module (`GameCore*.cpp`, `RtsEconomy`, `RtsUnits`, `RtsCombat`, `RtsWorld`, `RtsTriggers`), AI (`ComputerPlayer`) | deterministic |
 | `modules/rts/view` | presentation of the sim (shapes, terrain, fog, overlays) | float OK, read-only on sim |
 | `apps/client` | the game executable | |
 | `apps/editor` | editor: dockable windows (Scene, Game + device simulator, Hierarchy, Inspector, Tools, Project, Rules, Statistics, Agent, Console); `core/` = Workspace/MapDoc shared with the MCP server | new windows: docs/editor-windows.md |
-| `tools/mcp` | `aiversemcp`: MCP server (stdio) for agents; forwards to the running editor | game data only, never engine code |
+| `tools/mcp` | `nemimcp`: MCP server (stdio) for agents; forwards to the running editor | game data only, never engine code |
 | `apps/headless` | bot matches, replays, CI | |
 | `apps/modelview` | model viewer and type gallery (`--game`) through the real view | models agent |
-| `tools/aiversebuild` | packager: macOS .app, iOS Xcode project, Android Gradle project, web, Windows | ships content as `content.rpak` |
+| `tools/nemibuild` | packager: macOS .app, iOS Xcode project, Android Gradle project, web, Windows | ships content as `content.rpak` |
 | `tools/assetpipe` | build / list / verify / extract / diff `.rpak`, import foreign archives (`--json` for MCP) | |
 | `tools/unpackers` | unpacker plugins for foreign archive formats (zip, tar, dmg, Warcraft WAR, Westwood PAK, Z PAC/RSC) | protocol: `tools/unpackers/PROTOCOL.md`; host tools only |
 | `tools/importers` | importers of old games into game folders (`dune2/import.py` → 2D game: tiles + sprites), Westwood codecs | Python stdlib; output is external data |
-| `$AIVERSE_TEMPLATES_DIR/*` | sample games: official template packages of AIVERSE-PACKAGES, installed by `tools/pkg/fetch_templates.py` (not in this repository) | data only |
+| `$NEMI_TEMPLATES_DIR/*` | sample games: official template packages of AIVERSE-PACKAGES, installed by `tools/pkg/fetch_templates.py` (not in this repository) | data only |
 | `tools/wizard/kit` | runtime kit of the game wizard (Lua + RmlUi) | data only |
 | `tools/templates` | generators of sample-game content (maps, branding); they edit the installed packages | host only |
 | `tests/tests.cpp` | unit + mechanics + determinism tests | must stay green |
@@ -347,7 +347,7 @@ GPU twin rule above. Ordering, RNG, command and hashing rules below apply in eve
 - Content files are read via `platform::readContentFile` (works on Android assets, web preload, packs).
 - No threads in code that runs on the web build unless guarded.
 
-**Editor windows:** see `docs/editor-windows.md` (one class per file in `apps/editor/windows/`, `AIVERSE_EDITOR_WINDOW`).
+**Editor windows:** see `docs/editor-windows.md` (one class per file in `apps/editor/windows/`, `NEMI_EDITOR_WINDOW`).
 
 **Data model:**
 - New mechanics = new optional JSON blocks on types/rules/maps, parsed in `GameData.cpp`, with
@@ -376,8 +376,8 @@ GPU twin rule above. Ordering, RNG, command and hashing rules below apply in eve
   own git repository outside the engine checkout (the owner's projects: on the external drive,
   e.g. `$BUILD_VOLUME/<Project>/games/<game>`); scratch and test games go next to it, not here.
 - Game-specific code lives only in the game project: C++ in `<project>/native/` as native modules
-  (`docs/native-modules.md`, `aiverse_native_module`, rules.json `nativeModules`,
-  `aiverse_native_use_meta` for a meta backend), platform SDKs as plugins (`docs/plugins.md`).
+  (`docs/native-modules.md`, `nemi_native_module`, rules.json `nativeModules`,
+  `nemi_native_use_meta` for a meta backend), platform SDKs as plugins (`docs/plugins.md`).
   This covers bots / AI ports, backend and meta adapters, server stats, importers and converters
   of that game's assets, its skills / modes / map actors, HUD and tutorial glue, input schemes,
   its docs and its tests.
@@ -404,10 +404,10 @@ copy and builds mark them external.
 texture libraries, their bake sources, project templates, model / sound / effect packs go to
 [AIVERSE-PACKAGES](https://github.com/chromealex/AIVERSE-PACKAGES) by pull request (owner approves), in
 `<category>/<id>/` (templates, materials, textures, models, audio, vfx, ui, scripts, plugins, tools).
-Projects install them with `tools/pkg/aiverse_pkg.py add <id> --project P`; tools read bake inputs with
-`aiverse_pkg.package_dir('<id>')`; a skill that needs one lists it in its frontmatter
+Projects install them with `tools/pkg/nemi_pkg.py add <id> --project P`; tools read bake inputs with
+`nemi_pkg.package_dir('<id>')`; a skill that needs one lists it in its frontmatter
 `packages: a, b`. The engine keeps only minimal defaults (fonts, UI, the checkerboard terrain).
-See docs/packages.md and skills/workflow/aiverse-packages.
+See docs/packages.md and skills/workflow/nemi-packages.
 
 **Model packs: every texture once.** A pack of models (`.glb`) that share materials must not embed the
 same images in every file: a 4-texture path kit became 1.4 GB (31 files x 42 MB of identical PNGs, 6 MB of
@@ -430,4 +430,4 @@ geometry) and the client no longer fitted in memory. Before a pack goes into a g
 
 ## Mandatory interactive input ownership
 
-All engine, editor, game, SDK and plugin interaction (including Pan, Orbit, Zoom, Fly, picking, gizmos and gestures) must route physical controls through the canonical InputFlow action/context pipeline. DOM/native hosts are device adapters only; semantic actions drive camera/tool controllers and validated commands drive simulation. Do not duplicate mappings or trigger evaluation, or bypass InputFlow with raw event-to-camera/gameplay calls. Each preview/gameplay owner has isolated input state; UI/modal capture and focus loss cancel the relevant controls. Preserve rebinding. Programmatic camera APIs and ordinary widget/text editing are distinct from physical action resolution. Extend the shared engine API if a consumer lacks access. See `skills/ui/aiverse-input/SKILL.md` and `docs/enhanced-input.md`.
+All engine, editor, game, SDK and plugin interaction (including Pan, Orbit, Zoom, Fly, picking, gizmos and gestures) must route physical controls through the canonical InputFlow action/context pipeline. DOM/native hosts are device adapters only; semantic actions drive camera/tool controllers and validated commands drive simulation. Do not duplicate mappings or trigger evaluation, or bypass InputFlow with raw event-to-camera/gameplay calls. Each preview/gameplay owner has isolated input state; UI/modal capture and focus loss cancel the relevant controls. Preserve rebinding. Programmatic camera APIs and ordinary widget/text editing are distinct from physical action resolution. Extend the shared engine API if a consumer lacks access. See `skills/ui/nemi-input/SKILL.md` and `docs/enhanced-input.md`.

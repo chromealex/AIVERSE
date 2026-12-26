@@ -20,7 +20,7 @@
 #include "Stats.h"
 #include "Triggers.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // ---------------------------------------------------------------- per-player state
 
@@ -49,8 +49,8 @@ struct PlayerEconomy {
     Vec3 point2{};                             // second point of the last pointPair player ability (Fidelity.cpp)
 };
 
-}  // namespace aiverse::game
-namespace aiverse {
+}  // namespace nemi::game
+namespace nemi {
 // Sides by slot: 1..N are the Simulation's player seat entities (PlayerEconomy component); slot 0, the neutral side,
 // owns no seat and keeps its economy in the NeutralSide World resource (bySlot[0] is the null entity).
 // A derived index written only at setup; it travels with the World. Read economies through sideEconomy()/sideEconomySlots().
@@ -288,31 +288,31 @@ private:
 template <class T> SidesWithRange<World, T> sidesWith(World& w) { return SidesWithRange<World, T>(w); }
 template <class T> SidesWithRange<const World, const T> sidesWith(const World& w) { return SidesWithRange<const World, const T>(w); }
 
-}  // namespace aiverse
+}  // namespace nemi
 
-namespace aiverse::game {
+namespace nemi::game {
 
-using aiverse::SideRoster;
-using aiverse::NeutralSide;
-using aiverse::sideEconomySlots;
-using aiverse::sideEconomy;
-using aiverse::sideEconomies;
-using aiverse::NeutralSideOf;
-using aiverse::sideCount;
-using aiverse::sideOf;
-using aiverse::assignSides;
-using aiverse::clearSides;
-using aiverse::gatherSides;
-using aiverse::scatterSides;
-using aiverse::sideIf;
-using aiverse::sidesWith;
-using aiverse::allSides;
-using aiverse::entitiesByIndex;
-using aiverse::entitiesByPacked;
-using aiverse::ioByIndex;
-using aiverse::byIndex;
-using aiverse::gatherByIndex;
-using aiverse::scatterByIndex;
+using nemi::SideRoster;
+using nemi::NeutralSide;
+using nemi::sideEconomySlots;
+using nemi::sideEconomy;
+using nemi::sideEconomies;
+using nemi::NeutralSideOf;
+using nemi::sideCount;
+using nemi::sideOf;
+using nemi::assignSides;
+using nemi::clearSides;
+using nemi::gatherSides;
+using nemi::scatterSides;
+using nemi::sideIf;
+using nemi::sidesWith;
+using nemi::allSides;
+using nemi::entitiesByIndex;
+using nemi::entitiesByPacked;
+using nemi::ioByIndex;
+using nemi::byIndex;
+using nemi::gatherByIndex;
+using nemi::scatterByIndex;
 
 struct WaveDef {
     uint32_t tick = 0;
@@ -541,4 +541,4 @@ inline int regionsOwned(const World& w, int player) {
     return count;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

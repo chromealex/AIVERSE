@@ -19,7 +19,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 struct FullscreenVideo {
     Entity entity;
@@ -171,4 +171,4 @@ private:
     gfx::TextureHandle white_;
 };
 
-} // namespace aiverse::video
+} // namespace nemi::video

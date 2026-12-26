@@ -8,7 +8,7 @@
 #include "ModelVertexStreamOverride.h"
 #include <cmath>
 
-namespace aiverse::render::model_detail {
+namespace nemi::render::model_detail {
 // Shadow ALPHAMASK uses base factor * texture coverage. The ordinary
 // colour shader can additionally rewrite alpha via vertex colours, team
 // remapping, procedural hair and fringe. Admit only the equivalent contract.
@@ -68,4 +68,4 @@ inline bool sunVsmCertifiedImpostor(const ModelDraw& d){
         d.model->skins.empty()&&d.model->meshes[0].lods.empty()&&
         d.model->meshes[0].primitives.size()==2&&canonicalCanopyParamsValid(d.vertexParameters);
 }
-} // namespace aiverse::render::model_detail
+} // namespace nemi::render::model_detail

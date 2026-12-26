@@ -6,7 +6,7 @@
 #include "engine/core/Archive.h"
 #include "engine/game/ComputerPlayer.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 constexpr Real kOne = Real::fromInt(1);
@@ -774,9 +774,9 @@ static void updateBwAI(Simulation& sim, BwAI& ai) {
 // ---- save state (next to Simulation::serialize; ComputerPlayer::saveState v4)
 namespace {
 void ioPs(Archive& a, BwAI::PS& p) {   // not "io": game::io overloads (GameCore.h) would hide it from qualified lookup
-    aiverse::io(a, p.total); aiverse::io(a, p.attackers); aiverse::io(a, p.defenders); aiverse::io(a, p.firstEnemy); aiverse::io(a, p.byPlayer);
-    aiverse::io(a, p.available); aiverse::io(a, p.attackOnWay); aiverse::io(a, p.defenseOnWay); aiverse::io(a, p.attack); aiverse::io(a, p.defense);
-    aiverse::io(a, p.minTimeAttack); aiverse::io(a, p.minTimeDefense); aiverse::io(a, p.lastTimeAttack); aiverse::io(a, p.lastTimeDefense);
+    nemi::io(a, p.total); nemi::io(a, p.attackers); nemi::io(a, p.defenders); nemi::io(a, p.firstEnemy); nemi::io(a, p.byPlayer);
+    nemi::io(a, p.available); nemi::io(a, p.attackOnWay); nemi::io(a, p.defenseOnWay); nemi::io(a, p.attack); nemi::io(a, p.defense);
+    nemi::io(a, p.minTimeAttack); nemi::io(a, p.minTimeDefense); nemi::io(a, p.lastTimeAttack); nemi::io(a, p.lastTimeDefense);
 }
 template <class T, class F> void ioVec(Archive& a, std::vector<T>& v, F&& f) {
     uint32_t n = a.count(v.size(), 4);
@@ -786,7 +786,7 @@ template <class T, class F> void ioVec(Archive& a, std::vector<T>& v, F&& f) {
 } // namespace
 
 static void archiveBwAI(Archive& a, BwAI& ai, uint8_t player) {
-    using aiverse::io;
+    using nemi::io;
     uint32_t version = 2;
     io(a, version);
     if (version < 1 || version > 2) { a.fail(); return; }
@@ -840,4 +840,4 @@ namespace {
 const AIControllerRegistrar bwAIRegistrar{bwAIControllerKind()};
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

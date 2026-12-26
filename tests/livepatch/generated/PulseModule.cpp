@@ -14,8 +14,8 @@
 #include <string>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::game;
+using namespace nemi;
+using namespace nemi::game;
 
 bool fail(std::string* why, const std::string& reason) {
     if (why) *why = reason;
@@ -90,7 +90,7 @@ struct PulseModule {
 
 std::unique_ptr<NativeModule> createPulseModule() { return NativeModule::bind<PulseModule>(); }
 
-#if defined(AIVERSE_NATIVE_HOT)   // desktop Debug hot-reload library (docs/livepatch.md Stage 35)
+#if defined(NEMI_NATIVE_HOT)   // desktop Debug hot-reload library (docs/livepatch.md Stage 35)
 #include "engine/game/NativeAbi.h"
-AIVERSE_NATIVE_MODULE_EXPORT(pulse, 1, createPulseModule)
+NEMI_NATIVE_MODULE_EXPORT(pulse, 1, createPulseModule)
 #endif

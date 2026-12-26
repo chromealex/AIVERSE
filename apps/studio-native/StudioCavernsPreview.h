@@ -7,7 +7,7 @@
 #include "engine/world/TerraWeaveCavernsArchive.h"
 #include "engine/world/TerraWeaveCavernsClientVisualHost.h"
 #include "apps/studio-native/StudioPlanetCavernsRim.h"
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
 #include "engine/render/StrataStreamingCoordinator.h"
 #endif
 #include <algorithm>
@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioCavernsPreview {
     using Host=terraweave::caverns::CaveClientVisualHost;
     using Point=terraweave::caverns::PointCm;
@@ -48,7 +48,7 @@ public:
             budget.deviceBytes!=budget_.deviceBytes||budget.perSourceUploadBytes!=budget_.perSourceUploadBytes||
             budget.perShardUploadBytes!=budget_.perShardUploadBytes||budget.deviceUploadBytes!=budget_.deviceUploadBytes;
         if((!enabled||paging!=paging_||changed)&&owner_&&!close(device))return false;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
         if(enabled&&paging){
             const auto shared=render::strata::deviceIndexBudgetStats(device);
             if(shared.activeLeases&&((shared.limitBytes&&shared.limitBytes!=budget.deviceBytes)||
@@ -253,4 +253,4 @@ private:
     bool planetary_=false;
     bool enabled_=true,isolate_=false,paging_=false,failed_=false;
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -3,7 +3,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::game {
+namespace nemi::game {
 // One field layer set as the view sees it (GameScene::fields): values of all layers, row-major per layer.
 struct FieldSceneLayer {
     int field = 0;
@@ -11,4 +11,4 @@ struct FieldSceneLayer {
     const int32_t* v = nullptr;
     uint32_t version = 0;
 };
-}  // namespace aiverse::game
+}  // namespace nemi::game

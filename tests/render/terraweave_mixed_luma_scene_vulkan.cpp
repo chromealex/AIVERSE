@@ -11,10 +11,10 @@
 #include "engine/render/TerrainControlRasterGraph.h"
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/buildings/BuildingRenderer3DScene.h"
-#if !defined(AIVERSE_TERRAIN_TEST_METAL)
+#if !defined(NEMI_TERRAIN_TEST_METAL)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
-#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+#if defined(NEMI_TERRAIN_TEST_CAVERNS)
 #include "FlatCaveLumaFixture.h"
 #endif
 #include "tests/AlwaysCheck.h"
@@ -27,10 +27,10 @@
 #include <string_view>
 #include <thread>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::terraweave;
-#define CHECK(x) AIVERSE_TEST_CHECK(x)
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::terraweave;
+#define CHECK(x) NEMI_TEST_CHECK(x)
 
 namespace {
 constexpr int kSize=16,kWidth=128,kHeight=128;
@@ -296,7 +296,7 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
     CHECK(post.publishGeometry({},1));
     dev.endFrame();CHECK(dev.waitForResourceIdle());
 
-#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+#if defined(NEMI_TERRAIN_TEST_CAVERNS)
     std::unique_ptr<test::FlatCaveLumaFixture> cave;
     if(flatCave){
         cave=std::make_unique<test::FlatCaveLumaFixture>();
@@ -525,7 +525,7 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
                          relief,terrainMacro,refuseTerrainReceipt,displacedReceivers,modelDisplacedReceivers,lateModelStale))
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
     };
-#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+#if defined(NEMI_TERRAIN_TEST_CAVERNS)
     if(flatCave){
         constexpr unsigned samples=27; // three warm-up frames, 24 measured
         const auto runCohort=[&](const char* name,bool checked){
@@ -664,19 +664,19 @@ void run(gfx::Device& dev,bool gpuRoute,bool flatCave=false){
 }
 } // namespace
 
-#if defined(AIVERSE_TERRAIN_TEST_METAL)
-int aiverseMain(int argc,char** argv){
+#if defined(NEMI_TERRAIN_TEST_METAL)
+int nemiMain(int argc,char** argv){
 #else
 int main(int argc,char** argv){
 #endif
     const bool requireDevice=argc==2&&std::string_view(argv[1])=="--require-device";
     bool flatCave=false;
-#if defined(AIVERSE_TERRAIN_TEST_CAVERNS)
+#if defined(NEMI_TERRAIN_TEST_CAVERNS)
     flatCave=argc==2 && std::string_view(argv[1])=="--flat-cave";
 #endif
     if(argc>2||(argc==2&&!requireDevice&&!flatCave))return 2;
     std::string error;
-#if defined(AIVERSE_TERRAIN_TEST_METAL)
+#if defined(NEMI_TERRAIN_TEST_METAL)
     auto device=gfx::createMetalDevice(nullptr);
     const bool runGpuStrata=false; // GPU-selected route in this fixture uses Vulkan indirect pages.
 #else

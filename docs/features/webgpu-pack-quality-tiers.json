@@ -6,7 +6,7 @@
     "apps/client/main.cpp",
     "docs/runtime-flags.md",
     "docs/webgpu.md",
-    "skills/visuals/aiverse-webgpu/SKILL.md",
+    "skills/visuals/nemi-webgpu/SKILL.md",
     "tests/tests_view.cpp",
     "tools/webgpu/record_pack.sh"
   ],
@@ -19,7 +19,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "record_pack.sh adds ladder runs with &adaptive-fake-ms; the client maps --adaptive-fake-ms to the existing AIVERSE_ADAPTIVE_FAKE_MS testing variable.",
+      "note": "record_pack.sh adds ladder runs with &adaptive-fake-ms; the client maps --adaptive-fake-ms to the existing NEMI_ADAPTIVE_FAKE_MS testing variable.",
       "evidence": [
         "docs/agent-handoffs/webgpu-pack-quality-tiers-initial.md"
       ]
@@ -33,7 +33,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "The client accepts --adaptive-fake-ms <ms> (web URL ?adaptive-fake-ms=<ms>), the command-line form of the existing AIVERSE_ADAPTIVE_FAKE_MS testing variable; no C++ API signature changes.",
+      "note": "The client accepts --adaptive-fake-ms <ms> (web URL ?adaptive-fake-ms=<ms>), the command-line form of the existing NEMI_ADAPTIVE_FAKE_MS testing variable; no C++ API signature changes.",
       "evidence": [
         "docs/agent-handoffs/webgpu-pack-quality-tiers-initial.md"
       ]
@@ -99,7 +99,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "aiverse_tests lighting_quality_governor_pack_ladder (Windows MSVC Release): 2 of 2 checks fail with the old record_pack.sh, 110 of 110 pass with the new one; the full aiverse_tests suite passes (279886 checks). Native AiverseGame --map 0 --spectate --adaptive-fake-ms 40 stepped down five rungs in 75 s. Web re-record and the phone check are not run yet.",
+      "note": "nemi_tests lighting_quality_governor_pack_ladder (Windows MSVC Release): 2 of 2 checks fail with the old record_pack.sh, 110 of 110 pass with the new one; the full nemi_tests suite passes (279886 checks). Native NemiGame --map 0 --spectate --adaptive-fake-ms 40 stepped down five rungs in 75 s. Web re-record and the phone check are not run yet.",
       "evidence": [
         "docs/agent-handoffs/webgpu-pack-quality-tiers-initial.md"
       ]
@@ -113,7 +113,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "docs/webgpu.md section 'Quality ladder in the pack', skill aiverse-webgpu and the script header.",
+      "note": "docs/webgpu.md section 'Quality ladder in the pack', skill nemi-webgpu and the script header.",
       "evidence": [
         "docs/agent-handoffs/webgpu-pack-quality-tiers-initial.md"
       ]

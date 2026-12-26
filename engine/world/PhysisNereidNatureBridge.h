@@ -6,7 +6,7 @@
 #include "engine/physis/PhysisNatureSampling.h"
 #include "engine/world/nereid/NereidWaterSystems.h"
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct NatureWaterContactView {
     physis::NatureContactComponent nature{};
@@ -21,7 +21,7 @@ struct NatureWaterContactView {
 // No NEREID WaterBody/WaterContact or PHYSIS climate/receiver gets mutated.
 // The host must schedule both samplers after authoritative movement, and
 // should set PHYSIS FloodMode::ExternalAuthority for NEREID-owned water.
-inline bool readNatureWaterContact(const ::aiverse::World& world,
+inline bool readNatureWaterContact(const ::nemi::World& world,
                                    Entity entity,
                                    NatureWaterContactView& result) {
     const auto* climate = world.resourceConst<physis::State>();
@@ -48,4 +48,4 @@ inline bool readNatureWaterContact(const ::aiverse::World& world,
     return true;
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

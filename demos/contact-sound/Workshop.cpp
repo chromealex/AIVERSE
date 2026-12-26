@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::contactdemo {
+namespace nemi::contactdemo {
 using namespace audio::contact;
 namespace {
 constexpr float kBarWide = .11f, kBarThick = .02f;
@@ -121,4 +121,4 @@ void Workshop::update(double seconds) {
         }
     }
 }
-} // namespace aiverse::contactdemo
+} // namespace nemi::contactdemo

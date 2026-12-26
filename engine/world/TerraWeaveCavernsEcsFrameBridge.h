@@ -5,7 +5,7 @@
 #include "engine/world/TerraWeaveCavernsEcsAuthority.h"
 #include "engine/world/TerraWeaveCavernsRuntimeFrame.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveEcsFrameBridge {
 public:
     explicit CaveEcsFrameBridge(CaveAuthorityConfig cfg):cfg_(std::move(cfg)){
@@ -142,4 +142,4 @@ private:
     const CaveGameplayRuntimeFrame* frame_=nullptr;
     uint64_t requestedAuthority_=0,requestedNative_=0;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

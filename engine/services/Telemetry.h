@@ -26,18 +26,18 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::telemetry {
+namespace nemi::telemetry {
 
 // File CrashCapture writes into the storage folder (engine/platform/CrashCapture.h); deleted on opt-out.
 inline constexpr const char* kCrashFileName = "crash-pending.txt";
 
 struct Config {
     std::string endpoint;      // POST URL; empty = telemetry disabled for this game
-    std::string key;           // public ingest key sent as X-Aiverse-Telemetry-Key (identifies the game, not a secret)
+    std::string key;           // public ingest key sent as X-Nemi-Telemetry-Key (identifies the game, not a secret)
     double intervalSec = 300;  // one interval report per this many seconds of play (30 .. 3600)
     size_t maxQueueFiles = 32; // reports kept on the device while offline; the oldest are dropped first
     bool enabled() const { return !endpoint.empty(); }
-    // game.json "telemetry" (plugins::gameSection); $AIVERSE_TELEMETRY_ENDPOINT / $AIVERSE_TELEMETRY_INTERVAL override
+    // game.json "telemetry" (plugins::gameSection); $NEMI_TELEMETRY_ENDPOINT / $NEMI_TELEMETRY_INTERVAL override
     // (local testing). Endpoints must be https://, plain http:// only for localhost / 127.0.0.1.
     static Config fromGame();
     static Config parse(const std::string& sectionJson);
@@ -131,4 +131,4 @@ private:
     int lastStatus_ = 0;
 };
 
-}  // namespace aiverse::telemetry
+}  // namespace nemi::telemetry

@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::animation::director {
+namespace nemi::animation::director {
 
 using render::quat;
 
@@ -458,4 +458,4 @@ inline Json toJson(const MotionSequence& s) {
     return j;
 }
 
-} // namespace aiverse::animation::director
+} // namespace nemi::animation::director

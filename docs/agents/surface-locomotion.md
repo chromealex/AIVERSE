@@ -30,7 +30,7 @@ that a humanoid model or a single-bone leg can satisfy the required two-bone cha
   deformable-surface transport, CCD or self-collision as implemented by this controller.
 - Put the controller last in the pose graph. Subsequent blends/traits may invalidate its
   contacts and status. Use full weight for locked feet; reset after teleport or full detachment.
-- Verify `aiverse_animation_tests`, `aiverse_tests animation_`, and the generated spider in
+- Verify `nemi_animation_tests`, `nemi_tests animation_`, and the generated spider in
   the editor/client. Report actual tested platforms; retain the existing C++/Lua/JSON schema.
 
 Dynamic scene support: provide `AnimationEnvironment::surfaceTransform` using the same

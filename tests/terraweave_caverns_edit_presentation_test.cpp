@@ -2,7 +2,7 @@
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 static CavePreparedEdit candidate(ChunkKey3 key,uint64_t sourceRevision,uint64_t renderRevision) {
     CavePreparedEdit item;
     item.dirty={key,sourceRevision,42};

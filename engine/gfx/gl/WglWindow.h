@@ -4,7 +4,7 @@
 #include "GLApi.h"
 #include <stdexcept>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 // Windows permits SetPixelFormat only once for a window. Studio can
 // destroy and reopen a device without destroying the underlying child.
 inline HGLRC createWglCoreContext(HDC dc, int interval) {
@@ -76,5 +76,5 @@ std::unique_ptr<Device> createWglWindowDevice(HWND window);
 bool activateWglDevice(Device& device);
 // Destination is borrowed until this call returns. Never retain its GL name.
 bool blitWglColor(Device& device,TextureHandle source,GLuint destination,int width,int height);
-} // namespace aiverse::gfx
+} // namespace nemi::gfx
 #endif

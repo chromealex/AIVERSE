@@ -9,9 +9,9 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
-namespace aiverse::render::rt_debug {
+namespace nemi::render::rt_debug {
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kComputeMetal = "";
 #else
 inline constexpr const char* kComputeMetal = R"(
@@ -79,4 +79,4 @@ kernel void cs_main(texture2d<float, access::write> image0 [[texture(0)]],
 )";
 #endif
 
-} // namespace aiverse::render::rt_debug
+} // namespace nemi::render::rt_debug

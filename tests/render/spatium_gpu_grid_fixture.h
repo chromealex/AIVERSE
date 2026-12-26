@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 inline void gridRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
@@ -99,4 +99,4 @@ inline void runGrid(gfx::Device& d) {
     for(auto h:{buffers.blocks,buffers.entries,buffers.indices,buffers.counters,corrupt})d.destroyBuffer(h);
     std::cout<<"SPATIUM native GPU grid parity PASS\n";
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

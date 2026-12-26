@@ -17,8 +17,8 @@ GameClient (`CLIENT`), папке игры (`PROJECT` с файлом `game.json
 
 ```sh
 TRACE="$BUILD_ROOT/walk-1.jsonl"
-AIVERSE_SEED=1 AIVERSE_PULSE_CAPTURE="$TRACE" AIVERSE_PULSE_GPU=1 \
-  AIVERSE_PULSE_THRESHOLD_MS=33.33 AIVERSE_PULSE_RECOVERY="$BUILD_ROOT/walk-1-recovery" \
+NEMI_SEED=1 NEMI_PULSE_CAPTURE="$TRACE" NEMI_PULSE_GPU=1 \
+  NEMI_PULSE_THRESHOLD_MS=33.33 NEMI_PULSE_RECOVERY="$BUILD_ROOT/walk-1-recovery" \
   "$CLIENT" --project "$PROJECT" --map 0 --spectate --size 960x540
 
 python3 -I -B tools/pulse/diagnose.py --capture "$TRACE" --project "$PROJECT" --engine . --fps 60
@@ -49,15 +49,15 @@ python3 -I -B tools/pulse/diagnose.py --capture "$TRACE" --project "$PROJECT" --
 
 ### Окно записи и восстановление
 
-- Без `AIVERSE_PULSE_CAPTURE` запись выключена. Укажите новый файл в существующем каталоге.
+- Без `NEMI_PULSE_CAPTURE` запись выключена. Укажите новый файл в существующем каталоге.
   Встроенный предпросмотр не запускает запись. Последний вызов обработчика пропускается,
   так как нет начала следующего вызова.
-- При `AIVERSE_PULSE_THRESHOLD_MS=0` (по умолчанию) кольцевой буфер хранит до 1801 интервала.
+- При `NEMI_PULSE_THRESHOLD_MS=0` (по умолчанию) кольцевой буфер хранит до 1801 интервала.
   Положительный порог срабатывает на первом завершённом игровом интервале **строго выше** порога.
   В окне остаются до 1800 предыдущих интервалов, кадр превышения и 300 последующих интервалов.
   При обычном завершении сохраняется даже неполное окно. Загрузка и меню исключаются из анализа.
   Порог записи и бюджет при разборе задаются независимо.
-- Необязательная `AIVERSE_PULSE_RECOVERY` задаёт **новый каталог** в существующей папке.
+- Необязательная `NEMI_PULSE_RECOVERY` задаёт **новый каталог** в существующей папке.
   В нативной сборке фоновый поток сохраняет до 120 завершённых кадров в `recent.jsonl`.
   Клиент предлагает снимок после первого интервала, каждые 30 интервалов и при остановке записи.
   Если запись предыдущего снимка ещё идёт, очередной пропускается. После аварийного выхода
@@ -72,8 +72,8 @@ python3 -I -B tools/pulse/diagnose.py --capture "$TRACE" --project "$PROJECT" --
 
 ### Как завершить запись в браузере во время игры
 
-В тестовой HTML5-сборке до запуска main укажите в `AIVERSE_PULSE_CAPTURE` новый файл в MEMFS,
-а в `AIVERSE_PULSE_WEB_FRAMES` — от 1 до 1800 кадров. Оставьте порог нулевым и отключите
+В тестовой HTML5-сборке до запуска main укажите в `NEMI_PULSE_CAPTURE` новый файл в MEMFS,
+а в `NEMI_PULSE_WEB_FRAMES` — от 1 до 1800 кадров. Оставьте порог нулевым и отключите
 повтор маршрута. После заданного числа завершённых игровых интервалов клиент один раз
 сохранит запись и продолжит игру. Кадры меню и загрузки занимают место в кольцевом буфере
 и не влияют на счётчик. При повторе момент остановки определяет маршрут. Положительный
@@ -121,15 +121,15 @@ python3 -I -B tools/pulse/analyze.py "$SECOND_TRACE" --baseline "$TRACE" --budge
 | `sim`, `scene`, `ui`, `view`, `fx`, `render`, `hud`, `other` | Длительность этапов клиента. `sim` включает предшествующую подготовку и ввод. `render.scene`, `render.fx` и `render.post` измеряют вложенные вызовы. |
 
 **Не складывайте пересекающиеся интервалы.** GPU может работать одновременно с клиентом.
-`AIVERSE_PULSE_GPU=1` запрашивает асинхронный замер целого кадра на Metal и Vulkan.
+`NEMI_PULSE_GPU=1` запрашивает асинхронный замер целого кадра на Metal и Vulkan.
 GameClient держит до восьми запросов одновременно без принудительного ожидания.
-Для выделенного прогона на GL33 или GLES3 режим `AIVERSE_PULSE_GPU=isolated` включает эксклюзивный
+Для выделенного прогона на GL33 или GLES3 режим `NEMI_PULSE_GPU=isolated` включает эксклюзивный
 запрос длительности. Нулевой результат считается пропуском. Другие пользователи таймера могут помешать замеру. Такая запись использует
 `ctx.serialDomain=callback`. В Linux и Windows добавьте `--isolated-gl` к командам обхода
 и воспроизведения. Они запросят этот режим и `--gfx gl`. Без флага передаётся `1` и сохраняется
 выбор графической подсистемы. В старых отчётах обхода отсутствие `gpuMode` означает `1`.
 Режим отражает запрос. Фактическое покрытие смотрите по `gpuSamples`.
-В Linux флаг также задаёт `AIVERSE_GLES_GPU_TIMING=1`. При ручном запуске нативной GLES-сборки
+В Linux флаг также задаёт `NEMI_GLES_GPU_TIMING=1`. При ручном запуске нативной GLES-сборки
 задайте эту переменную до старта клиента. Драйвер должен поддерживать `GL_EXT_disjoint_timer_query`.
 
 Для привязки результата GPU нужен уникальный с обеих сторон ненулевой серийный номер.
@@ -241,7 +241,7 @@ python3 -I -B tools/pulse/reproduce.py --client "$CLIENT" --candidate "$CANDIDAT
 
 Режим `camera` восстанавливает только вид. Для воспроизведения команд матча используйте
 `--replay` с доверенным локальным `.rpl` или `.avreplay` **и при обходе, и при повторе**.
-Для примера запишите первую карту проекта. В `HEADLESS` укажите соответствующий `aiverse_headless`.
+Для примера запишите первую карту проекта. В `HEADLESS` укажите соответствующий `nemi_headless`.
 
 ```sh
 "$HEADLESS" --project "$PROJECT" --seed 7 --record "$BUILD_ROOT/game.rpl"
@@ -252,7 +252,7 @@ python3 -I -B tools/pulse/reproduce.py --client "$CLIENT" --project "$PROJECT" \
 
 Используйте обычный файл с именем до расширения из 1–64 латинских букв, цифр, подчёркиваний
 или дефисов. Инструменты передают абсолютный путь в `--pulse-replay` и фиксируют хеш содержимого
-через `AIVERSE_PULSE_REPLAY_SHA256`. Параметры матча и начальное значение генератора берутся
+через `NEMI_PULSE_REPLAY_SHA256`. Параметры матча и начальное значение генератора берутся
 из записи. Установленная карта, содержимое и числовой режим должны совпадать. Записи в режиме
 с плавающей точкой требуют совместимого идентификатора сборки. Выбирайте достаточно длинную запись.
 `matchAndCamera` требует `playback` в каждом измеренном кадре и отклоняет `playback_mismatch`.
@@ -285,9 +285,9 @@ python3 -I -B tools/pulse/experiment.py --client "$CLIENT" --project "$PROJECT" 
 орбитальной камеры.
 
 ```sh
-unset AIVERSE_CAM_FLY
-AIVERSE_SEED=1 AIVERSE_PULSE_ROUTE="$BUILD_ROOT/trial/1-A.jsonl" \
-  AIVERSE_PULSE_CAPTURE="$BUILD_ROOT/replay.jsonl" \
+unset NEMI_CAM_FLY
+NEMI_SEED=1 NEMI_PULSE_ROUTE="$BUILD_ROOT/trial/1-A.jsonl" \
+  NEMI_PULSE_CAPTURE="$BUILD_ROOT/replay.jsonl" \
   "$CLIENT" --project "$PROJECT" --map 0 --spectate --size 960x540
 ```
 
@@ -347,8 +347,8 @@ python3 -I -B tools/pulse/baseline.py --verify "$BASE" \
 `approval.json`. Проверка сверяет утверждённые байты. Используйте доверенный узел и защитите
 подтверждение от изменений. Необязательная [проверка производительности](../../.github/workflows/perf-regress.yml)
 ожидает эталон для приведённого выше обхода skirmish из четырёх полос в `pulse-ci/baseline`
-под внешним корнем сборок узла. На доверенном узле нужны переменные репозитория `AIVERSE_MAC_RUNNER`
-и `AIVERSE_PULSE_REGRESSION` со значением `1`. Задание PULSE читает эталон на main или при явном
+под внешним корнем сборок узла. На доверенном узле нужны переменные репозитория `NEMI_MAC_RUNNER`
+и `NEMI_PULSE_REGRESSION` со значением `1`. Задание PULSE читает эталон на main или при явном
 запуске из `codex/pulse-5-investigations` и проводит два новых обхода. Обновление эталона поз
 не утверждает данные PULSE. [Переносимые тесты](../../.github/workflows/pulse-portable.yml)
 проверяют части системы на Linux, Windows, эмуляторе Android и в WebAssembly. Для оценки производительности и доступности
@@ -356,16 +356,16 @@ python3 -I -B tools/pulse/baseline.py --verify "$BASE" \
 
 ### Как проверить привязку времени GPU к кадру
 
-Для отдельной сборки CMake на macOS или Linux включите `AIVERSE_BUILD_TESTS` и
-`AIVERSE_PULSE_GPU_TESTS`. Соберите `aiverse_pulse_gl_device`, а на Linux с Vulkan
-также `aiverse_pulse_vulkan_device`. Запустите
+Для отдельной сборки CMake на macOS или Linux включите `NEMI_BUILD_TESTS` и
+`NEMI_PULSE_GPU_TESTS`. Соберите `nemi_pulse_gl_device`, а на Linux с Vulkan
+также `nemi_pulse_vulkan_device`. Запустите
 `ctest --test-dir "$BUILD_ROOT" -V -R '^pulse_(gl|vulkan)_device$' --no-tests=error`.
 Каждый тест читает пиксель готового изображения и сверяет номера кадров с замерами.
 У GL бывают пропуски. В Linux CI используется программный рендеринг, поэтому
 результаты непригодны для оценки скорости видеокарты.
 
 На Mac с Apple Silicon, Xcode и остановленным симулятором iPhone выполните
-`AIVERSE_PULSE_IOS_METAL=1 python3 -I -B tests/pulse/ios_metal.py`. Тест сверит
+`NEMI_PULSE_IOS_METAL=1 python3 -I -B tests/pulse/ios_metal.py`. Тест сверит
 время Metal с независимым подписчиком, повторит опыт с отключёнными замерами GPU
 в PULSE и остановит запущенный им симулятор. На телефон ничего не устанавливается.
 Тест очищает и копирует текстуру вне экрана. Для оценки FPS нужен прогон игры.
@@ -391,17 +391,17 @@ python3 -I -B tools/pulse/overhead.py --client "$CLIENT" --project "$PROJECT" \
 
 ## Нативная Studio и MCP
 
-Перед запуском нативной Studio или `aiversemcp` (`MCP`) задайте только переменные для имеющихся
+Перед запуском нативной Studio или `nemimcp` (`MCP`) задайте только переменные для имеющихся
 данных. Укажите абсолютные пути к готовым файлам. Подключённому хосту нужно то же окружение.
 Для автономной работы MCP используйте `--no-editor`, Python 3 и соответствующие инструменты движка.
-Путь к интерпретатору можно указать в `AIVERSE_PYTHON`.
+Путь к интерпретатору можно указать в `NEMI_PYTHON`.
 
 ```sh
-export AIVERSE_PULSE_CAPTURE="$TRACE"
-export AIVERSE_PULSE_BASELINE="$BASELINE_TRACE"
-export AIVERSE_PULSE_SURVEY="$BUILD_ROOT/current/survey.json"
-export AIVERSE_PULSE_EXPERIMENT="$BUILD_ROOT/trial/report.json"
-export AIVERSE_PULSE_REPRODUCTION="$BUILD_ROOT/fix/reproduction.json"
+export NEMI_PULSE_CAPTURE="$TRACE"
+export NEMI_PULSE_BASELINE="$BASELINE_TRACE"
+export NEMI_PULSE_SURVEY="$BUILD_ROOT/current/survey.json"
+export NEMI_PULSE_EXPERIMENT="$BUILD_ROOT/trial/report.json"
+export NEMI_PULSE_REPRODUCTION="$BUILD_ROOT/fix/reproduction.json"
 "$MCP" --no-editor
 ```
 
@@ -438,16 +438,16 @@ export AIVERSE_PULSE_REPRODUCTION="$BUILD_ROOT/fix/reproduction.json"
 
 ## C++20 и JSONL
 
-Подключите заголовочную библиотеку `AIVERSE::Pulse`. [Регистратором](../../engine/pulse/Recorder.h)
+Подключите заголовочную библиотеку `NEMI::Pulse`. [Регистратором](../../engine/pulse/Recorder.h)
 управляет один поток. После запуска объём хранения фиксирован, максимум 8192 слота.
 
 ```cpp
 #include "engine/pulse/Recorder.h"
 
 bool recordExample(std::ostream& out) {
-    aiverse::pulse::Recorder recorder;
+    nemi::pulse::Recorder recorder;
     if (!recorder.start({.preFrames=30, .postFrames=0, .thresholdMs=25})) return false;
-    aiverse::pulse::Frame f;
+    nemi::pulse::Frame f;
     f.frame=1; f.ms=36; f.hasCamera=true; f.eye={10,2,6}; f.yaw=0;
     f.region="river";
     if (!f.addEvent("rain") || !f.addScope("sim", 28)) return false;
@@ -484,15 +484,15 @@ python3 -I -B tools/pulse/autotune.py --client "$CLIENT" --project "$PROJECT" \
 Повторите запуск с `--setting textures` и новым каталогом результатов.
 Обе настройки поддерживают уровни high, medium и low. PULSE проверяет
 фактические настройки рендера, маршрут, такты и события каждого прогона.
-Для модели `AIVERSE_MODEL_LOD` задаёт масштаб экранной ошибки и множитель
+Для модели `NEMI_MODEL_LOD` задаёт масштаб экранной ошибки и множитель
 расстояния переключения моделей 1, 0,75 или 0,5. Для текстур
-`AIVERSE_MATERIALS` меняет детализацию материалов, включая выбор карт
+`NEMI_MATERIALS` меняет детализацию материалов, включая выбор карт
 нормалей, текстур рельефа и функций шейдеров. Размеры исходных файлов
 сохраняются. Лимит памяти относится ко всему процессу.
 
 В каталоге каждой попытки есть четыре контрольных кадра PPM, две карты
 отличий PNG и отчёт `report.json`. Выберите отчёт через
-`AIVERSE_PULSE_EXPERIMENT` и откройте вкладку эксперимента в Studio PULSE.
+`NEMI_PULSE_EXPERIMENT` и откройте вкладку эксперимента в Studio PULSE.
 Доля изменившихся пикселей учитывает разницу больше 16 по шкале 0–255
 хотя бы в одном цветовом канале. В примере предел в 2% действует для
 обеих пар и для разброса между повторами. По одному ракурсу нельзя оценить

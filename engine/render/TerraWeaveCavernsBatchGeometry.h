@@ -9,7 +9,7 @@
 #include <memory>
 #include <stdexcept>
 #include <vector>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 struct CaveBatchChunk {
     CaveMesh mesh;
@@ -164,4 +164,4 @@ private:
     size_t sourceCount_=0;
     uint64_t batchRevision_=0;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

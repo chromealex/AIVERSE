@@ -2,11 +2,11 @@
 // The brush math is Sculpt.h (CPU reference) with its GPU twin GpuSculpt.h (catalog modeling.sculpt, Tolerance). This
 // file is document plumbing: stroke JSON, the "sculpt" modifier replay, appending strokes and turning a stroke drawn
 // on the preview into node-local surface points (control code, one ray per input sample).
-#include <aiverselib/modeling/SculptDocument.h>
+#include <nemilib/modeling/SculptDocument.h>
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 struct BrushName {
     const char *name;
@@ -217,4 +217,4 @@ Json sculptScreenStroke(const Json &document, const Json &request) {
     r.set("stroke", stroke);
     return r;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

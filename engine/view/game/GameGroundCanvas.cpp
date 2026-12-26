@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cstdio>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -63,4 +63,4 @@ void GameGroundCanvas::draw(Renderer3D& r, gfx::Device& dev, const std::vector<V
     r.drawCustom([this, vp](gfx::Device& d) { batch_.flush(d, vp); });
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

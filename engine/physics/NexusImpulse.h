@@ -3,7 +3,7 @@
 #include "engine/core/Archive.h"
 #include <cmath>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 
 // Host scene handles must be resolved from live entities after a scene rebuild.
 // Keep this independent of health, movement, and any fixed lockstep simulation.
@@ -42,7 +42,7 @@ inline SystemAccess nexusImpulseAccess() {
 // be a pure lookup into that Scene. Declare its component reads separately.
 // A transferred impulse never emits a second event, even with reciprocal links.
 template<class Resolve>
-[[nodiscard]] NexusImpulseResult applyNexusImpulse(aiverse::World& world,Scene& scene,
+[[nodiscard]] NexusImpulseResult applyNexusImpulse(nemi::World& world,Scene& scene,
     Entity target,b3Vec3 impulse,uint64_t eventId,Resolve resolve) {
     using Result=NexusImpulseResult;
     const auto* cursor=world.resourceConst<NexusImpulseCursor>();
@@ -74,4 +74,4 @@ template<class Resolve>
     return shared?Result::Shared:Result::Local;
 }
 
-} // namespace aiverse::physics
+} // namespace nemi::physics

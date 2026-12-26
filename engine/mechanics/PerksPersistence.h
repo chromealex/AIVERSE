@@ -9,7 +9,7 @@
 #include "engine/mechanics/Persistence.h"
 #include "engine/core/Hash.h"
 #include <string>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline void io(Archive& a,DeckSlot& s){a(s.slot,s.unit,s.level,s.opened,s.inTeam,s.perks);}
 inline void io(Archive& a,BattleDeck& d){a(d.player,d.techLevel,d.choiceCount,d.enforceUnlocks,d.slots);}
 inline void io(Archive& a,ModOccurrence& o){a(o.id,o.perk,o.scope,o.slot,o.tick,o.initial);}

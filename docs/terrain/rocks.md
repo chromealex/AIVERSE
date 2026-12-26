@@ -15,7 +15,7 @@ Box3D colliders and destructible gameplay. Existing worlds are unchanged.
   immutable terrain snapshots, persistence and the CPU/GPU publication barrier.
 
 ```cpp
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 RockScatterSettings settings;
 settings.seed = 42;
 settings.variants = 8; // 4..64, multiple of four
@@ -67,10 +67,10 @@ these four images once for the entire pack. High-resolution export preserves the
 same native three-mesh LOD chain in `extras.rtsLods`.
 
 ```sh
-cmake --build /path/to/build --target aiverse_terraweave_rocks
-/path/to/build/aiverse_terraweave_rocks \
+cmake --build /path/to/build --target nemi_terraweave_rocks
+/path/to/build/nemi_terraweave_rocks \
   --out /absolute/path/to/new-rock-pack \
-  --materials "$(python3 tools/pkg/aiverse_pkg.py fetch terrain-pbr)/textures" \
+  --materials "$(python3 tools/pkg/nemi_pkg.py fetch terrain-pbr)/textures" \
   --seed 42 --count 12
 ```
 
@@ -79,7 +79,7 @@ must not already exist; no overwrite. Import the resulting `.gltf` files in the
 editor like ordinary model assets. Preserve their `.bin` and shared `textures/`.
 No new Studio panel or automatic WorldScene installation is claimed.
 
-Validation target: `aiverse_terraweave_rocks_test`, CTest `terraweave_rocks`.
+Validation target: `nemi_terraweave_rocks_test`, CTest `terraweave_rocks`.
 An optional first test executable argument loads an exported `.gltf` and verifies
 native importer LOD/material/image roundtrip. See the stage handoff for executed
 checks and actual platform coverage.

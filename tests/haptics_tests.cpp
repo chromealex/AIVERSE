@@ -12,8 +12,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-namespace hp = aiverse::platform::haptics;
+using namespace nemi;
+namespace hp = nemi::platform::haptics;
 
 static int g_failed = 0;
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); ++g_failed; } } while (0)
@@ -265,7 +265,7 @@ static void physicsSource() {
 }
 
 static void vehicleSource() {
-    namespace lm = aiverse::lib::mechanics;
+    namespace lm = nemi::lib::mechanics;
     lm::VehicleTelemetry t;
     t.wheelCount = 4;
     t.speed = Real::fromInt(20);

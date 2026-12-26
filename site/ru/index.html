@@ -94,7 +94,7 @@
 <li><span class="n">2</span><strong>Мастер «Сделать игру»</strong><span>Или агент через MCP: уровни, туториал, мета, магазин, иконка, сплэш.</span></li>
 <li><span class="n">3</span><strong>Проект = данные</strong><span>game.json, rules.json, levels, ui, fx, audio.</span></li>
 <li><span class="n">4</span><strong>Проверка ↺</strong><span>Боты проходят туториал и каждый уровень; найденное уходит в правки.</span></li>
-<li class="ink"><span class="n">5</span><strong>aiversebuild</strong><span>.app, Xcode, Gradle/APK, web и .exe — одной командой.</span></li>
+<li class="ink"><span class="n">5</span><strong>nemibuild</strong><span>.app, Xcode, Gradle/APK, web и .exe — одной командой.</span></li>
 </ol>
 </div>
 </section>
@@ -133,9 +133,9 @@
 <p style="margin:0;color:var(--muted);max-width:420px">Механики подключаются данными и сочетаются как угодно. Каждая библиотека детерминирована, протестирована, умеет сохраняться и валидирует свой конфиг.</p>
 </div>
 <div class="grid genres">
-<article class="card genre"><div class="genre-top"><h3>Армии, здания, экономика</h3></div><p>Юниты и здания из данных, A*/HPA*/flow fields для тысяч юнитов на картах до 2048², ресурсы, туман войны, ИИ-командир стороны.</p><code>26 шаблонов, aiverse-bots-commander</code></article>
+<article class="card genre"><div class="genre-top"><h3>Армии, здания, экономика</h3></div><p>Юниты и здания из данных, A*/HPA*/flow fields для тысяч юнитов на картах до 2048², ресурсы, туман войны, ИИ-командир стороны.</p><code>26 шаблонов, nemi-bots-commander</code></article>
 <article class="card genre"><div class="genre-top"><h3>Персонаж и сетевой бой</h3></div><p>Авторитетный сервер с откатом попаданий, большие стримящиеся миры до 100 игроков, отдача и баллистика, боты.</p><code>weapon-policies, match-rules</code></article>
-<article class="card genre"><div class="genre-top"><h3>Транспорт и гонки</h3></div><p>Колёсные, гусеничные, ховер и летающие машины с местами; трассы на сплайновых дорогах, старт, чекпоинты, круги, гоночные боты.</p><code>vehicle-controllers, aiverse-races</code></article>
+<article class="card genre"><div class="genre-top"><h3>Транспорт и гонки</h3></div><p>Колёсные, гусеничные, ховер и летающие машины с местами; трассы на сплайновых дорогах, старт, чекпоинты, круги, гоночные боты.</p><code>vehicle-controllers, nemi-races</code></article>
 <article class="card genre"><div class="genre-top"><h3>Ближний бой</h3></div><p>Хитбоксы, комбо и окна отмены, i-frames уклонения, парирование, захват цели.</p><code>combat-actions, melee-combat</code></article>
 <article class="card genre"><div class="genre-top"><h3>Движение и мир</h3></div><p>Coyote time, буфер прыжка, уступы, лестницы, плавание; гейты способностей и проверка на софтлоки.</p><code>character-locomotion, zone-graph</code></article>
 <article class="card genre"><div class="genre-top"><h3>Восприятие и взаимодействие</h3></div><p>Конусы зрения, слух, подозрение и тревога, маскировка; перенос, броски, верёвки, двери.</p><code>stealth-senses, physical-interactions</code></article>
@@ -144,7 +144,7 @@
 <article class="card genre"><div class="genre-top"><h3>Головоломки, ритм, спорт</h3></div><p>Правила сокобана, undo/redo и решатель, VM для задач; темповые карты; владение мячом, пасы, удары, периоды.</p><code>grid-puzzles, rhythm-timing, sports-rules</code></article>
 <article class="card genre"><div class="genre-top"><h3>Забеги и лут</h3></div><p>Сидированные забеги, бюджеты встреч, таблицы лута с гарантированной редкостью.</p><code>run-graph, loot-tables</code></article>
 <article class="card genre"><div class="genre-top"><h3>Большие числа и производство</h3></div><p>Точный офлайн-прогресс, многослойный престиж, производственные сети и логистика.</p><code>big-numbers, offline-production</code></article>
-<article class="card genre"><div class="genre-top"><h3>Мета мобильной игры</h3></div><p>Магазин, валюты, квесты, пассы, энергия, кланы, турниры, сундуки — в JSON.</p><code>aiverse::meta, LiveOps</code></article>
+<article class="card genre"><div class="genre-top"><h3>Мета мобильной игры</h3></div><p>Магазин, валюты, квесты, пассы, энергия, кланы, турниры, сундуки — в JSON.</p><code>nemi::meta, LiveOps</code></article>
 </div>
 <div class="card card-ink plugins" style="margin-top:20px">
 <span class="tag">своя механика</span>
@@ -186,7 +186,7 @@
 <div class="grid net-cards">
 <article class="card"><span class="tag">сеть, модель 1</span><h3>Rollback lockstep</h3><p>По сети идут только команды. Откат по вводу со сверкой хэшей, сглаживание коррекций, реконнект и поздний вход.</p></article>
 <article class="card"><span class="tag">сеть, модель 2</span><h3>Авторитетный сервер</h3><p>Клиент и сервер, который решает всё сам: большие стримящиеся миры до 100 игроков и боты прямо на сервере.</p></article>
-<article class="card"><span class="tag">свой хостинг</span><h3>Свой сервер битв</h3><p>aiverse_server на вашей машине: шифрованный UDP и WebSocket, билеты на матч, пинг до серверов, матчмейкинг по Elo, вердикты по реплеям.</p></article>
+<article class="card"><span class="tag">свой хостинг</span><h3>Свой сервер битв</h3><p>nemi_server на вашей машине: шифрованный UDP и WebSocket, билеты на матч, пинг до серверов, матчмейкинг по Elo, вердикты по реплеям.</p></article>
 <article class="card meta"><span class="tag">мета, LiveOps</span><h3>Мета-сервис</h3><p>Магазин, валюты, квесты, пассы, энергия, лидерборды, чат, друзья и кланы, турниры — из JSON, со своим бэкендом и готовым клиентом.</p></article>
 </div>
 </div>
@@ -212,7 +212,7 @@
 <div class="wrap" style="padding:100px 32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:48px">
 <div style="display:flex;flex-direction:column;gap:20px">
 <h2 style="font:600 36px/1.15 var(--display)">Шесть платформ. Одна команда.</h2>
-<p style="margin:0;font-size:17px;color:var(--text-2)">aiversebuild подписывает, генерирует иконки и сплэши и кладёт в сборку только те плагины, которые выбрала игра.</p>
+<p style="margin:0;font-size:17px;color:var(--text-2)">nemibuild подписывает, генерирует иконки и сплэши и кладёт в сборку только те плагины, которые выбрала игра.</p>
 <div class="platforms"><span>iOS</span><span>Android</span><span>Web</span><span>Windows</span><span>macOS</span><span>Linux</span></div>
 </div>
 <div style="display:flex;flex-direction:column;gap:16px">
@@ -229,7 +229,7 @@
 <pre>./studio_mac.command</pre>
 <span style="font-size:14px;color:var(--muted)">Не хотите компилировать — <a href="{{L}}releases">скачайте готовый редактор</a>.</span></div>
 <div><span class="tag">02 — Сделать игру</span><div class="box">В хабе нажмите <strong>«Сделать игру»</strong> или создайте проект из шаблона. В окне Game сразу играйте против ботов.</div></div>
-<div><span class="tag">03 — Подключить агента</span><div class="box accent">Окно <strong>Agent</strong> в редакторе показывает готовый конфиг aiversemcp — вставьте его в Claude Code или другой MCP-клиент.</div></div>
+<div><span class="tag">03 — Подключить агента</span><div class="box accent">Окно <strong>Agent</strong> в редакторе показывает готовый конфиг nemimcp — вставьте его в Claude Code или другой MCP-клиент.</div></div>
 </div>
 </section>
 </main>

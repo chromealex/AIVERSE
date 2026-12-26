@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridNativeRuntime.h"
 #include "LumaWeaveHybridAoWeighted.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Fused evidence layout differs from AO evidence: nearest interval must
 // be reduced to a certified distance estimate by the conversion callback.
 template<class Convert,class Order>

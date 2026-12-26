@@ -11,7 +11,7 @@
 #include "SpectraFxHybridPlayback.h"
 #include "SpectraFxSignificance.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 struct SpectraFxGpuEventRoute {
     uint16_t eventType = 0;
@@ -206,4 +206,4 @@ public:
         }
     }
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

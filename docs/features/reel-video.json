@@ -145,10 +145,10 @@
     "engine/video/windows/VideoEncoderWindows.cpp",
     "engine/view/game/GameView.h",
     "engine/view/game/GameViewDraw.cpp",
-    "platform/android/template/app/src/main/java/com/aiverse/platform/AiverseActivity.java",
+    "platform/android/template/app/src/main/java/software/nemi/platform/NemiActivity.java",
     "platform/macos/EditorInfo.plist.in",
     "skills/catalog.json",
-    "skills/visuals/aiverse-video/SKILL.md",
+    "skills/visuals/nemi-video/SKILL.md",
     "tests/render/compute_gpu_fixture.h",
     "tests/render/compute_gpu_video_fixture.h",
     "tests/tests_services_build.inc",
@@ -173,8 +173,8 @@
     "tests/video/web/encode_probe.cjs",
     "tests/video/web/encode_probe.cpp",
     "tests/video/web/encode_probe.sh",
-    "tools/aiversebuild/Plugins.cpp",
-    "tools/aiversebuild/Plugins.h",
+    "tools/nemibuild/Plugins.cpp",
+    "tools/nemibuild/Plugins.h",
     "tools/mcp/workspace_stdio.py",
     "tools/skills/catalog.py",
     "engine/gfx/metal/GfxMetal.mm",
@@ -203,7 +203,7 @@
     },
     "architecture": {
       "status": "not_run",
-      "note": "Shared engine code under engine/video (library aiverse_video, no engine deps, no genre code); presentation only, no simulation state. GPU twins video.yuv_to_rgb / video.rgb_to_nv12 BitExact; container, clock and built-in codec exempt with reasons in docs/video.md. Reviewed at V1; full acceptance after V2. V4a: twin video.rgba_halve BitExact; video.clip_recorder exempt (control and I/O).",
+      "note": "Shared engine code under engine/video (library nemi_video, no engine deps, no genre code); presentation only, no simulation state. GPU twins video.yuv_to_rgb / video.rgb_to_nv12 BitExact; container, clock and built-in codec exempt with reasons in docs/video.md. Reviewed at V1; full acceptance after V2. V4a: twin video.rgba_halve BitExact; video.clip_recorder exempt (control and I/O).",
       "evidence": [
         "docs/video.md"
       ]
@@ -221,15 +221,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/visuals/aiverse-video documents the headers, components, MCP ops and rules; skills audit --strict and catalog check pass.",
+      "note": "skills/visuals/nemi-video documents the headers, components, MCP ops and rules; skills audit --strict and catalog check pass.",
       "evidence": [
-        "skills/visuals/aiverse-video/SKILL.md",
+        "skills/visuals/nemi-video/SKILL.md",
         "docs/evidence/reel-video-v2a-linux.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "video_codecs, video_info, video_frame, video_preview, video_list, camera_list, camera_grab, clip_record, clip_list registered in aiversemcp (audit_registry --feature-manifest) and exercised end to end by tests/video/video_ops.py (camera_grab through the file camera). clip_record / clip_list run the real game client in tests/video/video_clip_ops.py.",
+      "note": "video_codecs, video_info, video_frame, video_preview, video_list, camera_list, camera_grab, clip_record, clip_list registered in nemimcp (audit_registry --feature-manifest) and exercised end to end by tests/video/video_ops.py (camera_grab through the file camera). clip_record / clip_list run the real game client in tests/video/video_clip_ops.py.",
       "evidence": [
         "docs/evidence/reel-5-arm-metal.json",
         "docs/evidence/reel-video-v2a-linux.json",
@@ -240,7 +240,7 @@
     },
     "studio": {
       "status": "pass",
-      "note": "Studio window Video (apps/studio-web/src/panels/VideoPanel.tsx) captured against real aiversemcp ops (list, info, preview scrub, save frame); typecheck and test:web pass. Native macOS WKWebView run pending (Mac via coordinator). V4a: Record a clip part captured against real aiversemcp + AiverseGame (docs/evidence/reel-video/studio-record-clip.png).",
+      "note": "Studio window Video (apps/studio-web/src/panels/VideoPanel.tsx) captured against real nemimcp ops (list, info, preview scrub, save frame); typecheck and test:web pass. Native macOS WKWebView run pending (Mac via coordinator). V4a: Record a clip part captured against real nemimcp + NemiGame (docs/evidence/reel-video/studio-record-clip.png).",
       "evidence": [
         "docs/evidence/reel-video-v2b-linux.json",
         "docs/evidence/reel-video-v4a-linux.json",
@@ -301,7 +301,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "demos/video-screen: two in-world screens from map components.VideoSource, one positional with sound, one muted at half speed; run in AiverseGame on Linux (Vulkan lavapipe), frames in docs/devlog/media.",
+      "note": "demos/video-screen: two in-world screens from map components.VideoSource, one positional with sound, one muted at half speed; run in NemiGame on Linux (Vulkan lavapipe), frames in docs/devlog/media.",
       "evidence": [
         "docs/evidence/reel-5-arm-metal-f150.png",
         "docs/evidence/reel-5-arm-metal-f330.png",
@@ -353,7 +353,7 @@
     },
     "documentation": {
       "status": "not_run",
-      "note": "docs/video.md (design, codecs, twins, stages, using it in code / maps / Studio), skill aiverse-video, demos/video-screen README.",
+      "note": "docs/video.md (design, codecs, twins, stages, using it in code / maps / Studio), skill nemi-video, demos/video-screen README.",
       "evidence": [
         "docs/video.md"
       ]
@@ -369,7 +369,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-video"
+      "nemi-video"
     ],
     "mcp_tools": [
       "camera_grab",

@@ -151,7 +151,7 @@ contact coverage reaches full water at3.5cm depth, independently of the chosen
 shoreFoamDepth band. This intentionally changes NEREID appearance; recheck old
 art presets, HDR/LDR, underwater transitions and TAA on target platforms.
 
-Set AIVERSE_NEREID_DIAGNOSTIC only for a separate inspection process: depth
+Set NEMI_NEREID_DIAGNOSTIC only for a separate inspection process: depth
 (red=positive depth/4m, green=negative, blue=unavailable), coefficients
 (absorption/4,shoreFoamDepth,depthTint), basecolor, transmission, coverage or flow. Flow encodes world X/Z as
 (v*.1+.5) in RG and horizontal speed*.2 in B.
@@ -164,7 +164,7 @@ for normal rendering. They do not change scene/component/save state.
 
 `terrain.water.renderer: "nereid"` draws the map's water cells with NEREID surfaces converted
 from the same layout the legacy mesh uses (sheet / bodies, same levels); default stays
-`"legacy"`, `AIVERSE_WATER_RENDERER=legacy|nereid` overrides for A/B. Ten engine templates are
+`"legacy"`, `NEMI_WATER_RENDERER=legacy|nereid` overrides for A/B. Ten engine templates are
 switched. Converter, fail-closed rules, evidence and open items:
 `docs/nereid/legacy-water-migration.md`. Large open seas (LOD rings, patch coverage):
 `docs/nereid/ocean-lod.md`.

@@ -6,8 +6,8 @@
 #include <random>
 #include <set>
 
-using namespace aiverse::lib::algorithms;
-namespace sp=aiverse::spatial;
+using namespace nemi::lib::algorithms;
+namespace sp=nemi::spatial;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM segment/cell failure: "<<what<<"\n";std::exit(1);}}
 
 // Closed-interval slab test of the segment against a closed cell region.

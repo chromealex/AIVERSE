@@ -9,7 +9,7 @@
 #include <vector>
 #include <array>
 
-namespace aiverse::cloth {
+namespace nemi::cloth {
 using Vec = render::float3;
 // Presentation-only XPBD. Units: metres, kg, seconds. No lockstep simulation dependency.
 struct Settings {

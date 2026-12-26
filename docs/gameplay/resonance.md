@@ -9,8 +9,8 @@
 ```cpp
 #include "engine/mechanics/Resonance.h"
 
-using namespace aiverse;
-using namespace aiverse::lib::mechanics::resonance;
+using namespace nemi;
+using namespace nemi::lib::mechanics::resonance;
 Drive motor{80_fx, 1_fx};
 Resonator beam{80_fx, 5_fx, Real::fromRatio(1,4), Real::fromRatio(3,4)};
 Real prior{};
@@ -23,7 +23,7 @@ Let δ be the drive frequency minus the natural frequency, and w the half-width.
 
 The CPU reference takes one input state and returns one response. SIMD: exempt — there is no CPU batch traversal. `GpuResonance<>::appendSample` validates the input and packs five reals per accepted sample. The caller owns separate input and output storage buffers, with one result per receiver, using `compute::kGpuRealWords<Real>` words per real. Dispatch inside a device frame and retain storage through the completion fence. On failure apply the CPU policy. Compute rising edges on the host from the accepted result and previous level. Use the same authority for a whole simulation. The float error tolerance does not ensure the same threshold decision near equality.
 
-Tests cover scalar excitation and release in both modes. SPATIUM runners with `AIVERSE_SPATIUM_GPU_ONLY=resonance` compare Fixed results bit for bit and FloatReal with maximum absolute error 0.000002. See [handoff](../agent-handoffs/resonance.md) for backend results. Automatic ECS installation, durable event delivery and editor workflows remain subsequent stages.
+Tests cover scalar excitation and release in both modes. SPATIUM runners with `NEMI_SPATIUM_GPU_ONLY=resonance` compare Fixed results bit for bit and FloatReal with maximum absolute error 0.000002. See [handoff](../agent-handoffs/resonance.md) for backend results. Automatic ECS installation, durable event delivery and editor workflows remain subsequent stages.
 
 ## Stage 2 · Structural propagation
 
@@ -35,6 +35,6 @@ The graph and output are transient. Endpoint admission, existing BFS and event o
 
 ## Stage 3 · Threshold outputs
 
-Include `aiverselib/world/ResonanceHost.h` and add a `Receiver` to a dedicated CIRCUIT switch. Bind one generation-safe member. A positive damage amount requires a SHATTER chunk. Declare `receiverAccess()` and call `stepReceiver(world, switchEntity, confirmedTick, pulse)` on the confirmed support graph before the next switch synchronization and SHATTER apply stage. Use a silent pulse on idle ticks. One channel evaluates one source and one member. Each call computes a fresh route for that receiver, suitable for a small number of channels.
+Include `nemilib/world/ResonanceHost.h` and add a `Receiver` to a dedicated CIRCUIT switch. Bind one generation-safe member. A positive damage amount requires a SHATTER chunk. Declare `receiverAccess()` and call `stepReceiver(world, switchEntity, confirmedTick, pulse)` on the confirmed support graph before the next switch synchronization and SHATTER apply stage. Use a silent pulse on idle ticks. One channel evaluates one source and one member. Each call computes a fresh route for that receiver, suitable for a small number of channels.
 
 The switch follows the threshold level. Only a rising edge queues damage. Rejected damage leaves the switch, envelope and tick unchanged so the host may retry. A missing source decays normally. A detached or deleted receiver target clears the level and releases the switch. No command enters ECHO. This ordered delivery uses existing graph and envelope kernels, exempt from additional GPU and SIMD implementations. Durable channel registration is pending.

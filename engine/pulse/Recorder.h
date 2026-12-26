@@ -16,7 +16,7 @@
 #include <sstream>
 #include <string_view>
 
-namespace aiverse::pulse {
+namespace nemi::pulse {
 
 // Only stable diagnostic identifiers. Paths, free-form text, control characters
 // and overlong identifiers are rejected rather than truncated into collisions.
@@ -306,4 +306,4 @@ private:
     bool marked_ = false, active_ = false;
 };
 
-} // namespace aiverse::pulse
+} // namespace nemi::pulse

@@ -7,7 +7,7 @@
 #include <map>
 #include <set>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 struct PlanetMorphCollisionRequest {
     uint64_t id=0;
     Entity owner=kNullEntity;
@@ -134,4 +134,4 @@ private:
     std::map<uint64_t,Entry> entries_;
     physics::Scene* scene_=nullptr;
 };
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

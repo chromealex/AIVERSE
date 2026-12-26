@@ -6,7 +6,7 @@
 //   - CableAndSuspensionBridgeScheme (CableStayed, Suspension, Combined)
 #include "IBridgeScheme.h"
 
-namespace aiverse::lib::systems::bridgeDetail {
+namespace nemi::lib::systems::bridgeDetail {
 
 class BeamAndFrameBridgeScheme final : public IBridgeScheme {
 public:
@@ -380,4 +380,4 @@ private:
     }
 };
 
-} // namespace aiverse::lib::systems::bridgeDetail
+} // namespace nemi::lib::systems::bridgeDetail

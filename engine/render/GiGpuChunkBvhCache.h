@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class GiGpuChunkBvhCache {
 public:
@@ -180,4 +180,4 @@ private:
     std::map<uint64_t,std::shared_ptr<const Entry>> entries_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

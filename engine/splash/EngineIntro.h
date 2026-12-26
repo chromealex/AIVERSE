@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::splash::intro {
+namespace nemi::splash::intro {
 
 inline constexpr int kMaxQuads = 4 + 11 + 6; // symbol, wordmark (three bars per E), subtitle
 inline bool usesAtlas(const Layer& l) {
@@ -81,4 +81,4 @@ inline void append(std::vector<DrawItem>& out, int layer, float t, float W, floa
               3 * (cuts[i + 1] - cuts[i]), 148);
 }
 
-} // namespace aiverse::splash::intro
+} // namespace nemi::splash::intro

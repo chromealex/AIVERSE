@@ -28,7 +28,7 @@ apps/
   headless/  bot matches and replay checks without graphics
   modelview/ viewer for models, clips, materials and every type of a game
 tools/mcp/      MCP server through which AI agents work with the editor
-tools/aiversebuild/  packager: exe / app / Xcode project / Gradle project / web
+tools/nemibuild/  packager: exe / app / Xcode project / Gradle project / web
 templates/
   skirmish/  "Iron and Gold" — a Warcraft/Red Alert-style sample
   mushrooms/ "Mushroom Clash" — a Mushroom Wars-style sample
@@ -41,28 +41,28 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)
 ```bash
 ./studio_mac.command
 cmake --build build/mac -j 8
-open build/mac/AiverseGame.app                                # game
-./build/mac/aiverse_tests
+open build/mac/NemiGame.app                                # game
+./build/mac/nemi_tests
 ```
 
-在编辑器中打开另一个游戏：`./studio_mac.command ~/.aiverse/packages/templates/mushrooms`。
-要让游戏以另一套数据启动，请传入 `-DAIVERSE_CONTENT_DIR=~/.aiverse/packages/templates/mushrooms`。
+在编辑器中打开另一个游戏：`./studio_mac.command ~/.nemi/packages/templates/mushrooms`。
+要让游戏以另一套数据启动，请传入 `-DNEMI_CONTENT_DIR=~/.nemi/packages/templates/mushrooms`。
 
 ### 同时运行多个编辑器
 
 每个编辑器进程都可以用 `--project <文件夹>` 打开自己的项目。不带 `--listen` 时，第一个实例占用 MCP 端口 `47321`；端口被占用时，
-系统会分配一个空闲端口。实际端口显示在状态栏中；**Agent** 窗口会把它写入连接配置（`aiversemcp --port <端口>`）。自动分配的端口在编辑器
+系统会分配一个空闲端口。实际端口显示在状态栏中；**Agent** 窗口会把它写入连接配置（`nemimcp --port <端口>`）。自动分配的端口在编辑器
 重启后可能变化。`--listen <端口>` 固定端口（冲突时 MCP 不启动），`--listen 0` 关闭 MCP。已连接的 MCP 客户端不会自行在窗口之间切换。
 
-## 多平台构建 —— aiversebuild
+## 多平台构建 —— nemibuild
 
 ```bash
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target macos     # Builds/macos/<Name>.app (ad-hoc signed)
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target ios       # Builds/ios/xcode/AIVERSE.xcodeproj + simulator build
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target android   # Builds/android/<Name>-release.apk when SDK/NDK and gradle are present
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target web       # Builds/web (requires emsdk)
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target windows   # .exe via mingw-w64 (brew install mingw-w64) or sources + build.bat
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target all
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target macos     # Builds/macos/<Name>.app (ad-hoc signed)
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target ios       # Builds/ios/xcode/NEMI.xcodeproj + simulator build
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target android   # Builds/android/<Name>-release.apk when SDK/NDK and gradle are present
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target web       # Builds/web (requires emsdk)
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target windows   # .exe via mingw-w64 (brew install mingw-w64) or sources + build.bat
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target all
 ```
 
 输出位于 `<项目>/Builds/<平台>/` —— 只有完成的构建和体积报告。所有中间产物（CMake 树、资源包、重新编码的音频、Gradle 项目、xcodebuild
@@ -76,10 +76,10 @@ open build/mac/AiverseGame.app                                # game
 
 ### 构建工具：检查与自动安装
 
-构建前，`aiversebuild` 会检查平台所需的工具，并且不只在 `PATH` 中查找（从 Finder 启动的编辑器只能看到 `/usr/bin:/bin:/usr/sbin:/sbin`）：
+构建前，`nemibuild` 会检查平台所需的工具，并且不只在 `PATH` 中查找（从 Finder 启动的编辑器只能看到 `/usr/bin:/bin:/usr/sbin:/sbin`）：
 Homebrew（`/opt/homebrew/bin`、`/usr/local/bin`）、`~/.local/bin`、`~/Library/Python/*/bin`、`~/emsdk`、`$EMSDK`、`ANDROID_HOME` /
 `ANDROID_SDK_ROOT`、`~/Library/Android/sdk`、`~/Android/Sdk`、`%LOCALAPPDATA%\Android\Sdk`、`JAVA_HOME`、`/usr/libexec/java_home`、
-Visual Studio（vswhere）以及它自己的 `~/.aiverse/toolchains` 文件夹。找到的目录会加入子进程的 `PATH`。
+Visual Studio（vswhere）以及它自己的 `~/.nemi/toolchains` 文件夹。找到的目录会加入子进程的 `PATH`。
 
 | 平台 | 需要 | 自动安装 |
 |---|---|---|
@@ -91,17 +91,17 @@ Visual Studio（vswhere）以及它自己的 `~/.aiverse/toolchains` 文件夹�
 | linux | C++ 编译器、CMake | CMake |
 
 ```bash
-aiversebuild --check-toolchain web            # what is present and what is missing (--json for the editor and MCP)
-aiversebuild --install-toolchain web          # install what is missing (or one id: emsdk, cmake, jdk, android-ndk, gradle, ...)
-aiversebuild --project ... --target web --install-missing   # install and build right away
+nemibuild --check-toolchain web            # what is present and what is missing (--json for the editor and MCP)
+nemibuild --install-toolchain web          # install what is missing (or one id: emsdk, cmake, jdk, android-ndk, gradle, ...)
+nemibuild --project ... --target web --install-missing   # install and build right away
 ```
 
-不带 `--install-missing` 时，缺少工具会使构建以退出码 3 中止，并输出一行 `AIVERSE_MISSING_TOOLCHAIN web: emsdk`（编辑器能识别）。
+不带 `--install-missing` 时，缺少工具会使构建以退出码 3 中止，并输出一行 `NEMI_MISSING_TOOLCHAIN web: emsdk`（编辑器能识别）。
 在编辑器中，**构建**窗口会为所选平台显示找到了什么（路径、版本）、缺少什么，并提供 **自动安装** 按钮和“自动安装缺少的工具”复选框；进度显示在
 **控制台**中（文本可以选择和复制；“打开日志文件夹”会打开 `<引擎>/logs`）。智能体通过 MCP 做同样的事：`toolchain_check`、
 `toolchain_install`、`build_start {"installMissing": true}`。
 
-所有内容都安装到 `~/.aiverse/toolchains`（Windows：`%USERPROFILE%\.aiverse\toolchains`；其他位置用变量 `AIVERSE_TOOLCHAINS_DIR` 指定），
+所有内容都安装到 `~/.nemi/toolchains`（Windows：`%USERPROFILE%\.nemi\toolchains`；其他位置用变量 `NEMI_TOOLCHAINS_DIR` 指定），
 不需要 `sudo`，也不修改系统：`emsdk/`、`py/`（含 cmake 和 ninja 的 venv）、`cmake/`、`ninja/`、`jdk-17/`、`android-sdk/`、
 `gradle-8.10.2/`。重复运行是安全的（已就绪的部分会跳过）。删除该文件夹即可移除所有安装内容。例外：Command Line Tools 由 Apple 安装程序
 安装；如果找到了用户自己的 Android SDK，`sdkmanager` 会把缺少的包装进去。
@@ -113,10 +113,10 @@ aiversebuild --project ... --target web --install-missing   # install and build 
 `platform::mountPack("patch.rpak")` 可在上面再挂载一个包（补丁、DLC）。每次构建都会打印体积报告并写入 `dist/<平台>/size-report.txt`。
 
 ```bash
-aiversebuild ... --no-pack          # ship folders as is (debugging)
-aiversebuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
+nemibuild ... --no-pack          # ship folders as is (debugging)
+nemibuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
 
-assetpipe pack -o content.rpak ~/.aiverse/packages/templates/skirmish engine/assets=engine   # build a pack by hand
+assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # build a pack by hand
 assetpipe list content.rpak       # files, sizes, compression
 assetpipe verify content.rpak     # unpack everything and check hashes
 assetpipe extract content.rpak out/
@@ -129,7 +129,7 @@ assetpipe diff old.rpak new.rpak  # what changed between versions (for patches)
 ### 分包构建与内容下载
 
 可以选择对构建进行分包：应用只携带启动所需的基础包，其余内容放进指定大小的分片（`content.001.rpkc`……），由游戏从任意来源下载。
-一切由游戏作者决定，可写在 `game.json` 中（通用设置和各平台设置），也可用 `aiversebuild` 参数指定：
+一切由游戏作者决定，可写在 `game.json` 中（通用设置和各平台设置），也可用 `nemibuild` 参数指定：
 
 ```json
 "packaging": {
@@ -147,7 +147,7 @@ assetpipe diff old.rpak new.rpak  # what changed between versions (for patches)
 ```
 
 ```bash
-aiversebuild --project templates/x --target web --split --chunk-size 4MB --base-size 15MB   # flags override game.json
+nemibuild --project templates/x --target web --split --chunk-size 4MB --base-size 15MB   # flags override game.json
 ```
 
 分片放在构建旁边（`dist/<平台>/chunks/`），发布到 `sources` 中的地址（`{hash}` 是构建的内容哈希，不同版本不会混淆）。游戏中，来自尚未下载
@@ -175,7 +175,7 @@ assetpipe unpackers new tools/unpackers myformat    # scaffold for a new unpacke
 assetpipe unpackers check                           # check all plugins
 ```
 
-所有命令都支持 `--json` —— MCP 服务器就是这样调用它们的。`game.json` 可以列出 `"imports"`，`aiversebuild` 会在构建时把它们解包进资源包
+所有命令都支持 `--json` —— MCP 服务器就是这样调用它们的。`game.json` 可以列出 `"imports"`，`nemibuild` 会在构建时把它们解包进资源包
 （`"optional": true` —— 本机没有该文件时构建照常继续）。含有导入的第三方内容的资源包会被标记为 “external”：这类构建仅供个人使用，不得提交或分发。
 
 ### 导入游戏（导入器）
@@ -183,8 +183,8 @@ assetpipe unpackers check                           # check all plugins
 导入器把你手中的经典游戏副本转换为引擎可用的游戏文件夹。目前支持 Dune II：
 
 ```bash
-python3 tools/importers/dune2/import.py --source "~/Downloads/Dune II" --out ~/AiverseGames/dune2
-aiversebuild --project ~/AiverseGames/dune2 --target macos
+python3 tools/importers/dune2/import.py --source "~/Downloads/Dune II" --out ~/NemiGames/dune2
+nemibuild --project ~/NemiGames/dune2 --target macos
 ```
 
 结果是引擎格式的 2D 游戏（`docs/game-format.md`，“2D games”）：俯视相机，66 个战役任务，带瓦片层（`tilesets/dune.json` 来自 ICON.ICN：
@@ -193,10 +193,10 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
 名称有英文和俄文。地形是近似的：没有使用原版地貌生成器，基地位于岩石上，香料来自 `Field=`，任务目标用触发器实现。步兵、扑翼机和运输机仍以
 3D 形状绘制。该文件夹标记为 `"external": true` —— 不得提交或分发。
 
-## 项目文件 .aiverse
+## 项目文件 .nemi
 
-项目是磁盘上任意位置的一个文件夹（`game.json`、`rules.json`、`maps/` 等）。其根目录下有项目文件 **`<名称>.aiverse`** —— 双击即可打开，
-就像 Unreal 的 `.uproject` 或 `project.godot`。`game.json` 仍是游戏清单（由客户端、aiversebuild 和资源包读取）；`.aiverse` 只是把文件夹
+项目是磁盘上任意位置的一个文件夹（`game.json`、`rules.json`、`maps/` 等）。其根目录下有项目文件 **`<名称>.nemi`** —— 双击即可打开，
+就像 Unreal 的 `.uproject` 或 `project.godot`。`game.json` 仍是游戏清单（由客户端、nemibuild 和资源包读取）；`.nemi` 只是把文件夹
 标记为项目并保存编辑器信息：
 
 ```json
@@ -205,19 +205,19 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
 
 - 它随项目一起创建（项目中心“新建项目”、MCP `create_project`）；没有它的旧项目会在编辑器中首次打开时获得一个。`templates/*/` 中的模板已经
   自带（不会被复制到新项目，新项目有自己的）。
-- 凡是编辑器接受项目路径的地方，`.aiverse` 和文件夹都可以：`AiverseStudio.exe --project "My Strategy.aiverse"`、`--project`、项目中心的“打开…”
-  （显示 `.aiverse` 和项目文件夹）、最近项目、MCP `open_game`、`aiversebuild --project x.aiverse`。`.aiverse` 不会进入构建。
+- 凡是编辑器接受项目路径的地方，`.nemi` 和文件夹都可以：`NemiStudio.exe --project "My Strategy.nemi"`、`--project`、项目中心的“打开…”
+  （显示 `.nemi` 和项目文件夹）、最近项目、MCP `open_game`、`nemibuild --project x.nemi`。`.nemi` 不会进入构建。
 - 旧项目保留其 `<名称>.rtsproj`：在所有地方都能同样打开，原地重写，不会被改名；
-  如果文件夹中两者都有，以 `.aiverse` 为准。
+  如果文件夹中两者都有，以 `.nemi` 为准。
 - **HTML5 Studio**
-  - macOS (Finder / Terminal): `open -a AiverseStudioHTML5 "My Game.aiverse"`.
-  - Windows (PowerShell): `.\AiverseStudio.exe --project "My Game.aiverse"`.
+  - macOS (Finder / Terminal): `open -a NemiStudioHTML5 "My Game.nemi"`.
+  - Windows (PowerShell): `.\NemiStudio.exe --project "My Game.nemi"`.
 
 
 ## 制作游戏（向导）
 
 项目窗口中的 **制作游戏** 按钮（以及 **项目 → 制作游戏…**）：提供包含美术、音乐和文本的文件夹或链接，描述想法（也可以不写 —— 向导会自己选），
-就能得到完整的 `.aiverse` 项目：基于合适模板的游戏、分步教程（强制）和战斗提示（轻量）、带星级和奖励的关卡、元游戏（菜单、升级、商店、
+就能得到完整的 `.nemi` 项目：基于合适模板的游戏、分步教程（强制）和战斗提示（轻量）、带星级和奖励的关卡、元游戏（菜单、升级、商店、
 每日奖励、个人资料、设置）、按需的广告和内购、多语言、由美术生成的图标和启动画面。向导会用机器人自己通关教程并检查关卡；分配了什么、需要检查
 什么，都写在项目的 `WIZARD.md` 中。智能体可使用 MCP `game_make_options` / `game_make_plan` / `game_make`。详情：
 [game-wizard.md](game-wizard.md)。
@@ -256,11 +256,11 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
 ```
 
 ```bash
-./build/mac/aiverse_i18n extract --project ~/.aiverse/packages/templates/skirmish --lang de --write   # lang/de.json skeleton, new strings marked // TODO
-./build/mac/aiverse_i18n check   --project ~/.aiverse/packages/templates/skirmish                     # placeholders, plural forms, untranslated strings
+./build/mac/nemi_i18n extract --project ~/.nemi/packages/templates/skirmish --lang de --write   # lang/de.json skeleton, new strings marked // TODO
+./build/mac/nemi_i18n check   --project ~/.nemi/packages/templates/skirmish                     # placeholders, plural forms, untranslated strings
 ```
 
-语言选择顺序：玩家在菜单中的选择（会被记住）→ 系统语言 → 游戏源语言。测试用：`--lang ru`、`AIVERSE_LANG=ru`，伪语言 `--lang qps`
+语言选择顺序：玩家在菜单中的选择（会被记住）→ 系统语言 → 游戏源语言。测试用：`--lang ru`、`NEMI_LANG=ru`，伪语言 `--lang qps`
 （所有字符串都被变形并加长 —— 未翻译的内容和放不下的文本一目了然）。复数形式遵循 CLDR（“1 second / 2 seconds / 5 seconds”）。
 更多：`engine/i18n/README.md`。
 
@@ -279,7 +279,7 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
   `title`）。`templates/` 中的每个原型都有自己的皮肤。竖屏布局（`@media (orientation: portrait)`）在引擎主题中；在 PC 上用
   `--size 540x960` 检查。
 - 文档中的文本写成键 `@menu.play`：加载文档时从 `engine/assets/lang`（以及游戏的 `lang/`）取翻译；在菜单中切换语言会重新加载文档。
-- 屏幕键盘（`engine/ui/UiKeyboard.*`）：基于 RmlUi 实现，在触屏设备上输入框获得焦点时弹出（PC 上用 `AIVERSE_OSK=1`）。布局（en、ru、
+- 屏幕键盘（`engine/ui/UiKeyboard.*`）：基于 RmlUi 实现，在触屏设备上输入框获得焦点时弹出（PC 上用 `NEMI_OSK=1`）。布局（en、ru、
   符号；Shift、双击开启大写锁定、切换语言）在 `keyboard.json` 中，外观在 `keyboard.rml` / `keyboard.rcss` 中；游戏可以在自己的 `ui/` 中
   替换其中任意文件。如果光标在屏幕底部，键盘会移到上方。
 - 多人游戏（`lobby.rml`、`apps/client/Lobby.cpp`）：服务器地址和名称、通过服务器队列快速匹配、房间列表（加入 / 观战）、自建房间（位置、
@@ -305,8 +305,8 @@ Linux ARM64（GCC）、macOS ARM64（AppleClang）—— 对局校验和完全�
 - **带回滚的锁步。**服务器确认每个 tick 的输入：所有玩家的指令都到达，或超过截止时间（`lagToleranceMs`）；迟到的指令顺延到下一个 tick ——
   一个卡顿的玩家不会拖住其他人。客户端不等待确认：先用自己的指令向前推进，出现分歧时恢复快照并重算（一次快照约 10 µs）。
   `rollbackWindow: 0` 即经典锁步，适合性能较弱的设备。
-- **`aiverse_server`** 不需要游戏内容：房间（位置、机器人、观战者、准备、数据版本校验）、按 `server.json` 中的队列自动匹配（窗口逐步放宽的
-  Elo 评分、共同地图、队伍平衡、用机器人补位）、校验和比对（不同步检测）、录像（`aiverse_headless --replay` 可回放）、断线重连、延迟观战。
+- **`nemi_server`** 不需要游戏内容：房间（位置、机器人、观战者、准备、数据版本校验）、按 `server.json` 中的队列自动匹配（窗口逐步放宽的
+  Elo 评分、共同地图、队伍平衡、用机器人补位）、校验和比对（不同步检测）、录像（`nemi_headless --replay` 可回放）、断线重连、延迟观战。
 - **离开 = 认输。**离开的玩家（或在 `reconnectGraceSec` 内未返回的玩家）会通过公共输入流中的一条指令认输：结果由模拟决定，所有人一致，
   并可在录像中看到。同时扣除评分。
 - **服务器裁决。**如果没有人确认结果（所有人都离开、结果不一致），服务器会在后台线程中用自己的游戏数据（`server.json` 中的 `"games"`）
@@ -320,11 +320,11 @@ Linux ARM64（GCC）、macOS ARM64（AppleClang）—— 对局校验和完全�
   `server.json` 中的队列名也是键（`"@net.queue.1v1"`）。
 
 ```bash
-./build/mac/aiverse_server --config apps/server/server.json            # UDP 27015, WebSocket 27016
-./build/mac/aiverse_netbot --server 127.0.0.1 --project ~/.aiverse/packages/templates/mushrooms --queue 1v1   # a bot in the queue
-./build/mac/aiverse_netbot --server ws://127.0.0.1:27016 --project ~/.aiverse/packages/templates/mushrooms --queue 1v1
-./build/mac/aiverse_net_tests                                          # network tests
-docker build -f apps/server/Dockerfile -t aiverse-server .             # server in a container
+./build/mac/nemi_server --config apps/server/server.json            # UDP 27015, WebSocket 27016
+./build/mac/nemi_netbot --server 127.0.0.1 --project ~/.nemi/packages/templates/mushrooms --queue 1v1   # a bot in the queue
+./build/mac/nemi_netbot --server ws://127.0.0.1:27016 --project ~/.nemi/packages/templates/mushrooms --queue 1v1
+./build/mac/nemi_net_tests                                          # network tests
+docker build -f apps/server/Dockerfile -t nemi-server .             # server in a container
 ```
 
 如需 `wss://`（通过 HTTPS 提供的游戏页面），请在服务器前加一层 TLS 代理（nginx、Caddy）。
@@ -364,12 +364,12 @@ audio.json 一节；简要示例：
 | 事件（cues） | `attack hit miss died spawned trainStarted ready buildPlaced buildDone gathered captured lost playerDefeated victory defeat notEnough notEnoughSupply noRoom researched levelUp ability readyToPlace sold regionClaimed wave lowPower upgraded message underAttack baseUnderAttack select move attackOrder buildOrder click error` |
 | 声音查找 | 类型 → 按 id 查武器/技能 → `events` |
 | 音乐 | 播放列表 `menu`、`match`、`battle`、`victory`、`defeat`（以及 `match.<地图>`）；交叉淡化、前奏 + 无缝循环、按战斗强度分层、按拍/小节过渡、点缀音效、人声时自动压低音乐 |
-| 构建时压缩 | `aiversebuild` 按平台重新编码音频：音效用 ADPCM，音乐用 Vorbis，降低采样率，单声道；`audio.json` → `build` 中的 `desktop`/`mobile`/`web` 配置；`--audio off` —— 不重新编码 |
+| 构建时压缩 | `nemibuild` 按平台重新编码音频：音效用 ADPCM，音乐用 Vorbis，降低采样率，单声道；`audio.json` → `build` 中的 `desktop`/`mobile`/`web` 配置；`--audio off` —— 不重新编码 |
 
 只有在没有战争迷雾的地方才能听到战斗声音；“我们遭到攻击”会有间隔，并且只在镜头看向别处时播放。音量（总音量和音乐）在暂停菜单中，保存在
 `userDataDir/audio.cfg`。在手机上，应用切到后台时声音会暂停。
 
-无声卡调试：`AIVERSE_AUDIO=null`（没有硬件的真实音频线程）、`AIVERSE_AUDIO=off`、`AIVERSE_AUDIO_CAPTURE=/tmp/mix.wav` —— 把播放过的
+无声卡调试：`NEMI_AUDIO=null`（没有硬件的真实音频线程）、`NEMI_AUDIO=off`、`NEMI_AUDIO_CAPTURE=/tmp/mix.wav` —— 把播放过的
 所有声音录到 WAV 中。
 
 ## 模型、材质、动画
@@ -383,7 +383,7 @@ audio.json 一节；简要示例：
   `spawn`、`hit`、`cast`……），平滑过渡，带骨骼遮罩的分层（边走边用上半身攻击），步频随实际速度变化。
 - **程序化动画**可作用于任意模型节点或形状：摆动、旋转（风车、螺旋桨）、按行驶距离转动的车轮、瞄准目标的炮塔、后坐、转弯倾斜、死亡时倒下
   和下沉等；由状态和战斗事件触发。
-- 材质的**质量档位**（`low` / `medium` / `high`）像阴影一样按 GPU 选择；测试时可用 `AIVERSE_MATERIALS=low|medium|high` 强制指定。
+- 材质的**质量档位**（`low` / `medium` / `high`）像阴影一样按 GPU 选择；测试时可用 `NEMI_MATERIALS=low|medium|high` 强制指定。
 - **人群**：动画片段烘焙进纹理，相同单位用实例化绘制（300 个带动画的单位 —— 61 次绘制调用，而不是 1801 次）；模型按距离使用 LOD；屏幕外和
   远处的动画更新频率更低。
 - **高级动画**：走/跑混合空间、叠加片段（呼吸、后坐）、地形上的脚部 IK、头部转向目标、载具随坡度倾斜、GPU 上的变形目标（blend shapes）。
@@ -396,16 +396,16 @@ audio.json 一节；简要示例：
 - **按需材质**：共享材质库 `materials.json`（通过 `base` 继承），把材质指定给模型节点（`"assign": {"Turret": "steel"}`），带法线贴图和玩家
   颜色遮罩的程序化无缝纹理；带预览的 **材质** 窗口，以及供智能体使用的 MCP 操作 `material_*` / `texture_generate`。
 
-损坏的模型不会让游戏崩溃：该类型会用形状绘制，原因写入编辑器控制台。查看：`aiverse_modelview model.glb@Walk` 或
-`aiverse_modelview --game ~/.aiverse/packages/templates/showcase`（按游戏的绘制方式显示游戏中的所有类型）；在编辑器中 —— **Models** 窗口（片段、节点、材质、
-头像，保存模型文件时自动重新加载）。示例：`~/.aiverse/packages/templates/showcase`；完整格式：[models.md](../models.md)。
+损坏的模型不会让游戏崩溃：该类型会用形状绘制，原因写入编辑器控制台。查看：`nemi_modelview model.glb@Walk` 或
+`nemi_modelview --game ~/.nemi/packages/templates/showcase`（按游戏的绘制方式显示游戏中的所有类型）；在编辑器中 —— **Models** 窗口（片段、节点、材质、
+头像，保存模型文件时自动重新加载）。示例：`~/.nemi/packages/templates/showcase`；完整格式：[models.md](../models.md)。
 
 ## 光照
 
 动态光照专为老旧 Android 设备（Mali-T、Adreno 3xx/4xx）设计：所有光源都绘制到可见地面上方的一张小光照贴图中，着色器只需一次纹理采样即可
 取得光照，无论光源有多少。档位：`off`、`low`（128² 贴图，隔帧更新）、`medium`（256²）、`high`（另加 8 个带高光的逐像素光源）。像阴影一样
-按 GPU 选择；手动指定：`AIVERSE_LIGHTS=…`。如果对局中帧率持续不达标，客户端会逐级降低光照和阴影（先降最贵、最不明显的部分），并在激烈战斗
-结束后恢复一级；在菜单中手动选择阴影会关闭此机制（`AIVERSE_ADAPTIVE=off`）。材质档位也属于降级步骤（在阴影和光照的最高档之后、低档之前）；低于 30 fps 的帧（超过 36.7 ms，为屏幕抖动留 10 % 余量）即使在从未更快过的设备上也算超出预算，因此从第一帧起只有 15–25 fps 的手机也会降级；30 fps 的屏幕上限不受影响。在菜单中手动选择材质同样会关闭自适应。
+按 GPU 选择；手动指定：`NEMI_LIGHTS=…`。如果对局中帧率持续不达标，客户端会逐级降低光照和阴影（先降最贵、最不明显的部分），并在激烈战斗
+结束后恢复一级；在菜单中手动选择阴影会关闭此机制（`NEMI_ADAPTIVE=off`）。材质档位也属于降级步骤（在阴影和光照的最高档之后、低档之前）；低于 30 fps 的帧（超过 36.7 ms，为屏幕抖动留 10 % 余量）即使在从未更快过的设备上也算超出预算，因此从第一帧起只有 15–25 fps 的手机也会降级；30 fps 的屏幕上限不受影响。在菜单中手动选择材质同样会关闭自适应。
 
 - **类型和战斗的光** —— `view.light`（篝火、锻炉、发光蘑菇），射击、命中和爆炸的闪光，弹体光（`attackLight`、`projectileLight`、
   `hitLight`、`deathLight`），技能光（`abilityLights`；默认颜色随效果而定：伤害 —— 橙色，治疗 —— 绿色），用 `halo` 光晕代替昂贵的 bloom。
@@ -418,7 +418,7 @@ audio.json 一节；简要示例：
 - **编辑器** —— “Lighting”窗口：预览一天中的时间和雷暴、光照质量档位、光源列表。智能体可使用：`light_add`、`light_update`、
   `light_delete`、`light_list`、`lighting_set`、`view_lighting`。
 
-字段格式见 `engine/view/game/GameLights.h` 的文件头。测试变量：`AIVERSE_TIME_OF_DAY`、`AIVERSE_NIGHT`、`AIVERSE_CLOUDS`、`AIVERSE_STORM`。
+字段格式见 `engine/view/game/GameLights.h` 的文件头。测试变量：`NEMI_TIME_OF_DAY`、`NEMI_NIGHT`、`NEMI_CLOUDS`、`NEMI_STORM`。
 
 ## 通过 MCP 检查机制
 
@@ -441,7 +441,7 @@ audio.json 一节；简要示例：
 
 3D 场景之上的全屏效果用数据设置：`game.json` 中的 `"postfx"` 块（地图可以覆盖）。包括 bloom、调色、LUT、暗角、移轴、太阳光束、FXAA、
 颗粒、色差、锐化、像素化、色调分离、着色和电影黑边，以及现成的组合（电影、鲜艳、黑色电影、复古、微缩、日落、冬季、夜视）。每个效果都有
-`minQuality`。档位按 GPU 选择：弱 Android 设备为“低”，手机为“中”，PC 为“高”；`AIVERSE_POSTFX` 可覆盖。不启用效果时后处理没有任何开销。
+`minQuality`。档位按 GPU 选择：弱 Android 设备为“低”，手机为“中”，PC 为“高”；`NEMI_POSTFX` 可覆盖。不启用效果时后处理没有任何开销。
 轻量效果合并为一个通道；重的效果（bloom、FXAA、光束）各自增加通道。
 
 编辑器：**后处理**窗口（各档位预览、按设备等级列出每帧开销的表格）。
@@ -451,7 +451,7 @@ MCP：`postfx_catalog/get/add/set/remove/preset/enable/estimate/lut_neutral`、`
 ## 已验证 / 未验证
 
 - ✅ Linux：客户端、编辑器、测试；Windows .exe（MinGW 交叉编译，在 Wine 下运行）。
-- ✅ macOS：构建、测试、在 Metal 上运行游戏；aiversebuild → .app 和 iOS 项目（+ 模拟器构建）。
+- ✅ macOS：构建、测试、在 Metal 上运行游戏；nemibuild → .app 和 iOS 项目（+ 模拟器构建）。
 - ✅ Web：可构建（Emscripten 3.1.50），对局可在无头 Chromium（WebGL2/SwiftShader）中运行。
 - ⏳ Android：会生成 Gradle 项目；APK 和模拟器运行在 CI 中（job `android`），未在本地构建。
 - ⏳ Windows 实体硬件和 iOS 真机 —— 尚未运行（CI 中有 MSVC 构建和 iOS 模拟器构建）。
@@ -463,10 +463,10 @@ MCP：`postfx_catalog/get/add/set/remove/preset/enable/estimate/lut_neutral`、`
 | Job | 内容 |
 |---|---|
 | `linux` | gcc 和 clang（x64）+ gcc（ARM64），警告视为错误，测试，机器人对战，Xvfb 下截图 |
-| `windows-msvc` | Visual Studio 2022，测试，对战，`aiversebuild --target windows` |
+| `windows-msvc` | Visual Studio 2022，测试，对战，`nemibuild --target windows` |
 | `windows-mingw` | MinGW-w64 交叉编译，在 Wine 下运行测试和对战 |
-| `macos` | 通用 Xcode 构建，测试，对战，`aiversebuild` → .app 和带模拟器构建的 iOS 项目 |
-| `android` | 用 NDK 构建 `.so`，用 `aiversebuild` 生成 APK；在模拟器中：启动 → 点击 → 切后台 → 返回 → “返回键” → 重新启动，检查 logcat 中的崩溃 |
+| `macos` | 通用 Xcode 构建，测试，对战，`nemibuild` → .app 和带模拟器构建的 iOS 项目 |
+| `android` | 用 NDK 构建 `.so`，用 `nemibuild` 生成 APK；在模拟器中：启动 → 点击 → 切后台 → 返回 → “返回键” → 重新启动，检查 logcat 中的崩溃 |
 | `web` | Emscripten，在无头 Chromium 中运行对局，检查控制台和画面 |
 | `determinism` | 比较所有平台的对局校验和（两个游戏 × 3 个 seed）—— 必须逐位一致 |
 
@@ -478,7 +478,7 @@ MCP：`postfx_catalog/get/add/set/remove/preset/enable/estimate/lut_neutral`、`
 # Windows .exe from Linux/macOS
 cmake -S . -B build/mingw -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=platform/cmake/mingw-w64.cmake
 # bot matches on every game → a checksum file (compare between machines with diff)
-.github/scripts/headless-checksums.sh build/linux-release/aiverse_headless sums.txt
+.github/scripts/headless-checksums.sh build/linux-release/nemi_headless sums.txt
 # smoke test of the web build
 node platform/web/smoke.mjs build/web
 ```
@@ -503,17 +503,17 @@ Web 构建中的命令行参数通过 URL 传入：`index.html?map=0&spectate` =
 ### 原生插件：支付与广告
 
 任何平台 SDK 都以其原生语言的插件接入 —— Java（Android）、Objective-C（iOS/macOS）、JavaScript（Web）或 C++ —— 通过同一个异步桥
-`engine/platform/Plugins.h`。游戏使用 `engine/services` 中的通用 API `aiverse::store`（内购）和 `aiverse::ads`（广告），并在 `game.json`
+`engine/platform/Plugins.h`。游戏使用 `engine/services` 中的通用 API `nemi::store`（内购）和 `nemi::ads`（广告），并在 `game.json`
 中按平台选择提供方。`plugins/` 中现成的插件：**App Store**、**Google Play**、**RuStore**、**Yandex Games**（Web：内购和广告）、
 **Steam**（通过 Inventory Service 和 DLC 内购，Windows/Linux/macOS）、**Yandex Mobile Ads**、**AdMob**、**AppLovin MAX**、
 **ironSource (Unity LevelPlay)**。构建中只包含游戏选择的插件（game.json 中的 `"plugins"` 或 `--plugins`）：不会混入其他 SDK、依赖、清单条目
-或 Info.plist 键 —— CI 会检查这一点。桌面调试有商店和广告的模拟实现（`mock-store`、`mock-ads`；`AIVERSE_MOCK_STORE`、`AIVERSE_MOCK_ADS`）：
-无需手机即可走完整个购买流程，正式构建不会编译这些模拟实现。aiversebuild 会自动把插件写入 Gradle/清单、Info.plist/Podfile 和 HTML；Google Play
+或 Info.plist 键 —— CI 会检查这一点。桌面调试有商店和广告的模拟实现（`mock-store`、`mock-ads`；`NEMI_MOCK_STORE`、`NEMI_MOCK_ADS`）：
+无需手机即可走完整个购买流程，正式构建不会编译这些模拟实现。nemibuild 会自动把插件写入 Gradle/清单、Info.plist/Podfile 和 HTML；Google Play
 和 RuStore 请分别构建：`--plugins googleplay,admob` 和 `--plugins rustore,yandex-ads`。详情：[plugins.md](../plugins.md)。
 
 ### 发布
 
-`.github/workflows/game-release.yml`：打标签 `v1.2.3`（或手动运行并选择游戏文件夹）会用 `aiversebuild` 构建所有平台并发布 GitHub Release：
+`.github/workflows/game-release.yml`：打标签 `v1.2.3`（或手动运行并选择游戏文件夹）会用 `nemibuild` 构建所有平台并发布 GitHub Release：
 
 | 平台 | 产物 | 签名（仓库 secrets） |
 |---|---|---|
@@ -526,28 +526,28 @@ Web 构建中的命令行参数通过 URL 传入：`index.html?map=0&spectate` =
 
 没有 secrets 也能发布：APK 用调试密钥签名，.app 使用 ad-hoc 签名，Windows 不签名。
 
-### 预构建引擎（`builds` 分支）与无需编译器的 aiversemcp
+### 预构建引擎（`builds` 分支）与无需编译器的 nemimcp
 
-预构建的编辑器和工具发布在 **`builds`** 分支：`<platform>/AIVERSE-<version>-<commit>-<platform>.zip`（目前有 `windows` x86_64 和
-`macos` arm64；`linux` x86_64 待集成者发布）。其中包含 `AIVERSE/` 文件夹（该提交的引擎源码，含模板 `templates/`、`engine/assets`、
-`docs/` —— MCP 服务器会读取它们）以及装有程序的 `AIVERSE/bin/`。由 `tools/release/package_engine.py` 打包、`tools/release/publish_builds.py`
-发布；Linux 包可以不含编辑器 —— 只有 `aiversemcp` 和 `aiverse_headless`。
+预构建的编辑器和工具发布在 **`builds`** 分支：`<platform>/Nemi-<version>-<commit>-<platform>.zip`（目前有 `windows` x86_64 和
+`macos` arm64；`linux` x86_64 待集成者发布）。其中包含 `Nemi/` 文件夹（该提交的引擎源码，含模板 `templates/`、`engine/assets`、
+`docs/` —— MCP 服务器会读取它们）以及装有程序的 `Nemi/bin/`。由 `tools/release/package_engine.py` 打包、`tools/release/publish_builds.py`
+发布；Linux 包可以不含编辑器 —— 只有 `nemimcp` 和 `nemi_headless`。
 
-从解压后的文件夹运行 MCP 服务器（机器人对战和 `balance_*` 在 aiversemcp 内部运行，不需要单独的 `aiverse_headless`；编辑器可选，不用时加
+从解压后的文件夹运行 MCP 服务器（机器人对战和 `balance_*` 在 nemimcp 内部运行，不需要单独的 `nemi_headless`；编辑器可选，不用时加
 `--no-editor`）：
 
 ```bash
 # ARCHIVE is the path to the Nemi Engine archive downloaded from index.json.
-unzip "$ARCHIVE" -d ~/aiverse      # unzip keeps the executable bit
-~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
+unzip "$ARCHIVE" -d ~/nemi      # unzip keeps the executable bit
+~/nemi/Nemi/bin/nemimcp --no-editor --engine ~/nemi/Nemi
 ```
 
-在 aiversemcp 会在自身旁边查找引擎的提交（`engine/platform/EngineDir.h`，与编辑器相同）之后的构建中，可以省略 `--engine`；更早发布的构建
+在 nemimcp 会在自身旁边查找引擎的提交（`engine/platform/EngineDir.h`，与编辑器相同）之后的构建中，可以省略 `--engine`；更早发布的构建
 必须提供。若解压工具不保留权限（Python `zipfile`），请对 `bin/` 中的文件执行 `chmod +x`。在 macOS 上，浏览器下载的文件可能被隔离：
-`xattr -dr com.apple.quarantine ~/aiverse/AIVERSE`。
+`xattr -dr com.apple.quarantine ~/nemi/Nemi`。
 
 自行下载引擎的程序读取分支根目录的 **`index.json`**（`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`），而不是
-README。下面是一条历史 Nemi Engine 记录的示例；新构建的路径包含 `AIVERSE`，`rtsmcp` 键保持不变：
+README。下面是一条历史 Nemi Engine 记录的示例；新构建的路径包含 `Nemi`，`rtsmcp` 键保持不变：
 
 ```json
 {
@@ -564,10 +564,10 @@ README。下面是一条历史 Nemi Engine 记录的示例；新构建的路径�
       "url": "https://raw.githubusercontent.com/chromealex/AIVERSE/builds/macos/AIVERSE-0.2.0-77126fa9-macos.zip",
       "size": 43055202,
       "sha256": "c08044fd5a13648016f4d0f2184edb6054d338a814c2b2de2caab09b4cf4513d",
-      "root": "AIVERSE",
-      "rtsmcp": "AIVERSE/bin/rtsmcp",
-      "editor": "AIVERSE/bin/RTSEditor.app",
-      "headless": "AIVERSE/bin/rts_headless"
+      "root": "Nemi",
+      "rtsmcp": "Nemi/bin/rtsmcp",
+      "editor": "Nemi/bin/RTSEditor.app",
+      "headless": "Nemi/bin/rts_headless"
     }
   ]
 }
@@ -575,17 +575,17 @@ README。下面是一条历史 Nemi Engine 记录的示例；新构建的路径�
 
 - `packages` 按从新到旧排列；第一条匹配 `platform` + `arch` 的记录就是最新构建。
 - `platform`：`windows` | `macos` | `linux`；`arch`：`x86_64` | `arm64` | `universal`（macOS 通用二进制）| `null`（无法识别）——
-  根据 zip 中 `aiversemcp` 的文件头确定。
+  根据 zip 中 `nemimcp` 的文件头确定。
 - `rtsmcp`、`editor`、`headless` 是归档内的路径，若包中没有该程序则为 `null`；`--engine` 指向 `root` 文件夹。在 macOS 上 `editor` 是
   `.app` bundle。
 - `url` 指向每次发布都会被重写的分支（每个平台保留 5 个版本）：旧记录会消失，因此请根据最新的 `index.json` 下载并核对 `sha256`。
 - 可能增加新字段；不兼容的格式变更会提升 `schema`。
 
-检查：`python3 tools/release/test_release.py [build/linux-release/aiversemcp]`（CTest `release_tools`）—— 检查 `index.json` 的格式；
-提供 aiversemcp 路径时还会打包 Linux 包、解压到临时文件夹，并在不带 `--engine` 的情况下从中调用 MCP（`tools/list`、`create_project`、
+检查：`python3 tools/release/test_release.py [build/linux-release/nemimcp]`（CTest `release_tools`）—— 检查 `index.json` 的格式；
+提供 nemimcp 路径时还会打包 Linux 包、解压到临时文件夹，并在不带 `--engine` 的情况下从中调用 MCP（`tools/list`、`create_project`、
 `map_generate`、`map_validate`、`map_ascii`）。
 
-截图模式（`AIVERSE_SCREENSHOT`、`AIVERSE_EXIT_AFTER_FRAMES`）每帧精确推进 1/60 秒，因此第 N 帧在任何机器上都相同。
+截图模式（`NEMI_SCREENSHOT`、`NEMI_EXIT_AFTER_FRAMES`）每帧精确推进 1/60 秒，因此第 N 帧在任何机器上都相同。
 
 ## 下一步
 
@@ -593,18 +593,18 @@ glTF 模型和动画、音频、网络（锁步）、数据驱动的技能和增
 
 ## C++ 游戏模块
 
-除了 Lua，项目还可以包含 `native/CMakeLists.txt` 和 C++20 模块。构建时通过 `aiverse_native_module(...)` 加入，并通过 `rules.json` 中的
+除了 Lua，项目还可以包含 `native/CMakeLists.txt` 和 C++20 模块。构建时通过 `nemi_native_module(...)` 加入，并通过 `rules.json` 中的
 `nativeModules` 数组启用。支持 tick、指令、回滚和状态保存；Lua 和 C++ 可以协同工作。修改 C++ 后需要重新构建游戏和编辑器。
 [API、示例和构建说明](../native-modules.md)。
 
 ## 可复用的 C++ 元游戏库
 
-`aiverse::meta` —— 可配置的商店/礼包/合成、货币和道具、任务和通行证、每日奖励、体力、邮件、排行榜、聊天和用户分群。项目的原生代码无需
+`nemi::meta` —— 可配置的商店/礼包/合成、货币和道具、任务和通行证、每日奖励、体力、邮件、排行榜、聊天和用户分群。项目的原生代码无需
 Lua/GPU 即可使用；定义写成 JSON，无需重新生成算法。开始：`python3 tools/meta/scaffold.py --preset mobile --out <project>`。文档：
 [meta-game.md](../meta-game.md)；智能体请看 `skills/meta/meta-game/SKILL.md`。本地策略无需服务器即可运行；设备间通信和全局排行榜需要真实的后端。
 包中不含现成的云服务。
 
-`full --with-ui` 预设增加了好友/公会、实例收藏、装备、合成升级、订阅和锦标赛联赛。`aiverse::meta::Service` 以原子方式执行操作；
+`full --with-ui` 预设增加了好友/公会、实例收藏、装备、合成升级、订阅和锦标赛联赛。`nemi::meta::Service` 以原子方式执行操作；
 `tools/meta/server.py` 是带会话校验的本地 HTTP/SQLite 主机。附带浏览器版元游戏界面和面向智能体的简短配方目录。
 [构建、运行和限制](../meta-service.md)。
 
@@ -614,11 +614,11 @@ Lua/GPU 即可使用；定义写成 JSON，无需重新生成算法。开始：`
 
 ### 可选的 3D 物理
 
-通过 `AIVERSE_ENABLE_PHYSICS=ON` 启用 Box3D；普通 RTS 项目不需要它。独立示例 `aiverse_physics_demo` 展示刚体、碰撞、单摆和状态保存。
+通过 `NEMI_ENABLE_PHYSICS=ON` 启用 Box3D；普通 RTS 项目不需要它。独立示例 `nemi_physics_demo` 展示刚体、碰撞、单摆和状态保存。
 [构建、API 和集成限制](../physics.md)。
 
 ### 可视化 XPBD 布料
 
-可选模块 `AIVERSE_ENABLE_CLOTH=ON`：自研的 XPBD 布料求解器，可运行在 CPU 或 Metal compute 上，支持共享批次、时间 LOD、自动休眠，并用一次
+可选模块 `NEMI_ENABLE_CLOTH=ON`：自研的 XPBD 布料求解器，可运行在 CPU 或 Metal compute 上，支持共享批次、时间 LOD、自动休眠，并用一次
 实例化绘制渲染高密度网格。在 GPU 上，顶点位置始终留在显存中；不支持的后端使用 CPU。示例可以将 GPU 结果与 CPU 参考结果对比，并检查休眠/唤醒。
 [独立示例、限制和测量结果](../cloth.md)。

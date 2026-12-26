@@ -27,7 +27,7 @@
 #include <unwind.h>
 #endif
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 #if defined(__EMSCRIPTEN__)
 
@@ -354,4 +354,4 @@ bool takePendingCrash(const std::string& file, std::string& text) {
     return !text.empty();
 }
 
-}  // namespace aiverse::platform
+}  // namespace nemi::platform

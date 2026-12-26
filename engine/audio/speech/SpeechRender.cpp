@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::audio::speech {
+namespace nemi::audio::speech {
 namespace {
 
 constexpr double kTwoPi = 6.283185307179586;
@@ -386,4 +386,4 @@ std::vector<int16_t> toPcm16(std::span<const float> pcm) {
     return out;
 }
 
-} // namespace aiverse::audio::speech
+} // namespace nemi::audio::speech

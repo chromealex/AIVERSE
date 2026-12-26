@@ -22,7 +22,7 @@ struct Config {
     std::array<int32_t,30> bonuses{};
     bool operator==(const Config&) const = default;
 };
-inline void io(aiverse::Archive& archive,Config& value) {
+inline void io(nemi::Archive& archive,Config& value) {
     archive(value.maxHp);
     for(auto& item:value.bonuses) archive(item);
 }
@@ -34,17 +34,17 @@ inline Config config(int32_t hp) {
     return value;
 }
 }
-using namespace aiverse;
-namespace sc=aiverse::scene;
-namespace st=aiverse::storage;
+using namespace nemi;
+namespace sc=nemi::scene;
+namespace st=nemi::storage;
 using Catalog=st::PrefabStaticCatalog<fixture::Config>;
 
 static std::shared_ptr<const Catalog> catalog(bool remapMage=false) {
     st::PrefabStaticCatalogBuilder<fixture::Config> builder;
-    AIVERSE_TEST_CHECK(builder.add("prefabs/archer",fixture::config(80)));
-    AIVERSE_TEST_CHECK(builder.add("prefabs/guard",fixture::config(120)));
-    AIVERSE_TEST_CHECK(builder.add("prefabs/knight",fixture::config(120)));
-    AIVERSE_TEST_CHECK(builder.add("prefabs/mage",
+    NEMI_TEST_CHECK(builder.add("prefabs/archer",fixture::config(80)));
+    NEMI_TEST_CHECK(builder.add("prefabs/guard",fixture::config(120)));
+    NEMI_TEST_CHECK(builder.add("prefabs/knight",fixture::config(120)));
+    NEMI_TEST_CHECK(builder.add("prefabs/mage",
         fixture::config(remapMage?120:80)));
     return builder.seal();
 }
@@ -79,7 +79,7 @@ struct Module final {
         sc::registerScenePersistence(sim);
         st::registerPrefabStaticPersistence<fixture::Config>(
             sim,"sample.prefab.config",1);
-        AIVERSE_TEST_CHECK(defs->bindWorld(sim.world()));
+        NEMI_TEST_CHECK(defs->bindWorld(sim.world()));
         installSceneHierarchy(sim,hierarchy);
     }
     void applyCommand(Simulation&,const Command&) {}
@@ -136,7 +136,7 @@ static sc::SceneLoadCoordinator::SpawnPrefab initializer(
     return binding.callback();
 }
 static void awaitReady(sc::SceneLoadCoordinator& coordinator,sc::SceneTicket t) {
-    AIVERSE_TEST_CHECK(t.valid());
+    NEMI_TEST_CHECK(t.valid());
     const auto deadline=std::chrono::steady_clock::now()+
                         std::chrono::seconds(5);
     while(std::chrono::steady_clock::now()<deadline) {
@@ -159,9 +159,9 @@ static std::vector<Entity> entities(const World& world,sc::SceneId scene) {
 static void nativeSceneLifecycle() {
     const auto defs=catalog();
     const auto remapped=catalog(true);
-    AIVERSE_TEST_CHECK(defs->uniqueConfigCount()==2);
-    AIVERSE_TEST_CHECK(defs->table().fingerprint()==remapped->table().fingerprint());
-    AIVERSE_TEST_CHECK(defs->fingerprint()!=remapped->fingerprint());
+    NEMI_TEST_CHECK(defs->uniqueConfigCount()==2);
+    NEMI_TEST_CHECK(defs->table().fingerprint()==remapped->table().fingerprint());
+    NEMI_TEST_CHECK(defs->fingerprint()!=remapped->fingerprint());
 
     Game game=makeGame(defs);
     Game preview=makeGame(defs);
@@ -178,9 +178,9 @@ static void nativeSceneLifecycle() {
     World unbound;
     const Entity unboundEntity=unbound.create();
     std::string error;
-    AIVERSE_TEST_CHECK(!initializer(defs)(unbound,unboundEntity,
+    NEMI_TEST_CHECK(!initializer(defs)(unbound,unboundEntity,
         sc::SceneObjectAsset{1,0,"prefabs/archer",Json::object()},error));
-    AIVERSE_TEST_CHECK(error.find("not bound")!=std::string::npos);
+    NEMI_TEST_CHECK(error.find("not bound")!=std::string::npos);
 
     const auto global=loader.request("scenes/global",sc::LoadMode::Additive,true);
     const auto town=loader.request("scenes/town");
@@ -188,114 +188,114 @@ static void nativeSceneLifecycle() {
     awaitReady(loader,global);
     awaitReady(loader,town);
     awaitReady(previewLoader,previewTown);
-    AIVERSE_TEST_CHECK(loader.commit(global));
-    AIVERSE_TEST_CHECK(loader.commit(town));
-    AIVERSE_TEST_CHECK(previewLoader.commit(previewTown));
+    NEMI_TEST_CHECK(loader.commit(global));
+    NEMI_TEST_CHECK(loader.commit(town));
+    NEMI_TEST_CHECK(previewLoader.commit(previewTown));
     game.hierarchy->update(world);
     preview.hierarchy->update(preview.simulation->world());
 
-    AIVERSE_TEST_CHECK(sceneState.count()==2);
-    AIVERSE_TEST_CHECK(gameResources.acquired["assets/common"]==1);
-    AIVERSE_TEST_CHECK(loader.resourceRefCount("assets/common")==2);
-    AIVERSE_TEST_CHECK(defs->validateWorld(world));
-    AIVERSE_TEST_CHECK(defs->validateWorld(preview.simulation->world()));
+    NEMI_TEST_CHECK(sceneState.count()==2);
+    NEMI_TEST_CHECK(gameResources.acquired["assets/common"]==1);
+    NEMI_TEST_CHECK(loader.resourceRefCount("assets/common")==2);
+    NEMI_TEST_CHECK(defs->validateWorld(world));
+    NEMI_TEST_CHECK(defs->validateWorld(preview.simulation->world()));
     const auto allTown=entities(world,town.scene);
     const auto allPreview=entities(preview.simulation->world(),previewTown.scene);
     const auto persistent=entities(world,global.scene);
-    AIVERSE_TEST_CHECK(allTown.size()==2 && allPreview.size()==2 &&
+    NEMI_TEST_CHECK(allTown.size()==2 && allPreview.size()==2 &&
                       persistent.size()==1);
-    AIVERSE_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Config>>()==3);
-    AIVERSE_TEST_CHECK(defs->read(world,allTown[0])!=nullptr);
-    AIVERSE_TEST_CHECK(defs->read(world,allTown[0])==
+    NEMI_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Config>>()==3);
+    NEMI_TEST_CHECK(defs->read(world,allTown[0])!=nullptr);
+    NEMI_TEST_CHECK(defs->read(world,allTown[0])==
                       defs->read(preview.simulation->world(),allPreview[0]));
     // Two Worlds use exactly the same sealed table object, not merely
     // equivalent values or copied payloads.
-    AIVERSE_TEST_CHECK(defs->read(world,allTown[0])==
+    NEMI_TEST_CHECK(defs->read(world,allTown[0])==
                       defs->read(preview.simulation->world(),allPreview[0]));
     int childCount=0;
     world.eachExistingConst<Parent>([&](Entity e,const Parent& parent) {
-        AIVERSE_TEST_CHECK(world.alive(parent.value));
+        NEMI_TEST_CHECK(world.alive(parent.value));
         const auto* t=world.tryGetConst<WorldTransform>(e);
-        AIVERSE_TEST_CHECK(t && t->position.x==13_fx);
+        NEMI_TEST_CHECK(t && t->position.x==13_fx);
         ++childCount;
     });
-    AIVERSE_TEST_CHECK(childCount==1);
+    NEMI_TEST_CHECK(childCount==1);
 
     SimSnapshot before;
     game.simulation->saveState(before);
     const uint64_t checksum=game.simulation->checksum();
     const std::string saved=game.simulation->serialize();
-    AIVERSE_TEST_CHECK(!saved.empty());
+    NEMI_TEST_CHECK(!saved.empty());
 
     // Unload one additive scene: permanent immutable table + other Worlds
     // remain intact; only matching ECS entities are destroyed.
-    AIVERSE_TEST_CHECK(loader.unload(town.scene));
-    for(Entity e:allTown)AIVERSE_TEST_CHECK(!world.alive(e));
-    AIVERSE_TEST_CHECK(world.alive(persistent[0]));
-    AIVERSE_TEST_CHECK(gameResources.released["assets/town"]==1);
-    AIVERSE_TEST_CHECK(gameResources.released["assets/common"]==0);
-    AIVERSE_TEST_CHECK(entities(preview.simulation->world(),previewTown.scene).size()==2);
-    AIVERSE_TEST_CHECK(defs->read(world,persistent[0])!=nullptr);
+    NEMI_TEST_CHECK(loader.unload(town.scene));
+    for(Entity e:allTown)NEMI_TEST_CHECK(!world.alive(e));
+    NEMI_TEST_CHECK(world.alive(persistent[0]));
+    NEMI_TEST_CHECK(gameResources.released["assets/town"]==1);
+    NEMI_TEST_CHECK(gameResources.released["assets/common"]==0);
+    NEMI_TEST_CHECK(entities(preview.simulation->world(),previewTown.scene).size()==2);
+    NEMI_TEST_CHECK(defs->read(world,persistent[0])!=nullptr);
 
     const auto cave=loader.request("scenes/cave",sc::LoadMode::Replace);
     awaitReady(loader,cave);
-    AIVERSE_TEST_CHECK(loader.commit(cave));
-    AIVERSE_TEST_CHECK(world.alive(persistent[0]));
+    NEMI_TEST_CHECK(loader.commit(cave));
+    NEMI_TEST_CHECK(world.alive(persistent[0]));
     const auto caveEntities=entities(world,cave.scene);
-    AIVERSE_TEST_CHECK(caveEntities.size()==1);
-    AIVERSE_TEST_CHECK(defs->read(world,caveEntities[0])->maxHp==80);
+    NEMI_TEST_CHECK(caveEntities.size()==1);
+    NEMI_TEST_CHECK(defs->read(world,caveEntities[0])->maxHp==80);
 
     // A missing prefab must fail atomically without deleting the existing
     // replacement scene or its persistent actors.
     const auto bad=loader.request("scenes/bad",sc::LoadMode::Replace);
     awaitReady(loader,bad);
-    AIVERSE_TEST_CHECK(!loader.commit(bad));
-    AIVERSE_TEST_CHECK(!loader.error(bad).empty());
-    AIVERSE_TEST_CHECK(world.alive(caveEntities[0]));
-    AIVERSE_TEST_CHECK(world.alive(persistent[0]));
-    AIVERSE_TEST_CHECK(sceneState.record(bad.scene)==nullptr);
+    NEMI_TEST_CHECK(!loader.commit(bad));
+    NEMI_TEST_CHECK(!loader.error(bad).empty());
+    NEMI_TEST_CHECK(world.alive(caveEntities[0]));
+    NEMI_TEST_CHECK(world.alive(persistent[0]));
+    NEMI_TEST_CHECK(sceneState.record(bad.scene)==nullptr);
 
     // Restore prior additive scene state without respawning configs.
     game.simulation->loadState(before);
     loader.invalidateAfterRestore();
-    AIVERSE_TEST_CHECK(game.simulation->checksum()==checksum);
-    AIVERSE_TEST_CHECK(defs->validateWorld(world));
-    AIVERSE_TEST_CHECK(sceneState.count()==2);
-    AIVERSE_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Config>>()==3);
-    AIVERSE_TEST_CHECK(entities(world,town.scene).size()==2);
+    NEMI_TEST_CHECK(game.simulation->checksum()==checksum);
+    NEMI_TEST_CHECK(defs->validateWorld(world));
+    NEMI_TEST_CHECK(sceneState.count()==2);
+    NEMI_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Config>>()==3);
+    NEMI_TEST_CHECK(entities(world,town.scene).size()==2);
     // Rollback diffs residency: the persistent global scene stayed Active
     // and keeps its leases; only the restored town needs a residency job.
-    AIVERSE_TEST_CHECK(loader.residentSceneCount()==1);
+    NEMI_TEST_CHECK(loader.residentSceneCount()==1);
     auto restoredTickets=loader.queueRestoredResidency();
-    AIVERSE_TEST_CHECK(restoredTickets.size()==1 &&
+    NEMI_TEST_CHECK(restoredTickets.size()==1 &&
                        restoredTickets[0].scene==town.scene);
     for(const auto ticket:restoredTickets) {
         awaitReady(loader,ticket);
-        AIVERSE_TEST_CHECK(loader.commit(ticket));
+        NEMI_TEST_CHECK(loader.commit(ticket));
     }
-    AIVERSE_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Config>>()==3);
-    AIVERSE_TEST_CHECK(game.simulation->checksum()==checksum);
+    NEMI_TEST_CHECK(world.countExisting<st::StaticRef<fixture::Config>>()==3);
+    NEMI_TEST_CHECK(game.simulation->checksum()==checksum);
 
     // Native serialized v10 state stores Entity IDs, static refs and scene
     // records, not duplicated config values or GPU/presentation residency.
     Game restored=makeGame(defs);
     std::string failure;
-    AIVERSE_TEST_CHECK(restored.simulation->deserialize(saved,&failure));
-    AIVERSE_TEST_CHECK(restored.simulation->checksum()==checksum);
-    AIVERSE_TEST_CHECK(defs->validateWorld(restored.simulation->world()));
-    AIVERSE_TEST_CHECK(sc::SceneRuntime(restored.simulation->world()).count()==2);
-    AIVERSE_TEST_CHECK(!remapped->bindWorld(restored.simulation->world()));
-    AIVERSE_TEST_CHECK(!remapped->validateWorld(restored.simulation->world()));
-    AIVERSE_TEST_CHECK(defs->read(world,persistent[0])==
+    NEMI_TEST_CHECK(restored.simulation->deserialize(saved,&failure));
+    NEMI_TEST_CHECK(restored.simulation->checksum()==checksum);
+    NEMI_TEST_CHECK(defs->validateWorld(restored.simulation->world()));
+    NEMI_TEST_CHECK(sc::SceneRuntime(restored.simulation->world()).count()==2);
+    NEMI_TEST_CHECK(!remapped->bindWorld(restored.simulation->world()));
+    NEMI_TEST_CHECK(!remapped->validateWorld(restored.simulation->world()));
+    NEMI_TEST_CHECK(defs->read(world,persistent[0])==
         defs->read(preview.simulation->world(),allPreview[0]));
 
-    AIVERSE_TEST_CHECK(loader.unload(town.scene));
-    AIVERSE_TEST_CHECK(loader.unload(global.scene));
-    AIVERSE_TEST_CHECK(previewLoader.unload(previewTown.scene));
-    AIVERSE_TEST_CHECK(loader.residentSceneCount()==0);
-    AIVERSE_TEST_CHECK(previewLoader.residentSceneCount()==0);
-    AIVERSE_TEST_CHECK(defs->uniqueConfigCount()==2);
-    AIVERSE_TEST_CHECK(defs->table().logicalPayloadBytes()==
+    NEMI_TEST_CHECK(loader.unload(town.scene));
+    NEMI_TEST_CHECK(loader.unload(global.scene));
+    NEMI_TEST_CHECK(previewLoader.unload(previewTown.scene));
+    NEMI_TEST_CHECK(loader.residentSceneCount()==0);
+    NEMI_TEST_CHECK(previewLoader.residentSceneCount()==0);
+    NEMI_TEST_CHECK(defs->uniqueConfigCount()==2);
+    NEMI_TEST_CHECK(defs->table().logicalPayloadBytes()==
                       2*sizeof(fixture::Config));
 }
 

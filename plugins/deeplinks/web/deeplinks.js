@@ -5,8 +5,8 @@
   "use strict";
   var NAME = "deeplinks";
   var launch = String(window.location.href || "");
-  function changed() { window.AiversePlugins.emit(NAME, "link", { url: String(window.location.href) }); }
-  window.AiversePlugins.register(NAME, {
+  function changed() { window.NemiPlugins.emit(NAME, "link", { url: String(window.location.href) }); }
+  window.NemiPlugins.register(NAME, {
     init: function () {
       window.addEventListener("hashchange", changed);
       window.addEventListener("popstate", changed);

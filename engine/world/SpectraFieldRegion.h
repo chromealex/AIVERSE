@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-namespace aiverse::world {
+namespace nemi::world {
 inline bool validSpectraFieldOffset(Vec3 p) {
     constexpr int64_t limit=10000000LL*kQ16One;
     return q16(p.x)>=-limit&&q16(p.x)<=limit&&q16(p.y)>=-limit&&q16(p.y)<=limit&&q16(p.z)>=-limit&&q16(p.z)<=limit;

@@ -9,7 +9,7 @@
 #include <array>
 #include <exception>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Render-owner-thread bridge. Publish/update only inside a Device frame and
 // outside passes. Never reuse compute inputs or mutate a sampled atlas until
 // the real queue fence covering its last use completes.

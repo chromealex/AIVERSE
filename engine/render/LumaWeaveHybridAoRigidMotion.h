@@ -3,7 +3,7 @@
 #include "LumaWeaveHybridAoTemporal.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include <span>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline constexpr char hybridAoRigidMotionBody[]=R"S(
  if(i>=extent.x*extent.y)return;
  Motion o;o.previousPosition=vec4(0.0);o.previousNormal=vec4(0.0);o.identity=uvec4(0u);
@@ -50,7 +50,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridAoRigidMotionBody+"}";
 }
 inline std::string hybridAoRigidMotionMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3

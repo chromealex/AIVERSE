@@ -1,6 +1,6 @@
 #pragma once
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Deterministic Q47.16 fixed point (engine/core/Fixed.h) for SPATIUM GPU twins,
 // in the GLSL/MSL common subset of GpuComputeKernel.h. A Fixed raw value is a
@@ -113,4 +113,4 @@ uvec2 vLenSq(uvec4 a){return vDot(a,a);}
 uvec2 vLen(uvec4 a){return xSqrt(vLenSq(a));}
 )S";
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

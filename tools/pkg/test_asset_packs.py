@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline test of asset packs (tools/pkg/asset_packs.py through aiverse_pkg.py): a local catalog, no network."""
+"""Offline test of asset packs (tools/pkg/asset_packs.py through nemi_pkg.py): a local catalog, no network."""
 import json
 import os
 import sys
@@ -8,20 +8,20 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import aiverse_pkg as pkg  # noqa: E402
+import nemi_pkg as pkg  # noqa: E402
 import asset_packs  # noqa: E402
-from test_aiverse_pkg import make_zip, run  # noqa: E402
+from test_nemi_pkg import make_zip, run  # noqa: E402
 
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        os.environ['AIVERSE_PACKAGES_HOME'] = str(tmp / 'home')
+        os.environ['NEMI_PACKAGES_HOME'] = str(tmp / 'home')
         dist = tmp / 'dist'
         dist.mkdir()
         cast = {'schema': 2, 'id': 'demo-cast', 'version': '1.0.0', 'kind': 'content', 'category': 'characters',
                 'title': 'Cast', 'title-ru': 'Состав', 'license': 'CC0-1.0', 'minEngine': '0.0.1', 'official': True,
-                'authors': ['AIVERSE'], 'install': {'mount': 'content/packs/demo-cast'},
+                'authors': ['Nemi'], 'install': {'mount': 'content/packs/demo-cast'},
                 'provides': {'looks': [{'id': 'ann', 'title': 'Ann', 'title-ru': 'Анна'}],
                              'characters': [{'id': 'ann', 'title': 'Ann', 'look': 'ann'}],
                              'models': ['VividActors/Female/ann-bob.gltf']}}
@@ -52,7 +52,7 @@ def main():
             index['packages'].append({'id': m['id'], 'category': m['category'], 'path': f"{m['category']}/{m['id']}",
                                       'counts': {k: len(v) for k, v in m['provides'].items()}})
         (cat / 'index.json').write_text(json.dumps(index))
-        os.environ['AIVERSE_PACKAGES_INDEX'] = str(cat / 'index.json')
+        os.environ['NEMI_PACKAGES_INDEX'] = str(cat / 'index.json')
         # the release URL above is not reachable: point downloads at the local zip
         real = pkg.download
         pkg.download = lambda url, dest, sha, size, log: real(str(dist / 'cast.zip') if url.startswith('https') else url,
@@ -68,7 +68,7 @@ def main():
 
         code, r, err = run('search', '--category', 'characters')
         assert code == 0 and r['result'][0]['counts'] == {'looks': 1, 'characters': 1, 'models': 1}, (r, err)
-        assert r['result'][0]['author'] == {'github': 'chromealex', 'name': 'AIVERSE', 'verified': True}, r
+        assert r['result'][0]['author'] == {'github': 'chromealex', 'name': 'Nemi', 'verified': True}, r
 
         code, r, err = run('add', 'demo-scenes', '--project', str(project))
         assert code == 0, err

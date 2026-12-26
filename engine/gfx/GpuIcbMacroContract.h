@@ -7,8 +7,8 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::gfx {
-constexpr std::string_view gpuIcbMacroModeTag="#define AIVERSE_MACRO_GPU_ICB_MODE ";
+namespace nemi::gfx {
+constexpr std::string_view gpuIcbMacroModeTag="#define NEMI_MACRO_GPU_ICB_MODE ";
 constexpr uint8_t invalidGpuIcbMacroMode=255;
 inline std::string gpuIcbMacroModeDefine(uint8_t mode){
     return mode>=1&&mode<=4?std::string(gpuIcbMacroModeTag)+char('0'+mode)+"\n":std::string{};
@@ -25,4 +25,4 @@ constexpr size_t gpuIcbMacroUniformBytes(uint8_t mode) noexcept {
     return mode==1?48u:mode>=2&&mode<=4?112u:0u;
 }
 constexpr bool gpuIcbMacroUsesHeight(uint8_t mode) noexcept {return mode==3||mode==4;}
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

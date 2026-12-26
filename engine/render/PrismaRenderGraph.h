@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class PrismaGraphFormat : uint8_t { RGBA8, RGBA16F, RG16F, R32F, Depth32F };
 enum class PrismaGraphPassKind : uint8_t { Raster, Compute, Copy };
@@ -220,4 +220,4 @@ private:
     std::vector<PrismaGraphResource> resources_;
     std::vector<PrismaGraphPass> passes_;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

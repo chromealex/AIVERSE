@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 using LatticeSize = std::array<uint32_t, 3>;
 inline constexpr uint32_t kLatticeMaxCells = 131072;
@@ -185,4 +185,4 @@ template<class S> inline bool latticeStep(BasicLiquaLattice<S>& g, std::vector<L
     return true;
 }
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

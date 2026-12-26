@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfCsgPacking.h"
 #include "LumaWeaveHybridSdfExcavation.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Filter only union/subtraction edits proven neutral after symmetric
 // truncation. Clamp commutes with min/max and negation. Intersections
 // must remain, as distant intersections can remove the entire solid.

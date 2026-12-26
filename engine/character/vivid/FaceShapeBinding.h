@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct ShapeRoute {
     Channel channel = Channel::JawOpen;
@@ -41,4 +41,4 @@ private:
     std::vector<CompiledRoute> routes_;
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

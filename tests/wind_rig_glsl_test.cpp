@@ -14,7 +14,7 @@ static bool compile(const char* label, const std::string& src, int version, EPro
 }
 int main() {
     glslang::InitializeProcess();
-    const auto& g = aiverse::render::wind::windRigGraph();
+    const auto& g = nemi::render::wind::windRigGraph();
     // Same host context the renderer injects (Renderer3DModels.cpp SG_VERTEX).
     const std::string body = std::string(R"(
 uniform sampler2D tex13;
@@ -47,9 +47,9 @@ void main() {
     bool ok = compile("GLSL 330 core", "#version 330 core\n" + body, 330, ECoreProfile);
     ok = compile("GLSL ES 300", "#version 300 es\nprecision highp float;\nprecision highp int;\n" + body, 300, EEsProfile) && ok;
     ok = compile("Vulkan-style GLSL 450", "#version 450\n" + body, 450, ECoreProfile) && ok;
-    using aiverse::render::wind::WindDebugView;
+    using nemi::render::wind::WindDebugView;
     for (auto v : {WindDebugView::Parts, WindDebugView::Depth, WindDebugView::Weight}) {
-        const auto d = aiverse::render::wind::windRigDebugGraph(v);
+        const auto d = nemi::render::wind::windRigDebugGraph(v);
         const std::string frag = std::string(R"(
 uniform sampler2D tex13;
 uniform sampler2D tex14;

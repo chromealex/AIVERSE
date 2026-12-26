@@ -172,13 +172,13 @@ def run(args, work, stack):
     link = work / 'link'
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), CFFIXED_USER_HOME=str(home),
                XDG_CONFIG_HOME=str(home / 'config'), XDG_CACHE_HOME=str(home / 'cache'), XDG_DATA_HOME=str(home / 'data'),
-               WEBVIEW2_USER_DATA_FOLDER=str(home / 'WebView2'), AIVERSE_PACKAGES_OFFLINE='1',
-               AIVERSE_AGENT_LINK_DIR=str(link), AIVERSE_STUDIO_PLUGIN_HOME=str(plugins), AIVERSE_NO_FOCUS='1')
-    env.pop('AIVERSE_STUDIO_PLUGIN_CATALOG', None)
-    env.pop('AIVERSE_STUDIO_TRUST_FILE', None)
+               WEBVIEW2_USER_DATA_FOLDER=str(home / 'WebView2'), NEMI_PACKAGES_OFFLINE='1',
+               NEMI_AGENT_LINK_DIR=str(link), NEMI_STUDIO_PLUGIN_HOME=str(plugins), NEMI_NO_FOCUS='1')
+    env.pop('NEMI_STUDIO_PLUGIN_CATALOG', None)
+    env.pop('NEMI_STUDIO_TRUST_FILE', None)
     catalog = work / 'templates'
     catalog.mkdir()
-    env['AIVERSE_TEMPLATES_DIR'] = str(catalog)
+    env['NEMI_TEMPLATES_DIR'] = str(catalog)
     # A sibling of the catalog is writable even if it shares the directory prefix.
     project = work / 'templates-copy'
     if args.template:
@@ -186,15 +186,15 @@ def run(args, work, stack):
                         ignore=shutil.ignore_patterns('.git', '.aiverse-cache', 'Builds', 'build'))
         if any(path.is_symlink() for path in project.rglob('*')):
             raise ValueError('Use a regular project template without symbolic links')
-        assert not list(project.glob('*.aiverse')) and not list(project.glob('*.rtsproj'))
+        assert not list(project.glob('*.nemi')) and not list(project.glob('*.rtsproj'))
     else:
         project.mkdir()
         (project / 'game.json').write_text('{"name":"Harbor","module":"game","rules":"rules.json"}')
         (project / 'rules.json').write_text('{"types":{"unit":{"health":{"max":100}}}}')
-        file = project / 'Harbor.aiverse'
+        file = project / 'Harbor.nemi'
         file.write_text('{"name":"Harbor","format":1,"manifest":"game.json"}')
         cmake = project / 'CMakeLists.txt'
-        original_links = 'target_link_libraries(harbor aiverse_fps AIVERSE::fps_bots AIVERSE::lib_battle_royale)'
+        original_links = 'target_link_libraries(harbor nemi_fps NEMI::fps_bots NEMI::lib_battle_royale)'
         cmake.write_text(original_links)
         inputs = project / 'input'
         inputs.mkdir()
@@ -233,7 +233,7 @@ def run(args, work, stack):
         widgets = batch.WIDGETS + widgets
     if args.windows_physical:
         import windows_physical
-        env.pop('AIVERSE_NO_FOCUS', None)
+        env.pop('NEMI_NO_FOCUS', None)
         widgets = windows_physical.WIDGETS + widgets
     if args.lua_inspector:
         import lua_inspector_workflow
@@ -260,10 +260,10 @@ def run(args, work, stack):
             from validate_staged_vulkan import HASHES, ICD, hosted_driver, verify
             for name in HASHES:
                 verify(name, (args.studio.parent / name).read_bytes())
-            env = {k:v for k,v in env.items() if not k.startswith('VK_') and k != 'AIVERSE_STUDIO_OPENGL'}
+            env = {k:v for k,v in env.items() if not k.startswith('VK_') and k != 'NEMI_STUDIO_OPENGL'}
             env.update(VK_DRIVER_FILES=str(args.studio.parent / ICD), VK_LOADER_LAYERS_DISABLE='~implicit~')
             stack.enter_context(hosted_driver(args.studio.parent))
-            env['AIVERSE_STUDIO_VERIFY_VULKAN'] = '1'
+            env['NEMI_STUDIO_VERIFY_VULKAN'] = '1'
         presence = [] if args.windows_physical else ['--no-focus']
         host = subprocess.Popen([args.studio, *presence, '--listen', port, '--project', str(project)],
                                 env=env, cwd=work, stdout=log, stderr=log)
@@ -437,7 +437,7 @@ def run(args, work, stack):
     assert any('saves and replays' in note for note in preview['notices'])
     if args.template:
         descriptor, = [c['file'] for c in preview['changes'] if c['step'] == 'project-file']
-        assert Path(descriptor).name == descriptor and descriptor.endswith('.aiverse')
+        assert Path(descriptor).name == descriptor and descriptor.endswith('.nemi')
         file = project / descriptor
         direct = args.template.name in {'perk_arena', 'boss_arena', 'topdown_arena', 'road_race'}
         expected = ({('direct-control', 'game.json'), ('direct-control', 'rules.json')} if direct else
@@ -495,7 +495,7 @@ def run(args, work, stack):
         assert b'"lastStanding"' in after['rules/royale.json'] and b'"royale"' not in after['rules/royale.json']
         print(f'PASS catalog copy, {len(before)} files, two rule edits and one new descriptor')
     else:
-        assert cmake.read_text() == 'target_link_libraries(harbor aiverse_actor AIVERSE::combatant_bots AIVERSE::lib_last_standing)'
+        assert cmake.read_text() == 'target_link_libraries(harbor nemi_actor NEMI::combatant_bots NEMI::lib_last_standing)'
         assert json.loads(actions.read_text())['contexts'][0]['name'] == 'Character'
         assert json.loads(bindings.read_text())['rebindings'][0]['context'] == 'Character'
     repeat = call('project_migrate')
@@ -686,7 +686,7 @@ def run(args, work, stack):
         call('open_game', game=str(installed))
         assert call('project_migrate')['fromFormat'] == 4
         refusal = request('tools/call', name='project_migrate', arguments={'dryRun': False})
-        assert refusal.get('isError') and not list(installed.glob('*.aiverse'))
+        assert refusal.get('isError') and not list(installed.glob('*.nemi'))
         print('PASS installed template preview only')
 
 

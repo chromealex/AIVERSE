@@ -1,10 +1,10 @@
 # Engine release (release-site §8): pushing a tag "v4.1.0" packages the engine and creates the GitHub release.
 #
 #   engine  Windows x64 (MSVC), macOS universal arm64 + x86_64 (own Mac runner), Linux x64 tools
-#   sample  the skirmish template built with aiversebuild for Android (APK + AAB), the iOS Simulator and the web
+#   sample  the skirmish template built with nemibuild for Android (APK + AAB), the iOS Simulator and the web
 #           (the web build ships a freshly recorded WGSL pack: WebGPU by default, WebGL2 fallback)
 #
-# The tag must match project(AIVERSE VERSION) in CMakeLists.txt. Each platform job uploads its files as an
+# The tag must match project(NEMI VERSION) in CMakeLists.txt. Each platform job uploads its files as an
 # artifact; `publish` creates the release (or adds files to one made by hand) with the notes of
 # docs/devlog/releases.json, attaches every file that was built and republishes the `builds` branch with
 # the engine zips. A platform that failed is listed in the run summary and makes `publish` fail after it
@@ -13,9 +13,9 @@
 # A manual run builds every package of any ref without publishing (a dry run before tagging); with
 # publish=true and a tag in `ref` it publishes like a tag push.
 #
-# Packages carry no local paths: engine builds use AIVERSE_PORTABLE_PATHS (package_engine.py checks the
-# binaries), sample games built on the own Mac use aiversebuild --portable-paths and are scanned.
-# macOS jobs run on the own runner (labels aiverse-mac) when the repository variable AIVERSE_MAC_RUNNER is
+# Packages carry no local paths: engine builds use NEMI_PORTABLE_PATHS (package_engine.py checks the
+# binaries), sample games built on the own Mac use nemibuild --portable-paths and are scanned.
+# macOS jobs run on the own runner (labels aiverse-mac) when the repository variable NEMI_MAC_RUNNER is
 # '1', otherwise on a hosted macos-15 runner. Only tag pushes and manual runs start this workflow, both need
 # write access, so the self-hosted runner never runs code from a fork.
 #
@@ -46,8 +46,8 @@ concurrency:
 
 env:
   REF: ${{ github.event.inputs.ref || github.ref }}
-  AIVERSE_TEMPLATES_DIR: ${{ github.workspace }}/.aiverse-templates
-  GAME: ${{ github.workspace }}/.aiverse-templates/skirmish
+  NEMI_TEMPLATES_DIR: ${{ github.workspace }}/.nemi-templates
+  GAME: ${{ github.workspace }}/.nemi-templates/skirmish
   CMAKE_BUILD_PARALLEL_LEVEL: 4
 
 jobs:
@@ -99,9 +99,9 @@ jobs:
         shell: bash
         run: cd apps/studio-web && npm install --no-audit --no-fund && npm run build
       - name: Configure
-        run: cmake -S . -B build/.temp/windows -G "Visual Studio 17 2022" -A x64 -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_STUDIO_WEB_BUILD=OFF -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_PORTABLE_PATHS=ON -DAIVERSE_FETCH_TEMPLATES=OFF
+        run: cmake -S . -B build/.temp/windows -G "Visual Studio 17 2022" -A x64 -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=ON -DNEMI_STUDIO_WEB_BUILD=OFF -DNEMI_BUILD_TOOLS=ON -DNEMI_PORTABLE_PATHS=ON -DNEMI_FETCH_TEMPLATES=OFF
       - name: Build
-        run: cmake --build build/.temp/windows --config Release --parallel 4 --target aiverse_studio aiversemcp aiversebuild aiverse_headless aiverse_client assetpipe
+        run: cmake --build build/.temp/windows --config Release --parallel 4 --target nemi_studio nemimcp nemibuild nemi_headless nemi_client assetpipe
       - name: Package
         shell: bash
         run: python tools/release/package_engine.py --platform windows --bin build/.temp/windows --out out
@@ -146,8 +146,8 @@ jobs:
       - name: Build and package (tools, no Studio)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev libxrandr-dev libxi-dev libxcursor-dev libasound2-dev
-          cmake -S . -B build/release-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_PORTABLE_PATHS=ON -DAIVERSE_FETCH_TEMPLATES=OFF
-          cmake --build build/release-linux --target aiversemcp aiversebuild aiverse_headless aiverse_client assetpipe
+          cmake -S . -B build/release-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=OFF -DNEMI_BUILD_TOOLS=ON -DNEMI_PORTABLE_PATHS=ON -DNEMI_FETCH_TEMPLATES=OFF
+          cmake --build build/release-linux --target nemimcp nemibuild nemi_headless nemi_client assetpipe
           python3 tools/release/package_engine.py --platform linux --bin build/release-linux --out out
       - uses: actions/upload-artifact@v4
         with: { name: release-engine-linux, path: out/*.zip, compression-level: 0 }
@@ -158,7 +158,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      NAME: AIVERSE-${{ needs.info.outputs.version }}-sample-${{ needs.info.outputs.exe }}
+      NAME: Nemi-${{ needs.info.outputs.version }}-sample-${{ needs.info.outputs.exe }}
       EXE: ${{ needs.info.outputs.exe }}
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
@@ -176,25 +176,25 @@ jobs:
           KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "AIVERSE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "NEMI_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
       - name: APK and AAB
         env:
-          AIVERSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          AIVERSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          AIVERSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          NEMI_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NEMI_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          NEMI_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build
-          cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF
-          cmake --build build/host --target aiversebuild
-          python3 .github/scripts/retry-maven.py build/host/aiversebuild --project "$GAME" --target android --out dist --portable-paths
-          # aiversebuild leaves its Gradle project under <out>/.temp (dist/android only gets the APK)
+          cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF
+          cmake --build build/host --target nemibuild
+          python3 .github/scripts/retry-maven.py build/host/nemibuild --project "$GAME" --target android --out dist --portable-paths
+          # nemibuild leaves its Gradle project under <out>/.temp (dist/android only gets the APK)
           GRADLE_PROJECT="dist/.temp/build/android/$EXE"
           (cd "$GRADLE_PROJECT" && python3 "$GITHUB_WORKSPACE/.github/scripts/retry-maven.py" ./gradlew bundleRelease --console=plain)
           mkdir -p out
           cp "$(find dist/android -maxdepth 1 -name "*.apk" | head -1)" "out/$NAME-android.apk"
           cp "$GRADLE_PROJECT/app/build/outputs/bundle/release/app-release.aab" "out/$NAME-android.aab"
-          [ -n "${AIVERSE_KEYSTORE:-}" ] || echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: the sample APK is signed with the debug key."
+          [ -n "${NEMI_KEYSTORE:-}" ] || echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: the sample APK is signed with the debug key."
           ls -la out
       - uses: actions/upload-artifact@v4
         with: { name: release-android, path: out/*, compression-level: 0 }
@@ -205,7 +205,7 @@ jobs:
     runs-on: ${{ vars.AIVERSE_MAC_RUNNER == '1' && fromJSON('["self-hosted","macOS","ARM64","aiverse-mac"]') || 'macos-15' }}
     timeout-minutes: 300
     env:
-      NAME: AIVERSE-${{ needs.info.outputs.version }}-sample-${{ needs.info.outputs.exe }}
+      NAME: Nemi-${{ needs.info.outputs.version }}-sample-${{ needs.info.outputs.exe }}
       EXE: ${{ needs.info.outputs.exe }}
       OWN_MAC: ${{ vars.AIVERSE_MAC_RUNNER == '1' }}
     steps:
@@ -215,14 +215,14 @@ jobs:
           clean: ${{ vars.AIVERSE_MAC_RUNNER != '1' }}
       - name: Template packages (sample games from the package catalog)
         run: python3 tools/pkg/fetch_templates.py
-      - name: aiversebuild (host)
+      - name: nemibuild (host)
         run: |
-          cmake -S . -B build/release-host -DCMAKE_BUILD_TYPE=Release -DCMAKE_IGNORE_PREFIX_PATH="/usr/local;/opt/homebrew" -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_FETCH_TEMPLATES=OFF
-          cmake --build build/release-host --target aiversebuild --parallel 6
+          cmake -S . -B build/release-host -DCMAKE_BUILD_TYPE=Release -DCMAKE_IGNORE_PREFIX_PATH="/usr/local;/opt/homebrew" -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF -DNEMI_FETCH_TEMPLATES=OFF
+          cmake --build build/release-host --target nemibuild --parallel 6
       - name: Simulator app (Xcode build without signing)
         run: |
           rm -rf dist/ios out && mkdir -p out
-          build/release-host/aiversebuild --project "$GAME" --target ios --out dist --portable-paths
+          build/release-host/nemibuild --project "$GAME" --target ios --out dist --portable-paths
           # CMake's Xcode project puts products under its own build tree (dist/ios/xcode/<config>-iphonesimulator),
           # not under the derived data folder
           APP=$(find dist/ios/xcode dist/.temp/build/ios-derived -path '*-iphonesimulator/*.app' -prune -print 2>/dev/null | head -1)
@@ -242,8 +242,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      AIVERSE_WEBGPU_SWIFTSHADER: '1'
-      NAME: AIVERSE-${{ needs.info.outputs.version }}-sample-${{ needs.info.outputs.exe }}
+      NEMI_WEBGPU_SWIFTSHADER: '1'
+      NAME: Nemi-${{ needs.info.outputs.version }}-sample-${{ needs.info.outputs.exe }}
     steps:
       - uses: actions/checkout@v4
         with: { ref: '${{ needs.info.outputs.commit }}' }
@@ -261,8 +261,8 @@ jobs:
       - name: Host tools and Tint
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build
-          cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_FETCH_TEMPLATES=OFF
-          cmake --build build/host --target aiversebuild aiverse_glsl_webgpu_spv
+          cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF -DNEMI_FETCH_TEMPLATES=OFF
+          cmake --build build/host --target nemibuild nemi_glsl_webgpu_spv
           tools/webgpu/build_tint.sh "$GITHUB_WORKSPACE/.tint"
       - name: Browser
         run: |
@@ -271,10 +271,10 @@ jobs:
           node tests/web/webgpu_chrome_flags_test.mjs
           node tests/web/webgpu_miss_reload_test.mjs
       - name: WebGPU pack
-        run: tools/webgpu/ship_pack.sh record build/host/aiversebuild "$GAME" .tint/tint build/host/aiverse_glsl_webgpu_spv build/.temp/webgpu-record --portable-paths
+        run: tools/webgpu/ship_pack.sh record build/host/nemibuild "$GAME" .tint/tint build/host/nemi_glsl_webgpu_spv build/.temp/webgpu-record --portable-paths
       - name: Package
         run: |
-          build/host/aiversebuild --project "$GAME" --target web --out dist --portable-paths
+          build/host/nemibuild --project "$GAME" --target web --out dist --portable-paths
           test -s dist/web/shaders.wgslpack
           mkdir -p out && (cd dist/web && zip -qr "../../out/$NAME-web.zip" .)
       - name: WebGPU check (player page stays on WebGPU, WebGL2 without the pack)
@@ -282,8 +282,8 @@ jobs:
       - name: Smoke test (WebGL2 page path unchanged)
         # Bound software rasterization cost while requiring a real match before capture.
         env:
-          AIVERSE_SMOKE_VIEWPORT: 640x380
-          AIVERSE_SMOKE_REQUIRE_MATCH: '1'
+          NEMI_SMOKE_VIEWPORT: 640x380
+          NEMI_SMOKE_REQUIRE_MATCH: '1'
         run: node platform/web/smoke.mjs dist/web web-smoke 20 'map=0&spectate&gfx=webgl2'
       - uses: actions/upload-artifact@v4
         with: { name: release-web, path: out/*, compression-level: 0 }
@@ -314,7 +314,7 @@ jobs:
           mkdir -p out && ls -la out
           python3 tools/release/release_assets.py notes --version "$VERSION" --commit "$COMMIT" --assets out > notes.md
           {
-            echo "## AIVERSE $VERSION ${TAG:-(dry run, not published)}"
+            echo "## Nemi $VERSION ${TAG:-(dry run, not published)}"
             echo
             echo "| Job | Result |"; echo "|---|---|"
             echo "$RESULTS" | python3 -c 'import json,sys; [print("| " + k + " | " + v["result"] + " |") for k, v in json.load(sys.stdin).items()]'
@@ -329,14 +329,14 @@ jobs:
             echo "release $TAG exists (made by hand?): adding the files, keeping its notes"
           else
             pre=""; case "$TAG" in *-*) pre="--prerelease";; esac
-            gh release create "$TAG" --verify-tag --title "AIVERSE $VERSION" --notes-file notes.md $pre
+            gh release create "$TAG" --verify-tag --title "Nemi $VERSION" --notes-file notes.md $pre
           fi
           files=(out/*)
           [ -e "${files[0]}" ] && gh release upload "$TAG" "${files[@]}" --clobber
       - name: builds branch (engine zips)
         if: ${{ env.PUBLISH == 'true' }}
         run: |
-          zips=(out/AIVERSE-"$VERSION"-*-windows.zip out/AIVERSE-"$VERSION"-*-macos.zip out/AIVERSE-"$VERSION"-*-linux.zip)
+          zips=(out/Nemi-"$VERSION"-*-windows.zip out/Nemi-"$VERSION"-*-macos.zip out/Nemi-"$VERSION"-*-linux.zip)
           have=(); for z in "${zips[@]}"; do [ -f "$z" ] && have+=("$z"); done
           [ ${#have[@]} -gt 0 ] || { echo "no engine zips to publish"; exit 0; }
           git config user.name "github-actions[bot]"

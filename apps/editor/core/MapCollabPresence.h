@@ -8,7 +8,7 @@
 #include <vector>
 #include "engine/data/Json.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 struct CollabPeerMark {
     uint32_t actor = 0;
@@ -35,4 +35,4 @@ bool collabOrbitFromEye(const float eye[3], const float target[3], CollabOrbit& 
 // rounded to centimetres so an idle camera does not resend presence every frame.
 Json collabViewPresence(const float eye[3], const float target[3], const std::vector<std::string>& selection);
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

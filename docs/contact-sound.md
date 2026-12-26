@@ -4,7 +4,7 @@ An object sounds like what it is made of. The engine computes the sound of a blo
 material, the shape, the place of the contact and the speed. There are no recordings and nothing is trained.
 
 Code: `engine/audio/contact/`: `ModalShape.h` (vibrations of a shape), `ContactSound.h` (materials, blow, friction),
-`PhysicsSound.h` (a PHYSIS scene that is heard by itself). Skill: `skills/world/aiverse-contact-sound/SKILL.md`.
+`PhysicsSound.h` (a PHYSIS scene that is heard by itself). Skill: `skills/world/nemi-contact-sound/SKILL.md`.
 Demo: `demos/contact-sound`.
 
 ## Three ways to use it
@@ -33,7 +33,7 @@ loads, one variation per speed:
 **A physics scene.** Give bodies a `sound` in the scene file ([physics.md](physics.md)) and pass the scene after every step:
 
 ```cpp
-#include "engine/audio/contact/PhysicsSound.h"        // CMake: AIVERSE::contact_sound, needs AIVERSE_ENABLE_PHYSICS
+#include "engine/audio/contact/PhysicsSound.h"        // CMake: NEMI::contact_sound, needs NEMI_ENABLE_PHYSICS
 
 audio::contact::PhysicsSound sound(audioEngine);
 sound.bind(*scene, sceneJson);                         // "sound": "steel" or {"material": "wood", "wall": 0.02}

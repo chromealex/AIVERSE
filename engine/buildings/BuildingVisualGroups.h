@@ -8,7 +8,7 @@
 #include <vector>
 #include <cstdint>
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 struct BuildingVisualGroup {
     std::string name;
     std::map<int,std::vector<uint32_t>> indices;
@@ -54,4 +54,4 @@ inline std::vector<BuildingVisualGroup> buildingVisualGroups(
     }
     return groups;
 }
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

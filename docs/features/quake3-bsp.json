@@ -47,12 +47,12 @@
     "engine/render/ModelMerge.cpp",
     "engine/render/Renderer3DBaked.cpp",
     "engine/render/Renderer3DModels.cpp",
-    "skills/visuals/aiverse-assets-import/SKILL.md",
+    "skills/visuals/nemi-assets-import/SKILL.md",
     "tests/render/prepare_openarena_bsp.py",
     "tests/render/quake3_bsp.cpp",
     "tests/render/quake3_bsp_acceptance.py",
     "tests/render/quake3_bsp_frame.cpp",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tools/models/ModelConvert.cpp",
     "docs/evidence/macro-consumer-review-dec02.json"
   ],
@@ -95,7 +95,7 @@
       "status": "pass",
       "note": "The asset import skill explains how to preserve the game-relative texture and shader paths.",
       "evidence": [
-        "skills/visuals/aiverse-assets-import/SKILL.md"
+        "skills/visuals/nemi-assets-import/SKILL.md"
       ]
     },
     "mcp": {
@@ -165,7 +165,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "The standalone AIVERSE CatalogView package opens the licensed original level with working layer controls and camera orbit.",
+      "note": "The standalone Nemi CatalogView package opens the licensed original level with working layer controls and camera orbit.",
       "evidence": [
         "demos/quake3-bsp/view.json",
         "demos/quake3-bsp/package.py",
@@ -211,7 +211,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-assets-import"
+      "nemi-assets-import"
     ],
     "mcp_tools": [
       "asset_import",

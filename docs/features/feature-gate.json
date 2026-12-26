@@ -10,7 +10,7 @@
     "tools/agents/feature_manifest.schema.json",
     "tools/skills/catalog.py",
     "skills/catalog.json",
-    "skills/workflow/aiverse-new-feature/SKILL.md",
+    "skills/workflow/nemi-new-feature/SKILL.md",
     "tests/feature_gate_test.py",
     "tests/extra-test-suites.txt",
     ".github/workflows/feature-gate.yml",
@@ -117,7 +117,7 @@
       "status": "pass",
       "note": "The feature-delivery skill routes to the strict feature contract. The audit of the skill catalog, checker regressions and native readiness refresh/query ran on this integration.\n2026-12-05: skill catalog check passed on d298efd79 (310 skills).",
       "evidence": [
-        "skills/workflow/aiverse-new-feature/SKILL.md",
+        "skills/workflow/nemi-new-feature/SKILL.md",
         "docs/evidence/integration-acceptance-d5608fb7f.json",
         "docs/evidence/feature-gate-a4a078735-catalog.log.txt",
         "docs/evidence/feature-gate-a4a078735-skill-audit.log.txt",
@@ -246,7 +246,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-new-feature"
+      "nemi-new-feature"
     ],
     "mcp_tools": [
       "feature_readiness_get",

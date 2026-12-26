@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace aiverse::roads::roadkit {
+namespace nemi::roads::roadkit {
 
 using namespace render;
 
@@ -690,4 +690,4 @@ void shape(const std::string& id, float s, std::vector<Tri>& out) {
     }
 }
 
-} // namespace aiverse::roads::roadkit
+} // namespace nemi::roads::roadkit

@@ -14,7 +14,7 @@
 #include <span>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 // GPU ID colour: linear UNORM RGBA8, not sRGB. A value of zero means no
 // hit/clear, otherwise value = mesh-local triangle ordinal + 1 (little-endian
@@ -191,4 +191,4 @@ inline SculptPick resolveSculptGpuTriangle(
     return {};
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

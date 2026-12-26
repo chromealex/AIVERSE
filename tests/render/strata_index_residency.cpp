@@ -1,5 +1,5 @@
 // Stage 15 budgeted index-only residency tests; native CTest execution
-// deliberately deferred until the final shared AIVERSE build.
+// deliberately deferred until the final shared Nemi build.
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
@@ -11,9 +11,9 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::render::strata;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::render::strata;
 
 class IndexRecorder final : public gfx::Device {
 public:

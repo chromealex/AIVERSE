@@ -8,15 +8,15 @@ section "The game" below).
 
 | Package | Header | Layer | Skill |
 |---|---|---|---|
-| voxel-world | `engine/toolkit/voxel/VoxelWorld.h` (+ Types, Codec, Query, Data, Persistence) | simulation | `skills/world/aiverse-voxel-world` |
-| voxel-light | `engine/toolkit/voxellight/VoxelLight.h` | simulation (derived) | `skills/world/aiverse-voxel-light` |
-| voxel-mesh | `engine/toolkit/voxelmesh/VoxelMesh.h` | presentation | `skills/visuals/aiverse-voxel-mesh` |
-| voxel-gen | `engine/toolkit/voxelgen/VoxelGen.h` (+ Data) | simulation | `skills/world/aiverse-voxel-gen` |
-| voxel-ticks | `engine/toolkit/voxelticks/VoxelTicks.h` (+ Data, Persistence) | simulation | `skills/world/aiverse-voxel-ticks` |
-| voxel-nav | `engine/bots/voxelnav/VoxelNav.h` | simulation | `skills/ai/aiverse-voxel-nav` |
-| voxel-replication | `engine/net/voxel/VoxelReplication.h` | host (network) | `skills/network/aiverse-voxel-replication` |
+| voxel-world | `engine/toolkit/voxel/VoxelWorld.h` (+ Types, Codec, Query, Data, Persistence) | simulation | `skills/world/nemi-voxel-world` |
+| voxel-light | `engine/toolkit/voxellight/VoxelLight.h` | simulation (derived) | `skills/world/nemi-voxel-light` |
+| voxel-mesh | `engine/toolkit/voxelmesh/VoxelMesh.h` | presentation | `skills/visuals/nemi-voxel-mesh` |
+| voxel-gen | `engine/toolkit/voxelgen/VoxelGen.h` (+ Data) | simulation | `skills/world/nemi-voxel-gen` |
+| voxel-ticks | `engine/toolkit/voxelticks/VoxelTicks.h` (+ Data, Persistence) | simulation | `skills/world/nemi-voxel-ticks` |
+| voxel-nav | `engine/bots/voxelnav/VoxelNav.h` | simulation | `skills/ai/nemi-voxel-nav` |
+| voxel-replication | `engine/net/voxel/VoxelReplication.h` | host (network) | `skills/network/nemi-voxel-replication` |
 
-How to put them together into a game: `skills/workflow/aiverse-voxel-game`. Example data:
+How to put them together into a game: `skills/workflow/nemi-voxel-game`. Example data:
 `examples/libraries/voxel/` (`blocks.json`, `worldgen.json`, `ticks.json`).
 
 ## Data model
@@ -43,7 +43,7 @@ How to put them together into a game: `skills/workflow/aiverse-voxel-game`. Exam
 
 After `loadVoxelWorld` the world is empty with every edited chunk parked; the host must make the saved resident
 chunks resident again (unpark edited ones, regenerate the rest) before the next tick. Then the hash equals the
-saved world's hash (checked by the tests and by `aiverse_voxel --verify`). Record kinds 120..127 are reserved for
+saved world's hash (checked by the tests and by `nemi_voxel --verify`). Record kinds 120..127 are reserved for
 voxel packages (AGENTS.md area table).
 
 ## One tick (authoritative side)
@@ -58,7 +58,7 @@ voxel packages (AGENTS.md area table).
 6. Network: `pumpVoxelPeer` per client, then clear `VoxelWorld::edits`. Clients apply messages to a mirror world,
    light and mesh it (`voxelMeshInput` -> `meshChunk` on workers).
 
-## Measured (`aiverse_voxel --radius 6`, `examples/libraries/voxel`)
+## Measured (`nemi_voxel --radius 6`, `examples/libraries/voxel`)
 
 Dev VM, Linux ARM64 (4 cores, one thread used), GCC 11 `-O2`; 1356 chunks (113 columns x 12 chunks):
 
@@ -92,11 +92,11 @@ A playable sandbox on top of the packages: `game.json` `"module": "voxel"`.
 | Simulation | `games/voxel-sandbox/native/VoxelGame.h` | players (walk, sprint, sneak without falling off edges, swim, automatic step up one block, fall damage), digging with break time and drops into a 9-slot hotbar, placing (not into bodies), torches and light, fluids and falling blocks, day and night (`dayTicks`), mobs that spawn in the dark, chase players along voxel paths, attack and burn in daylight, respawn, column streaming around players with parking of edited chunks, hash and save (`Simulation::serialize`) |
 | Session | `games/voxel-sandbox/native/VoxelSession.h` | authoritative server and client over any `net::Conn`: hello with content id, inputs, snapshots (own player in full, nearby players and mobs), chunk streaming and edits through voxel-replication, client prediction by replaying unacked inputs on the mirror world |
 | Client | `games/voxel-sandbox/apps/client.cpp`, `games/voxel-sandbox/native/view/VoxelView.h` | chunk meshes through `Renderer3D` (unlit, vertex colours from block `color`, face shade, AO, sky light scaled by daylight, warm block light; translucent water), fog and sky colour by time of day, mobs and players as boxes, block outline, crosshair, hotbar, health, break progress, F3 debug |
-| Server | `games/voxel-sandbox/apps/server.cpp` | `aiverse_voxel_server --project templates/voxel_sandbox [--port 27200]`: UDP 27200, WebSocket 27201 |
+| Server | `games/voxel-sandbox/apps/server.cpp` | `nemi_voxel_server --project templates/voxel_sandbox [--port 27200]`: UDP 27200, WebSocket 27201 |
 | Tests | `games/voxel-sandbox/tests/game_tests.cpp` | determinism, walking, digging and building, torch light, save and identical continuation, night mobs, loopback session (mirror equals server, prediction, edits, wrong content rejected) |
 
-Run: `aiverse_voxel_client` (single player with a local server), `aiverse_voxel_client --listen` (friends connect with
-`--connect udp://<host>:27200`), `aiverse_voxel_server` for a dedicated world. Rules: `blocks`, `voxelGen`, `voxelTicks`
+Run: `nemi_voxel_client` (single player with a local server), `nemi_voxel_client --listen` (friends connect with
+`--connect udp://<host>:27200`), `nemi_voxel_server` for a dedicated world. Rules: `blocks`, `voxelGen`, `voxelTicks`
 and `voxelGame` (tick rate, radii, reach, creative, day length, mobs, start items, vertical chunk range) in `rules.json`.
 
 ## Not done
@@ -104,7 +104,7 @@ and `voxelGame` (tick rate, radii, reach, creative, day length, mobs, start item
 - Textures: blocks are drawn with their `color`; texture arrays for block art and the `textures` layers are not
   used by the client yet. Mobs and players are boxes (no models, no animation).
 - No dropped item entities (drops go straight into the hotbar), no crafting screen or inventory beyond the hotbar
-  (`skills/gameplay/aiverse-inventory` holds the rules), no hunger.
+  (`skills/gameplay/nemi-inventory` holds the rules), no hunger.
 - The client was compile-checked on Linux only; it has not been run on macOS / Windows / phones / web here. Touch
   and gamepad controls are not mapped. The editor's New Project list does not offer the template yet.
 - Packed vertex format, LOD for distant chunks, snapshot compression; structures (W3), rivers; redstone-like
@@ -114,7 +114,7 @@ and `voxelGame` (tick rate, radii, reach, creative, day length, mobs, start item
 
 ```sh
 g++ -std=c++20 -O2 -Ilibraries/include -I. tests/libraries/voxel_tests.cpp engine/data/Json.cpp engine/core/Fixed.cpp -o /tmp/voxel_tests && /tmp/voxel_tests
-cmake --build <build> --target aiverse_library_voxel_tests aiverse_voxel aiverse_voxel_game_tests aiverse_voxel_server aiverse_voxel_client
+cmake --build <build> --target nemi_library_voxel_tests nemi_voxel nemi_voxel_game_tests nemi_voxel_server nemi_voxel_client
 ctest --test-dir <build> -R '^(library_voxel|voxel_headless|voxel_game|voxel_server)$' --output-on-failure
-<build>/aiverse_voxel --content examples/libraries/voxel --radius 6 --verify
+<build>/nemi_voxel --content examples/libraries/voxel --radius 6 --verify
 ```

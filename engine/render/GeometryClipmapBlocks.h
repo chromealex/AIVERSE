@@ -6,7 +6,7 @@
 #include "ConservativeClipAabb.h"
 #include <tuple>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GeometryClipmapBlock {
     uint32_t firstIndex=0,indexCount=0;
     uint16_t minX=0,minZ=0,maxX=0,maxZ=0;
@@ -119,4 +119,4 @@ inline bool geometryClipmapBlockVisible(const GeometryClipmapLevel& level,
     const double ys[2]={vertical(draw.minHeightCm),vertical(draw.maxHeightCm)};
     return conservativeClipAabbVisible(xs,ys,zs,vp.data(),zeroToOne);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

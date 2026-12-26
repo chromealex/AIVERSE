@@ -6,7 +6,7 @@
 #include "ModelLodTransition.h"
 #include "ModelCanonicalVertexMotion.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 inline bool hostRigidLodMeshSafe(const MeshDef& mesh)noexcept{
     if(mesh.deformable)return false;
     for(const auto& p:mesh.primitives)
@@ -46,4 +46,4 @@ inline bool hostRigidLodDrawAdmitted(const ModelDraw& d)noexcept{
         if(node.mesh>=0&&hostRigidLodMesh(*m,node,d.lodLevel)<0)return false;
     return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

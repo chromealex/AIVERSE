@@ -1,10 +1,10 @@
 #pragma once
 #include "spatium_gpu45_common.h"
 #include "engine/spatial/GpuConvexQuery.h"
-#include "libraries/include/aiverselib/algorithms/GpuConvexReference.h"
+#include "libraries/include/nemilib/algorithms/GpuConvexReference.h"
 #include <cmath>
 
-namespace aiverse::spatial::test45 {
+namespace nemi::spatial::test45 {
 inline void runConvex(gfx::Device& d){
     if(!GpuConvexQuery::supported(d)){std::cout<<"SPATIUM GPU convex SKIP (unsupported)\n";return;}
     using namespace lib::algorithms;
@@ -70,4 +70,4 @@ inline void runConvex(gfx::Device& d){
     std::cout<<"SPATIUM GPU convex GJK/EPA parity PASS ("<<sep<<" separated, "<<pen<<" penetrating, "<<touching
              <<" touching, "<<fallback<<" CPU fallbacks of "<<pairsN<<")\n";
 }
-} // namespace aiverse::spatial::test45
+} // namespace nemi::spatial::test45

@@ -11,7 +11,7 @@
 #include <set>
 #include <span>
 
-namespace aiverse::building {
+namespace nemi::building {
 using lib::systems::BuildingGraphPart;
 using lib::systems::BuildingGraphSolid;
 using lib::systems::BuildingStructureGraph;
@@ -224,4 +224,4 @@ inline bool commitBuildingDestruction(BuildingDestructionState& current,const Bu
        frame.next.revision!=current.revision+1||frame.baseHash!=buildingDestructionStateHash(current))return false;
     current=frame.next;return true;
 }
-} // namespace aiverse::building
+} // namespace nemi::building

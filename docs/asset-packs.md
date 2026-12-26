@@ -7,12 +7,12 @@ the engine side.
 
 ## What installing does
 
-- `aiverse_pkg.py add <pack>` (Studio: Catalog, "Characters" or "Scenes"; MCP `package_add`) copies the pack to
+- `nemi_pkg.py add <pack>` (Studio: Catalog, "Characters" or "Scenes"; MCP `package_add`) copies the pack to
   `content/packs/<id>/`. It is a **read-only library**: nothing is merged into project files, and the lock entry
   (`aiverse.lock`) stores the pack's typed `provides`, so hosts list its items without the package cache.
 - Items stay where the pack put them. Paths are project relative (`content/packs/<id>/…`).
 - Editing an item makes a **local copy under a free name**; the pack stays as published, so
-  `aiverse_pkg.py verify` and updates keep working:
+  `nemi_pkg.py verify` and updates keep working:
 
 | Item | Copy goes to |
 |---|---|
@@ -30,11 +30,11 @@ the engine side.
 ## Commands
 
 ```sh
-python3 tools/pkg/aiverse_pkg.py --json search --category characters
-python3 tools/pkg/aiverse_pkg.py --json add vivid-actors --project <project>
-python3 tools/pkg/aiverse_pkg.py --json assets --project <project> [--type looks] [--pack vivid-actors]
-python3 tools/pkg/aiverse_pkg.py --json copy vivid-actors/looks/ama --project <project> [--name hero]
-python3 tools/pkg/aiverse_pkg.py --json copy nature-scenes/environments/dusk --project <project> --map maps/main.json
+python3 tools/pkg/nemi_pkg.py --json search --category characters
+python3 tools/pkg/nemi_pkg.py --json add vivid-actors --project <project>
+python3 tools/pkg/nemi_pkg.py --json assets --project <project> [--type looks] [--pack vivid-actors]
+python3 tools/pkg/nemi_pkg.py --json copy vivid-actors/looks/ama --project <project> [--name hero]
+python3 tools/pkg/nemi_pkg.py --json copy nature-scenes/environments/dusk --project <project> --map maps/main.json
 ```
 
 MCP on the open project: `pack_assets {type?, pack?}`, `pack_copy {pack, type, item, name?, map?}`,

@@ -6,7 +6,7 @@
 #include "engine/render/GeometryClipmapLumaPublication.h"
 #include <memory>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 // Host must separately provide/certify all other caster owners: vegetation,
 // cave volumes, generated buildings, dynamic ECS models, etc. Do not also
 // include the WorldScene/terrain rigid casters in its external roster.
@@ -104,4 +104,4 @@ inline bool drawTerraWeaveWorldWithLumaMixedCasters(
             },current);
     }catch(const std::exception&){return roster.rejectOwner();}
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

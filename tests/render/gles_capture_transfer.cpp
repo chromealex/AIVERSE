@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 void require(bool ok,const char* why,const Device* d=nullptr) {
     if(!ok) throw std::runtime_error(std::string(why)+(d?": "+d->lastError():""));
@@ -162,8 +162,8 @@ void invalidateCachedPair(Device& d,Pair src) {
 void fallbackDraw(Device& d,Pair dst,Pair source,int w,int h) {
     // Test the production shader and RHI, not a second restore shader.
     ShaderDesc desc{};
-    desc.glslVertex=aiverse::render::shaders::kBlitVS;
-    desc.glslFragment=aiverse::render::shaders::kBlitFS;
+    desc.glslVertex=nemi::render::shaders::kBlitVS;
+    desc.glslFragment=nemi::render::shaders::kBlitFS;
     desc.uniformSlots=1;desc.textureSlots=2;
     desc.requireLinkedProgram=true;desc.label="NEREID production restore acceptance";
     const auto program=d.createShader(desc);require(program.valid(),"production restore shader",&d);
@@ -308,7 +308,7 @@ void run(Device& d,int w,int h,PixelFormat format) {
 }
 }
 int main() {
-    setenv("AIVERSE_GLES_GPU_TIMING","1",1);
+    setenv("NEMI_GLES_GPU_TIMING","1",1);
     Context ctx;
     if(!ctx.init()){std::fprintf(stderr,"FAIL: EGL ES3 context unavailable\n");return 2;}
     try {

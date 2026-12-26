@@ -19,7 +19,7 @@
 #include "FxLiveAppearance.h"
 #include "../render/MacroCrystal.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 namespace gpu_render_shaders {
 inline constexpr const char* kVS=R"GLSL(
 layout(location=0) in vec2 a_corner;
@@ -67,7 +67,7 @@ void main() {
     o_color=vec4(v_color.rgb,v_color.a*alpha);
 }
 )GLSL";
-inline constexpr const char* kMetal=AIVERSE_MSL_SOURCE(R"MSL(
+inline constexpr const char* kMetal=NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 {
@@ -393,4 +393,4 @@ private:
     gfx::BufferHandle vertex_,index_;
     std::string error_;
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 struct CaveRebuildResult {
     CaveRebuildRequest request{};
@@ -132,4 +132,4 @@ private:
     std::map<ChunkKey3,Job,KeyLess> jobs_;
 };
 
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

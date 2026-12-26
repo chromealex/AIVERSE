@@ -5,7 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
-using aiverse::Json;
+using nemi::Json;
 namespace fs=std::filesystem;
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}

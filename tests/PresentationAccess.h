@@ -4,8 +4,8 @@
 #include <set>
 
 // A full fixture must exercise every declared type. Writes include read permission.
-inline bool exactPresentationAccess(const aiverse::SystemAccess& declared, const aiverse::WorldAccessAudit& audit) {
-    using Ids = std::set<aiverse::AccessId>;
+inline bool exactPresentationAccess(const nemi::SystemAccess& declared, const nemi::WorldAccessAudit& audit) {
+    using Ids = std::set<nemi::AccessId>;
     Ids reads(audit.reads.begin(), audit.reads.end());
     const Ids writes(audit.components.begin(), audit.components.end());
     for (auto id : writes) reads.erase(id);

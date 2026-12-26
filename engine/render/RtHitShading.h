@@ -1,40 +1,40 @@
 // RT reflections, stage 2: material evaluation and lighting at a ray hit, one include for GLSL
 // (Vulkan SPIR-V compute / fragment) and MSL. No recursion: one bounce, direct sun + ambient/probe +
 // dynamic GI + emissive. Formulas that already exist are reused, not duplicated:
-//   * environment atlas: AIVERSE_GLSL/MSL_ENVIRONMENT_BAND (ModelEnvironmentShaders.h), the same text
+//   * environment atlas: NEMI_GLSL/MSL_ENVIRONMENT_BAND (ModelEnvironmentShaders.h), the same text
 //     as the PBR model shader (define RT_HIT_ENVIRONMENT; GLSL reads `tex13`/`u_environment`, which the
 //     consumer may #define to its own names before including);
-//   * dynamic GI: dynamicGiAt() from AIVERSE_GLSL/MSL_DYNAMIC_GI (GiDynamicShaders.h, define DYNAMIC_GI);
+//   * dynamic GI: dynamicGiAt() from NEMI_GLSL/MSL_DYNAMIC_GI (GiDynamicShaders.h, define DYNAMIC_GI);
 //   * hemisphere ambient: the model shader's mix(ground, sky, n.y * 0.5 + 0.5).
 // The baked light-probe GI of the model shader is a per-object vertex-stage SH (PROBES) and is not
 // available per hit: RT hits use the environment / dynamic GI / hemisphere instead (documented).
 //
 // Consumer contract (stage 4 reflection pass):
 //   GLSL: define RT_TEXTURE_LOD(index, uv, lod) -> vec4 before the include, e.g. with the bindless table
-//         `layout(set=1,binding=0) uniform sampler2D aiverseTextureTable[N];` and
-//         `#define RT_TEXTURE_LOD(i, uv, l) textureLod(aiverseTextureTable[nonuniformEXT(i)], uv, l)`.
-//   MSL:  pass `constant AiverseTextureTable& table` (buffer kTextureTableMetalBufferSlot = 10) and a
-//         sampler; define AIVERSE_TEXTURE_TABLE_CAPACITY before the include.
+//         `layout(set=1,binding=0) uniform sampler2D nemiTextureTable[N];` and
+//         `#define RT_TEXTURE_LOD(i, uv, l) textureLod(nemiTextureTable[nonuniformEXT(i)], uv, l)`.
+//   MSL:  pass `constant NemiTextureTable& table` (buffer kTextureTableMetalBufferSlot = 10) and a
+//         sampler; define NEMI_TEXTURE_TABLE_CAPACITY before the include.
 //   Optional shadow ray: define RT_HIT_SHADOW_RAY and provide `float rtShadowVisibility(vec3 p, vec3 l)`
 //   (ray query against the TLAS) before the include; otherwise the sun is unshadowed (flag in docs).
 // Record layouts mirror RtMaterials.h (RtMaterialGpu 176 B, RtInstanceGpu 112 B, std430).
 // Subsurface: the shared core of SubsurfaceShaders.h (the model shader's formulas, not a copy); RtSurface::sss
-// carries the material's block rows, aiverseSssSunAmbient adds its sun / ambient terms at a hit.
+// carries the material's block rows, nemiSssSunAmbient adds its sun / ambient terms at a hit.
 #pragma once
 
 #include "GiDynamicShaders.h"
 #include "ModelEnvironmentShaders.h"
 #include "SubsurfaceShaders.h"
 
-namespace aiverse::render::rt {
+namespace nemi::render::rt {
 
 #if defined(__EMSCRIPTEN__)
 inline const char* kRtHitGlsl = "";
 inline const char* kRtHitMsl = "";
 #else
 inline const char* kRtHitGlsl =
-    "\n#if defined(RT_HIT_ENVIRONMENT)\n" AIVERSE_GLSL_ENVIRONMENT_BAND "#endif\n"
-    AIVERSE_GLSL_SUBSURFACE_CORE
+    "\n#if defined(RT_HIT_ENVIRONMENT)\n" NEMI_GLSL_ENVIRONMENT_BAND "#endif\n"
+    NEMI_GLSL_SUBSURFACE_CORE
     R"(
 struct RtMaterial {
     vec4 baseColor;
@@ -56,7 +56,7 @@ const uint RT_NO_TEXTURE = 0xFFFFFFFFu;
 const uint RT_MAT_DOUBLE_SIDED = 1u, RT_MAT_ALPHA_TESTED = 2u, RT_MAT_UNLIT = 8u, RT_MAT_VERTEX_COLORS = 32u,
            RT_MAT_LINEAR_BASE = 64u, RT_MAT_LINEAR_EMISSIVE = 128u, RT_MAT_TWO_CHANNEL_NORMAL = 256u;
 
-struct RtSurface { vec3 base; float alpha; vec3 normal; float metallic; float roughness; vec3 emissive; float occlusion; AiverseSss sss; };
+struct RtSurface { vec3 base; float alpha; vec3 normal; float metallic; float roughness; vec3 emissive; float occlusion; NemiSss sss; };
 struct RtHitLight {
     vec3 sunDir; float sunIntensity;      // towards the sun, normalized; scene-referred linear
     vec3 sunColor; float ambientScale;
@@ -121,7 +121,7 @@ RtSurface rtEvaluateMaterial(RtMaterial m, RtInstance inst, vec2 uv0, vec3 objec
         vec3 e = RT_TEXTURE_LOD(m.emissiveTex, uv, lod).rgb;
         s.emissive *= (m.flags & RT_MAT_LINEAR_EMISSIVE) != 0u ? max(e, vec3(0.0)) : rtSrgbToLinear(e);
     }
-    s.sss = AiverseSss(m.subsurface[0], m.subsurface[1], m.subsurface[2], m.subsurface[3], m.subsurface[4]);
+    s.sss = NemiSss(m.subsurface[0], m.subsurface[1], m.subsurface[2], m.subsurface[3], m.subsurface[4]);
     if ((m.flags & RT_MAT_UNLIT) != 0u) { s.emissive += s.base; s.base = vec3(0.0); s.sss.c0.w = 0.0; s.sss.c3.x = 0.0; }
     return s;
 }
@@ -142,9 +142,9 @@ vec3 rtShadeHit(RtSurface s, vec3 P, vec3 V, RtHitLight light) {
     vec3 diff = s.base * (1.0 - s.metallic);
     vec3 F0 = mix(vec3(0.04), s.base, s.metallic);
     vec3 col = diff * (light.sunColor * light.sunIntensity * ndl * vis + amb * s.occlusion);
-    if (aiverseSssActive(s.sss)) {
+    if (nemiSssActive(s.sss)) {
         vec3 ambBack = mix(light.groundColor, light.skyColor, -n.y * 0.5 + 0.5) * light.ambientScale;
-        col += aiverseSssSunAmbient(s.sss, diff, s.metallic, n, V, light.sunDir, light.sunColor * light.sunIntensity,
+        col += nemiSssSunAmbient(s.sss, diff, s.metallic, n, V, light.sunDir, light.sunColor * light.sunIntensity,
                                     vis, 1.0, amb, ambBack, s.occlusion);
     }
 #if defined(DYNAMIC_GI)
@@ -158,13 +158,13 @@ vec3 rtShadeHit(RtSurface s, vec3 P, vec3 V, RtHitLight light) {
 )";
 
 inline const char* kRtHitMsl =
-    "\n#if defined(RT_HIT_ENVIRONMENT)\n" AIVERSE_MSL_ENVIRONMENT_BAND "#endif\n"
-    AIVERSE_MSL_SUBSURFACE_CORE
+    "\n#if defined(RT_HIT_ENVIRONMENT)\n" NEMI_MSL_ENVIRONMENT_BAND "#endif\n"
+    NEMI_MSL_SUBSURFACE_CORE
     R"(
-#ifndef AIVERSE_TEXTURE_TABLE_CAPACITY
-#define AIVERSE_TEXTURE_TABLE_CAPACITY 4096
+#ifndef NEMI_TEXTURE_TABLE_CAPACITY
+#define NEMI_TEXTURE_TABLE_CAPACITY 4096
 #endif
-struct AiverseTextureTable { array<texture2d<float>, AIVERSE_TEXTURE_TABLE_CAPACITY> textures; };
+struct NemiTextureTable { array<texture2d<float>, NEMI_TEXTURE_TABLE_CAPACITY> textures; };
 struct RtMaterial {
     float4 baseColor;
     packed_float3 emissive; float alphaCutoff;
@@ -184,14 +184,14 @@ struct RtInstance {
 constant uint RT_NO_TEXTURE = 0xFFFFFFFFu;
 constant uint RT_MAT_DOUBLE_SIDED = 1u, RT_MAT_ALPHA_TESTED = 2u, RT_MAT_UNLIT = 8u, RT_MAT_VERTEX_COLORS = 32u,
               RT_MAT_LINEAR_BASE = 64u, RT_MAT_LINEAR_EMISSIVE = 128u, RT_MAT_TWO_CHANNEL_NORMAL = 256u;
-struct RtSurface { float3 base; float alpha; float3 normal; float metallic; float roughness; float3 emissive; float occlusion; AiverseSss sss; };
+struct RtSurface { float3 base; float alpha; float3 normal; float metallic; float roughness; float3 emissive; float occlusion; NemiSss sss; };
 struct RtHitLight {
     float3 sunDir; float sunIntensity;
     float3 sunColor; float ambientScale;
     float3 skyColor; float environmentIntensity;
     float3 groundColor; float pad;
 };
-static float4 rtTexture(constant AiverseTextureTable& table, sampler smp, uint index, float2 uv, float lod) {
+static float4 rtTexture(constant NemiTextureTable& table, sampler smp, uint index, float2 uv, float lod) {
     return table.textures[index].sample(smp, uv, level(lod));
 }
 static float3 rtSrgbToLinear(float3 c) { return mix(c / 12.92f, pow((c + 0.055f) / 1.055f, float3(2.4f)), step(float3(0.04045f), c)); }
@@ -204,13 +204,13 @@ static float3 rtWorldNormal(RtInstance inst, float3 objectNormal) {
     return normalize(float3(dot(inst.normalRow[0].xyz, objectNormal), dot(inst.normalRow[1].xyz, objectNormal),
                             dot(inst.normalRow[2].xyz, objectNormal)));
 }
-static bool rtAlphaTest(constant AiverseTextureTable& table, sampler smp, RtMaterial m, RtInstance inst, float2 uv0, float lod) {
+static bool rtAlphaTest(constant NemiTextureTable& table, sampler smp, RtMaterial m, RtInstance inst, float2 uv0, float lod) {
     if ((m.flags & RT_MAT_ALPHA_TESTED) == 0u) return true;
     float a = m.baseColor.a * inst.tint.a;
     if (m.baseTex != RT_NO_TEXTURE) a *= rtTexture(table, smp, m.baseTex, rtMaterialUv(m, uv0), lod).a;
     return a >= m.alphaCutoff;
 }
-static RtSurface rtEvaluateMaterial(constant AiverseTextureTable& table, sampler smp, RtMaterial m, RtInstance inst,
+static RtSurface rtEvaluateMaterial(constant NemiTextureTable& table, sampler smp, RtMaterial m, RtInstance inst,
                                     float2 uv0, float3 objectNormal, float4 objectTangent, float4 vertexColor,
                                     bool frontFace, float lod) {
     RtSurface s;
@@ -262,9 +262,9 @@ static float3 rtShadeHit(RtSurface s, float3 P, float3 V, RtHitLight light, floa
     float3 F0 = mix(float3(0.04f), s.base, s.metallic);
     float3 col = diff * (light.sunColor * light.sunIntensity * ndl * sunVisibility + amb * s.occlusion) +
                  diff * dynamicGi * s.occlusion;
-    if (aiverseSssActive(s.sss)) {
+    if (nemiSssActive(s.sss)) {
         float3 ambBack = mix(light.groundColor, light.skyColor, -n.y * 0.5f + 0.5f) * light.ambientScale;
-        col += aiverseSssSunAmbient(s.sss, diff, s.metallic, n, V, light.sunDir, light.sunColor * light.sunIntensity,
+        col += nemiSssSunAmbient(s.sss, diff, s.metallic, n, V, light.sunDir, light.sunColor * light.sunIntensity,
                                     sunVisibility, 1.0f, amb, ambBack, s.occlusion);
     }
     float3 R = reflect(-V, n);
@@ -277,4 +277,4 @@ static float3 rtHemisphere(RtHitLight light, float3 n) { return mix(light.ground
 
 #endif
 
-} // namespace aiverse::render::rt
+} // namespace nemi::render::rt

@@ -3,7 +3,7 @@
 #include "HzbOcclusion.h"
 #include "GpuQuery.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Portable storage-buffer HZB (Vulkan, GLES 3.1, Metal): build a farthest-
 // depth pyramid from a float depth buffer, then classify world-space boxes
@@ -52,7 +52,7 @@ uint hzbPick(uvec4 v,uint i){return i==0u?v.x:(i==1u?v.y:(i==2u?v.z:v.w));}
 #define WID(l) hzbPick(p.widths[(l)>>2u],(l)&3u)
 #define HEI(l) hzbPick(p.heights[(l)>>2u],(l)&3u)
 )S";
-inline constexpr char kMslHeader[]=AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+inline constexpr char kMslHeader[]=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 struct Params { float4x4 vp; uint4 info,pass; uint4 offs[4],widths[4],heights[4]; };
 #define OFF(l) p.offs[(l)>>2u][(l)&3u]
@@ -91,7 +91,7 @@ inline std::string source(bool build,bool metal,HzbConvention c){
             s+="#define HZB_PARAMS ,device const float* pyr,constant Params& p\n";
             s+="#define HZB_DEPTH(l,q) pyr[OFF(l)+(q).y*WID(l)+(q).x]\n";
             s+=hzbHiddenMsl(c);
-            s+=AIVERSE_MSL_SOURCE(R"S(struct Box { float4 lo,hi; };
+            s+=NEMI_MSL_SOURCE(R"S(struct Box { float4 lo,hi; };
 kernel void cs_main(device const Box* boxes [[buffer(0)]],device const float* pyr [[buffer(1)]],device uint* hidden [[buffer(2)]],
                     constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
     if(i>=p.info.x)return;
@@ -184,4 +184,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

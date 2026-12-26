@@ -4,7 +4,7 @@
 #include "EnvironmentIbl.h"
 #include "engine/gfx/BufferTextureCopy.h"
 #include <string>
-namespace aiverse::render::environment_ibl {
+namespace nemi::render::environment_ibl {
 static_assert(bandWidth==130&&bandHeight==66&&radianceHeight==330&&combinedHeight==460);
 inline bool gpuPrefilterSupported(gfx::Device& d){
     const auto b=d.info().backend;
@@ -89,7 +89,7 @@ V3 atlasTexel(TEX_ARG int x,int y){
     return filtered(TEX_PASS band,sx,sy);
 }
 )SHADER";
-    src+=metal?AIVERSE_MSL_SOURCE(R"SHADER(
+    src+=metal?NEMI_MSL_SOURCE(R"SHADER(
 kernel void cs_main(device uint* outWords [[buffer(0)]],
     texture2d<float,access::read> source [[texture(0)]],uint tid [[thread_position_in_grid]]){
     if(tid>=130u*460u)return;
@@ -145,4 +145,4 @@ struct GpuPrefilter {
         return encoded;
     }
 };
-} // namespace aiverse::render::environment_ibl
+} // namespace nemi::render::environment_ibl

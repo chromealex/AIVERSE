@@ -6,7 +6,7 @@
 #include <vector>
 #include "core/MapDoc.h"
 
-namespace aiverse::editor::worldedit {
+namespace nemi::editor::worldedit {
 
 inline bool valid(const MapDoc& doc, int i) { return i >= 0 && i < int(doc.data.entities.size()); }
 
@@ -66,4 +66,4 @@ inline void move(MapDoc& doc, const std::vector<int>& idx, float dx, float dz) {
     doc.touched();
 }
 
-} // namespace aiverse::editor::worldedit
+} // namespace nemi::editor::worldedit

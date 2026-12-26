@@ -5,10 +5,10 @@ Source: https://developer.nvidia.com/orca/amazon-lumberyard-bistro
 Credit: Amazon Lumberyard, 2017. Retain the downloaded LICENSE.txt and README.txt.
 Assets are not committed or included in engine builds.
 
-Build `aiverse_geometry_bench` (desktop + tests). Run sequentially, without other benchmarks:
+Build `nemi_geometry_bench` (desktop + tests). Run sequentially, without other benchmarks:
 
 ```
-aiverse_geometry_bench /path/BistroExterior.fbx /path/NEW-cache /path/results/bistro batch 0 32 keep-masked
+nemi_geometry_bench /path/BistroExterior.fbx /path/NEW-cache /path/results/bistro batch 0 32 keep-masked
 python3 tools/geometrybench/analyze.py /path/results
 ```
 
@@ -30,7 +30,7 @@ The scene remains resident: no world streaming, simulation, GI, TAA or crowds ar
 Per Bistro's README, `_Specular` maps are connected as ORM and DirectX normal-map green
 channels are inverted. Foliage materials use alpha mask. Source sunlight/cameras and extra
 UV sets are ignored by the importer and preserved in diagnostics; the benchmark supplies
-its own cameras and default AIVERSE sun/ambient, disables fog, and does not reproduce
+its own cameras and default Nemi sun/ambient, disables fog, and does not reproduce
 Falcor's HDR environment lighting. Do not claim cross-engine visual/workload parity.
 
 Nodes with 512..100000 triangles are candidates for 64-pixel-per-face box baking. Unsupported

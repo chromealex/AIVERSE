@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <iostream>
 
-using Index = aiverse::lib::algorithms::AdaptiveSpatial3D<>;
+using Index = nemi::lib::algorithms::AdaptiveSpatial3D<>;
 using Backend = Index::Backend;
 
 static void check(bool ok) {

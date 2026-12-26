@@ -12,8 +12,8 @@
 #include <sstream>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 struct Vertex { float4 clip, color; float2 uv; };
 
 bool readModelBytes(const std::string& path, std::string& data) {
@@ -145,7 +145,7 @@ bool capture(gfx::Device& device,const Model& model,int width,int height,const C
 }
 }
 
-namespace aiverse::render {
+namespace nemi::render {
 bool headlessModelBackendAvailable(const std::string& backend) {
 #ifdef _WIN32
     if(backend=="d3d9" || backend=="d3d11" || backend=="d3d11-warp")return true;

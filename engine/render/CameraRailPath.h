@@ -1,4 +1,4 @@
-// AIVERSE LENS: cinematic rail paths and procedural shake (presentation only).
+// Nemi LENS: cinematic rail paths and procedural shake (presentation only).
 // Pure functions of authored ECS data and absolute presentation seconds, so
 // rails and shakes can be seeked/scrubbed deterministically. No ECS writes.
 #pragma once
@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline float3 cameraRailPoint(const CameraRailComponent& rail,int i) {
     const Vec3 p=rail.points[size_t(i)];
@@ -175,4 +175,4 @@ inline CameraShakeOffset cameraShakeOffset(const CameraShakeComponent& shake,dou
     out.rotation={0,0,std::sin(phase*.71f)*turn};
     return out;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

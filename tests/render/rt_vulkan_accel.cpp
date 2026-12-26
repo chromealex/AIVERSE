@@ -14,8 +14,8 @@
 #include <memory>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::gfx;
+using namespace nemi;
+using namespace nemi::gfx;
 
 namespace {
 int g_errors = 0, g_checks = 0;

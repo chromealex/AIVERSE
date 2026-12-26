@@ -61,7 +61,7 @@ def web_intro():
     @media(prefers-reduced-motion:reduce){.intro-svg *{animation:none!important}}
     """
     return (f'<svg xmlns="http://www.w3.org/2000/svg" class="intro-svg" viewBox="0 0 1920 1080" '
-            f'role="img" aria-label="AIVERSE ENGINE" fill="{PAPER}"><style>{"".join(style.splitlines())}</style>'
+            f'role="img" aria-label="Nemi ENGINE" fill="{PAPER}"><style>{"".join(style.splitlines())}</style>'
             f'<g class="intro-symbol">{blades}<g class="intro-pulse"><polygon class="intro-core" '
             f'points="{DIAMOND}" fill="{ACCENT}"/></g></g>'
             f'<g transform="translate(638 447.5) scale(1.15)">{"".join(art)}</g>'

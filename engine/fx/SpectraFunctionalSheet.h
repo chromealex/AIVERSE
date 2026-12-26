@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 struct SheetShape {
     float yaw=0, thickness=.12f, folds=.35f, breakup=.55f, rise=2.8f;
     float twist=0; // signed radians of height-dependent twist, zero preserves legacy sheets
@@ -100,4 +100,4 @@ inline float branchSupport(float x,float y,float z,float time,float seed,float t
     const float gate=1-s.breakup*pulse*std::max(neck,.55f*tear);
     return std::max(primary,secondary*split*gate*detailFade(detail,0));
 }
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

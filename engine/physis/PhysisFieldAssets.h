@@ -11,7 +11,7 @@
 #include <variant>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 enum class AuthoredFieldKind : std::uint8_t { Wind, Storm, Gravity };
 
@@ -213,4 +213,4 @@ inline void spawnFieldAssets(World& world, const std::vector<AuthoredField>& fie
     }
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

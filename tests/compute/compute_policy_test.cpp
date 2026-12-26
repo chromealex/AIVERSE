@@ -3,7 +3,7 @@
 #include "engine/compute/ComputeRuntime.h"
 #include <cstdio>
 
-using namespace aiverse::compute;
+using namespace nemi::compute;
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -176,7 +176,7 @@ int main() {
         CHECK(rt.frames() == 1 && rt.profiler().lastFrame().twins[size_t(orca)].cpuCalls == 1);
         CHECK(rt.profiler().lastFrame().cpuFrameMs == 10.0);
         int made = 0;
-        ComputeRuntime failing([&]() -> std::unique_ptr<aiverse::gfx::Device> { ++made; return nullptr; });
+        ComputeRuntime failing([&]() -> std::unique_ptr<nemi::gfx::Device> { ++made; return nullptr; });
         CHECK(failing.device() == nullptr && failing.device() == nullptr && made == 1);   // tried once only
     }
 

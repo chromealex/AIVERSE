@@ -13,7 +13,7 @@
 #include <cstdio>
 #include <unordered_map>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 namespace {
 using Microsoft::WRL::ComPtr;
 struct Buffer {

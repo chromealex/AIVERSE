@@ -118,8 +118,8 @@ def main(binary, engine):
         assert ok(r[17])["resolved"]["neural"] == "voices/missing.onnx"
         fallback = ok(r[18])
         assert fallback["source"] == "synth" and any("cannot read voices/missing.onnx" in w for w in fallback["warnings"]), fallback
-        # A real Piper voice (not in the repository): AIVERSE_PIPER_MODEL=<voice>.onnx with <voice>.onnx.json beside it.
-        model = os.environ.get("AIVERSE_PIPER_MODEL")
+        # A real Piper voice (not in the repository): NEMI_PIPER_MODEL=<voice>.onnx with <voice>.onnx.json beside it.
+        model = os.environ.get("NEMI_PIPER_MODEL")
         if model:
             (project / "voices").mkdir()
             shutil.copy(model, project / "voices" / "v.onnx")

@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 using renderer3d_detail::DrawUniforms;
 
@@ -105,10 +105,10 @@ bool NereidWaterPass::prepareDualReflectionPipeline(Renderer3D& r, gfx::PixelFor
     nereidDualReflectionWarm_=false;
     if((!wanted&&!nereidTaggedReflectionSeen_)||!r.dev_->gpuHealthy()||
        r.dev_->info().backend!=gfx::Backend::Metal||r.dev_->maxFragmentTextureSlots()<8||
-       rippleAtlasRequested_||r.drawCallDebug_||r.studioDebugMode_!=0||std::getenv("AIVERSE_NEREID_DIAGNOSTIC"))return false;
+       rippleAtlasRequested_||r.drawCallDebug_||r.studioDebugMode_!=0||std::getenv("NEMI_NEREID_DIAGNOSTIC"))return false;
     if(!nereidDualReflectionAttempted_){
         nereidDualReflectionAttempted_=true;
-        const std::string prefix="#define AIVERSE_NEREID_DUAL_REFLECTION 1\n";
+        const std::string prefix="#define NEMI_NEREID_DUAL_REFLECTION 1\n";
         const std::string fs=prefix+shaders::kLitFS,msl=prefix+shaders::kLitMSL;
         gfx::ShaderDesc desc;desc.glslVertex=shaders::kLitVS;desc.glslFragment=fs.c_str();desc.msl=msl.c_str();
         desc.uniformSlots=3;desc.textureSlots=8;desc.requireLinkedProgram=true;desc.label="NEREID dual fresh reflection";
@@ -146,7 +146,7 @@ void NereidWaterPass::resolveMobilePrograms(Renderer3D& r, gfx::PixelFormat form
             if(mobileWaveLod_||mobileOpticsLod_){
                 std::fprintf(stderr,"[nereid] wave/optics LOD program failed to build; using full waves and optics\n");
                 mobileWaveLod_=mobileOpticsLod_=false;
-                const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+nereidMobileBaseShader_.glslFragment;
+                const std::string fs=std::string("#define NEMI_MOBILE_SINGLE_COMPARE 1\n")+nereidMobileBaseShader_.glslFragment;
                 auto desc=nereidMobileBaseShader_;desc.glslFragment=fs.c_str();
                 desc.requireLinkedProgram=true; // failure path only: one blocking build
                 mobileBlendShader_=r.dev_->createShader(desc);
@@ -549,11 +549,11 @@ void NereidWaterPass::shutdown(Renderer3D& r) {
 }
 
 void NereidWaterPass::initPrograms(gfx::Device& dev, const gfx::ShaderDesc& ls, gfx::PipelineDesc mp, int diagnosticMode) {
-    const char* waveLod=std::getenv("AIVERSE_NEREID_WAVE_LOD");
+    const char* waveLod=std::getenv("NEMI_NEREID_WAVE_LOD");
     waveLodDecision_=chooseNereidWaveLodForDevice(
         parseNereidWaveLodMode(waveLod?waveLod:""),
         Renderer3D::mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
-    const char* opticsLod=std::getenv("AIVERSE_NEREID_OPTICS_LOD");
+    const char* opticsLod=std::getenv("NEMI_NEREID_OPTICS_LOD");
     opticsLodDecision_=chooseNereidOpticsLodForDevice(
         parseNereidWaveLodMode(opticsLod?opticsLod:""),
         Renderer3D::mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
@@ -566,9 +566,9 @@ void NereidWaterPass::initPrograms(gfx::Device& dev, const gfx::ShaderDesc& ls, 
         const bool lazyMobile=dev.deferredShaderBuild();
         nereidMobileBaseShader_=ls;nereidMobilePipeDesc_=mp;
         const auto tryMobile=[&](bool waveLod,bool opticsLod) {
-            const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
-                (waveLod?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
-                (opticsLod?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+            const std::string fs=std::string("#define NEMI_MOBILE_SINGLE_COMPARE 1\n")+
+                (waveLod?"#define NEMI_NEREID_WAVE_LOD 1\n":"")+
+                (opticsLod?"#define NEMI_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
             auto desc=ls;
             desc.glslFragment=fs.c_str();
             desc.requireLinkedProgram=!lazyMobile;
@@ -592,12 +592,12 @@ void NereidWaterPass::initPrograms(gfx::Device& dev, const gfx::ShaderDesc& ls, 
         if(opticsLodDecision_.requestProgram&&!mobileOpticsLod_)
             std::fprintf(stderr,"[nereid] optics LOD experiment unavailable; using full optics\n");
         // Exact lite sibling for open-water packets (NereidMobileLite.h), same LOD defines.
-        const char* liteMode=std::getenv("AIVERSE_NEREID_MOBILE_LITE");
+        const char* liteMode=std::getenv("NEMI_NEREID_MOBILE_LITE");
         mobileLiteRequested_=nereidMobileLiteRequested(parseNereidMobileLiteMode(liteMode?liteMode:""),true,false);
         if(mobileLiteRequested_&&mobileBlendPipe_.valid()){
-            const std::string fs=std::string("#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n#define AIVERSE_NEREID_MOBILE_LITE 1\n")+
-                (mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
-                (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+            const std::string fs=std::string("#define NEMI_MOBILE_SINGLE_COMPARE 1\n#define NEMI_NEREID_MOBILE_LITE 1\n")+
+                (mobileWaveLod_?"#define NEMI_NEREID_WAVE_LOD 1\n":"")+
+                (mobileOpticsLod_?"#define NEMI_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
             auto desc=ls;
             desc.glslFragment=fs.c_str();
             desc.requireLinkedProgram=!lazyMobile;
@@ -613,28 +613,28 @@ void NereidWaterPass::initPrograms(gfx::Device& dev, const gfx::ShaderDesc& ls, 
         }
         nereidMobilePending_=lazyMobile&&mobileBlendPipe_.valid();
         nereidLitePending_=lazyMobile&&mobileLitePipe_.valid();
-        const char* atlasMode=std::getenv("AIVERSE_NEREID_RIPPLE_ATLAS");
+        const char* atlasMode=std::getenv("NEMI_NEREID_RIPPLE_ATLAS");
         rippleAtlasRequested_=atlasMode&&std::strcmp(atlasMode,"1")==0;
 #ifndef __EMSCRIPTEN__
         if(rippleAtlasRequested_&&mobileBlendPipe_.valid()&&dev.supports(gfx::PixelFormat::RGBA32F)&&dev.maxFragmentTextureSlots()>=8){
-            const char* selectionMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_SELECTION");
+            const char* selectionMode=std::getenv("NEMI_NEREID_RIPPLE_GPU_SELECTION");
             rippleSchedulerMode_=parseRippleSchedulerMode(selectionMode?selectionMode:"");
             rippleSchedulerAccepted_=rippleSchedulerAccepted(dev.info().name);
-            const char* feedbackMode=std::getenv("AIVERSE_NEREID_RIPPLE_FEEDBACK");
+            const char* feedbackMode=std::getenv("NEMI_NEREID_RIPPLE_FEEDBACK");
             rippleFeedbackEnabled_=feedbackMode&&std::strcmp(feedbackMode,"1")==0;
             rippleSelectionRequested_=rippleSchedulerRequestsProgram(rippleSchedulerMode_,rippleSchedulerAccepted_);
             if(rippleSelectionRequested_)rippleSelectionKernel_=createNereidRippleSelection(dev);
             rippleSelectionShader_=rippleSelectionKernel_.valid();
-            const char* cullMode=std::getenv("AIVERSE_NEREID_RIPPLE_GPU_CULL");
+            const char* cullMode=std::getenv("NEMI_NEREID_RIPPLE_GPU_CULL");
             rippleGpuCullRequested_=cullMode&&std::strcmp(cullMode,"1")==0;
             if(rippleGpuCullRequested_&&!rippleSelectionShader_)rippleGpuCullKernel_=createNereidRippleCull(dev);
             rippleGpuCullShader_=rippleGpuCullKernel_.valid();
-            const std::string vs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n")+ls.glslVertex;
-            const std::string fs=std::string("#define AIVERSE_NEREID_RIPPLE_ATLAS 1\n#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n")+
-                (rippleGpuCullShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_CULL 1\n":"")+
-                (rippleSelectionShader_?"#define AIVERSE_NEREID_RIPPLE_GPU_SELECTION 1\n":"")+
-                (mobileWaveLod_?"#define AIVERSE_NEREID_WAVE_LOD 1\n":"")+
-                (mobileOpticsLod_?"#define AIVERSE_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
+            const std::string vs=std::string("#define NEMI_NEREID_RIPPLE_ATLAS 1\n")+ls.glslVertex;
+            const std::string fs=std::string("#define NEMI_NEREID_RIPPLE_ATLAS 1\n#define NEMI_MOBILE_SINGLE_COMPARE 1\n")+
+                (rippleGpuCullShader_?"#define NEMI_NEREID_RIPPLE_GPU_CULL 1\n":"")+
+                (rippleSelectionShader_?"#define NEMI_NEREID_RIPPLE_GPU_SELECTION 1\n":"")+
+                (mobileWaveLod_?"#define NEMI_NEREID_WAVE_LOD 1\n":"")+
+                (mobileOpticsLod_?"#define NEMI_NEREID_OPTICS_LOD 1\n":"")+ls.glslFragment;
             auto desc=ls;desc.glslVertex=vs.c_str();desc.glslFragment=fs.c_str();
             desc.textureSlots=rippleSelectionShader_?10:(rippleGpuCullShader_?9:8);desc.requireLinkedProgram=true;desc.label="NEREID ripple atlas";
             rippleAtlasShader_=dev.createShader(desc);
@@ -650,4 +650,4 @@ void NereidWaterPass::initPrograms(gfx::Device& dev, const gfx::ShaderDesc& ls, 
     }
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

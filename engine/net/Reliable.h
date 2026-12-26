@@ -12,7 +12,7 @@
 #include "Conn.h"
 #include "../sim/Command.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 // Datagram header: magic, kind, session token. Shared by the client and the server listener.
 enum class PacketKind : uint8_t { Connect = 0, Accept = 1, Data = 2, Disconnect = 3, Latest = 4, Datagram = 5 };
@@ -57,4 +57,4 @@ private:
     uint32_t redundancyMs_ = 0;
 };
 
-} // namespace aiverse::net
+} // namespace nemi::net

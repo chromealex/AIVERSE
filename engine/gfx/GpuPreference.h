@@ -1,14 +1,14 @@
 // Which GPU a machine with several of them (laptops: integrated + discrete) draws on. One process-wide
 // preference, read by every backend that can choose: Vulkan, Direct3D 11, Metal, WebGL2 and WebGPU. OpenGL
 // has no call to choose; there the platform layer asks the driver (engine/platform/windows, .../linux).
-// The platform resolves it before the device exists: AIVERSE_GPU, --gpu, game.json "gpu" (docs/gpu-choice.md).
+// The platform resolves it before the device exists: NEMI_GPU, --gpu, game.json "gpu" (docs/gpu-choice.md).
 #pragma once
 #include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 enum class GpuPreference : uint8_t {
     HighPerformance,   // default: the discrete GPU
@@ -30,7 +30,7 @@ namespace detail {
 inline GpuPreference& gpuPreferenceStorage() {
     static GpuPreference value = [] {   // tools and tests that create a device without platform::run
         GpuPreference p = GpuPreference::HighPerformance;
-        if (const char* e = std::getenv("AIVERSE_GPU")) parseGpuPreference(e, p);
+        if (const char* e = std::getenv("NEMI_GPU")) parseGpuPreference(e, p);
         return p;
     }();
     return value;
@@ -70,4 +70,4 @@ inline int chooseGpu(const std::vector<GpuCandidate>& gpus, GpuPreference pref) 
     return best;
 }
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

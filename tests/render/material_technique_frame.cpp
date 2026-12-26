@@ -8,9 +8,9 @@
 #include <fstream>
 #include <iostream>
 
-using namespace aiverse;
-int aiverseMain(int argc, char** argv) {
-    if (!std::getenv("AIVERSE_MATERIAL_TECHNIQUE_CAPTURE")) return 77;
+using namespace nemi;
+int nemiMain(int argc, char** argv) {
+    if (!std::getenv("NEMI_MATERIAL_TECHNIQUE_CAPTURE")) return 77;
     if (argc != 2) return 2;
     const std::filesystem::path root(argv[1]);
     constexpr int size=192;
@@ -69,7 +69,7 @@ int aiverseMain(int argc, char** argv) {
                 require(!failed,"capture dimensions changed");
                 const int channels[]={0,2,1};
                 const char* names[]={"near","far","inspection"};
-                const std::filesystem::path output(std::getenv("AIVERSE_MATERIAL_TECHNIQUE_CAPTURE"));
+                const std::filesystem::path output(std::getenv("NEMI_MATERIAL_TECHNIQUE_CAPTURE"));
                 for(int i=0;i<3;++i) {
                     auto& pixels=images[i];
                     require(pixels.size()==size*size*4,"empty readback");

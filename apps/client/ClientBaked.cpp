@@ -5,7 +5,7 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/platform/Platform.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 void GameClient::configureBakedLighting(const std::string& mapFile) {
     r3d_->setBakedLighting(nullptr);
@@ -20,4 +20,4 @@ void GameClient::configureBakedLighting(const std::string& mapFile) {
     if (baked_.upload(*dev_, std::move(data))) r3d_->setBakedLighting(&baked_);
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

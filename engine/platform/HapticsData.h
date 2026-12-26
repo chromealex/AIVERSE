@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::platform::haptics {
+namespace nemi::platform::haptics {
 
 // Where an effect goes. Auto: the gamepads when one is connected, otherwise the phone.
 enum class Target : uint8_t { Auto, Gamepad, Phone, All };
@@ -485,4 +485,4 @@ private:
     std::vector<double> lastFire_;
 };
 
-} // namespace aiverse::platform::haptics
+} // namespace nemi::platform::haptics

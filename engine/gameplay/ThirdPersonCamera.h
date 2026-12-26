@@ -1,6 +1,6 @@
 #pragma once
 // Engine-owned so LENS (engine/render/CameraShoulder.h) can use it; the follow-camera
-// library package re-exports it from libraries/include/aiverselib/gameplay/ThirdPersonCamera.h.
+// library package re-exports it from libraries/include/nemilib/gameplay/ThirdPersonCamera.h.
 // follow-camera: third-person camera boom for the host camera (presentation only, float math, never fed back into the
 // simulation). Orbit yaw/pitch around a pivot above the target, shoulder offset with side swap, obstacle avoidance by a
 // sphere sweep supplied by the owner (pull in immediately, ease back out), auto-recenter behind the target's heading
@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <vector>
-namespace aiverse::lib::gameplay::camera {
+namespace nemi::lib::gameplay::camera {
 struct V3 {float x=0,y=0,z=0;};
 inline V3 operator+(V3 a,V3 b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
 inline V3 operator-(V3 a,V3 b){return {a.x-b.x,a.y-b.y,a.z-b.z};}

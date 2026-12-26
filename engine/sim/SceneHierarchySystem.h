@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
-namespace aiverse {
+namespace nemi {
 inline void installSceneHierarchy(Simulation& simulation,
                                   const std::shared_ptr<SceneHierarchy>& hierarchy,
                                   std::string systemName="scene-hierarchy") {
@@ -28,4 +28,4 @@ inline void installSceneHierarchy(Simulation& simulation,
         hierarchy->update(s.world());
     });
 }
-} // namespace aiverse
+} // namespace nemi

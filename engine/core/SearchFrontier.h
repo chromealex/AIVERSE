@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // Shared best-first search engine (SPATIUM stage 45): the one Dijkstra / A* /
 // uniform-cost loop behind every path search in the engine (grid A*, HPA*
@@ -82,4 +82,4 @@ template<class Entry,class After,class Visit,class Expand>
 SearchStats runBestFirstSearch(SearchFrontier<Entry,After>& open,Visit&& visit,Expand&& expand){
     return runBestFirstSearch(open,std::numeric_limits<size_t>::max(),visit,expand);
 }
-} // namespace aiverse::nav
+} // namespace nemi::nav

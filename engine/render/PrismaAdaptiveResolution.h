@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct PrismaAdaptiveResolution {
     float scale = 1.0f;
     uint64_t lastCompletedFence = 0;
@@ -83,4 +83,4 @@ struct PrismaAdaptiveResolution {
         return true;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

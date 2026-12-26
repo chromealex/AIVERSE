@@ -12,7 +12,7 @@
 #include <string>
 
 namespace fs = std::filesystem;
-using namespace aiverse;
+using namespace nemi;
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
@@ -50,20 +50,20 @@ int main() {
         CHECK(!migrate::renameTopLevelKey(arr, "royale", "lastStanding", &err) && err.empty());
     }
     {
-        std::string c = "target_link_libraries(g PRIVATE aiverse_fps aiverse_fps_extra my_aiverse_fps)\n# aiverse_fps\n";
-        CHECK(migrate::replaceIdentifier(c, "aiverse_fps", "aiverse_actor") == 2);
-        CHECK(c == "target_link_libraries(g PRIVATE aiverse_actor aiverse_fps_extra my_aiverse_fps)\n# aiverse_actor\n");
+        std::string c = "target_link_libraries(g PRIVATE nemi_fps nemi_fps_extra my_nemi_fps)\n# nemi_fps\n";
+        CHECK(migrate::replaceIdentifier(c, "nemi_fps", "nemi_actor") == 2);
+        CHECK(c == "target_link_libraries(g PRIVATE nemi_actor nemi_fps_extra my_nemi_fps)\n# nemi_actor\n");
     }
 
     // ---- a 4.x project: dry run, apply, idempotent
-    const fs::path root = fs::temp_directory_path() / "aiverse_project_migrate_test";
+    const fs::path root = fs::temp_directory_path() / "nemi_project_migrate_test";
     fs::remove_all(root);
     put(root / "game.json", R"({"name": "Old Game", "maps": ["maps/arena.json"]})");
-    put(root / "Old Game.aiverse", "// project\n{\"format\": 1, \"name\": \"Old Game\", \"custom\": 7}\n");
+    put(root / "Old Game.nemi", "// project\n{\"format\": 1, \"name\": \"Old Game\", \"custom\": 7}\n");
     put(root / "maps/arena.json", "{\n  // last standing\n  \"royale\": {\"shrink\": 3},\n  \"size\": [64, 64]\n}\n");
     put(root / "maps/plain.json", R"({"size": [8, 8], "note": "royale"})");
     put(root / "rules.json", R"({"topDown": {"respawn": 3}})");
-    put(root / "native/CMakeLists.txt", "aiverse_native_module(m SOURCES m.cpp LINK aiverse_fps)\n");
+    put(root / "native/CMakeLists.txt", "nemi_native_module(m SOURCES m.cpp LINK nemi_fps)\n");
     put(root / "native/m.cpp", "uint32_t hooks() const override { return kHookSpeed | kHookDeath; }\n");
     put(root / "scripts/twin.lua", "function unit_speed (u, s) return s end\nfunction unit_speeds() end\n");
     put(root / "scripts/clean.lua", "function unit_speeds() end -- not a retired hook\n");
@@ -81,7 +81,7 @@ int main() {
     for (const auto& c : dry.changes) {
         sawMap |= c.step == "map-royale" && c.file == "maps/arena.json";
         sawCmake |= c.step == "native-target" && c.file == "native/CMakeLists.txt";
-        sawProject |= c.step == "project-file" && c.file == "Old Game.aiverse";
+        sawProject |= c.step == "project-file" && c.file == "Old Game.nemi";
     }
     CHECK(sawMap && sawCmake && sawProject);
     CHECK(dry.notices.size() == 2);   // 4.x saves and retired hooks
@@ -108,10 +108,10 @@ int main() {
     for (const auto& edit : reviewed.edits) CHECK(edit.after == slurp(edit.path));
     CHECK(slurp(root / "maps/arena.json") == "{\n  // last standing\n  \"lastStanding\": {\"shrink\": 3},\n  \"size\": [64, 64]\n}\n");
     CHECK(slurp(root / "maps/plain.json") == plainBefore);
-    CHECK(slurp(root / "native/CMakeLists.txt") == "aiverse_native_module(m SOURCES m.cpp LINK aiverse_actor)\n");
+    CHECK(slurp(root / "native/CMakeLists.txt") == "nemi_native_module(m SOURCES m.cpp LINK nemi_actor)\n");
     CHECK(slurp(root / "Builds/web/maps/arena.json") == R"({"royale": {}})");
-    CHECK(slurp(root / "Old Game.aiverse").starts_with("// project\n"));
-    const Json pf = Json::parseFile((root / "Old Game.aiverse").string());
+    CHECK(slurp(root / "Old Game.nemi").starts_with("// project\n"));
+    const Json pf = Json::parseFile((root / "Old Game.nemi").string());
     CHECK(pf.getInt("format") == 5 && pf.getStr("engine") == "5.0.0" && pf.getInt("custom") == 7 && pf.getStr("name") == "Old Game");
     CHECK(migrate::projectFormat(root) == 5);
 
@@ -174,18 +174,18 @@ int main() {
     fs::remove(root / "maps/both.json");
     fs::remove(root / "maps/late.json");
     for (const char* bad : {"[]", R"({"format":"9"})", R"({"format":4.1})", R"({"engine":[]})"}) {
-        put(root / "Old Game.aiverse", bad);
+        put(root / "Old Game.nemi", bad);
         CHECK(!migrate::migrateProject(root, false, "5.0.0").errors.empty());
-        CHECK(slurp(root / "Old Game.aiverse") == bad);
+        CHECK(slurp(root / "Old Game.nemi") == bad);
     }
-    put(root / "Old Game.aiverse", R"({"format": 9})");
+    put(root / "Old Game.nemi", R"({"format": 9})");
     CHECK(!migrate::migrateProject(root, true, "5.0.0").errors.empty());
     CHECK(!migrate::migrateProject(root / "maps", true, "5.0.0").errors.empty());
 
     // CMake aliases, the package ID and nested rules share the same review.
     const auto aliases = root / "legacy-aliases";
     put(aliases / "game.json", R"({"name":"Harbor","rules":"rules.json"})");
-    put(aliases / "Harbor.aiverse", R"({"format":1})");
+    put(aliases / "Harbor.nemi", R"({"format":1})");
     const auto rules = aliases / "rules.json";
     const auto cmake = aliases / "links.cmake";
     const std::string source = R"json({
@@ -203,14 +203,14 @@ int main() {
   "mode": "battleRoyale"
 })json";
     put(rules, source);
-    const std::string links = R"cmake(# aiverse_fps
-#[=[target_link_libraries(x AIVERSE::fps)]=]
-message("aiverse_fps")
-SET(deps "AIVERSE::fps;AIVERSE::fps_bots")
-target_link_libraries(game PRIVATE aiverse_fps aiverse_fps_bots
-  $<LINK_ONLY:AIVERSE::lib_battle_royale> my_aiverse_fps aiverse_fps_extra
-  Vendor::aiverse_fps ./aiverse_fps/lib.a "assets/battle-royale")
-aiverse_native_use_libraries(game battle-royale)
+    const std::string links = R"cmake(# nemi_fps
+#[=[target_link_libraries(x NEMI::fps)]=]
+message("nemi_fps")
+SET(deps "NEMI::fps;NEMI::fps_bots")
+target_link_libraries(game PRIVATE nemi_fps nemi_fps_bots
+  $<LINK_ONLY:NEMI::lib_battle_royale> my_nemi_fps nemi_fps_extra
+  Vendor::nemi_fps ./nemi_fps/lib.a "assets/battle-royale")
+nemi_native_use_libraries(game battle-royale)
 )cmake";
     put(cmake, links);
     auto plan = migrate::reviewProject(aliases, "5.0.0");
@@ -228,14 +228,14 @@ aiverse_native_use_libraries(game battle-royale)
     put(rules, source);
     CHECK(migrate::migrateProject(aliases, false, "5.0.0").applied);
     CHECK(slurp(rules) == target);
-    CHECK(slurp(cmake) == R"cmake(# aiverse_fps
-#[=[target_link_libraries(x AIVERSE::fps)]=]
-message("aiverse_fps")
-SET(deps "AIVERSE::actor;AIVERSE::combatant_bots")
-target_link_libraries(game PRIVATE aiverse_actor aiverse_combatant_bots
-  $<LINK_ONLY:AIVERSE::lib_last_standing> my_aiverse_fps aiverse_fps_extra
-  Vendor::aiverse_fps ./aiverse_fps/lib.a "assets/battle-royale")
-aiverse_native_use_libraries(game last-standing)
+    CHECK(slurp(cmake) == R"cmake(# nemi_fps
+#[=[target_link_libraries(x NEMI::fps)]=]
+message("nemi_fps")
+SET(deps "NEMI::actor;NEMI::combatant_bots")
+target_link_libraries(game PRIVATE nemi_actor nemi_combatant_bots
+  $<LINK_ONLY:NEMI::lib_last_standing> my_nemi_fps nemi_fps_extra
+  Vendor::nemi_fps ./nemi_fps/lib.a "assets/battle-royale")
+nemi_native_use_libraries(game last-standing)
 )cmake");
     CHECK(migrate::reviewProject(aliases, "5.0.0").edits.empty());
 
@@ -244,7 +244,7 @@ aiverse_native_use_libraries(game last-standing)
     const auto actions = input / "input/actions.json";
     const auto profile = input / "input/profiles/player.json";
     put(input / "game.json", R"({"name":"Controller"})");
-    put(input / "Controller.aiverse", R"({"format":1})");
+    put(input / "Controller.nemi", R"({"format":1})");
     const std::string before = R"json({"version":1,"actions":[{"name":"FPS","type":"bool"}],
  "contexts":[ // "name":"FPS" }
   {"name" : "FPS","mappings":[]},
@@ -288,8 +288,8 @@ aiverse_native_use_libraries(game last-standing)
     const fs::path bare = root / "bare";
     put(bare / "game.json", R"({"name": "Bare: Game"})");
     migrate::MigrationReport b = migrate::migrateProject(bare, false, "5.0.0");
-    CHECK(b.applied && b.changes.size() == 1 && b.changes[0].file == "Bare_ Game.aiverse");
-    CHECK(Json::parseFile((bare / "Bare_ Game.aiverse").string()).getInt("format") == 5);
+    CHECK(b.applied && b.changes.size() == 1 && b.changes[0].file == "Bare_ Game.nemi");
+    CHECK(Json::parseFile((bare / "Bare_ Game.nemi").string()).getInt("format") == 5);
 
     fs::remove_all(root);
     std::printf("project migrate: %d failures\n", failures);

@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 void put32(std::string& s,size_t pos,uint32_t v){
@@ -114,12 +114,12 @@ void optionalCodecConfig() {
     Ktx2LibktxOptions options;
     require(options.preferNativeCompression && options.allowRgba8Fallback,
             "libktx default GPU target and fallback policy");
-    using HdrImportFn = aiverse::gfx::TextureHandle (*)(
-        aiverse::gfx::Device&,std::string_view,std::string&);
+    using HdrImportFn = nemi::gfx::TextureHandle (*)(
+        nemi::gfx::Device&,std::string_view,std::string&);
     // Typed initialization checks the ABI; a volatile pointer retains a link
     // reference without comparing a function's necessarily non-null address.
     [[maybe_unused]] HdrImportFn volatile hdrImport=&uploadKtx2UastcHdrWithLibktx;
-#if defined(AIVERSE_TEXTURE_WITH_LIBKTX)
+#if defined(NEMI_TEXTURE_WITH_LIBKTX)
     // Real BasisLZ/UASTC bytes and device tests require linked libktx
     // and a production asset fixture in a dedicated CI gate.
     require(sizeof(ktxTexture2) > 0, "real libktx public header available");

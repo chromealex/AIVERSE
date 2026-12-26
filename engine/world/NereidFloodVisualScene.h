@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct NereidFloodVisualCell {
     int64_t minXcm=0,minZcm=0;
@@ -214,4 +214,4 @@ private:
     bool dirty_=false;
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

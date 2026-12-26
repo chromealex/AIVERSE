@@ -1,9 +1,9 @@
-// AIVERSE LENS: CPU contract for exact asymmetric frusta and XR eye conversion.
+// Nemi LENS: CPU contract for exact asymmetric frusta and XR eye conversion.
 #include "engine/render/CameraXrViews.h"
 #include <cmath>
 #include <limits>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 static void check(bool condition) { if(!condition) throw std::runtime_error("camera frustum"); }
 static bool close(float a,float b) {return std::abs(a-b)<.0002f;}
 int main() {

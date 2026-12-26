@@ -1,16 +1,16 @@
 #pragma once
 #include "WaypointModule.h"
 #include "engine/game/GameCore.h"
-#include <aiverselib/BehaviorLivingWorldEcs.h>
-#include <aiverselib/BehaviorData.h>
-#include <aiverselib/BehaviorGameOrders.h>
+#include <nemilib/BehaviorLivingWorldEcs.h>
+#include <nemilib/BehaviorData.h>
+#include <nemilib/BehaviorGameOrders.h>
 #include <array>
 #include <vector>
 
 namespace ai_waypoint_demo {
-using namespace aiverse;
-using namespace aiverse::lib;
-namespace g=aiverse::game;
+using namespace nemi;
+using namespace nemi::lib;
+namespace g=nemi::game;
 struct Binding {
     Entity actor{};
     std::uint8_t owner{};

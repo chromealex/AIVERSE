@@ -14,7 +14,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::vehicles {
+namespace nemi::vehicles {
 
 struct RaceState {
     bool started = false;
@@ -61,4 +61,4 @@ public:
     static void io(Archive& a, RaceState& s);      // fails on an invalid record
 };
 
-} // namespace aiverse::vehicles
+} // namespace nemi::vehicles

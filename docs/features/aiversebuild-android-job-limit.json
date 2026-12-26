@@ -3,7 +3,7 @@
   "id": "aiversebuild-android-job-limit",
   "owner": "build",
   "changed_paths": [
-    "tools/aiversebuild/main.cpp"
+    "tools/nemibuild/main.cpp"
   ],
   "traits": {
     "editable": false,
@@ -14,14 +14,14 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "aiversebuild adds CMAKE_JOB_POOLS (compile=N, link=1) to the Android Gradle CMake arguments.",
+      "note": "nemibuild adds CMAKE_JOB_POOLS (compile=N, link=1) to the Android Gradle CMake arguments.",
       "evidence": [
         "docs/agent-handoffs/aiversebuild-android-job-limit-initial.md"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "The fix changes the existing aiversebuild Android export in place.",
+      "note": "The fix changes the existing nemibuild Android export in place.",
       "evidence": [
         "docs/agent-handoffs/aiversebuild-android-job-limit-initial.md"
       ]
@@ -92,7 +92,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "aiversebuild generated skirmish Gradle arguments with compile=3 and link=1 for --jobs 3. The automatic macOS run selected 19.",
+      "note": "nemibuild generated skirmish Gradle arguments with compile=3 and link=1 for --jobs 3. The automatic macOS run selected 19.",
       "evidence": [
         "docs/evidence/aiv292-platform-checks-9ab4e3ab.json",
         "docs/agent-handoffs/aiv292-integration.md"

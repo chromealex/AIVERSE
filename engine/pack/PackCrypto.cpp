@@ -16,7 +16,7 @@
 #include <sys/random.h>
 #endif
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 namespace {
 void put64(uint8_t* p, uint64_t v) { for (int i = 0; i < 8; ++i) p[i] = uint8_t(v >> (8 * i)); }
@@ -67,7 +67,7 @@ std::array<uint8_t, 24> deriveNonce(uint64_t contentHash, uint8_t chunk, uint64_
 }
 
 std::array<uint8_t, 24> tocNonce(uint64_t contentHash) {
-    std::string msg = AIVERSE_OBF("aiverse-pack-toc-nonce-v1");
+    std::string msg = NEMI_OBF("aiverse-pack-toc-nonce-v1");
     uint8_t tail[8];
     put64(tail, contentHash);
     msg.append(reinterpret_cast<const char*>(tail), sizeof tail);
@@ -101,4 +101,4 @@ bool openBytes(const Key& key, const std::array<uint8_t, 24>& nonce, const std::
 
 void wipeBytes(void* data, size_t size) { if (data && size) crypto_wipe(data, size); }
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

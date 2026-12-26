@@ -6,7 +6,7 @@
 #include <vector>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Exact uploaded mip data, not a reconstruction of opaque driver-generated
 // mips. stride/offset also allow a directly authored R8 coverage chain.
 struct ModelAlphaMipView {

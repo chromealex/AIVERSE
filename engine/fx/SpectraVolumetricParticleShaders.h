@@ -2,8 +2,8 @@
 // Compact particle records are only conservative raster proxies.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::spectra::volumetric_particles {
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+namespace nemi::spectra::volumetric_particles {
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* metal = "";
 #else
 inline constexpr const char* metal=R"MSL(
@@ -157,7 +157,7 @@ fragment half4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]]
  uint steps=uint(clamp(floor(mix(u.lodControl.y,u.params.z,lod)+0.5f),4.0f,32.0f));float ds=(t1-t0)/float(steps);
  float trans=1.0f;float3 rgb=float3(0);
  float3 color=in.color.rgb;
-#if AIVERSE_HDR
+#if NEMI_HDR
  color=rtsSrgbDecode(color);
 #endif
  color*=u.liveTint.rgb;
@@ -372,7 +372,7 @@ void main(){
  float lod=lodFactor(v_sphere.xyz,r);
  int steps=int(clamp(floor(mix(u_lodControl.y,u_params.z,lod)+0.5),4.0,32.0));float ds=(t1-t0)/float(steps);
  float trans=1.0;vec3 rgb=vec3(0),color=v_color.rgb;
-#if AIVERSE_HDR
+#if NEMI_HDR
  color=rtsSrgbDecode(color);
 #endif
  color*=u_liveTint.rgb;

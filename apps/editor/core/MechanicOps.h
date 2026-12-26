@@ -2,7 +2,7 @@
 #include "SceneEntityOps.h"
 #include "engine/mechanics/MechanicDocument.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline void registerMechanicOps(Workspace& ws) {
     namespace ma=lib::mechanics::authoring;
     Json ids=Json::array(), catalog=Json::array();
@@ -100,4 +100,4 @@ inline void registerMechanicOps(Workspace& ws) {
             return inspect(p);
         },false});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

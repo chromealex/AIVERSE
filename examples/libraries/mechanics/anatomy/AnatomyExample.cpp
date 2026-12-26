@@ -1,14 +1,14 @@
-// Headless executable scenario demonstrating AIVERSE::lib_anatomy_damage across
+// Headless executable scenario demonstrating NEMI::lib_anatomy_damage across
 // three unrelated profiles: Soldier-of-Fortune single-layer, Dead Island 2 FLESH
 // multi-layer, and a repairable combat mech (no genre split).
 
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <iostream>
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::lib::mechanics;
+using namespace nemi;
+using namespace nemi::lib::mechanics;
 
 namespace {
 

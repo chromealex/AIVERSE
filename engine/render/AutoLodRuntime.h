@@ -3,7 +3,7 @@
 // Called before uploadModel on the CPU. Never called during render frames.
 #pragma once
 #include <cstddef>
-namespace aiverse::render {
+namespace nemi::render {
 struct Model;
 size_t generateMissingModelLods(Model& model);
 }

@@ -8,7 +8,7 @@
 #include "engine/world/TerraWeaveArborMesh.h"
 #include <cmath>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ArborSprigPlace {
     arbor_detail::V3 at{}, along{0, 1, 0}, face{0, 0, 1}, soft{0, 1, 0};
@@ -353,4 +353,4 @@ inline ArborMesh buildGrownMesh(const ArborGrowth& g, const std::vector<int32_t>
     return out;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

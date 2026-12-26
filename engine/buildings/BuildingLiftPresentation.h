@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 struct BuildingLiftDoorMesh {
     uint32_t feature=0;
@@ -174,4 +174,4 @@ inline BuildingLiftPresentationFrame buildingLiftVisualFrame(
     float buildingW,float buildingD,Vec3 origin,uint32_t yaw){
     return buildingLiftVisualFrame(host,doors.poses(),buildingW,buildingD,origin,yaw);
 }
-} // namespace aiverse::building
+} // namespace nemi::building

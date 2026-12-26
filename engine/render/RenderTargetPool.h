@@ -1,4 +1,4 @@
-// AIVERSE LENS: managed color/depth render targets addressed by stable asset keys.
+// Nemi LENS: managed color/depth render targets addressed by stable asset keys.
 // Render targets are presentation resources, never ECS component fields.
 // An acquired target is stable while its specification remains unchanged.
 // Replacement textures are retired only after a confirmed GPU completion
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class CameraRenderTargetPool {
 public:
@@ -187,4 +187,4 @@ private:
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

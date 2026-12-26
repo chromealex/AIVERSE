@@ -1,7 +1,7 @@
 // Vulkan ALR2 ray helpers, matching GiGpuBvhMetalReliefShader.h.
 // Included inside the shared alpha BVH shader; no extra buffer bindings.
 #pragma once
-#define AIVERSE_GLSL_GI_BVH_RELIEF R"GLSL(
+#define NEMI_GLSL_GI_BVH_RELIEF R"GLSL(
 #if defined(LUMAWEAVE_RELIEF_VISIBILITY)
 bool lumaReliefFinite(float v){return !isnan(v)&&!isinf(v);}
 bvec2 lumaReliefFinite(vec2 v){return bvec2(lumaReliefFinite(v.x),lumaReliefFinite(v.y));}

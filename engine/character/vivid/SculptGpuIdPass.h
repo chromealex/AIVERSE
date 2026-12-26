@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 class SculptGpuIdPass final {
     struct Reply {
@@ -704,4 +704,4 @@ private:
     std::vector<gfx::BufferHandle> retiredWithoutCallback_;
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

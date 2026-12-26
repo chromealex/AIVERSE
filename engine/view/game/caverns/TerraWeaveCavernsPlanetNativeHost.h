@@ -16,7 +16,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 // A restore callback only signals a new generation; it must not call GPU
 // APIs or retain a native pointer in Simulation's persistent state.
 // A weak reference makes the installed hook safe after explicit shutdown.
@@ -308,4 +308,4 @@ private:
 };
 using CavePlanetCpuNativeHost=CavePlanetNativeHost<render::GiMainCpuBridge>;
 using CavePlanetGpuNativeHost=CavePlanetNativeHost<render::GiMainGpuBridge>;
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

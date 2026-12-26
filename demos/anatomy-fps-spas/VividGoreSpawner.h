@@ -7,7 +7,7 @@
 #include "ProjectedSplatterBuffer.h"
 #include "SofArenaLevel.h"
 #include "VividEnemyTypes.h"
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct VividGoreSpawner final {
     static constexpr std::size_t kDefaultPiecesBudget = 280;
@@ -401,4 +401,4 @@ private:
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

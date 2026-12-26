@@ -1,4 +1,4 @@
-// AIVERSE View — game-independent presentation scene.
+// Nemi View — game-independent presentation scene.
 // View owns ONLY rendered scene state. Gameplay modules adapt their entities
 // into ViewObjects; the scene doesn't know what game produced those objects.
 #pragma once
@@ -22,7 +22,7 @@
 #include <variant>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 // RenderObject is a generic draw packet. All GPU models/materials/extra
 // pointers remain host-owned and valid until submit() completes.
@@ -917,9 +917,9 @@ private:
     }
     std::vector<Object> packetObjects_;
 };
-} // namespace aiverse::view
+} // namespace nemi::view
 
-// Preferred user-facing type: aiverse::View.
+// Preferred user-facing type: nemi::View.
 // Legacy game::GameView remains a compatibility adapter until all unit-specific
 // terrain/fog/unit event authoring is moved to the owning game module.
-namespace aiverse {using View=view::View;}
+namespace nemi {using View=view::View;}

@@ -23,7 +23,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 namespace grassjson {
 inline void rejectUnknown(const Json& j,const std::set<std::string>& known,const std::string& where) {
@@ -168,4 +168,4 @@ inline GrassMeadow parseGrassMeadow(const Json& j,const std::string& where="gras
     return m;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

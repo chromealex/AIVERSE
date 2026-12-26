@@ -1,6 +1,6 @@
 #pragma once
 
-namespace aiverse::render::renderer3d_detail {
+namespace nemi::render::renderer3d_detail {
 
 // The selection mask uses the same lit mesh shader and full U0 layout as the color pass.
 struct DrawUniforms {
@@ -15,4 +15,4 @@ struct DrawUniforms {
     float waterFlowRect[4];
 };
 
-} // namespace aiverse::render::renderer3d_detail
+} // namespace nemi::render::renderer3d_detail

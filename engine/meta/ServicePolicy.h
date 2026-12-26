@@ -2,7 +2,7 @@
 #include "Modules.h"
 #include "ServiceInternal.h"
 #include <algorithm>
-namespace aiverse::meta::policy {
+namespace nemi::meta::policy {
 using namespace detail;
 inline Context context(const Json &state, const std::string &player, Time now, const ServiceConfig &c) {
     Context ctx;
@@ -38,4 +38,4 @@ inline std::string pairKey(const std::string &a, const std::string &b) {
 inline bool blocked(const Json &s, const std::string &a, const std::string &b) {
     return s["blocks"][a].has(b) || s["blocks"][b].has(a);
 }
-} // namespace aiverse::meta::policy
+} // namespace nemi::meta::policy

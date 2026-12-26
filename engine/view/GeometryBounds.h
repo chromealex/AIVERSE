@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::view {
+namespace nemi::view {
 struct WorldBounds {
     render::float3 min{},max{};
     bool valid=false;
@@ -43,4 +43,4 @@ inline WorldBounds transformAabb(render::float3 localMin,
             }
     return result;
 }
-} // namespace aiverse::view
+} // namespace nemi::view

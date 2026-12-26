@@ -3,7 +3,7 @@
 #include "engine/physics/StaticBoxBindings.h"
 #include <utility>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 // Opt-in host adapter: reads a single existing ECS World. The host schedules
 // sync after flush and before physics queries/step. No automatic tick owner.
 // World, backend and Scene must outlive this adapter. Before clearing, copying
@@ -11,14 +11,14 @@ namespace aiverse::physics {
 template<class Backend>
 class StaticBoxEcsBindings {
 public:
-    StaticBoxEcsBindings(const aiverse::World& world,Backend backend):world_(world),bindings_(backend) {}
+    StaticBoxEcsBindings(const nemi::World& world,Backend backend):world_(world),bindings_(backend) {}
 
     // resolveToken(Entity) supplies the host's nonzero, unique physics owner
     // token. resolveAsset(StaticBoxAssetRef) supplies reviewed immutable boxes.
     template<class ResolveToken,class ResolveAsset>
     StaticBoxSyncResult sync(ResolveToken&& resolveToken,ResolveAsset&& resolveAsset) {
         std::vector<StaticBoxDesired> desired;
-        world_.eachExistingConst<StaticBoxAssetRef>([&](aiverse::Entity e,const StaticBoxAssetRef& a){
+        world_.eachExistingConst<StaticBoxAssetRef>([&](nemi::Entity e,const StaticBoxAssetRef& a){
             if(world_.alive(e))desired.push_back({e.packed(),a,resolveToken(e)});
         });
         return bindings_.sync(std::move(desired),std::forward<ResolveAsset>(resolveAsset));
@@ -27,15 +27,15 @@ public:
     std::size_t size() const {return bindings_.size();}
     // A dead generation or changed component is never returned, even before
     // the next barrier. Physical bodies still require scheduled sync to detach.
-    aiverse::Entity owner(std::uint32_t handle) const {
+    nemi::Entity owner(std::uint32_t handle) const {
         const auto d=bindings_.owner(handle);
-        if(!d)return aiverse::kNullEntity;
-        const auto e=aiverse::Entity::fromPacked(d->entityKey);
+        if(!d)return nemi::kNullEntity;
+        const auto e=nemi::Entity::fromPacked(d->entityKey);
         const auto* a=world_.tryGetConst<StaticBoxAssetRef>(e);
-        return a&&*a==d->asset?e:aiverse::kNullEntity;
+        return a&&*a==d->asset?e:nemi::kNullEntity;
     }
 private:
-    const aiverse::World& world_;
+    const nemi::World& world_;
     StaticBoxBindings<Backend> bindings_;
 };
-} // namespace aiverse::physics
+} // namespace nemi::physics

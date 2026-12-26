@@ -10,11 +10,11 @@ This is a reusable C++20 + ECS capability set for contiguous, populated, interac
 Status vocabulary:
 - **existing-foundation**: an API/algorithm is present, but it has not passed the complete open-world acceptance.
 - **port-generic-policy**: a reusable algorithm exists in an external project-owned native plugin/adapter; extract the smallest independent policy, then replace the project implementation with an adapter.
-- **extend**: AIVERSE already owns the subsystem; extend it in place instead of duplicating it.
+- **extend**: Nemi already owns the subsystem; extend it in place instead of duplicating it.
 - **missing-integration**: library features exist but are not assembled into one independently testable end-to-end gameplay scenario.
 - **acceptance-pending**: tests / target hardware checks are not proven on the integration branch.
 
-Native source existence, a legacy script, or a test claim in external documentation **does not mean** a capability is shipped in current AIVERSE main. Do not equate cosmetic Box3D presentation with deterministic gameplay physics. Do not import a particular game's maps, models, quests, scripts, names, brand identifiers or commercial assets into the engine.
+Native source existence, a legacy script, or a test claim in external documentation **does not mean** a capability is shipped in current Nemi main. Do not equate cosmetic Box3D presentation with deterministic gameplay physics. Do not import a particular game's maps, models, quests, scripts, names, brand identifiers or commercial assets into the engine.
 
 ## Work packages — ordered by dependencies
 
@@ -39,10 +39,10 @@ Native source existence, a legacy script, or a test claim in external documentat
 
 ## Reuse strategy for external native project code
 
-1. Audit *both* the current AIVERSE owner and the project adapter. If the algorithm is already in `libraries/` or `engine/`, only repair the adapter and tests.
-2. For generic missing policy, extract a header or small system into the existing AIVERSE capability owner. API names and data blocks must not expose a project or genre name.
+1. Audit *both* the current Nemi owner and the project adapter. If the algorithm is already in `libraries/` or `engine/`, only repair the adapter and tests.
+2. For generic missing policy, extract a header or small system into the existing Nemi capability owner. API names and data blocks must not expose a project or genre name.
 3. Keep authored content, specific NPC/business names, areas, quest rules, tariffs and player-facing scripts in the external game's own repository.
-4. Build a synthetic AIVERSE fixture and unit + ECS integration tests that require no external project; optionally run game compatibility tests through an explicit external project path.
+4. Build a synthetic Nemi fixture and unit + ECS integration tests that require no external project; optionally run game compatibility tests through an explicit external project path.
 5. Treat external old `modules/rts` or `RtsModule` references as *incompatible* with current shared `engine/game` and `engine/vehicles` until deliberately ported. Do not apply their Python source-patching scripts to main.
 6. Require exact save/hash/replay behavior for authoritative state; presentation-only state must not change gameplay on variable frame rate.
 7. Update `docs/capability-status.json` / `docs/genre-implementation.json` and site roadmap only when matching acceptance tests run successfully. A written plan alone never changes status to `core`.
@@ -62,7 +62,7 @@ Work on a separate branch and take **one** area at a time. Start with an ECS reg
 
 ### Grounding
 
-- AIVERSE: `docs/large-worlds.md`, `docs/nav.md`, `docs/traffic.md`, `docs/driving.md`, `docs/capability-status.json`, `docs/no-genre-split-audit.md`.
+- Nemi: `docs/large-worlds.md`, `docs/nav.md`, `docs/traffic.md`, `docs/driving.md`, `docs/capability-status.json`, `docs/no-genre-split-audit.md`.
 - Existing external project-native modules and legacy scripts were examined during the 2026-11-23 source audit. The source-specific inventory and risks are recorded in that stage's handoff, not as runtime dependencies.
 
 No compilation or integration tests were executed in this planning checkpoint. The acceptance criteria above are requirements, not results.

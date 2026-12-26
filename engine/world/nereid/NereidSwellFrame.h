@@ -1,7 +1,7 @@
 #pragma once
 #include <cmath>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 // Body-local wave vector in turns, fractional time in turns and amplitude in metres.
 // Presentation only. The simulation never reads these floating point values.
 struct SwellFrame {
@@ -11,4 +11,4 @@ struct SwellFrame {
         return amplitude * std::sin(6.283185307179586f * (phase + x*nx + y*ny + z*nz));
     }
 };
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct PlanarMirror {
     std::string id;
@@ -212,4 +212,4 @@ inline std::vector<PlanarMirror> parse(const Json& j) {
 }
 
 } // namespace planar_mirror
-} // namespace aiverse::render
+} // namespace nemi::render

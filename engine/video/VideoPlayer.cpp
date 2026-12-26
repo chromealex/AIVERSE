@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <vector>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 bool VideoPlayer::open(const std::string& path, const Options& o, std::string* error) {
     close();
@@ -192,4 +192,4 @@ bool VideoPlayer::readAllAudio(AudioBlock& out) const {
     return !out.samples.empty();
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

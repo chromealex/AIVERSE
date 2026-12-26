@@ -30,7 +30,7 @@
     "engine/render/TerraWeaveGrassRender.h",
     "engine/world/TerraWeaveGrassSpecies.h",
     "engine/world/TerraWeaveGrassSpeciesJson.h",
-    "skills/world/aiverse-terra-vegetation/SKILL.md",
+    "skills/world/nemi-terra-vegetation/SKILL.md",
     "tests/terraweave_grass_legacy_reference.h",
     "tests/terraweave_grass_meadow_test.cpp",
     "tests/terraweave_meadow_mcp.py",
@@ -47,7 +47,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terra-vegetation"
+      "nemi-terra-vegetation"
     ],
     "mcp_tools": [
       "terraweave_meadow_get",
@@ -89,7 +89,7 @@
       "status": "pass",
       "note": "Vegetation authoring covers the opt-in meadow presets.",
       "evidence": [
-        "skills/world/aiverse-terra-vegetation/SKILL.md"
+        "skills/world/nemi-terra-vegetation/SKILL.md"
       ]
     },
     "mcp": {

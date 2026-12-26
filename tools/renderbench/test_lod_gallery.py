@@ -1,6 +1,6 @@
 """LOD gallery content module (museum_rooms/lod_gallery.py): closed, consistently oriented meshes
 (meshoptimizer and STRATA seam checks need welded closed surfaces), distance planning, and the
-offline autoLOD step with the real worker when AUTOLOD_WORKER points at aiverse_lod_simplify."""
+offline autoLOD step with the real worker when AUTOLOD_WORKER points at nemi_lod_simplify."""
 import collections
 import importlib.util
 import json

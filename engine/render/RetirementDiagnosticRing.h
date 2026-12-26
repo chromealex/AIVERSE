@@ -12,7 +12,7 @@
 #include <thread>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class RetirementDiagnosticRing final {
 public:
@@ -68,4 +68,4 @@ private:
     std::atomic<uint64_t> wrongThread_{0};
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

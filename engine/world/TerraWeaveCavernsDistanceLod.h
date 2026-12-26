@@ -9,7 +9,7 @@
 #include <cstdlib>
 #include <limits>
 #include <stdexcept>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveDistanceLodSettings {
     std::array<uint32_t,4> transitionChunks{2,4,8,16};
     uint32_t maxLod=3;
@@ -58,4 +58,4 @@ inline CaveVisualLodMeshSpec caveVisualLodMeshSpec(
     return {baseResolution>>lod,
             int32_t(int64_t(baseSpacingCm)*(1u<<lod))};
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

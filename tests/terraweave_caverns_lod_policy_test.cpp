@@ -1,7 +1,7 @@
 #include "engine/world/TerraWeaveCavernsLodPolicy.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 static CaveMesh mesh(ChunkKey3 key,unsigned axis,bool low,bool split,bool divergent=false){
     CaveMesh m;m.key=key;
     // Physical span 400 cm, chunk-local coordinates are in metres.

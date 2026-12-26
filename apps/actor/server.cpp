@@ -1,5 +1,5 @@
 #include "engine/net/authority/Session.h"
-#include <aiverselib/net/LocalTickets.h>
+#include <nemilib/net/LocalTickets.h>
 #include "engine/actor/Project.h"
 #include "engine/platform/ContentReader.h"
 #include <fstream>
@@ -79,7 +79,7 @@ int main(int argc,char** argv) {
                     if(!n)throw std::runtime_error("handoff tick must be positive");
                     handoffTick=n;
                 }else checkpointTicks=n;
-            } else throw std::runtime_error("usage: aiverse_actor_server --project DIR [--port 27100] [--ticks N] [--loopback] [--admission-file FILE --audience MATCH] [--world-dir DIR --world-id 32HEX [--world-checkpoint-ticks N] [--world-retain-revisions N] [--world-async] [--world-background-load] [--world-seed N] [--world-standby-seconds N] [--world-min-tick N] [--world-handoff-tick N]]");
+            } else throw std::runtime_error("usage: nemi_actor_server --project DIR [--port 27100] [--ticks N] [--loopback] [--admission-file FILE --audience MATCH] [--world-dir DIR --world-id 32HEX [--world-checkpoint-ticks N] [--world-retain-revisions N] [--world-async] [--world-background-load] [--world-seed N] [--world-standby-seconds N] [--world-min-tick N] [--world-handoff-tick N]]");
         }
         if(managedParent&&(!loopbackOnly||!requireExisting||worldDir.empty()||worldAsync))
             throw std::runtime_error("managed worker requires an existing synchronous loopback world");
@@ -89,14 +89,14 @@ int main(int argc,char** argv) {
         }
         if(audience.size()>128)throw std::runtime_error("match audience exceeds 128 bytes");
         if(admissionFile.empty()!=audience.empty())throw std::runtime_error("admission file and match audience must be specified together");
-        auto data=aiverse::actor::readProject([&](const auto& file,std::string& text){std::ifstream input(project+"/"+file);if(!input)return false;text.assign(std::istreambuf_iterator<char>(input),{});return true;});
+        auto data=nemi::actor::readProject([&](const auto& file,std::string& text){std::ifstream input(project+"/"+file);if(!input)return false;text.assign(std::istreambuf_iterator<char>(input),{});return true;});
         auto rules=data.rules,map=data.map;
-        aiverse::net::authority::Server server(rules,map,seed,aiverse::platform::makeContentReader(project));
+        nemi::net::authority::Server server(rules,map,seed,nemi::platform::makeContentReader(project));
         if(worldDir.empty()!=worldId.empty()||(worldDir.empty()&&(checkpointTicks||worldAsync||backgroundLoad||requireExisting||handoffTick)))
             throw std::runtime_error("world directory and UUID must be specified together");
         if(!worldDir.empty()){
             std::array<uint8_t,16> uuid{};
-            if(!aiverse::net::authority::parseWorldId(worldId,uuid))throw std::runtime_error("invalid world UUID (expected 32 nonzero hex digits)");
+            if(!nemi::net::authority::parseWorldId(worldId,uuid))throw std::runtime_error("invalid world UUID (expected 32 nonzero hex digits)");
             const std::filesystem::path directory(worldDir);
             std::error_code ec;
             if(!requireExisting)std::filesystem::create_directories(directory,ec);
@@ -107,7 +107,7 @@ int main(int argc,char** argv) {
             if(requireExisting&&!resume)throw std::runtime_error("standby requires an existing world manifest");
             // GPU-TWIN: exempt - host coordination and durable I/O only.
             if(standbySeconds){
-                using namespace aiverse::world;
+                using namespace nemi::world;
                 // This probe only paces retries. UnifiedWalSession acquires and owns the
                 // real lifetime lock. A lost race at open fails closed before bind.
                 const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(standbySeconds);
@@ -130,7 +130,7 @@ int main(int argc,char** argv) {
                 }
             }
             if(resume&&(backgroundLoad||standbySeconds)){
-                using Status=aiverse::net::authority::Server::RecoveryStatus;
+                using Status=nemi::net::authority::Server::RecoveryStatus;
                 auto status=server.beginPersistenceRecovery(directory,uuid,64u*1024u*1024u,worldAsync);
                 std::string lastPhase;auto lastReport=std::chrono::steady_clock::now();
                 while(status==Status::Loading){
@@ -161,18 +161,18 @@ int main(int argc,char** argv) {
             }
             std::printf("Persistent world: %s at tick %u\n",resume?"recovered":"created",server.simulation().tick());
         }
-        aiverse::net::UdpListener udp;aiverse::net::WsListener ws;
+        nemi::net::UdpListener udp;nemi::net::WsListener ws;
         if(!udp.open(port,loopbackOnly)||!ws.open(uint16_t(port+1),loopbackOnly))throw std::runtime_error("cannot bind FPS listeners");
         std::printf("FPS authority: UDP %u, WebSocket %u; %u Hz; %zu slots\n",unsigned(port),unsigned(port+1),server.simulation().tickRate(),server.simulation().players().size());std::fflush(stdout);
-        using namespace aiverse::lib::session;
+        using namespace nemi::lib::session;
         AdmissionGate gate(audience);LocalTickets tickets;
         std::vector<std::pair<std::string,std::weak_ptr<Access>>> leases;
         uint64_t lastReload=0;bool loaded=false;
         auto utc=[](){return uint64_t(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());};
-        auto previous=aiverse::net::nowMs();double accumulated=0;const double step=1000.0/server.simulation().tickRate();
+        auto previous=nemi::net::nowMs();double accumulated=0;const double step=1000.0/server.simulation().tickRate();
         uint64_t heartbeat=0;
         while(!stopping()&&(!ticks||server.finalizedTick()<ticks)) {
-            auto now=aiverse::net::nowMs();accumulated+=double(now-previous);previous=now;
+            auto now=nemi::net::nowMs();accumulated+=double(now-previous);previous=now;
             if(managedParent&&now>=heartbeat){
                 std::printf("Managed tick %u\n",server.finalizedTick());std::fflush(stdout);
                 heartbeat=now+500;
@@ -183,7 +183,7 @@ int main(int argc,char** argv) {
                     std::ifstream file(admissionFile,std::ios::binary);std::string bytes(1048577,'\0');
                     if(!file)throw std::runtime_error("cannot read local admission file");
                     file.read(bytes.data(),std::streamsize(bytes.size()));bytes.resize(size_t(file.gcount()));
-                    if(bytes.size()>1048576||!tickets.read(aiverse::Json::parse(bytes)))throw std::runtime_error("invalid local admission table");
+                    if(bytes.size()>1048576||!tickets.read(nemi::Json::parse(bytes)))throw std::runtime_error("invalid local admission table");
                 }catch(const std::exception&){tickets.clear();std::fprintf(stderr,"Local admission table unavailable; access revoked\n");}
                 for(auto it=leases.begin();it!=leases.end();){
                     if(auto access=it->second.lock()){

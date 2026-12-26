@@ -4,11 +4,11 @@
 #include "NativeBuild.h"
 #include "Workspace.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 constexpr const char* kNativeBuildLabel = "native-editor";   // Workspace::runLabel() of the build
 
-// cmake / ninja for this host: aiversebuild --check-toolchain <host> (Homebrew, ~/.aiverse/toolchains, ...),
+// cmake / ninja for this host: nemibuild --check-toolchain <host> (Homebrew, ~/.nemi/toolchains, ...),
 // else PATH + the usual folders. cmake "" = not found (`problem` says why).
 struct NativeTools { std::string cmake, ninja, problem; bool cmakeAutoInstall = false; };
 NativeTools findNativeTools(const Workspace& ws);
@@ -29,7 +29,7 @@ Json nativeStatus(Workspace& ws, const std::string& engineExe);
 // Register a simulation operation with an opt-in report when its host lacks project modules.
 void registerNativeSimulationCheck(Workspace& ws, Workspace::Op op);
 
-// engineExe: the binary whose mtime marks the engine version for the up-to-date check ("" = aiversebuild).
+// engineExe: the binary whose mtime marks the engine version for the up-to-date check ("" = nemibuild).
 void registerNativeBuildOps(Workspace& ws, const std::string& engineExe = "");
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

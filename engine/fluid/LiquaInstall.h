@@ -4,7 +4,7 @@
 #include "LiquaEcs.h"
 #include "engine/sim/Simulation.h"
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 // `substep` (optional) is asked once per tick for the substep runner (empty: every substep on the CPU); a host with
 // a compute device returns one that runs the GPU twin (GameCore: LiquaGpuStep.h). Results do not depend on it.
@@ -26,4 +26,4 @@ inline void install(Simulation& sim, std::function<LiquaSubstep()> substep = {})
     });
 }
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

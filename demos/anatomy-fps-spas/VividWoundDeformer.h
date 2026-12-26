@@ -1,6 +1,6 @@
 #pragma once
 // Per-actor localized mesh wound deformer & bone-anchored PBR wound patch manager.
-// Uses AIVERSE's ModelDraw::vertexOverride (immutable Storage vertex buffer) + AlphaMode::Mask
+// Uses Nemi's ModelDraw::vertexOverride (immutable Storage vertex buffer) + AlphaMode::Mask
 // vertex alpha cutout with canonical GPU-fenced retirement, per-zone vertex bucketing
 // (VividWoundMeshBrush), and upright bone-anchored patch rendering (VividWoundOverlayRenderer).
 
@@ -11,7 +11,7 @@
 #include "engine/render/GpuResourceRetirement.h"
 #include "engine/render/ModelVertexStreamOverride.h"
 #include "engine/render/Renderer3D.h"
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -19,7 +19,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 class VividWoundDeformer final {
 public:
@@ -362,4 +362,4 @@ private:
     bool hasCutoutHoles_ = false;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

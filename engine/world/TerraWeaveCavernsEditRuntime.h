@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 struct CavePreparedEdit {
     CaveDirtyChunk dirty{};
@@ -398,4 +398,4 @@ private:
     std::map<ChunkKey3,CavePreparedEdit,KeyLess> prepared_;
     std::map<ChunkKey3,std::pair<uint32_t,int32_t>,KeyLess> lodOverrides_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

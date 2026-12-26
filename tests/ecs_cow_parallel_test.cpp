@@ -3,8 +3,8 @@
 #include "tests/TestCheck.h"
 #include <cstdint>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::ecs_experiment;
+using namespace nemi;
+using namespace nemi::ecs_experiment;
 struct Position {int64_t x=0;};
 struct Velocity {int64_t v=1;};
 struct Audit {int64_t changes=0;};
@@ -44,19 +44,19 @@ static uint64_t exercise(unsigned workers) {
                 auto* velocity=view.read<Velocity>(e);
                 if(velocity)p.x+=velocity->v;
                 auto* audit=view.write<Audit>(e);
-                AIVERSE_TEST_CHECK(audit);
+                NEMI_TEST_CHECK(audit);
                 ++audit->changes;
-                AIVERSE_TEST_CHECK(view.readResource<Resource>()->value==20);
+                NEMI_TEST_CHECK(view.readResource<Resource>()->value==20);
             });
     }
-    AIVERSE_TEST_CHECK(hash(before)==original);
+    NEMI_TEST_CHECK(hash(before)==original);
     const auto final=hash(world);
     world.copyFrom(before);
-    AIVERSE_TEST_CHECK(hash(world)==original);
+    NEMI_TEST_CHECK(hash(world)==original);
     return final;
 }
 int main(){
     const auto expected=exercise(0);
-    for(unsigned workers:{1u,3u,7u})AIVERSE_TEST_CHECK(exercise(workers)==expected);
+    for(unsigned workers:{1u,3u,7u})NEMI_TEST_CHECK(exercise(workers)==expected);
     std::cout<<"PASS COW shared-pool snapshots with guarded parallel read/write and rollback\n";
 }

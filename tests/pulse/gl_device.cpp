@@ -63,7 +63,7 @@ struct Context {
 } // namespace
 
 int main(int argc, char** argv) {
-    using namespace aiverse;
+    using namespace nemi;
     Context context;
     if (!context.open()) return pulse_test::fail("offscreen GL context or timer");
 #if defined(__APPLE__)

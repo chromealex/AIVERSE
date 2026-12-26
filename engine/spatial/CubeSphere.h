@@ -16,7 +16,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 struct IVec3 {
     int x = 0, y = 0, z = 0;
@@ -89,4 +89,4 @@ private:
 // bucket grids (Surface spatial hash), not an exact disc. Replaces out.
 void cubeSphereCellsAround(const CubeSphere& cs, int c, int k, int base, std::vector<int32_t>& out);
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

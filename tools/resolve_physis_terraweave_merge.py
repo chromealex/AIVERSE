@@ -18,10 +18,10 @@ REQUIRED = {
         ("## TerraWeave", "engine/world/TerraWeave.h"),
     ),
     "CMakeLists.txt": (
-        ("aiverse_physis_nature_fall_host_test",
-         "aiverse_physis_terraweave_fall_bridge_test"),
-        ("add_executable(aiverse_terraweave_test",
-         "aiverse_gpu_timing_router_test"),
+        ("nemi_physis_nature_fall_host_test",
+         "nemi_physis_terraweave_fall_bridge_test"),
+        ("add_executable(nemi_terraweave_test",
+         "nemi_gpu_timing_router_test"),
     ),
 }
 
@@ -98,7 +98,7 @@ def main():
         resolved[name] = parse_one_eof_conflict(original, name)
 
     # Stage the resolution only after both files have passed every guard.
-    backup = pathlib.Path(tempfile.mkdtemp(prefix="aiverse-physis-merge-"))
+    backup = pathlib.Path(tempfile.mkdtemp(prefix="nemi-physis-merge-"))
     for name, text in originals.items():
         (backup / name).write_text(text, encoding="utf-8")
     for name, text in resolved.items():

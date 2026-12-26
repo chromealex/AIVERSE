@@ -4,7 +4,7 @@
 #pragma once
 #include "StaticPointShadows.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GiTraceGeometryView {
     using Query = float (*)(const void* user, float3 origin, float3 direction,
@@ -39,4 +39,4 @@ private:
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -2,26 +2,26 @@
 
 ## CLI et données intermédiaires
 
-Python 3.8+ ; aucun paquet Python n’est requis. Le lanceur exécutable est `tools/importers/port/aiverse_port` (ou la forme
+Python 3.8+ ; aucun paquet Python n’est requis. Le lanceur exécutable est `tools/importers/port/nemi_port` (ou la forme
 Python explicite ci-dessous) :
 
 ```sh
-python3 tools/importers/port/aiverse_port.py scan /path/to/UnityProject
-python3 tools/importers/port/aiverse_port.py extract /path/to/UnityProject --out /tmp/port.json
-python3 tools/importers/port/aiverse_port.py emit /tmp/port.json --out /path/to/Imported
-python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
-python3 tools/importers/port/aiverse_port.py report /path/to/Imported
-python3 tools/importers/port/aiverse_port.py item /path/to/Imported --id ITEM_ID
-python3 tools/importers/port/aiverse_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
+python3 tools/importers/port/nemi_port.py scan /path/to/UnityProject
+python3 tools/importers/port/nemi_port.py extract /path/to/UnityProject --out /tmp/port.json
+python3 tools/importers/port/nemi_port.py emit /tmp/port.json --out /path/to/Imported
+python3 tools/importers/port/nemi_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
+python3 tools/importers/port/nemi_port.py report /path/to/Imported
+python3 tools/importers/port/nemi_port.py item /path/to/Imported --id ITEM_ID
+python3 tools/importers/port/nemi_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
 ```
 
 Chaque commande affiche du JSON ; en cas d’échec elle sort avec le statut 2. `scan` n’écrit rien. Les dossiers d’entrée et de
 sortie ne doivent pas se chevaucher. Ne lancez pas d’imports simultanés vers la même destination. `extract` enregistre les
 chemins source, les composants sérialisés complets, les champs, le code source des scripts et leur utilisation. `emit` écrit
-un manifeste de jeu, des règles, des cartes, un `.aiverse`, les ressources copiées, éventuellement sprites/tuiles/audio/effets,
+un manifeste de jeu, des règles, des cartes, un `.nemi`, les ressources copiées, éventuellement sprites/tuiles/audio/effets,
 `port.json` et des rapports JSON/Markdown. `sourceRoot` doit encore exister lors de l’écriture des ressources copiées. Le
 `.rpakignore` généré exclut des paquets d’exécution l’index intermédiaire des scripts et les rapports. Le manifeste marque le
-contenu importé `external: true`, ce qu’aiversebuild propage dans les paquets de ressources.
+contenu importé `external: true`, ce qu’nemibuild propage dans les paquets de ressources.
 
 `--scale` signifie cellules par mètre ; `--mode auto|2d|3d` choisit le plan de scène et la caméra. Unity 3D inverse Z ;
 Unity 2D projette XY sur le plan du sol. Le Vector2 de Godot est projeté sur XZ. Les origines sont décalées pour garder des
@@ -59,7 +59,7 @@ Opérations enregistrées (les réglages d’import peuvent aussi être imbriqu�
 - `port_item {path?,id}` : élément source, composants, scripts liés et types générés.
 - `port_resolve {path?,id,how,reason}` : annoter un travail vérifié (`rules`, `lua`, `native`, `dropped`).
 
-L’import via MCP est synchrone, comme l’importateur VFX existant ; les gros projets peuvent prendre du temps. `AIVERSE_PYTHON`
+L’import via MCP est synchrone, comme l’importateur VFX existant ; les gros projets peuvent prendre du temps. `NEMI_PYTHON`
 choisit l’interpréteur. Les métacaractères du shell Windows `%`, `!`, guillemets et retours à la ligne dans les arguments sont
 rejetés, pas interpolés.
 
@@ -101,14 +101,14 @@ Les projets synthétiques sous `tests/data/port` sont des données de test origi
 - 34 tests existants de l’importateur VFX passent après le déplacement du code partagé.
 - 15 tests de l’importateur de projets couvrent le rejet de sérialisation, les surcharges de prefabs, les unités, les
   modifications protégées, l’idempotence (y compris la réécriture de `port.json`), l’invalidation sur changement de la source,
-  la sûreté des chemins, sprites/tuiles et la résolution par CLI. Avec `AIVERSE_PORT_HEADLESS`, les cinq projets se chargent
+  la sûreté des chemins, sprites/tuiles et la résolution par CLI. Avec `NEMI_PORT_HEADLESS`, les cinq projets se chargent
   dans le vrai moteur et le projet de combat Unity se termine par la victoire du joueur 1.
 - Suite C++ : 5857 vérifications, un échec d’écouteur localhost propre au bac à sable ; ce test est passé séparément hors du
   bac à sable réseau (27 vérifications). Un test supplémentaire du pont MCP est passé (5 vérifications).
 - Avertissement de compilateur préexistant hors de ce changement : `fb` inutilisé dans `engine/fx/FxEffect.cpp:1058`.
 
 Deux dépôts RTS publics ont été téléchargés uniquement dans `/tmp` puis importés ; **chaque carte produite a été chargée
-individuellement avec `aiverse_headless --max-seconds 0`**, pas seulement la première/par défaut :
+individuellement avec `nemi_headless --max-seconds 0`**, pas seulement la première/par défaut :
 
 | Source | Révision | Résultat | Rapport |
 |---|---|---|---|
@@ -129,11 +129,11 @@ republier les paquets de l’éditeur après intégration et vérification de ce
 
 Vérification finale après la fusion du master et le correctif de compatibilité :
 
-- Éditeur macOS (Metal), aiversemcp, aiverse_headless et aiverse_tests recompilés avec succès.
+- Éditeur macOS (Metal), nemimcp, nemi_headless et nemi_tests recompilés avec succès.
 - Suite C++ complète hors du bac à sable à sockets restreints : **5930 vérifications, 0 échec**.
 - CTest : les cibles existantes des importateurs VFX et de projets passent (34 + 15 tests Python).
 - Pont MCP ciblé : 5 vérifications ; utilitaires de build de l’éditeur natif : 42 vérifications, toutes passent.
-- L’import de bout en bout via `aiversemcp --no-editor` accepte des `options` imbriquées, applique scale=2 et gère un chemin de
+- L’import de bout en bout via `nemimcp --no-editor` accepte des `options` imbriquées, applique scale=2 et gère un chemin de
   sortie contenant des espaces et une apostrophe.
 - `skirmish --seed 3` : les bleus gagnent à 470 secondes de jeu ; `mushrooms --seed 3` : les rouges gagnent à 92 secondes.
 <!-- internal:end -->

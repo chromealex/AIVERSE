@@ -10,7 +10,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::physis::remote {
+namespace nemi::physis::remote {
 
 enum class ClientStatus : std::uint8_t {
     Idle, Offline, AwaitingReceipt, Queued, Applied,
@@ -336,4 +336,4 @@ private:
     std::uint64_t nextSendMs_=0;
 };
 
-} // namespace aiverse::physis::remote
+} // namespace nemi::physis::remote

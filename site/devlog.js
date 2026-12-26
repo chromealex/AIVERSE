@@ -1,4 +1,4 @@
-// AIVERSE devlog page: devlog.json (built by tools/site/build.py) indexes every entry; the full entries
+// Nemi devlog page: devlog.json (built by tools/site/build.py) indexes every entry; the full entries
 // load by day (devlog/<YYYY-MM-DD>.json) as the list shows them, PAGE at a time ("Show more" or scrolling
 // near the end). When main has newer entries, site/live.js gives its index and the changed days. No framework.
 (function () {

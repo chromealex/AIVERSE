@@ -31,16 +31,16 @@
     "engine/view/game/GameLights.h",
     "engine/view/game/GameLightsData.cpp",
     "engine/view/game/GameView.cpp",
-    "libraries/include/aiverselib/world/CrowdGameCoreSurface.h",
-    "libraries/include/aiverselib/world/GranularGameCorePlanetSoil.h",
-    "libraries/include/aiverselib/world/NereidPlanetBankErosion.h",
-    "libraries/include/aiverselib/world/NereidPlanetSedimentTransport.h",
-    "libraries/include/aiverselib/world/WorldProcessesNativeModule.h",
-    "libraries/include/aiverselib/world/WorldProcessesPlanetBankPipeline.h",
-    "libraries/include/aiverselib/world/WorldProcessesPlanetForestPipeline.h",
-    "libraries/include/aiverselib/world/WorldProcessesPlanetPhysicsHost.h",
-    "skills/visuals/aiverse-lighting/SKILL.md",
-    "skills/world/aiverse-planets/SKILL.md",
+    "libraries/include/nemilib/world/CrowdGameCoreSurface.h",
+    "libraries/include/nemilib/world/GranularGameCorePlanetSoil.h",
+    "libraries/include/nemilib/world/NereidPlanetBankErosion.h",
+    "libraries/include/nemilib/world/NereidPlanetSedimentTransport.h",
+    "libraries/include/nemilib/world/WorldProcessesNativeModule.h",
+    "libraries/include/nemilib/world/WorldProcessesPlanetBankPipeline.h",
+    "libraries/include/nemilib/world/WorldProcessesPlanetForestPipeline.h",
+    "libraries/include/nemilib/world/WorldProcessesPlanetPhysicsHost.h",
+    "skills/visuals/nemi-lighting/SKILL.md",
+    "skills/world/nemi-planets/SKILL.md",
     "tests/ecs_library_surface_access_test.cpp",
     "tests/tests_view.cpp",
     "tests/world_processes_gamecore_native_test.cpp"
@@ -78,7 +78,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Updated aiverse-lighting and aiverse-planets guidance.",
+      "note": "Updated nemi-lighting and nemi-planets guidance.",
       "evidence": [
         "docs/evidence/ecs-planet-light-92df398a3c.json",
         "docs/agent-handoffs/ecs-planet-surface-lights.md"
@@ -193,8 +193,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lighting",
-      "aiverse-planets"
+      "nemi-lighting",
+      "nemi-planets"
     ],
     "mcp_tools": [
       "lightbake_get",

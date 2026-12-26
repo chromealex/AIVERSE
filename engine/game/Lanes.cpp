@@ -8,7 +8,7 @@
 #include "engine/core/HashPrimitives.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -273,4 +273,4 @@ bool GameCore::runLaneWalk(Simulation& sim, Entity e, Order&) {
     return lw->pos >= pts.size();
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

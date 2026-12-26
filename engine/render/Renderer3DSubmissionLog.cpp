@@ -3,7 +3,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 // Freeze exactly the sampled Mask state of the actual selected
@@ -173,4 +173,4 @@ void ModelSubmissionLog::beginScene() {
     modelSubmissionMainEncoded_=false;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

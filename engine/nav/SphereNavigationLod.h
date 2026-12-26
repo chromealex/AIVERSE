@@ -44,7 +44,7 @@
 #include <memory>
 #include "engine/nav/SphereNavigation.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 struct SphereCorridor {
     int level = 0;                  // LOD level of the mask (0: no corridor, full search)
@@ -337,4 +337,4 @@ private:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

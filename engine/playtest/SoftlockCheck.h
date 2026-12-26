@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::playtest {
+namespace nemi::playtest {
 
 enum class SoftlockCmp : uint8_t { Ge, Gt, Le, Lt, Eq, Ne };
 struct SoftlockNeed { int var = 0; SoftlockCmp cmp = SoftlockCmp::Ge; int64_t value = 1; };
@@ -107,4 +107,4 @@ struct SoftlockResult {
 
 SoftlockResult checkSoftlock(const SoftlockMap& map, const SoftlockOptions& options = {});
 
-} // namespace aiverse::playtest
+} // namespace nemi::playtest

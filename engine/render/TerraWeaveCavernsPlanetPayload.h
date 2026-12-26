@@ -5,7 +5,7 @@
 #include "engine/render/TerraWeaveCavernsRimPayload.h"
 #include "engine/world/TerraWeaveCavernsVolumeCollision.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetNativePayload {
     CavePlanetAnchor anchor{};
     int body=-1;
@@ -137,4 +137,4 @@ inline CavePlanetNativePayload prepareCavePlanetNativeChunk(
     const Vec3 origin{Real::fromRatio(mesh.key.x*span,100),Real::fromRatio(mesh.key.y*span,100),Real::fromRatio(mesh.key.z*span,100)};
     return prepareCavePlanetNativeTriangles(frame,local.triangles,local.cell,nativeRevision,origin,userData);
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

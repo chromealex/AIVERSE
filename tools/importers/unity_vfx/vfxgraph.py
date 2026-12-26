@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unity VFX Graph (.vfx) -> AIVERSE particle effects, for the block / operator subset games actually use.
+"""Unity VFX Graph (.vfx) -> Nemi particle effects, for the block / operator subset games actually use.
 
     python3 tools/importers/unity_vfx/vfxgraph.py --source <file.vfx | prefab with a VisualEffect> --game <project>
         [--name slash] [--scale 1] [--json] [--dry-run]
@@ -1109,7 +1109,7 @@ def visual_effects(prefab_path, assets):
 
 
 def run(argv=None):
-    ap = argparse.ArgumentParser(description='Unity VFX Graph -> AIVERSE fx')
+    ap = argparse.ArgumentParser(description='Unity VFX Graph -> Nemi fx')
     ap.add_argument('--source', required=True, help='.vfx file, or a prefab with VisualEffect components')
     ap.add_argument('--game', required=True)
     ap.add_argument('--name')

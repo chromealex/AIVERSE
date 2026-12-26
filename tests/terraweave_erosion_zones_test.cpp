@@ -7,8 +7,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::terraweave;
+using namespace nemi;
+using namespace nemi::terraweave;
 
 namespace {
 std::vector<NereidBankProbe> probes() {

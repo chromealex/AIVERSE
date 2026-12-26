@@ -7,7 +7,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs=std::filesystem;
 fs::path path(const Workspace& ws,const std::string& name){

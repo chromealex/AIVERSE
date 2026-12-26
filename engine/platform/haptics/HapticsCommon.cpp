@@ -3,7 +3,7 @@
 
 #include <algorithm>
 
-namespace aiverse::platform::haptics {
+namespace nemi::platform::haptics {
 namespace {
 const Backend* g_override = nullptr;
 float level(float v) { return std::clamp(v, 0.f, 1.f); }
@@ -155,4 +155,4 @@ void System::update(float dt) {
     }
 }
 
-} // namespace aiverse::platform::haptics
+} // namespace nemi::platform::haptics

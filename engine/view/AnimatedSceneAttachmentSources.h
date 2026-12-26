@@ -1,4 +1,4 @@
-// AIVERSE — game-independent independent animated attachment sources.
+// Nemi — game-independent independent animated attachment sources.
 //
 // Every animated child is its OWN MotionWeave graph source. No child's graph
 // is attached to the parent View::Object or evaluated a second time by View.
@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 class AnimatedSceneAttachmentSources final {
 public:
@@ -396,4 +396,4 @@ private:
     lib::animation::MotionWeaveSourceBridge bridge_;
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

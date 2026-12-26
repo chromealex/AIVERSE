@@ -16,9 +16,9 @@
 #include "MatchTicket.h"
 #include "NetClient.h"
 
-namespace aiverse { class Json; }
+namespace nemi { class Json; }
 
-namespace aiverse::net {
+namespace nemi::net {
 
 struct BattleJoinOptions {
     std::string name;           // shown in the match (the server takes the allocated name when it has one)
@@ -44,4 +44,4 @@ bool battleCompatible(const MatchPayloadMsg& payload, const std::string& compatK
 // Every client applies the same payload, so the simulations stay identical.
 void applyBattlePayload(Json& map, const MatchPayloadMsg& payload);
 
-} // namespace aiverse::net
+} // namespace nemi::net

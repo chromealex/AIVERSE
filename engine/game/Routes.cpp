@@ -11,7 +11,7 @@
 #include <cstdlib>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 void io(Archive& a, RouteWalk& r) { a(r.base, r.jitter, r.alpha); }
@@ -480,4 +480,4 @@ void GameCore::hashRoutes(Simulation& sim, Hasher& h) {
     for (const auto& [k, v] : rs.walks) { h.u64(k); h.v3(v.base); h.fx(v.jitter); }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

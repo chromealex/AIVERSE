@@ -3,7 +3,7 @@
 #include "LumaWeaveSdfGpuNormals.h"
 #include <array>
 #include <cstdint>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfGpuRay { float origin[4]{},direction[4]{}; };
 struct alignas(16) SdfGpuHit { float trace[4]{},normal[4]{}; };
 struct alignas(16) SdfGpuTraceUniforms {
@@ -14,11 +14,11 @@ struct alignas(16) SdfGpuTraceUniforms {
 };
 static_assert(sizeof(SdfGpuRay)==32&&sizeof(SdfGpuHit)==32&&sizeof(SdfGpuTraceUniforms)==304);
 inline std::string sdfGpuKernelSource(bool metal){
- if(metal)return std::string(AIVERSE_MSL_SOURCE(R"S(
+ if(metal)return std::string(NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 struct SdfU { float4 levels[16];float4 params;uint4 counts;uint4 limits; };
-)S"))+sdfGpuNormalSource(true)+AIVERSE_MSL_SOURCE(R"S(
+)S"))+sdfGpuNormalSource(true)+NEMI_MSL_SOURCE(R"S(
 kernel void sdfBatch(device const uint4* pages [[buffer(0)]],
  device const uint* bricks [[buffer(1)]],device const float4* rays [[buffer(2)]],
  device float4* hits [[buffer(3)]],constant SdfU& u [[buffer(8)]],

@@ -1,5 +1,5 @@
 #include "ProjectDocumentJournal.h"
-namespace aiverse::editor {
+namespace nemi::editor {
 void syncProjectFilePath(const std::filesystem::path& path){
     project_file_detail::sync(path);
 }
@@ -42,4 +42,4 @@ void applyProjectFileEdits(const std::filesystem::path& project,const std::vecto
         throw std::runtime_error(reason);
     }
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

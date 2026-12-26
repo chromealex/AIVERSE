@@ -1,7 +1,7 @@
 // Private CPU execution of the same bounded appearance DAG used by GLSL/MSL.
 #pragma once
 #include <array>
-namespace aiverse::vivid::detail {
+namespace nemi::vivid::detail {
 using Pixel=std::array<float,4>;
 struct BakeGraph {
  enum Op { Constant,Input,Uv,Alpha,Red,Green,Blue,Multiply,Divide,Add,Subtract,Mix,Dot,Noise,Smooth,Step,Fract,Clamp,Range,Length,SetAlpha };

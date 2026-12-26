@@ -7,7 +7,7 @@
 #include <map>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU fixed-radius neighbour lists over integer points (SPATIUM stage 40f).
 // Build: hash each point to a clamped uniform cell, stable radix sort of
@@ -153,11 +153,11 @@ inline void gpuNeighborReferenceInto(const std::vector<neighbor_detail::Point>& 
                     mask&=mask-1;
                 }
             };
-#if defined(AIVERSE_SIMD_AVX2)
+#if defined(NEMI_SIMD_AVX2)
             if(backend==SimdBackend::Avx2)
                 for(;end-pos>=8;pos+=8)emit(neighbor_detail::cube8(q,axes,pos,r));
 #endif
-#if defined(AIVERSE_SIMD_SSE2) || defined(AIVERSE_SIMD_NEON) || defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_SSE2) || defined(NEMI_SIMD_NEON) || defined(NEMI_SIMD_WASM128)
             if(backend!=SimdBackend::Scalar)
                 for(;end-pos>=4;pos+=4)emit(neighbor_detail::cube4(q,axes,pos,r));
 #endif
@@ -263,7 +263,7 @@ inline std::string source(Pass pass,bool metal){
     const char* body=pass==Pass::Hash?kHashBody:pass==Pass::Clear?kClearBody:pass==Pass::Ranges?kRangesBody:query.c_str();
     std::string s;
     if(metal){
-        s=AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+        s=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define uvec2 uint2
 #define uvec4 uint4
@@ -376,4 +376,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

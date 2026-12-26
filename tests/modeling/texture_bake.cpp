@@ -1,6 +1,6 @@
 // Modeling library 4.1.0: texture baking (TextureBake.h kernels, document "bake" key, materials, LODs, GLB export).
-#include <aiverselib/modeling/Modeling.h>
-#include <aiverselib/modeling/TextureBake.h>
+#include <nemilib/modeling/Modeling.h>
+#include <nemilib/modeling/TextureBake.h>
 #include <cmath>
 #include <cstring>
 #include <chrono>
@@ -8,11 +8,11 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 static int checks = 0;
 static void check(bool b, const std::string &s) {
     ++checks;
@@ -47,7 +47,7 @@ static float3 decode(const BakeTexel &t, const BakeSample &s) {
 }
 static Json parse(const char *s) { return Json::parse(s); }
 
-#include <aiverselib/modeling/Fur.h>
+#include <nemilib/modeling/Fur.h>
 #include "fur.inc"
 
 int main(int argc, char** argv) {
@@ -214,7 +214,7 @@ int main(int argc, char** argv) {
         expectError(R"({"colour":1})", "unknown key");
         // Example document: volume CSG crate (grooves, bolts, dents) baked onto a chamfered box and its LOD.
         {
-            std::ifstream in(std::string(AIVERSE_MODELING_EXAMPLES) + "/texture-bake.json", std::ios::binary);
+            std::ifstream in(std::string(NEMI_MODELING_EXAMPLES) + "/texture-bake.json", std::ios::binary);
             std::stringstream text;
             text << in.rdbuf();
             const Json example = Json::parse(text.str());
@@ -227,7 +227,7 @@ int main(int argc, char** argv) {
                   "example rays find the detail " + et.dump(-1).substr(0, 300));
             std::cout << "example build with bake: " << ms << " ms, source triangles " << ex.report["textureBakes"][0]["sourceTriangles"].dump(-1)
                       << ", base " << et[0]["milliseconds"].dump(-1) << " ms, lod " << et[1]["milliseconds"].dump(-1) << " ms\n";
-            if (const char *dir = std::getenv("AIVERSE_MODELING_DUMP_DIR")) {
+            if (const char *dir = std::getenv("NEMI_MODELING_DUMP_DIR")) {
                 Json plain = example;
                 Json crate = plain["nodes"][1];
                 auto copy = Json::object();

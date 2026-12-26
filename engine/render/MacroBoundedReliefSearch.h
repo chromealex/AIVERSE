@@ -7,7 +7,7 @@
 #include <array>
 #include <limits>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr int kBoundedReliefNodes=128;
 inline constexpr int kBoundedReliefStack=24;
 struct BoundedReliefSearchParams {
@@ -94,4 +94,4 @@ CombinedReliefStatus intersectBoundedCombinedRelief(const CombinedReliefRay& ray
     if(!prepareBoundedReliefSearch(ray,error,p))return CombinedReliefStatus::Unsupported;
     return searchBoundedRelief(p,[&](double t){return sample(t)-ray.rise*t;},out);
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -2,7 +2,7 @@
 #include "engine/fx/SpectraFunctionalScreenQuality.h"
 #include "engine/fx/SpectraFunctionalRayBins.h"
 #include "examples/spectrafx/functional_fire.h"
-namespace aiverse::spectra::functional::tests {
+namespace nemi::spectra::functional::tests {
 template<class Check> void continuousQualityContracts(Check check){
     auto policy=ScreenQualityPolicy::mobile();policy.continuous=true;
     ScreenQualityDecision q;float prev=0;

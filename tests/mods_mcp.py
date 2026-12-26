@@ -1,7 +1,7 @@
-"""mods_* operations through the standalone MCP server (aiversemcp) on a copied game: the game's mod policy (off by
+"""mods_* operations through the standalone MCP server (nemimcp) on a copied game: the game's mod policy (off by
 default, set / refused / read back from game.json), mod scaffolding and manifests, resolution as the shipped game would
 do it (sandboxed vs signed-trusted mods, permissions, JSON key conflicts, setHash), the file a game reads with mods, and
-path confinement. Signs with tools/mods/aiverse_mod.py, so the engine's check of the Python tool's signature is covered.
+path confinement. Signs with tools/mods/nemi_mod.py, so the engine's check of the Python tool's signature is covered.
 Usage: mods_mcp.py MCP ENGINE"""
 import json
 import os
@@ -14,7 +14,7 @@ import tempfile
 server, engine = sys.argv[1:3]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(engine) / "tools" / "mods"))
-import aiverse_mod as tool  # noqa: E402
+import nemi_mod as tool  # noqa: E402
 
 WANT = {"mods_policy_get", "mods_policy_set", "mods_resolve", "mods_preview_file", "mods_new", "mods_manifest_update"}
 
@@ -50,7 +50,7 @@ def write(path, text):
     path.write_text(text, encoding="utf-8")
 
 
-templates = os.environ.get("AIVERSE_TEMPLATES_DIR") or str(Path.home() / ".aiverse/packages/templates")
+templates = os.environ.get("NEMI_TEMPLATES_DIR") or str(Path.home() / ".nemi/packages/templates")
 with tempfile.TemporaryDirectory() as tmp:
     project = Path(tmp) / "game"
     shutil.copytree(Path(templates) / "skirmish", project)

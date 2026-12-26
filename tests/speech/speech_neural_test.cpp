@@ -1,10 +1,10 @@
 // VOCE S6b: neural voices on the device. Phones -> espeak-style IPA (Piper phoneme_id_map), Piper id sequences,
 // retiming the plan from per-symbol durations, SpeechPlayer's asynchronous "neural" voices with a fake backend.
-// A real Piper voice (not in the repository, GPL data) runs when AIVERSE_PIPER_MODEL names its .onnx:
-//   AIVERSE_PIPER_MODEL=$MODELS/ru-irinia-medium.onnx aiverse_speech_neural_tests
+// A real Piper voice (not in the repository, GPL data) runs when NEMI_PIPER_MODEL names its .onnx:
+//   NEMI_PIPER_MODEL=$MODELS/ru-irinia-medium.onnx nemi_speech_neural_tests
 // A real Kokoro voice (config.json saved as <model>.onnx.json next to it) runs with its style pack:
-//   AIVERSE_KOKORO_MODEL=$MODELS/kokoro-ru.onnx AIVERSE_KOKORO_STYLE=$MODELS/voices/sveta.bin
-//   (optional AIVERSE_KOKORO_TEXT="...", AIVERSE_KOKORO_WAV=line.wav) aiverse_speech_neural_tests
+//   NEMI_KOKORO_MODEL=$MODELS/kokoro-ru.onnx NEMI_KOKORO_STYLE=$MODELS/voices/sveta.bin
+//   (optional NEMI_KOKORO_TEXT="...", NEMI_KOKORO_WAV=line.wav) nemi_speech_neural_tests
 #include "engine/audio/NeuralSpeechBackend.h"
 #include "engine/audio/SpeechPlayer.h"
 #include "engine/audio/speech/NeuralVoice.h"
@@ -23,8 +23,8 @@
 #include <thread>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::audio;
+using namespace nemi;
+using namespace nemi::audio;
 
 static int g_fail = 0, g_pass = 0;
 #define CHECK(c) do { if (c) ++g_pass; else { ++g_fail; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -355,7 +355,7 @@ static void kokoroModelTest(const char* path, const char* stylePath) {
     NeuralLineRequest r;
     r.model = path;
     r.style = stylePath;
-    const char* text = std::getenv("AIVERSE_KOKORO_TEXT");
+    const char* text = std::getenv("NEMI_KOKORO_TEXT");
     r.text = text && *text ? text : "Здравствуй, путник. Дорога на север закрыта.";
     speech::voicePreset("female", r.voice);
     speech::SpeechAudio out;
@@ -374,7 +374,7 @@ static void kokoroModelTest(const char* path, const char* stylePath) {
     CHECK(!out.visemes.empty());
     std::printf("  %.2f s of speech rendered in %.2f s\n", out.seconds(), secs);
     for (const auto& w : out.utterance.words) std::printf("  %s %.2f-%.2f\n", w.text.c_str(), w.start, w.end);
-    if (const char* wav = std::getenv("AIVERSE_KOKORO_WAV"); wav && *wav) writeWav(wav, out.pcm, out.sampleRate);
+    if (const char* wav = std::getenv("NEMI_KOKORO_WAV"); wav && *wav) writeWav(wav, out.pcm, out.sampleRate);
 }
 
 static void realModelTest(const char* path) {
@@ -416,12 +416,12 @@ int main() {
     playerTests();
     kokoroIdTests();
     kokoroAngleTest();
-    if (const char* m = std::getenv("AIVERSE_KOKORO_MODEL"); m && *m) {
-        const char* st = std::getenv("AIVERSE_KOKORO_STYLE");
+    if (const char* m = std::getenv("NEMI_KOKORO_MODEL"); m && *m) {
+        const char* st = std::getenv("NEMI_KOKORO_STYLE");
         kokoroModelTest(m, st ? st : "");
-    } else std::printf("kokoro voice: skipped (set AIVERSE_KOKORO_MODEL and AIVERSE_KOKORO_STYLE)\n");
-    if (const char* m = std::getenv("AIVERSE_PIPER_MODEL"); m && *m) realModelTest(m);
-    else std::printf("real voice: skipped (set AIVERSE_PIPER_MODEL to a Piper .onnx)\n");
+    } else std::printf("kokoro voice: skipped (set NEMI_KOKORO_MODEL and NEMI_KOKORO_STYLE)\n");
+    if (const char* m = std::getenv("NEMI_PIPER_MODEL"); m && *m) realModelTest(m);
+    else std::printf("real voice: skipped (set NEMI_PIPER_MODEL to a Piper .onnx)\n");
     std::printf("speech_neural: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

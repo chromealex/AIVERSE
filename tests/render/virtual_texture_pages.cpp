@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <stdexcept>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 void require(bool v, const char* why) { if (!v) throw std::runtime_error(why); }
 

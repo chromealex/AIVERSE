@@ -1,14 +1,14 @@
 #pragma once
 #include "compute_gpu_common.h"
-#include "libraries/include/aiverselib/modeling/GpuFur.h"
-#include "libraries/include/aiverselib/modeling/GpuTextureBake.h"
+#include "libraries/include/nemilib/modeling/GpuFur.h"
+#include "libraries/include/nemilib/modeling/GpuTextureBake.h"
 
 // Modeling texture bake kernels (TextureBake.h) vs their GPU twins (GpuTextureBake.h): a bumpy, noise-displaced
 // sphere as the detailed source, texels scattered over a coarse sphere as the target. Tolerance check (baked texture
 // data): bounds stated in GpuTextureBake.h.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace modeling_bake {
-using namespace aiverse::modeling;
+using namespace nemi::modeling;
 struct Surface {
     std::vector<render::float3> p, n;
     std::vector<uint32_t> idx;
@@ -183,4 +183,4 @@ inline void runModelingBake(gfx::Device& d) {
               << ", hit flips " << hitFlip << "; wear " << wearOff << " off (edges " << edges << ", dirt " << dirt << ", chips " << chips << ")\n";
     std::cout << "COMPUTE GPU modeling texture bake PASS\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

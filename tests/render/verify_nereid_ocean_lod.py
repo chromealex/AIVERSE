@@ -463,15 +463,15 @@ def main():
             scene['cameras'][cam]['eye'] = eye[0]
             scene['cameras'][cam]['target'] = eye[1]
         (out/(name+'.scene.json')).write_text(json.dumps(scene))
-        env = dict(os.environ); env.pop('AIVERSE_NEREID_DIAGNOSTIC', None); env.pop('AIVERSE_BENCH_QUICK', None)
+        env = dict(os.environ); env.pop('NEMI_NEREID_DIAGNOSTIC', None); env.pop('NEMI_BENCH_QUICK', None)
         # Isolate this fixture from any external LOD experiment or prior
         # capture policy. Only the transfer-specific runs force it on.
         assert transfer is None or demand is None
-        env['AIVERSE_NEREID_CAPTURE_OPT'] = '1' if transfer is not None or demand is not None else '0'
-        env['AIVERSE_NEREID_WAVE_LOD'] = '0'
-        env['AIVERSE_NEREID_OPTICS_LOD'] = '0'
+        env['NEMI_NEREID_CAPTURE_OPT'] = '1' if transfer is not None or demand is not None else '0'
+        env['NEMI_NEREID_WAVE_LOD'] = '0'
+        env['NEMI_NEREID_OPTICS_LOD'] = '0'
         if transfer is not None:
-            env['AIVERSE_GLES_GPU_TIMING'] = '1' if transfer_profile else '0'
+            env['NEMI_GLES_GPU_TIMING'] = '1' if transfer_profile else '0'
         with (out/(name+'.log')).open('w') as log:
             rc = subprocess.run([str(binary), '--scene', str(out/(name+'.scene.json')), '--output', str(out/(name+'.json')),
                                  '--capture', str(out/(name+'.ppm')), '--warmup', '10', '--samples', str(samples),

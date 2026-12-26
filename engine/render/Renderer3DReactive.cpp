@@ -1,7 +1,7 @@
 #include "Renderer3D.h"
 #include "Renderer3DMotionShaders.h"
 #include "Renderer3DReactiveShaders.h"
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "engine/markup/MarkupReactiveReadback.h"
 #endif
 #include <algorithm>
@@ -9,7 +9,7 @@
 #include <cstring>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Current-pose coverage is independent of previous transforms and RGBA16F
 // velocity support. In particular, it must still run after a camera cut,
@@ -18,7 +18,7 @@ void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
     PostProcess& post, ObjectMotionHistory& history,
     gfx::TextureHandle sceneDepth, int w, int h) {
     if (!r.dev_ || !sceneDepth.valid()) return;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     std::uint32_t markupWaterDraws=0;
 #endif
     struct MotionU { float current[16], previous[16], params[4]; };
@@ -404,7 +404,7 @@ void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
                 r.dev_->drawIndexed(ranged?item.waterIndexCount:item.mesh->indexCount,
                                   ranged?item.waterFirstIndex:0);
                 ++objectMotionStats_.reactiveMeshDraws;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
                 if(r.markupReactiveRequest_.valid()&&(item.flags&kDrawWaterSurface))++markupWaterDraws;
 #endif
             }
@@ -535,7 +535,7 @@ void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
             ++objectMotionStats_.reactiveCallbacks;
         }
         r.dev_->endPass();
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         if(r.markupReactiveRequest_.valid()&&w>0&&h>0&&
            r.markupReactiveRequest_.width==std::uint32_t(w)&&r.markupReactiveRequest_.height==std::uint32_t(h)) {
             const markup::ReactiveDrawCounts counts{
@@ -557,4 +557,4 @@ void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
 
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

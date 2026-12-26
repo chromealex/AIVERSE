@@ -1,4 +1,4 @@
-// AIVERSE XR · WebXR frame protocol (roadmap xr-ar, stage X9a).
+// Nemi XR · WebXR frame protocol (roadmap xr-ar, stage X9a).
 //
 // The web host (engine/platform/web/webxr.js) packs every XRFrame into one Float32Array: head pose, up to two
 // input sources (xr-standard gamepad, grip/aim poses, select state, 25 WebXR hand joints) and, in immersive-ar
@@ -13,7 +13,7 @@
 //            buttonCount, 8 × (value, pressed, touched), axisCount, 4 axes, 25 × (pose ×7, radius)]
 //   ar      [tracking (0..2), lightValid, intensity, r, g, b, dirX, dirY, dirZ, planeCount,
 //            planes: id, orientation (0 horizontal, 1 vertical), pose ×7, vertexCount, vertexCount × (x, z)]
-// Poses are [px, py, pz, qx, qy, qz, qw] in the session's local-floor reference space (AIVERSE axes: +Y up, −Z
+// Poses are [px, py, pz, qx, qy, qz, qw] in the session's local-floor reference space (Nemi axes: +Y up, −Z
 // forward, metres — the same convention as WebXR).
 //
 // GPU-TWIN: exempt — decoding of one small buffer per frame; I/O code.
@@ -30,7 +30,7 @@
 #include <span>
 #include <utility>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 inline constexpr float kWebXrMagic = 22610.0f;  // "XR"
 inline constexpr int kWebXrVersion = 1;
@@ -263,4 +263,4 @@ inline void pushAnchorPose(ArBackend& source, std::uint64_t id, const XrPose& po
     }
 }
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

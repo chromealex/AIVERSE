@@ -78,7 +78,7 @@ def check(args, root, stack):
         contributes={'ops': [{'name': 'binding_probe', 'description': 'Check the Input panel'}]})))
     (project / 'game.json').write_text('{"name":"Bindings","module":"game","rules":"rules.json"}')
     (project / 'rules.json').write_text('{"types":{"unit":{"health":{"max":100}}}}')
-    (project / 'Bindings.aiverse').write_text('{"name":"Bindings","manifest":"game.json","format":5}')
+    (project / 'Bindings.nemi').write_text('{"name":"Bindings","manifest":"game.json","format":5}')
     actions = [dict(name=name, type='bool') for name in ('Select', 'Confirm')]
     mappings = [dict(id=i, action=a['name'], consume=False,
                      control=dict(device='xrButton', code='pinch', deviceIndex=0))
@@ -88,7 +88,7 @@ def check(args, root, stack):
     path.write_text(json.dumps(asset))
     original = path.read_bytes()
     env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home), USERPROFILE=str(home),
-               AIVERSE_AGENT_LINK_DIR=str(links), AIVERSE_STUDIO_PLUGIN_HOME=str(plugins), AIVERSE_NO_FOCUS='1')
+               NEMI_AGENT_LINK_DIR=str(links), NEMI_STUDIO_PLUGIN_HOME=str(plugins), NEMI_NO_FOCUS='1')
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = str(sock.getsockname()[1])

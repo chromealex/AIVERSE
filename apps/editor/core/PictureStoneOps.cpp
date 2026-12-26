@@ -10,7 +10,7 @@
 #include <iterator>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 
@@ -173,4 +173,4 @@ Json pictureStones(Workspace& ws, const Json& terrain, const Json& p) {
     return r;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

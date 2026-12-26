@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridVtGpuFeedback.h"
 #include <memory>
 #include <cstring>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class HybridVtReadback {
  struct State {uint64_t resource{},snapshot{};HybridVtFeedbackParams params{};bool done{},failed{};std::vector<uint8_t> data;};
  std::shared_ptr<State> state_;

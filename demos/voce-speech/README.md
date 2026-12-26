@@ -14,7 +14,7 @@ actors), English `af_heart` and `am_michael` from Kokoro-82M (Apache-2.0, onnx-c
 re-bake after changing a line: put the models in `voices/` (not committed): `kokoro-en.onnx` (fp32 `onnx/model.onnx`)
 with its `config.json` as `kokoro-en.onnx.json`; `kokoro-ru.onnx` and `kokoro-ru-dima.onnx` made by
 `tools/speech/kokoro_graph.py` from the kokoro-ru models, each with the same config as `.onnx.json`; the style packs
-`sveta.bin`, `dima.bin`, `af_heart.bin`, `am_michael.bin`. Then build `aiverse_speech_say`, put it on `PATH` and run
+`sveta.bin`, `dima.bin`, `af_heart.bin`, `am_michael.bin`. Then build `nemi_speech_say`, put it on `PATH` and run
 `python3 tools/speech/bake_lines.py demos/voce-speech --force` (lines: `audio/speech_lines.json`, providers:
 `audio/speech_providers.json`). The other voices are VOCE's formant synthesizer running in the browser.
 

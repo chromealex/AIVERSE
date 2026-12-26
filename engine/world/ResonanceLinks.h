@@ -3,7 +3,7 @@
 #include "engine/world/FractureEcs.h"
 #include "engine/core/Graphs.h"
 
-namespace aiverse::lib::mechanics::resonance {
+namespace nemi::lib::mechanics::resonance {
 
 struct Arrival {
     Entity member{};
@@ -75,4 +75,4 @@ inline std::optional<std::vector<Arrival>> propagate(const World& world, Entity 
     }
     return out;
 }
-} // namespace aiverse::lib::mechanics::resonance
+} // namespace nemi::lib::mechanics::resonance

@@ -19,7 +19,7 @@
 #include <unistd.h>
 #endif
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 // A real directory, not a symlink or junction.
 inline bool plainDirectory(const std::filesystem::path& dir) {
@@ -77,4 +77,4 @@ inline void stagedWrite(const std::filesystem::path& dir, const std::string& fil
     }
 }
 
-} // namespace aiverse::platform
+} // namespace nemi::platform

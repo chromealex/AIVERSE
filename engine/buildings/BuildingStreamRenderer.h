@@ -2,7 +2,7 @@
 #include "engine/toolkit/BuildingStreamPolicy.h"
 #include "engine/buildings/BuildingInstanceRenderer.h"
 
-namespace aiverse::building {
+namespace nemi::building {
 struct BuildingStreamState {
     std::set<uint64_t> selectedIds;
     std::set<std::string> selectedModels;
@@ -59,4 +59,4 @@ size_t retireBuildingStreamModels(gfx::Device& device,render::ModelResourceCache
     for(const auto& key:keys){if(sources.size()>=maxRetire)break;sources.push_back(key);}
     return cache.invalidateSources(device,sources,std::forward<OnDetach>(detach));
 }
-} // namespace aiverse::building
+} // namespace nemi::building

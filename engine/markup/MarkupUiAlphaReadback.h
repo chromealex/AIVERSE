@@ -5,7 +5,7 @@
 #include "MarkupUiCoverage.h"
 #include "engine/gfx/Gfx.h"
 
-namespace aiverse::markup {
+namespace nemi::markup {
 inline std::shared_ptr<UiAlphaEvidence> scheduleUiAlphaReadback(gfx::Device& dev,FrameKey frame,gfx::TextureHandle layer) {
     gfx::TextureInfo info{};
     // First native route is Metal only; other backends keep bounds evidence.
@@ -24,4 +24,4 @@ inline std::shared_ptr<UiAlphaEvidence> scheduleUiAlphaReadback(gfx::Device& dev
     }))return {};
     return evidence;
 }
-} // namespace aiverse::markup
+} // namespace nemi::markup

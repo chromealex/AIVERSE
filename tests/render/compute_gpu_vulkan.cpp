@@ -2,8 +2,8 @@
 #include "engine/gfx/vulkan/Vulkan.h"
 int main(int argc, char** argv) {
     std::string error;
-    auto d=aiverse::gfx::createVulkanDevice(aiverse::gfx::VulkanWindow{},&error);
+    auto d=nemi::gfx::createVulkanDevice(nemi::gfx::VulkanWindow{},&error);
     if(!d){std::cout<<"SKIP Vulkan unavailable: "<<error<<'\n';return 77;}
-    if(!aiverse::spatial::GpuFlatQuery::supported(*d))return 77;
-    return aiverse::computegpu::test::run(*d, argc, argv);
+    if(!nemi::spatial::GpuFlatQuery::supported(*d))return 77;
+    return nemi::computegpu::test::run(*d, argc, argv);
 }

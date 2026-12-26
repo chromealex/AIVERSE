@@ -8,7 +8,7 @@
 #include <map>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 constexpr uint32_t kRate = 20;
 constexpr float kZero = 273.15f;
@@ -115,4 +115,4 @@ void registerHeatOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -26,7 +26,7 @@
 #include <vector>
 #include "../core/ECS.h"
 
-namespace aiverse {
+namespace nemi {
 
 using AccessId = uint32_t;
 
@@ -141,4 +141,4 @@ struct SystemAccessViolation {
     std::string typeName() const { return AccessTypeNames::name(type); }
 };
 
-} // namespace aiverse
+} // namespace nemi

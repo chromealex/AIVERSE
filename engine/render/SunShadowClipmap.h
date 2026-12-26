@@ -14,7 +14,7 @@
 #include <tuple>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline constexpr int kSunVsmPageTexels = kVirtualShadowPageTexels;
 inline constexpr int kSunVsmPagesPerLevel = 128;
@@ -234,4 +234,4 @@ using SunVsmJob=VirtualShadowPageJob<SunVsmPage>;
 using SunVsmPlanStats=VirtualShadowPlanStats;
 using SunVsmPageCache=VirtualShadowPageCache<SunVsmPagePolicy>;
 
-} // namespace aiverse::render
+} // namespace nemi::render

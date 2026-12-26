@@ -11,8 +11,8 @@ simulation from inputs. Rule text: `docs/agents/contracts/architecture-common.md
 | `float` (project default) | `FloatReal` (double) | single-player games, multiplayer with an authoritative server, everything else | stated tolerance |
 
 The mode is a build-time choice for the whole build (engine, game, plugins): CMake
-`-DAIVERSE_NUMERIC_MODE=deterministic|float` defines `AIVERSE_NUMERIC_FLOAT=0|1`. The project's choice lives in
-`game.json` `simulation.numericMode`; the build skill asks for it (`skills/workflow/aiverse-release-build/SKILL.md`,
+`-DNEMI_NUMERIC_MODE=deterministic|float` defines `NEMI_NUMERIC_FLOAT=0|1`. The project's choice lives in
+`game.json` `simulation.numericMode`; the build skill asks for it (`skills/workflow/nemi-release-build/SKILL.md`,
 step 3e).
 
 ## Writing code for both modes
@@ -42,7 +42,7 @@ step 3e).
 ## Migration status
 
 Done in 4.1.0: the whole engine builds and passes its tests in both modes. Configure a float tree with
-`cmake -DAIVERSE_NUMERIC_MODE=float`; `aiversebuild --numeric-mode deterministic|float` overrides the project's
+`cmake -DNEMI_NUMERIC_MODE=float`; `nemibuild --numeric-mode deterministic|float` overrides the project's
 `game.json` choice (default: the project's `simulation.numericMode`, else `float`; a lockstep project refuses `float`).
 CMake's own default stays `deterministic` so existing engine trees and goldens keep their bytes.
 
@@ -52,13 +52,13 @@ CMake's own default stays `deterministic` so existing engine trees and goldens k
 | every engine area, NAV and SPATIUM included (`Fixed` renamed to `Real` with `tools/numeric/migrate_to_real.py`; representation uses rewritten to the Q16 bridge) | both modes |
 | protocols: Replay v3 mode + build id, network handshake, Rollback refusal | done in lockstep-module (`docs/lockstep.md`) |
 | saves and hashes (Archive / Hasher codecs for FloatReal, save version 15 records the mode, deterministic builds refuse float saves) | done (4.0.0) |
-| aiversebuild `--numeric-mode`; MCP `lockstep_project_get` / `lockstep_project_set` show and set `simulation.numericMode` | done |
+| nemibuild `--numeric-mode`; MCP `lockstep_project_get` / `lockstep_project_set` show and set `simulation.numericMode` | done |
 
 Tests in the float build:
 
 - Suites of lockstep, rollback over inputs, the lockstep match server and the voice relay that rides it
-  (`aiverse_net_tests`, `aiverse_battle_tests`, `ecs_cow_rollback_session_test`, `building_native_world_lockstep`,
-  `voice_net`, `voice_chat`, `aiverse_remote_tests`) are disabled in a float tree (`CMakeLists.txt`, block "Numeric mode"); the rollback
+  (`nemi_net_tests`, `nemi_battle_tests`, `ecs_cow_rollback_session_test`, `building_native_world_lockstep`,
+  `voice_net`, `voice_chat`, `nemi_remote_tests`) are disabled in a float tree (`CMakeLists.txt`, block "Numeric mode"); the rollback
   cases inside `actor` return early.
 - Bit-exact goldens (`tests/NumericCheck.h` `goldenEq`, the `lua_port_parity` baseline, recorded digests) are compared
   in the deterministic mode only; float checks use `realNear` / `vecNear` or invariants.

@@ -11,7 +11,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct SunVsmStrataLeaf {
     uint32_t firstIndex=0,indexCount=0; // relative to primitive sidecar
     SunVsmWorldBounds local{};
@@ -322,4 +322,4 @@ private:
     std::vector<uint32_t> order_;
     size_t leafCount_=0;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

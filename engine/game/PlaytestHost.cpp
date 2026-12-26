@@ -9,7 +9,7 @@
 #include "GameCore.h"
 #include "Script.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 std::vector<uint8_t> passiveSlotsOfMap(const Json& map) {
     std::vector<uint8_t> out;
@@ -126,4 +126,4 @@ PlaytestMatchResult runPlaytestMatch(Simulation& sim, uint64_t seed, const Playt
     return res;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

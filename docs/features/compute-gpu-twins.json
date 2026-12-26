@@ -31,7 +31,7 @@
     "engine/cloth/ClothGpu.cpp",
     "engine/cloth/ClothGpu.h",
     "engine/gfx/gl/GfxGL.cpp",
-    "skills/visuals/aiverse-cloth/SKILL.md",
+    "skills/visuals/nemi-cloth/SKILL.md",
     "tests/cloth/FakeDevice.h",
     "tests/cloth/gpu.cpp",
     "tests/cloth/gpu_parity_fixture.h",
@@ -59,8 +59,8 @@
       "status": "pass",
       "note": "Stage 1: GpuNoise.h, bit-identical GPU twin of every Noise.h kernel. Stage 2: GpuGridFields.h, bit-identical twins of exact squared/signed distance, propagation, volume distance/flood/components and gridComponents; gridWatershed exempt (non-monotone key). Stage 3: GpuBcEncoder (TextureBcGpu.h), encodeLevel bit-identical on all backends, nextMip tolerance-verified (baked output). Stage 4: engine/game/gen/GpuGen.h, map generator noise (valueNoise2/gradNoise2/gradNoise3/fbm2/fbm3) and capped water distance bit-identical; distanceTo moved to GenDistance.h. Stage 5: engine/bake/GpuMeshDistanceGrid.h, GPU path of the mesh SDF bake via SPATIUM GpuMeshSdf (tolerance-verified baked output); lib Voronoi exempt (double API). Stage 6: engine/game/GpuVision.h, flat vision line of sight bit-identical (march moved to VisionLos.h). Stage 7: engine/render/TerraWeaveCavernsGpuMesh.h, cave density bit-identical, marching-tetrahedra mesh tolerance-verified (derived geometry). Stage 8: engine/bake/GpuBaker.h, GPU per-texel integration of the lightmap baker via bakeLightingWith(integrator), tolerance-verified baked output (PSNR/mean abs). Stage 9: tests/cloth/gpu_parity_fixture.h, GpuSolver vs colour-ordered CPU cloth solver (tolerance). Stage 10: GPU cloth ported to one kernel body on Metal/Vulkan/GLES (ClothComputeShaders.h), GLES buffer-to-texture copy, parity + sleep runners on all three. Stage 11 (4.1.0): cave mesh for mobile GPUs — thread per crossing edge (edgeMasks, gpuCaveEdgeTable, edgeVertices), emit without field evaluations, int32 field paths with int64 fallback, normals and x.5 ties finished on the CPU with the mesher's shared helpers: mesh bit-identical (catalog caverns.mesh BitExact).",
       "evidence": [
-        "libraries/include/aiverselib/algorithms/GpuNoise.h",
-        "libraries/include/aiverselib/algorithms/GpuGridFields.h",
+        "libraries/include/nemilib/algorithms/GpuNoise.h",
+        "libraries/include/nemilib/algorithms/GpuGridFields.h",
         "engine/render/TextureBcGpu.h",
         "engine/game/gen/GpuGen.h",
         "engine/bake/GpuMeshDistanceGrid.h",
@@ -80,18 +80,18 @@
       "status": "pass",
       "note": "GpuNoise (+ request/params/reference/pack/decode helpers); GpuGridFields (squaredDistance, signedSquaredDistance, propagate, volumeBegin/volumeStep, gpuVolumeFloodCells); GpuBcEncoder (encode, downsample, gpuBcPackPixels); GpuGenNoise, GpuGenDistance, distanceToSources; GpuMeshDistanceGrid, prepareMeshDistanceGrid; GpuVisionFlat, visionFlatLineOfSight, visionFlatViewerCells; GpuCaveMesh (field, gridValues, countTriangles, edgeMasks, edgeVertices, emitTriangles), gpuCavePrefix, gpuCaveEdgeTable, gpuCaveCompact; GpuLightBaker, bakeLightingGpu, bakeLightingWith/BakeIntegrator.",
       "evidence": [
-        "libraries/include/aiverselib/algorithms/GpuNoise.h"
+        "libraries/include/nemilib/algorithms/GpuNoise.h"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-noise, aiverse-grid, aiverse-texture-rhi, aiverse-map-generation, aiverse-spectrafx and aiverse-geometry-algorithms, aiverse-stealth-senses, aiverse-terraweave-caverns and aiverse-lighting skills document the GPU twins and exemptions.",
+      "note": "nemi-noise, nemi-grid, nemi-texture-rhi, nemi-map-generation, nemi-spectrafx and nemi-geometry-algorithms, nemi-stealth-senses, nemi-terraweave-caverns and nemi-lighting skills document the GPU twins and exemptions.",
       "evidence": [
-        "skills/core/aiverse-noise/SKILL.md",
-        "skills/core/aiverse-grid/SKILL.md",
-        "skills/visuals/aiverse-texture-rhi/SKILL.md",
-        "skills/world/aiverse-map-generation/SKILL.md",
-        "skills/visuals/aiverse-spectrafx/SKILL.md"
+        "skills/core/nemi-noise/SKILL.md",
+        "skills/core/nemi-grid/SKILL.md",
+        "skills/visuals/nemi-texture-rhi/SKILL.md",
+        "skills/world/nemi-map-generation/SKILL.md",
+        "skills/visuals/nemi-spectrafx/SKILL.md"
       ]
     },
     "mcp": {
@@ -215,16 +215,16 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-noise",
-      "aiverse-grid",
-      "aiverse-texture-rhi",
-      "aiverse-map-generation",
-      "aiverse-spectrafx",
-      "aiverse-geometry-algorithms",
-      "aiverse-stealth-senses",
-      "aiverse-terraweave-caverns",
-      "aiverse-lighting",
-      "aiverse-cloth"
+      "nemi-noise",
+      "nemi-grid",
+      "nemi-texture-rhi",
+      "nemi-map-generation",
+      "nemi-spectrafx",
+      "nemi-geometry-algorithms",
+      "nemi-stealth-senses",
+      "nemi-terraweave-caverns",
+      "nemi-lighting",
+      "nemi-cloth"
     ],
     "mcp_tools": [],
     "studio_panels": [],

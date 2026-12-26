@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 struct PostEffectExecution {
     std::string id;
     bool authored=false,requested=false,prepared=false,encoded=false,degraded=false;
@@ -68,4 +68,4 @@ inline std::optional<std::string> postExecutionReport(FrameKey current,const Pos
     out<<"  Effects can share a composite pass; no per-region effect attribution is certified.\n";
     return out.str();
 }
-} // namespace aiverse::markup
+} // namespace nemi::markup

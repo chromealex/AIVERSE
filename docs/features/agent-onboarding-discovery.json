@@ -17,15 +17,15 @@
     "docs/agent-handoffs/agent-onboarding-discovery-initial.md",
     "docs/agents/feature-policy.json",
     "docs/agents/templates/project-AGENTS.md",
-    "docs/agents/using-aiverse.md",
+    "docs/agents/using-nemi.md",
     "docs/devlog/systems.json",
     "docs/features/agent-onboarding-discovery.json",
     "docs/wall-authoring.md",
-    "skills/visuals/aiverse-macro/SKILL.md",
-    "skills/visuals/aiverse-prisma/SKILL.md",
-    "skills/visuals/aiverse-prisma/references/shadows-ao-webgl2.md",
-    "skills/workflow/aiverse-orchestrator/SKILL.md",
-    "skills/world/aiverse-building-gen/SKILL.md",
+    "skills/visuals/nemi-macro/SKILL.md",
+    "skills/visuals/nemi-prisma/SKILL.md",
+    "skills/visuals/nemi-prisma/references/shadows-ao-webgl2.md",
+    "skills/workflow/nemi-orchestrator/SKILL.md",
+    "skills/world/nemi-building-gen/SKILL.md",
     "tests/skills/catalog_test.py",
     "tools/agents/consumer_check.py",
     "tools/skills/catalog.py",
@@ -117,7 +117,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Routing example in using-aiverse.md; worked wall examples.",
+      "note": "Routing example in using-nemi.md; worked wall examples.",
       "evidence": [
         "docs/agent-handoffs/agent-onboarding-discovery-initial.md"
       ]
@@ -139,7 +139,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "using-aiverse.md, wall-authoring.md, PRISMA reference, README entries.",
+      "note": "using-nemi.md, wall-authoring.md, PRISMA reference, README entries.",
       "evidence": [
         "docs/agent-handoffs/agent-onboarding-discovery-initial.md"
       ]
@@ -152,10 +152,10 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-orchestrator",
-      "aiverse-prisma",
-      "aiverse-macro",
-      "aiverse-building-gen"
+      "nemi-orchestrator",
+      "nemi-prisma",
+      "nemi-macro",
+      "nemi-building-gen"
     ],
     "mcp_tools": [
       "skill_intent",

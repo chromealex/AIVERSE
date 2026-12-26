@@ -33,10 +33,10 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
-namespace gen = aiverse::audio::gen;
+namespace gen = nemi::audio::gen;
 
 constexpr size_t kMaxPreviewBytes = 12u * 1024u * 1024u;
 
@@ -133,7 +133,7 @@ public:
             return r;
         }
         std::mt19937_64 rng(uint64_t(std::chrono::steady_clock::now().time_since_epoch().count()));
-        const fs::path tmp = fs::temp_directory_path() / ("aiverse-soundgen-" + std::to_string(rng()));
+        const fs::path tmp = fs::temp_directory_path() / ("nemi-soundgen-" + std::to_string(rng()));
         std::error_code ec;
         fs::create_directories(tmp / "out", ec);
         Json req = gen::soundRequestToJson(q);
@@ -634,4 +634,4 @@ void registerSoundGenOps(Workspace& ws) {
         });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

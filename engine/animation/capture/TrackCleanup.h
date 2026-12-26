@@ -13,7 +13,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 struct OneEuroSettings {
     float minCutoff = 3.0f;          // Hz: lower = smoother at rest
@@ -267,4 +267,4 @@ inline CleanupReport cleanTrack(CaptureTrack& t, const CleanupSettings& s = {}) 
     return r;
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

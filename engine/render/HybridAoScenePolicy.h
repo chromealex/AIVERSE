@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Presentation-only policy, independent of ECS game, editor, JSON and RHI.
 // Certification is an explicit producer/author contract, not inferred from
 // enabling an effect or from the existence of a renderer draw list.

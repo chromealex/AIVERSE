@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 struct NereidFlowBounds { double minX=0,minZ=0,maxX=0,maxZ=0; };
 struct NereidFlowMapOptions {
     double cellMetres=2;
@@ -140,4 +140,4 @@ inline NereidFlowMap buildNereidFlowMap(const NereidFlowMapSource& src,
     }
     return out;
 }
-} // namespace aiverse::world
+} // namespace nemi::world

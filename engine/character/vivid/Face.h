@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 // Canonical order matches Apple's 52 ARKit facial blend shape semantics.
 // Values are normalized to [0, 1]. Additional custom channels belong to a
@@ -94,4 +94,4 @@ private:
     FaceFrame target() const noexcept;
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

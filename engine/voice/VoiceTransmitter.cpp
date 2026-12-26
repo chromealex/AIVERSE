@@ -1,6 +1,6 @@
 #include "VoiceTransmitter.h"
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 VoiceTransmitter::VoiceTransmitter(uint32_t speaker, TransmitterSettings s)
     : speaker_(speaker), settings_(s), chain_(s.capture), encoder_(s.encoder) {
@@ -43,4 +43,4 @@ int VoiceTransmitter::process(std::span<float> frame, std::vector<std::vector<ui
     return added;
 }
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

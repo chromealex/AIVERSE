@@ -4,7 +4,7 @@
 #include <memory>
 #include <map>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 // Game/world owner holds this registry; no new scheduler or physics world.
 // One owner per body, now accepting a complete disjoint multi-chart plan.
 // Never open a second native owner for another chart on the same body.
@@ -71,4 +71,4 @@ public:
 private:
     std::shared_ptr<Owners> owners_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

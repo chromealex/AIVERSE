@@ -11,7 +11,7 @@
 #include <string>
 #include <cctype>
 #include <stdexcept>
-namespace aiverse::vivid {
+namespace nemi::vivid {
 inline constexpr std::array<const char*,4> humanPreviewPoses={"relaxed","a_pose","t_pose","portrait"};
 // Test expressions for checking how a sculpted/blended face deforms. Each is
 // a set of ARKit-named morph weights layered over the clip pose; "talk"

@@ -4,7 +4,7 @@
 #include <gdk/gdkx.h>
 #include <optional>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Capture on the GTK thread. The owner keeps the realized widget alive until its
 // render thread has released the swapchain. A windowless widget shares its parent.
 inline std::optional<gfx::VulkanWindow> studioVulkanWindow(GtkWidget* widget) {

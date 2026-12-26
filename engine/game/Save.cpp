@@ -11,12 +11,12 @@
 #include "../vehicles/Vehicles.h"
 #include <algorithm>
 
-namespace aiverse {
+namespace nemi {
 inline void io(Archive& a, Transform& x) { a(x.pos, x.prevPos, x.yaw); }
 inline void io(Archive& a, Owner& x) { a(x.player); }
 }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // gameplay data written by game code (ECS-only E4.2, save version 18)
 void io(Archive& a, SpeedModifier& x) { a(x.add, x.mul); }
@@ -732,4 +732,4 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
     return a.ok();
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

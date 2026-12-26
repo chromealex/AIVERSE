@@ -1,5 +1,5 @@
 // MetaHuman adapter: synthetic fixture always; real exports when
-// AIVERSE_METAHUMAN_SAMPLES lists glTF/GLB paths (';'-separated) — the
+// NEMI_METAHUMAN_SAMPLES lists glTF/GLB paths (';'-separated) — the
 // verification run on the build volume uses the local Ada / Bruce exports (not vendored).
 #include "engine/character/vivid/MetaHumanAdapter.h"
 #include "engine/character/vivid/HumanWalkPreview.h"
@@ -15,7 +15,7 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
-using namespace aiverse;
+using namespace nemi;
 static int failures=0;
 static void check(bool ok,const char* what){if(!ok){std::fprintf(stderr,"FAIL: %s\n",what);++failures;}}
 int main(){
@@ -73,7 +73,7 @@ int main(){
         render::Model b=m;b.materials[6].baseTex=3;b.materials[6].roughness=.5f;
         const int eye=b.findMaterial("ada_facemesh_eyeLeft_shader_shader");
         check(eye>=0,"eye material");
-        b.materials[std::size_t(eye)].shading=render::ShadingModel::Eye;   // aiverseEye extras from the baker
+        b.materials[std::size_t(eye)].shading=render::ShadingModel::Eye;   // nemiEye extras from the baker
         vivid::HumanAppearance baked;
         check(vivid::applyMetaHumanMaterialSpec(b,spec,baked,true)==3,"baked spec materials not matched");
         check(b.materials[6].baseTex==3&&std::fabs(b.materials[6].roughness-.5f)<1e-6f,"baked cloth colour must stay the package's image");
@@ -224,7 +224,7 @@ int main(){
     }
     render::Model plain;render::Node hips{};hips.name="Hips";plain.nodes.push_back(hips);render::MeshDef x;x.name="Body";plain.meshes.push_back(x);
     check(!vivid::adaptMetaHuman(plain).detected,"non-MetaHuman detected");
-    if(const char* list=std::getenv("AIVERSE_METAHUMAN_SAMPLES")) {
+    if(const char* list=std::getenv("NEMI_METAHUMAN_SAMPLES")) {
         std::stringstream ss(list);std::string path;
         while(std::getline(ss,path,';')) {
             if(path.empty())continue;

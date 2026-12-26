@@ -2,8 +2,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-using namespace aiverse::render::hybrid;
-using aiverse::spatial::boundedFloatCellRange;
+using namespace nemi::render::hybrid;
+using nemi::spatial::boundedFloatCellRange;
 static void check(bool v){if(!v)std::abort();}
 // Frozen pre-migration builder: same hash ABI, probe order, limits and
 // transactional publication. Independent of shared cell range conversion.

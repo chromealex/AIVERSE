@@ -27,7 +27,7 @@ Studio inspection asset, not a hot-reload binding.
 
 Open the project in native Studio with its C++ module built, run local Play,
 select workers in Runtime Inspector, and inspect AI Graph using ai/gather.
-The shipped source can also be selected with AIVERSE_CONTENT_DIR for
+The shipped source can also be selected with NEMI_CONTENT_DIR for
 a project-native client/headless build. Native compilation, real gameplay,
 screenshots, COW/save/replay and platform acceptance remain NOT RUN.
 
@@ -56,11 +56,11 @@ Default GOAP worker binds definition 4, with node 1/2 logical actions costing 1/
 ## Local authoritative community host (stage 6e2)
 Stage 6e2 source: opt-in real community dialogue uses a bounded curated snapshot (trust, sociability, authorized firsthand delivery-memory counts and legal authored choices), one pending request, stable observation revision, deterministic expiry and local dialogue fallback. Valid recorded reply biases existing Dialogue scoring; current permissions and Narrative owner still govern dispatch. Dedicated local authoritative headless host pumps Ollama spool outside simulation and submits only scoped future player-zero reply commands into the existing recorded stream; replay mode has no provider. Network server integration and acceptance pending.
 
-Default rules set community.llmReplyTicks=0. Copy rules.json to a new file beside it and set nativeModules[0].config.community.llmReplyTicks to 600 (30 simulated seconds at 20 Hz); do not change the file during recording/replay. The shipped planning cap llmBridge=128 and tickCredits=93964 already cover this optional feature. Use an installed local Ollama model. Build with AIVERSE_BUILD_HEADLESS=ON on macOS/Linux:
+Default rules set community.llmReplyTicks=0. Copy rules.json to a new file beside it and set nativeModules[0].config.community.llmReplyTicks to 600 (30 simulated seconds at 20 Hz); do not change the file during recording/replay. The shipped planning cap llmBridge=128 and tickCredits=93964 already cover this optional feature. Use an installed local Ollama model. Build with NEMI_BUILD_HEADLESS=ON on macOS/Linux:
 
 ```sh
-cmake --build BUILD_DIR --target aiverse_community_llm_host -j
-BUILD_DIR/aiverse_community_llm_host --live /absolute/path/rules-llm.json /absolute/path/maps/gather.json /private/path/fresh-spool /absolute/path/community.rpl 3000
+cmake --build BUILD_DIR --target nemi_community_llm_host -j
+BUILD_DIR/nemi_community_llm_host --live /absolute/path/rules-llm.json /absolute/path/maps/gather.json /private/path/fresh-spool /absolute/path/community.rpl 3000
 ```
 
 In another terminal, after the host prints its spool path:
@@ -72,7 +72,7 @@ python3 tools/ai-llm-ollama-worker.py --spool /private/path/fresh-spool --model 
 After the run, use the same binary and original exact authored files:
 
 ```sh
-BUILD_DIR/aiverse_community_llm_host --replay /absolute/path/community.rpl
+BUILD_DIR/nemi_community_llm_host --replay /absolute/path/community.rpl
 ```
 
 The host paces only the waiting speaker's simulated deadline at 20 Hz and runs other periods without pacing. It is a standalone local demonstration with no socket listener and no command sink. Model startup should precede the run. The existing worker supports one structured choice, not arbitrary dialogue text. If unavailable, stale or abstaining, local Dialogue chooses; other NPCs continue normally. No actual run or replay verification yet. General authenticated network/server ingress, strategy advice, generated text, UI and provider performance remain pending.
@@ -87,14 +87,14 @@ Open the Gather Lab with its compiled native module in Studio, start the local m
 
 ### In-world spectator presentation (stage 6f2)
 Stage 6f2 source: authored spectator HUD uses an explicit bounded viewer-authorized native view snapshot, independent of the privileged Runtime Inspector. Existing view Lua/RmlUi renders projected worker labels, actual order/delivery counters, dominant current affect, entered/committed narrative speech labels, directed trust links, quest and evolution status and a six-entry timeline of confirmed owner events. No new gameplay state, network replication, or secondary simulation. Desktop client source only; build and visual acceptance deferred.
-Build the existing project-native client with AIVERSE_CONTENT_DIR pointing to this demo, then start the Gather laboratory map as observer seat 1. The rules opt into scripts/view/community.lua and its ui/hud/community.rml. The HUD disappears if the expected live visible cast cannot be resolved. Worker labels follow view.visual_position and view.to_screen; social links use the existing client triangle canvas and can be toggled. The panel combines actual deliveries, quest counters, current generation/trial fitness and recent committed deposit, quest and dialogue events. Dialogue bubbles display fixed authored English labels on the first worker, during the entered review scene or within 80 ticks of a committed choice. All UI is presentation only. The client canvas path may not render in the editor Game viewport; inspect the actual client for acceptance. No screenshot or playable web build generated; no mobile layout, localization, overlap or performance verification. The local headless LLM host does not render this HUD. Default LLM remains disabled.
+Build the existing project-native client with NEMI_CONTENT_DIR pointing to this demo, then start the Gather laboratory map as observer seat 1. The rules opt into scripts/view/community.lua and its ui/hud/community.rml. The HUD disappears if the expected live visible cast cannot be resolved. Worker labels follow view.visual_position and view.to_screen; social links use the existing client triangle canvas and can be toggled. The panel combines actual deliveries, quest counters, current generation/trial fitness and recent committed deposit, quest and dialogue events. Dialogue bubbles display fixed authored English labels on the first worker, during the entered review scene or within 80 ticks of a committed choice. All UI is presentation only. The client canvas path may not render in the editor Game viewport; inspect the actual client for acceptance. No screenshot or playable web build generated; no mobile layout, localization, overlap or performance verification. The local headless LLM host does not render this HUD. Default LLM remains disabled.
 
 ### Dedicated lockstep server LLM extension (stage 6g1)
 Stage 6g1 source: optional server-owned system input producer in the existing lockstep relay, with a reserved system command type, confirmed-only reference simulation, bounded catch-up, and canonical command history routing. Dedicated Gather Lab server extension runs the existing LLM host pump and private spool outside simulation, admits only the authored match/content and fixed speaker, and locks the starting scripted bot slot against peer commands. Reference checksum mismatch or producer failure disables external advice. No new wire protocol; clients and replays use recorded commands without model calls. This is server-authoritative advice ingress, not a fully authoritative thin-client world server. Acceptance deferred.
-Build a project-native `aiverse_server` with `AIVERSE_BUILD_SERVER=ON` and `AIVERSE_CONTENT_DIR` pointing to Gather Lab. Use a dedicated server config whose `games` map contains only `org.aiverse.universal_ai.gather` and a nonempty `replays` directory. The exact server and client authored rules must enable `llmReplyTicks` and/or `llmStrategyTicks`; default remains zero. Set `community-llm.json` to `{"spoolParent":"/absolute/private/existing-directory"}` (owner-only permissions). Start:
+Build a project-native `nemi_server` with `NEMI_BUILD_SERVER=ON` and `NEMI_CONTENT_DIR` pointing to Gather Lab. Use a dedicated server config whose `games` map contains only `org.aiverse.universal_ai.gather` and a nonempty `replays` directory. The exact server and client authored rules must enable `llmReplyTicks` and/or `llmStrategyTicks`; default remains zero. Set `community-llm.json` to `{"spoolParent":"/absolute/private/existing-directory"}` (owner-only permissions). Start:
 
 ```sh
-BUILD_DIR/aiverse_server --config server.json --extension community-llm=community-llm.json
+BUILD_DIR/nemi_server --config server.json --extension community-llm=community-llm.json
 ```
 
 Start a match on `maps/gather.json`, seat 1 human and seat 2 bot, 20 Hz. After the server prints the fresh room spool path, start the existing Ollama worker in a separate process:

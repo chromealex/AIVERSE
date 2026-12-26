@@ -6,7 +6,7 @@
 // Float mode: the kernel still runs on Q16 integers while Orca.h runs on doubles, so the twin is checked by a stated
 // tolerance: |GPU - CPU| <= kOrcaFloatTol per component for at least 99% of agents (an LP near a degenerate corner may
 // pick another vertex), and no agent off by more than its speed limit range.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 using spatial::test45::Buffers;
 using spatial::test45::Rng;
 using spatial::test45::require;
@@ -83,4 +83,4 @@ inline void runOrca(gfx::Device& d){
     }
     std::cout<<"NAV GPU ORCA parity PASS ("<<agentsTotal<<" agents, "<<infeasible<<" infeasible -> lp3; fixed-point velocities bit-identical)\n";
 }
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

@@ -13,13 +13,13 @@
 #include <string>
 #include "../core/NumericMode.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 inline constexpr bool lockstepSupported(NumericMode mode = kNumericMode) { return mode == NumericMode::Deterministic; }
 
 inline std::string lockstepRefusal(NumericMode mode = kNumericMode) {
     if (lockstepSupported(mode)) return {};
-    return std::string("lockstep needs the deterministic numeric mode (AIVERSE_NUMERIC_MODE=deterministic, game.json "
+    return std::string("lockstep needs the deterministic numeric mode (NEMI_NUMERIC_MODE=deterministic, game.json "
                        "simulation.numericMode \"deterministic\"); this build is ") + numericModeName(mode);
 }
 
@@ -30,4 +30,4 @@ struct LockstepModeError : std::runtime_error {
 // Throws LockstepModeError unless `mode` can run lockstep.
 inline void requireLockstepMode(NumericMode mode = kNumericMode) { if (!lockstepSupported(mode)) throw LockstepModeError(mode); }
 
-} // namespace aiverse::net
+} // namespace nemi::net

@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfBootstrap.h"
 #include "LumaWeaveHybridSdfReadback.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfAsyncRuntime {
  SdfBootstrap bootstrap_;
  SdfPageReadback readback_;

@@ -3,7 +3,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <vector>
-using namespace aiverse::render;
+using namespace nemi::render;
 struct Entry {int w,h;bool hdr;uint64_t lastUse;};
 static void check(bool b,const char* why){if(!b)throw std::runtime_error(why);}
 int main(){

@@ -1,20 +1,20 @@
-#include <aiverselib/Collections.h>
+#include <nemilib/Collections.h>
 #include "engine/core/Graphs.h"
-#include <aiverselib/Grid.h>
-#include <aiverselib/Behavior.h>
-#include <aiverselib/Tasks.h>
-#include <aiverselib/Rules.h>
+#include <nemilib/Grid.h>
+#include <nemilib/Behavior.h>
+#include <nemilib/Tasks.h>
+#include <nemilib/Rules.h>
 #include "engine/core/progression/Progression.h"
-#include <aiverselib/Logistics.h>
-#include <aiverselib/Objectives.h>
-#include <aiverselib/Presentation.h>
+#include <nemilib/Logistics.h>
+#include <nemilib/Objectives.h>
+#include <nemilib/Presentation.h>
 #include <array>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
 #define CHECK(...) do { if (!(__VA_ARGS__)) { std::cerr << "Failed line " << __LINE__ << ": " << #__VA_ARGS__ << '\n'; std::abort(); } } while(false)
 int main() {
-    using namespace aiverse::lib;
+    using namespace nemi::lib;
     Queue<int> q; CHECK(!q.pop()); q.push(7); q.push(8); CHECK(q.pop()==7); CHECK(q.pop()==8); CHECK(q.empty());
     const std::array items{3,1,2}; auto top=topIndices<int>(items,2,[](int){return 1;}); CHECK(top==std::vector<std::size_t>({0,1}));
     CHECK(topIndices<int>(items,0,[](int x){return x;}).empty());

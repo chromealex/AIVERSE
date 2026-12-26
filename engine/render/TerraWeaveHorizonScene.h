@@ -1,5 +1,5 @@
 // TerraWeave Horizon: async region baking with ONE resident model and atlas.
-// Reuses AIVERSE AsyncChunkStream for background CPU work; only the owning
+// Reuses Nemi AsyncChunkStream for background CPU work; only the owning
 // render thread uploads and releases GPU buffers. The previous GPU proxy
 // stays displayed until a new region has been successfully uploaded.
 #pragma once
@@ -30,7 +30,7 @@
 #include <stdexcept>
 #include <span>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // Host-owned asset plumbing for static worlds; all callbacks execute on
 // the bounded Horizon CPU worker. Paths/storage belong to the game, not RHI.
@@ -1393,4 +1393,4 @@ private:
     uint64_t lumaPresentationRevision_=1;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

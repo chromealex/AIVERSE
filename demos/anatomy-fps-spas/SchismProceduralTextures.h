@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct SchismProceduralTextures final {
     static constexpr int kTexSize = SchismTexUtil::kTexSize;
@@ -257,4 +257,4 @@ private:
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

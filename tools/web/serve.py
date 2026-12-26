@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local web server for AIVERSE web builds: COOP/COEP headers (threads need cross-origin isolation),
+"""Local web server for Nemi web builds: COOP/COEP headers (threads need cross-origin isolation),
 revalidated caching, wasm MIME type and automatic negotiation of staged --gzip and --brotli files.
 
   python3 tools/web/serve.py <dir> [--port 8000] [--no-isolation]

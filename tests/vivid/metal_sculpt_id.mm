@@ -19,10 +19,10 @@
 #include <chrono>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::vivid;
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string&) {return false;}
 }
 

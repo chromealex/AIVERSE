@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 
 // Stable identity for an animation source in any host application.
 // generation is host-owned; increment on logical replacement/respawn.
@@ -428,4 +428,4 @@ private:
     std::map<uint64_t,RetiredPlayback> pendingRetirements_;
     uint64_t syncSerial_=0;
 };
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

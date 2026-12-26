@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 constexpr int kWidth=192, kHeight=128;
@@ -186,7 +186,7 @@ struct DiskFixture {
         std::error_code error;
         const auto temp=std::filesystem::temp_directory_path(error);
         if(error)return;
-        root=temp/("aiverse-renderer-vt-icb-"+
+        root=temp/("nemi-renderer-vt-icb-"+
                    std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         ready=std::filesystem::create_directory(root,error) && !error;
     }
@@ -252,15 +252,15 @@ const char* phaseName(int stage) {
 }
 } // namespace
 
-int aiverseMain(int,char**) {
-    for(const char* flag:{"AIVERSE_EXPERIMENTAL_METAL_ICB",
-                          "AIVERSE_GPU_ENCODED_ICB",
-                          "AIVERSE_GPU_AUTHORED_DRAWS",
-                          "AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR",
-                          "AIVERSE_EXPERIMENTAL_ICB_MIXED_PBR",
-                          "AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_VT",
-                          "AIVERSE_EXPERIMENTAL_ICB_MIXED_VT",
-                          "AIVERSE_EXPERIMENTAL_ICB_SHADER_GRAPH"})
+int nemiMain(int,char**) {
+    for(const char* flag:{"NEMI_EXPERIMENTAL_METAL_ICB",
+                          "NEMI_GPU_ENCODED_ICB",
+                          "NEMI_GPU_AUTHORED_DRAWS",
+                          "NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR",
+                          "NEMI_EXPERIMENTAL_ICB_MIXED_PBR",
+                          "NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT",
+                          "NEMI_EXPERIMENTAL_ICB_MIXED_VT",
+                          "NEMI_EXPERIMENTAL_ICB_SHADER_GRAPH"})
         if(!optIn(flag)) {
             std::fprintf(stderr,"FAIL: missing experimental opt-in %s\n",flag);
             return 2;
@@ -305,7 +305,7 @@ int aiverseMain(int,char**) {
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(40);
 
     platform::AppConfig config;
-    config.title="AIVERSE production Shader Graph+disk VT+Metal ICB";
+    config.title="Nemi production Shader Graph+disk VT+Metal ICB";
     config.width=kWidth;config.height=kHeight;config.highDpi=false;
     platform::AppCallbacks callbacks;
     callbacks.init=[&](gfx::Device& d) {

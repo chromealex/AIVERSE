@@ -11,7 +11,7 @@
 // Deterministic locomotion mode machine: Ground/Air (stepMotion + slopes), Ledge, Ladder, Swim,
 // Climb, timed Mantle/Vault and (0.3.0) Dash, WallSlide, WallRun, Grapple and one-way drop-through. The collision owner reports the environment every tick and moves
 // the body with the returned velocity; this policy never queries physics or writes positions.
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 enum class LocomotionMode:uint8_t{Ground,Air,Ledge,Ladder,Swim,Climb,Mantle,Dash,WallSlide,WallRun,Grapple,Glide};
 enum class MantleKind:uint8_t{None,Mantle,Vault,LedgeClimb,LadderExit};
 // Event bits reported in LocomotionResult::events for the tick that caused them (64-bit since 0.3.0).

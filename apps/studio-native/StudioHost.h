@@ -43,9 +43,9 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::game { class GameLights; struct TerrainLook; }
+namespace nemi::game { class GameLights; struct TerrainLook; }
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 enum class StudioSurface { Scene, Game, Fx, Material, Shader, FacialRig, Character, Appearance, AnimationGraph, AnimationRig, Attachments, LensCamera, Lighting, EffectFile, GpuEmitter, SourceModel, ImportedClip, Nature, Count };
 
@@ -187,7 +187,7 @@ public:
     void cancelWizardDictation() { wizardDictation_.cancel(); }
     void shutdown();
 
-    // Events to every web view (window.__aiverseReceive).
+    // Events to every web view (window.__nemiReceive).
     void sendEvent(const std::string& event, const std::string& message);
     void sendEventPayload(const std::string& event, const Json& payload);
     void sendReply(const Json& reply);
@@ -656,4 +656,4 @@ private:
     double lastHoverTime_ = 0;
 };
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

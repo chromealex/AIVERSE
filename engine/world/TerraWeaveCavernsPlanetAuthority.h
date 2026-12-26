@@ -2,7 +2,7 @@
 #include "engine/world/TerraWeaveCavernsPlanetFrame.h"
 #include "engine/world/TerraWeaveCavernsEcsAuthority.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 // Opt-in additional resource; flat world save layout remains unchanged.
 // The immutable chart is a recipe, not a transient camera transform.
 inline void io(Archive& a,CavePlanetRegionResource& r){
@@ -60,4 +60,4 @@ inline void registerCavePlanetRegion(Simulation& sim,std::shared_ptr<const game:
         });
     sim.world().setResource<CavePlanetRegionResource>(CavePlanetRegionResource{1,anchor});
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

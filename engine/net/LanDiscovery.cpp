@@ -4,7 +4,7 @@
 #include "../core/Hash.h"
 #include <algorithm>
 
-namespace aiverse::net {
+namespace nemi::net {
 namespace {
 constexpr uint32_t magic = 0x4e4c5641;
 constexpr size_t querySize = 96;
@@ -74,5 +74,5 @@ void LanDiscovery::update(uint64_t now) {
         else ++it;
     }
 }
-} // namespace aiverse::net
+} // namespace nemi::net
 #endif

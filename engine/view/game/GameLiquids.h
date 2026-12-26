@@ -12,15 +12,15 @@
 // with a dark frame on the edges, so liquid does not stand in an invisible box.
 #include "engine/fluid/LiquaRender.h"
 #include "engine/fluid/LiquaMesh.h"
-namespace aiverse::fluid { class GpuLiquaSurface; }
+namespace nemi::fluid { class GpuLiquaSurface; }
 #include <functional>
 #include <memory>
 #include <vector>
 
-namespace aiverse { class World; class Json; namespace render { class Renderer3D; struct Mesh; } }
-namespace aiverse::lib::nereid { struct WaterBodyComponent; }
+namespace nemi { class World; class Json; namespace render { class Renderer3D; struct Mesh; } }
+namespace nemi::lib::nereid { struct WaterBodyComponent; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct LiquidSceneFrame {
     std::vector<fluid::LiquaRenderParticle> particles; // world metres, material = fluid::LiquaPreset index
@@ -101,4 +101,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

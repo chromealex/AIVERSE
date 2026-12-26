@@ -7,8 +7,8 @@
 //   action crash    -> starts GET /v1/crash/<signature>, returns status
 //   action connect  -> server URL and read token for this Studio session only (never written to the project)
 //
-// Server: connect > $AIVERSE_TELEMETRY_SERVER > game.json telemetry.dashboard > telemetry.endpoint without /v1/report.
-// Read token: connect > $AIVERSE_TELEMETRY_READ_TOKEN. Neither is stored in project files.
+// Server: connect > $NEMI_TELEMETRY_SERVER > game.json telemetry.dashboard > telemetry.endpoint without /v1/report.
+// Read token: connect > $NEMI_TELEMETRY_READ_TOKEN. Neither is stored in project files.
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -19,7 +19,7 @@
 #include "engine/data/Json.h"
 #include "engine/pack/http/HttpRequest.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 class StudioTelemetry {
 public:
@@ -48,4 +48,4 @@ private:
 // Allowed server URL: https://, or http:// on localhost / 127.0.0.1 (same rule as the game's endpoint).
 bool telemetryServerAllowed(const std::string& url);
 
-}  // namespace aiverse::studio
+}  // namespace nemi::studio

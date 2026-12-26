@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 // Real constants in the uniform word array (index of the real, not of the word).
 enum GpuLiquaConst : uint32_t {
@@ -586,4 +586,4 @@ public:
     }
 };
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

@@ -8,7 +8,7 @@
     "docs/agents/xr.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/xr/XrHaptics.h",
-    "skills/ui/aiverse-xr/SKILL.md",
+    "skills/ui/nemi-xr/SKILL.md",
     "tests/xr/xr_haptics_tests.cpp"
   ],
   "traits": {
@@ -44,7 +44,7 @@
       "status": "pass",
       "note": "XR skill lists XrHapticsBridge.",
       "evidence": [
-        "skills/ui/aiverse-xr/SKILL.md"
+        "skills/ui/nemi-xr/SKILL.md"
       ]
     },
     "mcp": {
@@ -133,7 +133,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input"
+      "nemi-input"
     ],
     "mcp_tools": [],
     "studio_panels": [],

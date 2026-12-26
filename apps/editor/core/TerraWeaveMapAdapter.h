@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 enum class TerraWeaveExistingTerrain : uint8_t { RefuseOverwrite, ReplaceExplicitly };
 
@@ -96,4 +96,4 @@ inline TerraWeaveRebaseReport rebaseTerraWeaveTerrain(
     return report;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

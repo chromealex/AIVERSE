@@ -3,6 +3,6 @@
 #pragma once
 #include "engine/render/ProceduralHumanoid.h"
 
-namespace aiverse::motionweave_fixture {
-using namespace aiverse::render::humanoid;
+namespace nemi::motionweave_fixture {
+using namespace nemi::render::humanoid;
 }

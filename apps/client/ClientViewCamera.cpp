@@ -12,7 +12,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 struct GameClient::ViewCameraState {
     World world;
@@ -118,4 +118,4 @@ bool GameClient::viewCameraFrame(double dt) {
     return true;
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

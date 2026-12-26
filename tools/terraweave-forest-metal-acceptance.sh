@@ -15,8 +15,8 @@ if [[ -n "$(git status --porcelain)" ]]; then
     exit 2
 fi
 sha="$(git rev-parse HEAD)"
-if [[ -n "${AIVERSE_FOREST_REQUIRED_SHA:-}" &&
-      "$sha" != "$AIVERSE_FOREST_REQUIRED_SHA" ]]; then
+if [[ -n "${NEMI_FOREST_REQUIRED_SHA:-}" &&
+      "$sha" != "$NEMI_FOREST_REQUIRED_SHA" ]]; then
     echo "[terra-forest] FAIL: unexpected HEAD $sha" >&2
     exit 2
 fi
@@ -26,8 +26,8 @@ if ! git merge-base --is-ancestor \
     exit 2
 fi
 
-build="${AIVERSE_FOREST_BUILD_DIR:-build/terraweave-main-acceptance}"
-jobs="${AIVERSE_FOREST_JOBS:-4}"
+build="${NEMI_FOREST_BUILD_DIR:-build/terraweave-main-acceptance}"
+jobs="${NEMI_FOREST_JOBS:-4}"
 case "$jobs" in ''|*[!0-9]*) echo '[terra-forest] invalid build jobs' >&2; exit 2 ;; esac
 if (( jobs < 1 || jobs > 32 )); then
     echo '[terra-forest] build jobs must be 1..32' >&2
@@ -47,19 +47,19 @@ mkdir -p "$report"
 
 cmake -S . -B "$build" \
   -DCMAKE_BUILD_TYPE=Debug \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_EDITOR=OFF \
-  -DAIVERSE_BUILD_CLIENT=OFF \
-  -DAIVERSE_BUILD_HEADLESS=ON \
-  -DAIVERSE_BUILD_TOOLS=ON \
-  -DAIVERSE_ENABLE_PHYSICS=ON \
-  -DAIVERSE_BUILD_PHYSICS_DEMO=OFF \
-  -DAIVERSE_PLACE_FAST_DEBUG=ON \
-  -DAIVERSE_FBX=OFF \
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_EDITOR=OFF \
+  -DNEMI_BUILD_CLIENT=OFF \
+  -DNEMI_BUILD_HEADLESS=ON \
+  -DNEMI_BUILD_TOOLS=ON \
+  -DNEMI_ENABLE_PHYSICS=ON \
+  -DNEMI_BUILD_PHYSICS_DEMO=OFF \
+  -DNEMI_PLACE_FAST_DEBUG=ON \
+  -DNEMI_FBX=OFF \
   2>&1 | tee "$report/configure.log"
 
 cmake --build "$build" --parallel "$jobs" \
-  --target aiverse_terraweave_metal_forest_test \
+  --target nemi_terraweave_metal_forest_test \
   2>&1 | tee "$report/build.log"
 
 ctest --test-dir "$build" -N -R '^terraweave_metal_forest$' \
@@ -70,7 +70,7 @@ if ! grep -Eq 'Test[[:space:]]*#[0-9]+:[[:space:]]*terraweave_metal_forest[[:spa
   exit 1
 fi
 
-export AIVERSE_TERRAWEAVE_FOREST_CAPTURE="$report/forest"
+export NEMI_TERRAWEAVE_FOREST_CAPTURE="$report/forest"
 ctest --test-dir "$build" --no-tests=error \
   -R '^terraweave_metal_forest$' -V --output-on-failure \
   --output-junit "$report/ctest.xml" \

@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <map>
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 
 // GPU-TWIN: exempt — session-local identity, authorization and message I/O.
 // The World owns simulation state. Recreate bindings after restoring a World.
@@ -128,4 +128,4 @@ public:
     }
 };
 
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

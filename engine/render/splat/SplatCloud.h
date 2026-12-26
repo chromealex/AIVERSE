@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 inline constexpr float kShC0 = 0.28209479177387814f;
 inline constexpr int kMaxShDegree = 3;
@@ -215,4 +215,4 @@ inline uint32_t dropInvalidSplats(SplatCloud& c) {
     return dropped;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

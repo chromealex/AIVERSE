@@ -79,8 +79,8 @@
       "status": "pass",
       "note": "The existing site publishing and devlog workflows apply.",
       "evidence": [
-        "skills/workflow/aiverse-site-publish/SKILL.md",
-        "skills/workflow/aiverse-devlog/SKILL.md"
+        "skills/workflow/nemi-site-publish/SKILL.md",
+        "skills/workflow/nemi-devlog/SKILL.md"
       ]
     },
     "mcp": {
@@ -174,8 +174,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-devlog",
-      "aiverse-site-publish"
+      "nemi-devlog",
+      "nemi-site-publish"
     ],
     "mcp_tools": [],
     "studio_panels": [],

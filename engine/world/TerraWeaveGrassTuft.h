@@ -11,7 +11,7 @@
 #include <array>
 #include <string_view>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 enum class TuftHead : uint8_t { None, Panicle, Spike, Fan, Daisy };
 
@@ -392,4 +392,4 @@ inline void paintGrassAtlas(SprigAtlas& atlas, std::string_view broadLeaf, uint6
     }
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

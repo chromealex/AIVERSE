@@ -1,4 +1,4 @@
-// Always-on assertions for AIVERSE native regression tests.
+// Always-on assertions for Nemi native regression tests.
 //
 // Standard assert() disappears under NDEBUG/Release. In a test that can hide
 // failed invariants, suppress variables used only by assertions, and even
@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::test_support {
+namespace nemi::test_support {
 inline void require(bool condition, const char* expression,
                     const char* file, int line) {
     if (!condition)
@@ -15,9 +15,9 @@ inline void require(bool condition, const char* expression,
                                  std::to_string(line) +
                                  ": CHECK failed: " + expression);
 }
-} // namespace aiverse::test_support
+} // namespace nemi::test_support
 
 // The expression MUST execute exactly once in Debug and Release alike.
-#define AIVERSE_TEST_CHECK(expression) \
-    ::aiverse::test_support::require( \
+#define NEMI_TEST_CHECK(expression) \
+    ::nemi::test_support::require( \
         static_cast<bool>(expression), #expression, __FILE__, __LINE__)

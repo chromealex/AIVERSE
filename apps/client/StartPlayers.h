@@ -8,7 +8,7 @@
 #include <string>
 #include "engine/data/Json.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 // "" when merged, else what is wrong (the match does not start).
 inline std::string mergeStartPlayers(Json& map, const Json& players, int humanSlot, const Json& deck) {
@@ -42,4 +42,4 @@ inline std::string mergeStartPlayers(Json& map, const Json& players, int humanSl
     return {};
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

@@ -26,7 +26,7 @@ with open(ppm, "wb") as f:
     f.write(b"P6\n%d %d\n255\n" % (w, h))
     f.write(bytes([shade if (x + y) % 2 else 50 for y in range(h) for x in range(w) for _ in range(3)]))
 r = {"walkPose": pose, "complete": True, "walk": {"framePacing": {"frames": 120, "p50Ms": 8.0, "p95Ms": p95, "maxMs": p95 + 2}}}
-assert os.environ.get("AIVERSE_GPU_PASSES") == "1"
+assert os.environ.get("NEMI_GPU_PASSES") == "1"
 gpu = os.environ.get("FAKE_GPU")  # GPU frame span p50 (ms): the device has a GPU timeline
 if gpu:
     g = float(gpu)

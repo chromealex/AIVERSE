@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct FieldIndexSettings {
     std::int32_t tileSizeMeters = 256;
@@ -180,4 +180,4 @@ public:
     }
 };
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

@@ -2,7 +2,7 @@
 #include "LumaWeaveSparseSdf.h"
 #include <algorithm>
 #include <optional>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfPosition { double x{},y{},z{}; };
 struct SdfGrid {
  uint64_t world{};

@@ -2,19 +2,19 @@
 #include "../AlwaysCheck.h"
 #include <cmath>
 #include <limits>
-using namespace aiverse;
+using namespace nemi;
 int main() {
     const render::mat4 identity{};
     const auto a=view::SideFrustum::fromViewProjection(identity);
-    AIVERSE_TEST_CHECK(a.visibleAABB({-.5f,-.5f,-1},{.5f,.5f,1}));
-    AIVERSE_TEST_CHECK(!a.visibleAABB({2,0,0},{3,1,1}));
-    AIVERSE_TEST_CHECK(!a.visibleAABB({-3,0,0},{-2,1,1}));
+    NEMI_TEST_CHECK(a.visibleAABB({-.5f,-.5f,-1},{.5f,.5f,1}));
+    NEMI_TEST_CHECK(!a.visibleAABB({2,0,0},{3,1,1}));
+    NEMI_TEST_CHECK(!a.visibleAABB({-3,0,0},{-2,1,1}));
     const auto s=view::SideFrustum::fromViewProjection(identity,true);
-    AIVERSE_TEST_CHECK(s.normalLengths[0]>0.999f && s.normalLengths[0]<1.001f);
-    AIVERSE_TEST_CHECK(s.visibleSphere({0,0,0},.2f));
-    AIVERSE_TEST_CHECK(!s.visibleSphere({3,0,0},.5f));
-    AIVERSE_TEST_CHECK(s.visibleSphere({1.15f,0,0},.2f));
-    AIVERSE_TEST_CHECK(!s.visibleSphere({0,3,0},.5f));
+    NEMI_TEST_CHECK(s.normalLengths[0]>0.999f && s.normalLengths[0]<1.001f);
+    NEMI_TEST_CHECK(s.visibleSphere({0,0,0},.2f));
+    NEMI_TEST_CHECK(!s.visibleSphere({3,0,0},.5f));
+    NEMI_TEST_CHECK(s.visibleSphere({1.15f,0,0},.2f));
+    NEMI_TEST_CHECK(!s.visibleSphere({0,3,0},.5f));
     // View inherits caller FP contraction. Keep these independent expressions
     // in the same mode, unlike the strict public SPATIUM batch predicates.
     // Preserve the exact old View side-plane predicate, including edge
@@ -44,13 +44,13 @@ int main() {
         for(int x=-30;x<=30;++x)for(int y=-30;y<=30;++y){
             const render::float3 mn{float(x)*.1f,float(y)*.1f,-.5f};
             const render::float3 mx{mn.x+.3f,mn.y+.2f,.5f};
-            AIVERSE_TEST_CHECK(f.visibleAABB(mn,mx)==legacyBox(f,mn,mx));
+            NEMI_TEST_CHECK(f.visibleAABB(mn,mx)==legacyBox(f,mn,mx));
             for(float radius:{0.f,.2f,1.f,-1.f,std::numeric_limits<float>::quiet_NaN()})
-                AIVERSE_TEST_CHECK(f.visibleSphere(mn,radius)==legacySphere(f,mn,radius));
+                NEMI_TEST_CHECK(f.visibleSphere(mn,radius)==legacySphere(f,mn,radius));
         }
         const float nan=std::numeric_limits<float>::quiet_NaN();
         const render::float3 mn{nan,0,0},mx{nan,1,1};
-        AIVERSE_TEST_CHECK(f.visibleAABB(mn,mx)==legacyBox(f,mn,mx));
+        NEMI_TEST_CHECK(f.visibleAABB(mn,mx)==legacyBox(f,mn,mx));
     }
 
 }

@@ -3,7 +3,7 @@
 #include "MacroSurfaceRayTriangleResolve.h"
 #include "MacroSurfaceRayTriangleLargeBudget.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 static_assert(maxSurfaceRayTriangleLargeFaces==maxSurfaceRayTrianglePatchFaces);
 struct alignas(16) SurfaceRayTriangleLargeFacet {
     float4 origin{},u{},v{},n{},metric{},corners0{},corners1{};
@@ -42,4 +42,4 @@ inline void appendSurfaceRayTriangleLargeFields(std::vector<std::string>& names)
             names.emplace_back(prefix+field);
     }
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

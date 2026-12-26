@@ -16,8 +16,8 @@ class StudioReferencePinZoomTests(unittest.TestCase):
     def test_asset_picker_reuses_native_catalog_and_existing_drag_mime(self):
         picker = self.source("components/AssetReferencePicker.tsx")
         assets = self.source("components/AssetsPanel.tsx")
-        self.assertIn("application/x-aiverse-content-path", picker)
-        self.assertIn("application/x-aiverse-content-path", assets)
+        self.assertIn("application/x-nemi-content-path", picker)
+        self.assertIn("application/x-nemi-content-path", assets)
         self.assertIn("invoke('studio.assets'", picker)
         self.assertIn("onChange(asset.guid);", picker)
         self.assertIn("Search assets", picker)
@@ -190,7 +190,7 @@ class StudioReferencePinZoomTests(unittest.TestCase):
         self.assertIn("journal.commit()",cases)
         self.assertIn("Studio recovery collision", (ROOT/"apps/studio-native/StudioMoveJournal.h").read_text(encoding="utf-8"))
         self.assertIn("injected material write failure",transfer)
-        self.assertIn("AIVERSE_TEST_CHECK(replaceRejected)",transfer)
+        self.assertIn("NEMI_TEST_CHECK(replaceRejected)",transfer)
 
     def test_model_release_invalidates_renderer_caches_first(self):
         scene=(ROOT/"apps/studio-native/StudioScene.cpp").read_text(encoding="utf-8")

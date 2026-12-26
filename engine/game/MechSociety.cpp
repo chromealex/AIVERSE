@@ -3,7 +3,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 Real GameCore::staffFraction(Simulation& sim, Entity e) const {
@@ -206,4 +206,4 @@ bool GameCore::applyMechSocietyCommand(Simulation& sim, const Command& cmd) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

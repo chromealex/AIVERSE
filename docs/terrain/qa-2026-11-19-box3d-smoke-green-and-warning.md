@@ -6,13 +6,13 @@ This is a QA correction on existing Stage70 source, not Stage71.
 ## What the Mac Studio actually proved
 
 The user supplied an AppleClang build/CTest excerpt from
-`~/Projects/AIVERSE-terraweave-qa-fix/build/terraweave-final-qa`.
+`~/Projects/Nemi-terraweave-qa-fix/build/terraweave-final-qa`.
 It explicitly recorded:
 
 ```text
-[100%] Built target aiverse_physics
-[100%] Built target aiverse_terraweave_native_micro_physics_compile_test
-[100%] Built target aiverse_terraweave_model_test
+[100%] Built target nemi_physics
+[100%] Built target nemi_terraweave_native_micro_physics_compile_test
+[100%] Built target nemi_terraweave_model_test
 1/3 Test #118: terraweave_native_micro_compile ........... Passed 0.48 sec
 2/3 Test #119: terraweave_native_micro_physics_compile ... Passed 0.27 sec
 3/3 Test #122: terraweave_model .......................... Passed 0.73 sec
@@ -42,7 +42,7 @@ optional base/physics smoke targets.
   C++ boolean precedence or runtime logic.
 - `e4b14d372d9ecdea6e44727cbe6eaa0defe9675a` —
   `tests/terraweave_native_micro_compile_test.cpp`:
-  when `AIVERSE_TERRAWEAVE_SMOKE_WITH_PHYSICS` is defined,
+  when `NEMI_TERRAWEAVE_SMOKE_WITH_PHYSICS` is defined,
   validate the default obstruction capture policy, verify
   `maxFallenTrees=0,maxSlopeDebris=0` rejects, verify
   `maxFallenTrees=0,maxSlopeDebris=1` accepts and
@@ -62,19 +62,19 @@ Run the focused smoke test, then full build and CTest in
 CTest start after a failed build:
 
 ```bash
-cd ~/Projects/AIVERSE-terraweave-qa-fix
+cd ~/Projects/Nemi-terraweave-qa-fix
 git status --short
 git fetch origin feature/terraweave
 git switch --detach origin/feature/terraweave
 cmake -S . -B build/terraweave-final-qa \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_ENABLE_PHYSICS=ON \
-  -DAIVERSE_BUILD_PHYSICS_DEMO=OFF
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_ENABLE_PHYSICS=ON \
+  -DNEMI_BUILD_PHYSICS_DEMO=OFF
 set -euo pipefail
 cmake --build build/terraweave-final-qa --parallel 4 \
-  --target aiverse_terraweave_native_micro_compile_test \
-           aiverse_terraweave_native_micro_physics_compile_test \
-           aiverse_terraweave_model_test
+  --target nemi_terraweave_native_micro_compile_test \
+           nemi_terraweave_native_micro_physics_compile_test \
+           nemi_terraweave_model_test
 ctest --test-dir build/terraweave-final-qa --output-on-failure \
   -R '^(terraweave_native_micro(_physics)?_compile|terraweave_model)$'
 cmake --build build/terraweave-final-qa --parallel 4 \

@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct RigTranslationEdit {
     std::string node;
     render::float3 local{};
@@ -147,4 +147,4 @@ private:
     std::map<std::string,render::float3> edits_;
     std::vector<std::map<std::string,render::float3>> undo_,redo_;
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

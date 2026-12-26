@@ -11,7 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::gfx::webgpu {
+namespace nemi::gfx::webgpu {
 
 // Views into the pack's module texts; valid while the pack lives and is not re-parsed.
 struct WgslProgramSource { const std::string* vertexText = nullptr; const std::string* fragmentText = nullptr;
@@ -160,4 +160,4 @@ inline std::vector<WgslBinding> parseWgslBindings(std::string_view w) {
     return out;
 }
 
-} // namespace aiverse::gfx::webgpu
+} // namespace nemi::gfx::webgpu

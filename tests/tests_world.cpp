@@ -1,8 +1,8 @@
 #include "tests/NumericCheck.h"
-// aiverse_tests part 4: planets, fidelity mechanics, HPA*, flow fields, crowds, mech / SC2 / field
+// nemi_tests part 4: planets, fidelity mechanics, HPA*, flow fields, crowds, mech / SC2 / field
 // operations, post-processing data, toolchains, Lua scripting, terrain detail, UI Lua and the UI
 // meta layer (registered after part 3, see tests/UnitTests.h).
-#define AIVERSE_TEST_PART 4
+#define NEMI_TEST_PART 4
 #include "UnitTests.h"
 #include "engine/ui/UiLua.h"
 #include "engine/game/Campaign.h"
@@ -19,7 +19,7 @@
 #include "engine/game/gen/MapGen.h"
 #include "engine/game/ComputerPlayerTerrain.h"
 #include "engine/view/game/GameOverlays.h"
-using namespace aiverse::render;   // as from this point of the former single tests.cpp
+using namespace nemi::render;   // as from this point of the former single tests.cpp
 #include "UnitTestsAudio.h"
 #include "UnitTestsAtlas.h"
 #include "UnitTestsFx.h"
@@ -29,7 +29,7 @@ using namespace aiverse::render;   // as from this point of the former single te
 // ---------------- Planets: surface, world block, orbit layer, transit ----------------
 
 TEST(planet_surface_offsets_and_hash_buckets) {
-    using namespace aiverse::game;
+    using namespace nemi::game;
     spatial::CubeSphere s(12);
     // offsets inside a face are exact; across seams they agree with neighbour steps
     int bad = 0;
@@ -69,7 +69,7 @@ TEST(planet_surface_offsets_and_hash_buckets) {
 }
 
 TEST(spatium_gamecore_ordered_bucket_adapters) {
-    using namespace aiverse::game;
+    using namespace nemi::game;
     SpatialHash hash;
     hash.reset(128,96,4);
     std::vector<std::vector<Entity>> expected(size_t(hash.w*hash.h));
@@ -238,7 +238,7 @@ TEST(planet_matches_deterministic_and_replay) {
     CHECK(run(3, nullptr, &cmds) == c1);   // replaying the recorded commands gives the same state
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/MapDoc.h"
 TEST(planet_mapdoc_round_trip_and_validate) {
     editor::MapDoc doc;
@@ -536,7 +536,7 @@ TEST(sprite_shadow_lighting_sun_dir_and_softness) {
 // ---------------------------------------------------------------------------------------------
 #include "engine/render/TextureGen.h"
 TEST(materials_texture_patterns_tile_and_repeat) {
-    using namespace aiverse::render;
+    using namespace nemi::render;
     for (const auto& pat : texturePatterns()) {
         Json spec = Json::object();
         spec.set("pattern", Json::string(pat));
@@ -572,16 +572,16 @@ TEST(materials_texture_patterns_tile_and_repeat) {
     CHECK(threw);
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/Workspace.h"
 TEST(materials_library_ops_round_trip) {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / ("aiverse_mat_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path root = fs::temp_directory_path() / ("nemi_mat_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::remove_all(root);
     fs::create_directories(root / "games");
-    fs::copy(fs::path(AIVERSE_TEMPLATES_DIR) / "showcase", root / "games" / "showcase", fs::copy_options::recursive);
+    fs::copy(fs::path(NEMI_TEMPLATES_DIR) / "showcase", root / "games" / "showcase", fs::copy_options::recursive);
     editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame((root / "games" / "showcase").string(), &err));
     auto ok = [](const Json& r) { if (r.has("error")) std::printf("  (op error) %s\n", r.getStr("error").c_str()); return !r.has("error"); };
@@ -1070,9 +1070,9 @@ TEST(crowd_blocked_goal_nearest) {
 
 TEST(pack_file_copy_into_existing) {
     // fs::copy / copy_file(overwrite_existing) fail on MinGW when the destination exists;
-    // aiversebuild re-stages into the same folders, the editor copies a template over dst/maps.
+    // nemibuild re-stages into the same folders, the editor copies a template over dst/maps.
     namespace fs = std::filesystem;
-    fs::path dir = fs::temp_directory_path() / "aiverse_filecopy_test";
+    fs::path dir = fs::temp_directory_path() / "nemi_filecopy_test";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir / "src" / "maps" / "sub");
@@ -1080,15 +1080,15 @@ TEST(pack_file_copy_into_existing) {
     std::ofstream(dir / "src" / "maps" / "sub" / "b.txt") << "b";
     fs::create_directories(dir / "dst" / "maps");
     std::ofstream(dir / "dst" / "a.txt") << "old-and-longer";
-    CHECK(aiverse::pack::copyTree(dir / "src", dir / "dst", ec));
-    CHECK(aiverse::pack::copyTree(dir / "src", dir / "dst", ec));   // twice: every file exists now
+    CHECK(nemi::pack::copyTree(dir / "src", dir / "dst", ec));
+    CHECK(nemi::pack::copyTree(dir / "src", dir / "dst", ec));   // twice: every file exists now
     std::ifstream a(dir / "dst" / "a.txt");
     std::string av((std::istreambuf_iterator<char>(a)), {});
     a.close();
     CHECK(av == "new" && fs::exists(dir / "dst" / "maps" / "sub" / "b.txt"));
-    CHECK(aiverse::pack::copyFileReplace(dir / "src" / "a.txt", dir / "dst" / "maps" / "a2.txt", ec));
-    CHECK(aiverse::pack::copyFileReplace(dir / "src" / "a.txt", dir / "dst" / "maps" / "a2.txt", ec));
-    CHECK(!aiverse::pack::copyFileReplace(dir / "src" / "a.txt", dir / "src" / "." / "a.txt", ec));   // never onto itself
+    CHECK(nemi::pack::copyFileReplace(dir / "src" / "a.txt", dir / "dst" / "maps" / "a2.txt", ec));
+    CHECK(nemi::pack::copyFileReplace(dir / "src" / "a.txt", dir / "dst" / "maps" / "a2.txt", ec));
+    CHECK(!nemi::pack::copyFileReplace(dir / "src" / "a.txt", dir / "src" / "." / "a.txt", ec));   // never onto itself
     CHECK(fs::file_size(dir / "src" / "a.txt", ec) == 3);
     fs::remove_all(dir, ec);
 }
@@ -1103,7 +1103,7 @@ TEST(pack_file_copy_into_existing) {
 // ---- post-processing data (postfx agent): parsing, map overrides, cost model, presets
 #include "engine/render/PostFxData.h"
 TEST(postfx_parse_merge_and_cost) {
-    using namespace aiverse::render;
+    using namespace nemi::render;
     Json game = Json::parse(R"({"effects": [{"type": "bloom", "intensity": 1.5}, {"type": "vignette"}, {"type": "colorGrade", "saturation": 9}]})");
     Json map = Json::parse(R"({"effects": [{"type": "bloom", "threshold": 0.5}, {"type": "vignette", "enabled": false}, {"type": "grain"}]})");
     std::vector<std::string> issues;
@@ -1151,12 +1151,12 @@ TEST(postfx_parse_merge_and_cost) {
     }
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/PostFxOps.h"
 TEST(postfx_neutral_lut_png) {
-    const std::vector<uint8_t> px = aiverse::editor::neutralLut(16);
+    const std::vector<uint8_t> px = nemi::editor::neutralLut(16);
     CHECK(px.size() == 256u * 16u * 4u);
-    const std::string png = aiverse::editor::encodePngRgba(256, 16, px);
+    const std::string png = nemi::editor::encodePngRgba(256, 16, px);
     CHECK(png.compare(0, 8, "\x89PNG\r\n\x1a\n") == 0 && png.find("IHDR") == 12 && png.find("IEND") != std::string::npos);
     // IDAT = zlib header + stored blocks: unpack and compare with the filter-0 rows
     const size_t at = png.find("IDAT");
@@ -1175,13 +1175,13 @@ TEST(postfx_neutral_lut_png) {
 }
 #endif
 
-// ---- aiversebuild: a rebuild into the same --out removes the old Gradle project, whose deepest files pass 260 chars
-#include "tools/aiversebuild/ShellPath.h"
-TEST(aiversebuild_remove_tree_long_paths) {
+// ---- nemibuild: a rebuild into the same --out removes the old Gradle project, whose deepest files pass 260 chars
+#include "tools/nemibuild/ShellPath.h"
+TEST(nemibuild_remove_tree_long_paths) {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "aiverse_remove_tree_test";
+    const fs::path root = fs::temp_directory_path() / "nemi_remove_tree_test";
     std::error_code ec;
-    aiverse::build::removeTree(root, ec);
+    nemi::build::removeTree(root, ec);
     fs::path deep = root;
     // over 260 chars only where removeTree takes the long form (MSVC); elsewhere a short tree of the same shape
 #if defined(_MSC_VER)
@@ -1198,24 +1198,24 @@ TEST(aiversebuild_remove_tree_long_paths) {
     CHECK(fs::exists(made / "graph.bin", ec));
     ec.clear();
 #if defined(_MSC_VER)
-    aiverse::build::removeTree(root.string() + "/", ec);   // the long form must also take a trailing separator and '/'
+    nemi::build::removeTree(root.string() + "/", ec);   // the long form must also take a trailing separator and '/'
 #else
-    aiverse::build::removeTree(root, ec);
+    nemi::build::removeTree(root, ec);
 #endif
     if (ec) std::printf("  removeTree: %d %s\n", ec.value(), ec.message().c_str());
     CHECK(!ec);
     CHECK(!fs::exists(root, ec));
-    aiverse::build::removeTree(root, ec);   // a missing tree is not an error
+    nemi::build::removeTree(root, ec);   // a missing tree is not an error
     if (ec) std::printf("  removeTree (missing): %d %s\n", ec.value(), ec.message().c_str());
     CHECK(!ec);
 }
 
-// ---- toolchains agent: what each build target needs (tools/aiversebuild/Toolchains.h), fake HOME
-#include "tools/aiversebuild/Toolchains.h"
+// ---- toolchains agent: what each build target needs (tools/nemibuild/Toolchains.h), fake HOME
+#include "tools/nemibuild/Toolchains.h"
 TEST(toolchain_detection_fake_home) {
     namespace fs = std::filesystem;
-    using namespace aiverse::build;
-    fs::path home = fs::temp_directory_path() / "aiverse_toolchain_test";
+    using namespace nemi::build;
+    fs::path home = fs::temp_directory_path() / "nemi_toolchain_test";
     std::error_code ec;
     fs::remove_all(home, ec);
     fs::create_directories(home / "bin");
@@ -1236,7 +1236,7 @@ TEST(toolchain_detection_fake_home) {
 
     ToolchainStatus st = checkToolchain("web", env);
     CHECK(!st.ok());
-    CHECK(machineLine(st) == "AIVERSE_MISSING_TOOLCHAIN web: cmake,python3,emsdk");   // ninja is optional
+    CHECK(machineLine(st) == "NEMI_MISSING_TOOLCHAIN web: cmake,python3,emsdk");   // ninja is optional
     CHECK(st.find("emsdk") && st.find("emsdk")->autoInstall && !st.find("emsdk")->size.empty());
     CHECK(st.toJson()["missing"].size() == 3);
 
@@ -1246,8 +1246,8 @@ TEST(toolchain_detection_fake_home) {
     st = checkToolchain("web", env);
     CHECK(!st.find("emsdk")->found && st.find("emsdk")->detail.find("emsdk install") != std::string::npos);
 
-    // what our installers leave in ~/.aiverse/toolchains
-    const fs::path tcd = home / ".aiverse" / "toolchains";
+    // what our installers leave in ~/.nemi/toolchains
+    const fs::path tcd = home / ".nemi" / "toolchains";
     CHECK(toolchainsDir(env) == tcd);
     touch(tcd / "py" / "bin" / "cmake");
     touch(tcd / "py" / "bin" / "ninja");
@@ -1262,7 +1262,7 @@ TEST(toolchain_detection_fake_home) {
     CHECK(st.find("cmake")->path == (tcd / "py" / "bin" / "cmake").string());
     CHECK(st.env["EMSDK"] == (tcd / "emsdk").string() && st.env.count("EM_CONFIG"));
     CHECK(std::find(st.binDirs.begin(), st.binDirs.end(), tcd / "emsdk" / "node" / "20.18.0_64bit" / "bin") != st.binDirs.end());
-    CHECK(machineLine(st) == "AIVERSE_MISSING_TOOLCHAIN web:");
+    CHECK(machineLine(st) == "NEMI_MISSING_TOOLCHAIN web:");
     // an emsdk too old for the engine is not used
     touch(tcd / "emsdk" / "upstream" / "emscripten" / "emscripten-version.txt", "\"3.1.6\"\n");
     st = checkToolchain("web", env);
@@ -1270,11 +1270,11 @@ TEST(toolchain_detection_fake_home) {
     touch(tcd / "emsdk" / "upstream" / "emscripten" / "emscripten-version.txt", "\"4.0.12\"\n");
     CHECK(checkToolchain("web", env).ok());
 
-    // AIVERSE_TOOLCHAINS_DIR moves our folder
-    env.vars["AIVERSE_TOOLCHAINS_DIR"] = (home / "elsewhere").string();
+    // NEMI_TOOLCHAINS_DIR moves our folder
+    env.vars["NEMI_TOOLCHAINS_DIR"] = (home / "elsewhere").string();
     CHECK(toolchainsDir(env) == home / "elsewhere");
     CHECK(checkToolchain("web", env).find("cmake")->found == false);
-    env.vars.erase("AIVERSE_TOOLCHAINS_DIR");
+    env.vars.erase("NEMI_TOOLCHAINS_DIR");
 
     // Android: a too new JAVA_HOME is skipped for our JDK 17; newest NDK wins
     CHECK(javaMajorFromRelease("JAVA_VERSION=\"17.0.12\"") == 17 && javaMajorFromRelease("JAVA_VERSION=\"1.8.0_392\"") == 8);
@@ -1295,7 +1295,7 @@ TEST(toolchain_detection_fake_home) {
     CHECK(st.find("jdk")->found && st.find("jdk")->version == "17" && st.env["JAVA_HOME"] == (tcd / "jdk-17" / "Contents" / "Home").string());
     CHECK(st.find("android-sdk")->found && st.env["ANDROID_HOME"] == sdk.string());
     CHECK(st.find("android-ndk")->version == "27.0.12077973");
-    CHECK(machineLine(st) == "AIVERSE_MISSING_TOOLCHAIN android: android-cmake,gradle");
+    CHECK(machineLine(st) == "NEMI_MISSING_TOOLCHAIN android: android-cmake,gradle");
     fs::create_directories(sdk / "cmake" / "3.22.1");
     touch(tcd / "gradle-8.10.2" / "bin" / "gradle");
     st = checkToolchain("android", env);
@@ -1337,7 +1337,7 @@ TEST(gen_planet_world_players) {
         Json m;
         CHECK(make(np, 5, "shared", m));
         worldGold = worldGold * 31 + gen::mapHash(m);
-        if (np == 4) { std::printf("  planet world gold %016llx\n", (unsigned long long)worldGold); CHECK(aiverse::test::goldenEq(worldGold, NAV_PATH_GOLD_PLANET_GEN)); }
+        if (np == 4) { std::printf("  planet world gold %016llx\n", (unsigned long long)worldGold); CHECK(nemi::test::goldenEq(worldGold, NAV_PATH_GOLD_PLANET_GEN)); }
         const Json& g = m["generated"];
         CHECK(g.getBool("connected"));
         CHECK(int(m["players"].size()) == np);
@@ -1365,7 +1365,7 @@ TEST(gen_planet_world_players) {
         CHECK(run() == run());
         if (np == 2) {
             std::printf("  planet world 2p %016llx\n", (unsigned long long)gen::mapHash(m));
-            CHECK(aiverse::test::goldenEq(gen::mapHash(m), GEN_GOLD_PLANET_WORLD));
+            CHECK(nemi::test::goldenEq(gen::mapHash(m), GEN_GOLD_PLANET_WORLD));
         }
     }
     Json a, b;
@@ -1575,7 +1575,7 @@ TEST(script_data_hooks) {
 }
 
 static std::unique_ptr<Simulation> scriptedGame(uint64_t seed) {
-    const std::string dir = std::string(AIVERSE_TEMPLATES_DIR) + "/scripted";
+    const std::string dir = std::string(NEMI_TEMPLATES_DIR) + "/scripted";
     Json rules = Json::parseFile(dir + "/rules.json");
     Json map = Json::parseFile(dir + "/maps/valley.json");
     std::string err;
@@ -1798,7 +1798,7 @@ TEST(terrain_detail_codec_roundtrip) {
 // Lua lab (docs/lua-coverage.md): prototypes of mechanics the C++ core doesn't have, written with the
 // public Lua API only (fire spread, attrition, unit programs, rewind, bounty flags).
 static std::unique_ptr<Simulation> luaLabGame(uint64_t seed) {
-    const std::string dir = std::string(AIVERSE_SOURCE_DIR) + "/tests/checksums/games/lua_lab";
+    const std::string dir = std::string(NEMI_SOURCE_DIR) + "/tests/checksums/games/lua_lab";
     Json rules = Json::parseFile(dir + "/rules.json");
     Json map = Json::parseFile(dir + "/maps/valley.json");
     std::string err;
@@ -1991,7 +1991,7 @@ TEST(ui_lua_meta_and_templates) {
         std::stringstream ss; ss << f.rdbuf(); out = ss.str();
         return true;
     };
-    const std::string root = AIVERSE_SOURCE_DIR;
+    const std::string root = NEMI_SOURCE_DIR;
     lua_State* L = luaL_newstate();
     std::string code, err;
     CHECK(readFile(root + "/engine/assets/ui/lib/meta.lua", code));
@@ -2269,10 +2269,10 @@ TEST(script_hud_card_layout_and_cooldown) {
     CHECK(panels[0].items[0].progress==1.f);CHECK(panels[0].items[0].status=="Ready");
 }
 
-#if defined(AIVERSE_TESTS_EDITOR_CORE)
+#if defined(NEMI_TESTS_EDITOR_CORE)
 #include "apps/editor/core/Net.h"
 TEST(editor_mcp_ports_are_unique_and_route_to_the_right_listener) {
-    using namespace aiverse::editor::net;
+    using namespace nemi::editor::net;
     LineServer first, second, third, exact;
     CHECK(first.listen(0));
     if (!first.listening()) return;
@@ -2346,7 +2346,7 @@ end)
 
 #include "apps/editor/core/BuildFixes.h"
 TEST(atlas_build_resize_fixes_preserve_rules_and_fit) {
-    using namespace aiverse::atlas;
+    using namespace nemi::atlas;
     std::vector<SourceImage> images = {
         atlasSrc("ui/big.png", atlasTestImage(80, 80, 0, 0, 80, 80, 1)),
         atlasSrc("ui/other.png", atlasTestImage(80, 80, 0, 0, 80, 80, 2)),
@@ -2378,7 +2378,7 @@ TEST(atlas_build_resize_fixes_preserve_rules_and_fit) {
     CHECK(after.stats.excluded.size() == 1);
 }
 
-#include "tools/aiversebuild/UiSpriteSheets.h"
+#include "tools/nemibuild/UiSpriteSheets.h"
 TEST(ui_spritesheet_build_protection) {
     const auto paths = build::uiSpriteSheetImages(R"css(
         /* @spritesheet ignored { src: bad.png; } */
@@ -3033,7 +3033,7 @@ TEST(region_preview_virtual_reserve_and_physical_ranking) {
     CHECK(swipe.count()==0); // An unreachable pooled source cannot issue a physical-only substitute order.
 }
 
-TEST(aiverse_scripted_ai_controller) {
+TEST(nemi_scripted_ai_controller) {
     auto rules = Json::parseFile(kSkirmish + "/rules.json");
     CHECK(!game::loadRules(rules).scriptedAI);
     rules.set("ai", Json::parse(R"({"controller":"builtin"})"));
@@ -3068,7 +3068,7 @@ TEST(aiverse_scripted_ai_controller) {
     CHECK(!builtin->executedCommands().empty());
 }
 
-TEST(ai_map_player_presets) {   // map players[i].ai: per-slot preset + knobs (skills/ai/aiverse-bots-configure)
+TEST(ai_map_player_presets) {   // map players[i].ai: per-slot preset + knobs (skills/ai/nemi-bots-configure)
     for (const char* p : {"easy", "normal", "hard", "rush", "defender", "economist", "typo"}) {
         game::AIConfig c;
         CHECK(game::applyAIPreset(c, p) == game::isAIPreset(p));
@@ -3387,10 +3387,10 @@ TEST(nav_path_search_migration_golden) {
     std::printf("  path golden: grid %016llx nav %016llx hybrid %016llx sphere %016llx roads %d mismatches\n",
                 (unsigned long long)flat[0], (unsigned long long)flat[1], (unsigned long long)flat[2], (unsigned long long)sp.h, roadMismatch);
     CHECK(roadMismatch == 0);
-    CHECK(aiverse::test::goldenEq(flat[0], NAV_PATH_GOLD_GRID));
-    CHECK(aiverse::test::goldenEq(flat[1], NAV_PATH_GOLD_NAV));
-    CHECK(aiverse::test::goldenEq(flat[2], NAV_PATH_GOLD_HYBRID));
-    CHECK(aiverse::test::goldenEq(sp.h, NAV_PATH_GOLD_SPHERE));
+    CHECK(nemi::test::goldenEq(flat[0], NAV_PATH_GOLD_GRID));
+    CHECK(nemi::test::goldenEq(flat[1], NAV_PATH_GOLD_NAV));
+    CHECK(nemi::test::goldenEq(flat[2], NAV_PATH_GOLD_HYBRID));
+    CHECK(nemi::test::goldenEq(sp.h, NAV_PATH_GOLD_SPHERE));
 }
 
 // ---------------- Asynchronous unit paths (rules movement.pathRequests "async": NAV path request scheduler) ----------------

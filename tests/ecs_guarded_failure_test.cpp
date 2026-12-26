@@ -1,5 +1,5 @@
-// c++ -std=c++20 -O2 -pthread -I. tests/ecs_guarded_failure_test.cpp engine/sim/Simulation.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp engine/data/Json.cpp engine/data/JsonCompose.cpp -o /tmp/aiverse-ecs-failure
-// /tmp/aiverse-ecs-failure
+// c++ -std=c++20 -O2 -pthread -I. tests/ecs_guarded_failure_test.cpp engine/sim/Simulation.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp engine/data/Json.cpp engine/data/JsonCompose.cpp -o /tmp/nemi-ecs-failure
+// /tmp/nemi-ecs-failure
 #include "tests/ecs/experiments/EcsSimulationBridge.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdint>
@@ -7,8 +7,8 @@
 #include <memory>
 #include <stdexcept>
 #include <vector>
-using namespace aiverse;
-using namespace aiverse::ecs_experiment;
+using namespace nemi;
+using namespace nemi::ecs_experiment;
 struct ValueA{int64_t x=0;};
 struct ValueB{int64_t x=0;};
 class FailingModule final {
@@ -49,12 +49,12 @@ int main(){
         const auto initial=sim.checksum();
         bool threw=false;
         try{sim.step();}catch(const std::runtime_error&){threw=true;}
-        AIVERSE_TEST_CHECK(threw && sim.tick()==0);
-        AIVERSE_TEST_CHECK(sim.checksum()==initial);
+        NEMI_TEST_CHECK(threw && sim.tick()==0);
+        NEMI_TEST_CHECK(sim.checksum()==initial);
         for(int i=0;i<100;++i){
             Entity e{uint32_t(i),0};
-            AIVERSE_TEST_CHECK(sim.world().get<ValueA>(e).x==i);
-            AIVERSE_TEST_CHECK(sim.world().get<ValueB>(e).x==i*2);
+            NEMI_TEST_CHECK(sim.world().get<ValueA>(e).x==i);
+            NEMI_TEST_CHECK(sim.world().get<ValueB>(e).x==i*2);
         }
     }
     std::cout<<"PASS opt-in World transactional restoration on guarded worker failure\n";

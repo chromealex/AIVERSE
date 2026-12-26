@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 // Optional host/authoritative physics, independent of the Fixed lockstep simulation.
 // Keep one owner thread per World. Do not advance it from rendering or wall-clock decisions.
 struct Object {
@@ -37,7 +37,7 @@ public:
     bool impulse(const std::string& id,b3Vec3 impulse);
     const Object* find(const std::string& id) const;
     // Borrow only. Use save/restore for snapshots including the native solver.
-    const aiverse::World& ecs()const{return ecs_;}
+    const nemi::World& ecs()const{return ecs_;}
     Entity bodyEntity(size_t i)const{return entityAt<RigidBody>(i);}
     // Attach immutable application metadata once. No structural access to
     // solver components, which retain their identities across seed restore.
@@ -76,7 +76,7 @@ private:
         return pool&&i<pool->size()?pool->entityAt(i):Entity{};
     }
     const Box3DBackend& backend()const{return *ecs_.resourceConst<Box3DBackend>();}
-    aiverse::World ecs_;
+    nemi::World ecs_;
     b3RecPlayer* restored_=nullptr;
     int workers_=1;
 };

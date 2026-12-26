@@ -47,7 +47,7 @@ branch, tick и поле expected со значением digest из ответ
 ## Native C++ · engine/sim/ScenarioTimeline.h
 
 ```cpp
-using namespace aiverse::timeline;
+using namespace nemi::timeline;
 Branch original(factory, Options{contentHash}, "Original");
 for (int i=0; i<60; ++i) if (!original.step()) throw std::runtime_error("not ready");
 auto variant = original.fork(20, "Variant");

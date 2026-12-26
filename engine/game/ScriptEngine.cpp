@@ -10,12 +10,12 @@
 #include <stdexcept>
 #include "engine/pulse/LuaScopes.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace script;
 using namespace detail;
 
 namespace {
-#if defined(AIVERSE_GAME_NO_USER_SCRIPTS)
+#if defined(NEMI_GAME_NO_USER_SCRIPTS)
 constexpr bool kUserScriptDispatch = false;
 #else
 constexpr bool kUserScriptDispatch = true;
@@ -486,7 +486,7 @@ int addHandler(lua_State* L, Vm& vm, Ev ev, int fnIdx, uint32_t period, int area
 }
 
 // The handler registrations below are referenced only when kUserScriptDispatch is true; [[maybe_unused]] keeps
-// clang -Wunneeded-internal-declaration quiet when AIVERSE_GAME_NO_USER_SCRIPTS discards that branch.
+// clang -Wunneeded-internal-declaration quiet when NEMI_GAME_NO_USER_SCRIPTS discards that branch.
 // on("unit_died", function(e) ... end)
 [[maybe_unused]] int lOn(lua_State* L, Vm& vm) {
     const char* name = lua_tostring(L, 1);
@@ -1120,4 +1120,4 @@ GameCore::GameCore() : nativeDefinitions_(compiledNativeModules()) {}
 GameCore::GameCore(std::vector<NativeDefinition> definitions) : nativeDefinitions_(std::move(definitions)) {}
 GameCore::~GameCore() = default;
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE: reusable bounded 3D/2D graph-region cache for any game project.
+// Nemi: reusable bounded 3D/2D graph-region cache for any game project.
 // Persistent derived graph adjacency, incremental changed-node refresh,
 // incremental HPA portal refresh and goal-keyed reverse FlowField cache.
 // Algorithms remain shared in GraphSearch.h; no cave-specific duplicate.
@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
-namespace aiverse::nav {
+namespace nemi::nav {
 class GraphRegionCache {
     struct RegionGraph {
         std::vector<std::vector<GraphEdge>> edges;
@@ -30,12 +30,12 @@ public:
     explicit GraphRegionCache(size_t maxNodes=65536,size_t maxFlows=8)
         :maxNodes_(maxNodes),maxFlows_(maxFlows){
         if(!maxNodes_||maxNodes_>1048576||!maxFlows_||maxFlows_>64)
-            throw std::invalid_argument("AIVERSE graph region cache capacity");
+            throw std::invalid_argument("Nemi graph region cache capacity");
     }
     template<class Source,class RegionForNode>
     void build(const Source& source,RegionForNode group){
         if(!source.size()||source.size()>maxNodes_)
-            throw std::length_error("AIVERSE graph region size");
+            throw std::length_error("Nemi graph region size");
         std::vector<uint32_t> assigned(source.size());
         std::map<uint64_t,uint32_t> ids;
         for(uint32_t i=0;i<source.size();++i){
@@ -78,7 +78,7 @@ public:
     template<class Source>
     void refresh(const Source& source,std::vector<uint32_t> changedNodes){
         if(source.size()!=size())
-            throw std::invalid_argument("AIVERSE graph topology size changed");
+            throw std::invalid_argument("Nemi graph topology size changed");
         std::sort(changedNodes.begin(),changedNodes.end());
         changedNodes.erase(std::unique(changedNodes.begin(),
                                       changedNodes.end()),changedNodes.end());
@@ -86,7 +86,7 @@ public:
         std::vector<uint8_t> statuses;
         std::set<uint32_t> affected;
         for(uint32_t id:changedNodes) {
-            if(id>=size())throw std::out_of_range("AIVERSE graph dirty node");
+            if(id>=size())throw std::out_of_range("Nemi graph dirty node");
             const bool ok=source.passable(id);
             std::vector<GraphEdge> next;
             if(ok)source.neighbors(id,next);
@@ -184,7 +184,7 @@ private:
     static void validateEdges(const std::vector<GraphEdge>& edges,size_t n){
         for(const auto& edge:edges)
             if(edge.to>=n||!edge.cost)
-                throw std::invalid_argument("AIVERSE cached graph edge");
+                throw std::invalid_argument("Nemi cached graph edge");
     }
     void refreshPortal(uint32_t region){
         std::map<uint32_t,uint32_t> targets;
@@ -213,4 +213,4 @@ private:
     uint64_t serial_=0;
     Stats stats_{};
 };
-} // namespace aiverse::nav
+} // namespace nemi::nav

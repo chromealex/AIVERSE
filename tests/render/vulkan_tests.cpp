@@ -12,7 +12,7 @@
 #include <memory>
 #include <vector>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 
 namespace {
 int g_errors = 0;
@@ -86,20 +86,20 @@ PipelineHandle pipeline(Device& d, ShaderHandle s, BlendMode blend = BlendMode::
 }
 
 void translation() {
-    const std::string vs = aiverse::gfx::vk::translateGlsl(kVs, true, false);
+    const std::string vs = nemi::gfx::vk::translateGlsl(kVs, true, false);
     CHECK(vs.find("binding = 0) uniform U0") != std::string::npos);
-    CHECK(vs.find("aiverse_user_main") != std::string::npos);
+    CHECK(vs.find("nemi_user_main") != std::string::npos);
     CHECK(vs.find("gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5") != std::string::npos);
     uint32_t shadow = 0;
-    const std::string fs = aiverse::gfx::vk::translateGlsl(kShadowFs, false, false, &shadow);
+    const std::string fs = nemi::gfx::vk::translateGlsl(kShadowFs, false, false, &shadow);
     CHECK(fs.find("binding = 9) uniform highp sampler2DShadow tex1") != std::string::npos);
     CHECK(shadow == 2u);
-    const std::string ids = aiverse::gfx::vk::translateGlsl("void main() { int a = gl_InstanceID + gl_VertexID; } // uniform sampler2D tex3;", true, false);
+    const std::string ids = nemi::gfx::vk::translateGlsl("void main() { int a = gl_InstanceID + gl_VertexID; } // uniform sampler2D tex3;", true, false);
     CHECK(ids.find("gl_InstanceIndex") != std::string::npos && ids.find("gl_VertexIndex") != std::string::npos);
     CHECK(ids.find("tex3") == std::string::npos);   // comments are dropped, not bound
-    aiverse::gfx::vk::SpirvProgram p;
-    CHECK(aiverse::gfx::vk::compileProgram(kVs, kColorFs, false, p) && !p.vertex.empty() && !p.fragment.empty());
-    CHECK(!aiverse::gfx::vk::compileProgram(kVs, "void main() { undefined_call(); }", false, p) && !p.error.empty());
+    nemi::gfx::vk::SpirvProgram p;
+    CHECK(nemi::gfx::vk::compileProgram(kVs, kColorFs, false, p) && !p.vertex.empty() && !p.fragment.empty());
+    CHECK(!nemi::gfx::vk::compileProgram(kVs, "void main() { undefined_call(); }", false, p) && !p.error.empty());
     {   // UByte4 rescale for drivers without USCALED vertex fetch: inputs at the
         // masked locations become UNORM raw inputs scaled by 255 before main().
         const char* ub4 = R"(
@@ -122,14 +122,14 @@ void main() {
 }
 )";
         const char* ub4fs = "in vec2 v_uv; out vec4 o_color; void main() { o_color = vec4(v_uv, 0.0, 1.0); }";
-        const std::string scaled = aiverse::gfx::vk::scaleUByte4Inputs(ub4, 1u << 5);
-        CHECK(scaled.find("a_lmuv_aiverse_unorm * 255.0") != std::string::npos);
-        CHECK(scaled.find("a_joints_aiverse_unorm * 255.0") != std::string::npos);
+        const std::string scaled = nemi::gfx::vk::scaleUByte4Inputs(ub4, 1u << 5);
+        CHECK(scaled.find("a_lmuv_nemi_unorm * 255.0") != std::string::npos);
+        CHECK(scaled.find("a_joints_nemi_unorm * 255.0") != std::string::npos);
         CHECK(scaled.find("in vec3 a_pos;") != std::string::npos);   // other locations untouched
-        CHECK(aiverse::gfx::vk::scaleUByte4Inputs(ub4, 0) == ub4);
+        CHECK(nemi::gfx::vk::scaleUByte4Inputs(ub4, 0) == ub4);
         for (const char* def : {"#define LM 1\n", "#define SK 1\n", ""}) {
-            aiverse::gfx::vk::SpirvProgram q;
-            CHECK(aiverse::gfx::vk::compileProgram(std::string(def) + scaled, ub4fs, false, q) && !q.vertex.empty());
+            nemi::gfx::vk::SpirvProgram q;
+            CHECK(nemi::gfx::vk::compileProgram(std::string(def) + scaled, ub4fs, false, q) && !q.vertex.empty());
         }
     }
     std::vector<uint32_t> computeSpv;
@@ -141,9 +141,9 @@ void main() {
     if (pixel.x>=4 || pixel.y>=4) return;
     imageStore(image0,pixel,vec4(1.0,0.25,0.5,1.0));
 })";
-    CHECK(aiverse::gfx::vk::compileComputeProgram(
+    CHECK(nemi::gfx::vk::compileComputeProgram(
         computeSource,computeSpv,computeError) && !computeSpv.empty());
-    CHECK(!aiverse::gfx::vk::compileComputeProgram(
+    CHECK(!nemi::gfx::vk::compileComputeProgram(
         "void main() { invalid_storage_image_call(); }",computeSpv,
         computeError) && !computeError.empty());
 
@@ -171,7 +171,7 @@ int main() {
     if (d.supportsStorageTexture(PixelFormat::RGBA32F,TextureDimension::Texture2D)) {
         // Compare actual sampled positions after the compute-to-vertex barrier.
         // Independent frames keep both paths on the same offscreen back buffer.
-        using namespace aiverse::fx;
+        using namespace nemi::fx;
         SpectraFxGpuBillboardRenderer renderer;
         SpectraFxGpuEvolution gpu,cpu;
         const auto seeds=spectra_parity::makeSeeds(256);
@@ -184,7 +184,7 @@ int main() {
             SpectraFxGpuBillboardRenderer::Appearance look;
             look.additive=true;
             look.color={1.f,.45f,.1f};
-            const auto vp=aiverse::render::mat4::ortho(-4,4,-4,4,-10,10,d.info().clipDepthZeroToOne);
+            const auto vp=nemi::render::mat4::ortho(-4,4,-4,4,-10,10,d.info().clipDepthZeroToOne);
             auto draw=[&](SpectraFxGpuEvolution& simulation) {
                 return frame(d,[&] {
                     CHECK(simulation.step(1.f/60,env));

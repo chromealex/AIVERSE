@@ -14,7 +14,7 @@
 #include <mutex>
 #include <thread>
 #endif
-namespace aiverse::cloth {
+namespace nemi::cloth {
 namespace {
 void hashFloat(Hasher&,float);
 void hashVec(Hasher&,Vec);

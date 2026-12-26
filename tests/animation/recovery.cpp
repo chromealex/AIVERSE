@@ -1,10 +1,10 @@
 #include "engine/animation/EcsAnimationSystems.h"
 #include "../AlwaysCheck.h"
 #include <cmath>
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::lib::animation;
-namespace aiverse::platform { bool readContentFile(const std::string&,std::string&){return false;} }
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::lib::animation;
+namespace nemi::platform { bool readContentFile(const std::string&,std::string&){return false;} }
 int main() {
     Model model;model.nodes.resize(1);model.order={0};model.nodes[0].name="root";
     auto graph=AnimationGraph::compile(model,Json::parse(R"({
@@ -19,13 +19,13 @@ int main() {
     physics.enabled=true;
     auto& recovery=w.add<AnimationRecoveryComponent>(e);
     stepAnimationPresentation(w,.01f);
-    AIVERSE_TEST_CHECK(std::abs(w.get<AnimationPoseComponent>(e).local[0].t.x-4.f)<.001f);
+    NEMI_TEST_CHECK(std::abs(w.get<AnimationPoseComponent>(e).local[0].t.x-4.f)<.001f);
     recovery.requested=true;recovery.duration=.5f;
     recovery.from=w.get<AnimationPoseComponent>(e).local;
     physics.enabled=false;
     stepAnimationPresentation(w,.25f);
-    AIVERSE_TEST_CHECK(std::abs(w.get<AnimationPoseComponent>(e).local[0].t.x-2.f)<.001f);
+    NEMI_TEST_CHECK(std::abs(w.get<AnimationPoseComponent>(e).local[0].t.x-2.f)<.001f);
     stepAnimationPresentation(w,.25f);
-    AIVERSE_TEST_CHECK(std::abs(w.get<AnimationPoseComponent>(e).local[0].t.x)<.001f);
+    NEMI_TEST_CHECK(std::abs(w.get<AnimationPoseComponent>(e).local[0].t.x)<.001f);
     return 0;
 }

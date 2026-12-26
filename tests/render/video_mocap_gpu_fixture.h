@@ -11,9 +11,9 @@
 #include <cstdio>
 #include <numbers>
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace video_mocap {
-using namespace aiverse::animation::capture;
+using namespace nemi::animation::capture;
 using render::float3;
 using render::quat;
 using J = CaptureJoint;
@@ -413,4 +413,4 @@ inline int runVideoMocapGpu(gfx::Device& d) {
     std::cout << "VIDEO MOCAP GPU twins PASS\n";
     return 0;
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

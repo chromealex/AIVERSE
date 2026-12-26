@@ -11,7 +11,7 @@
 #include <limits>
 #include <utility>
 
-namespace aiverse::building {
+namespace nemi::building {
 struct BuildingDestructionPublication {
     uint64_t revision=0;
     BuildingStructureGraph survivingGraph; // physical graph only: no stale semantic room routes
@@ -229,4 +229,4 @@ private:
     std::optional<BuildingGraphChange> pending_;
     bool attached_=false;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

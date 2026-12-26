@@ -4,7 +4,7 @@
 #include "engine/game/GameCore.h"
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 Json str(const std::string& s) { return Json::string(s); }
@@ -232,4 +232,4 @@ void registerRaidOps(Workspace& ws) {
         [w](const Json& p) { return raidRun(*w, uint64_t(std::max<int64_t>(0, p.getInt("seed", 1))), p["seconds"].toDouble(900)); });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // All color composition is presentation-only. Per-vertex shore strength
 // tints the wave surface toward foam; shader animates normals/reflections.
@@ -99,4 +99,4 @@ inline void releaseNereidWaterSurface(gfx::Device& device,Mesh& mesh) {
     mesh={};
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

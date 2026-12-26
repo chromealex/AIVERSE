@@ -12,7 +12,7 @@
 #include <optional>
 #include <string>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 inline constexpr std::size_t MaxUiText = 256u * 1024u;
 
 // "ui:<seg>[:<seg>...]" -> "ui/<seg>/<seg>". Segments: [A-Za-z0-9_-] plus dots, no "..", last one .rml/.rcss/.lua.
@@ -115,4 +115,4 @@ private:
     };
     UiPatchHost host_;
 };
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

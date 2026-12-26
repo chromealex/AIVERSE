@@ -5,7 +5,7 @@
 #include "tests/AlwaysCheck.h"
 #include <iostream>
 
-using namespace aiverse;
+using namespace nemi;
 int main() {
     audio::AudioEngine audio;
     audio::AudioConfig config;
@@ -27,16 +27,16 @@ int main() {
     const Json bank = Json::parse(R"({"sounds":{},"propagation":{"cell":0.5,"height":4,"structures":"stone","types":{"wall":{"height":3}},
         "maps":{"yard":{"boxes":[{"at":[4,1.5,2],"size":[8,3,0.5],"surface":"wood"}]}}}})");
     std::string error;
-    AIVERSE_TEST_CHECK(audio.loadBank(bank, {}, &error) && audio.warnings().empty());
+    NEMI_TEST_CHECK(audio.loadBank(bank, {}, &error) && audio.warnings().empty());
     game::GameAudio sound;
-    AIVERSE_TEST_CHECK(sound.init(audio, loaded, bank, &error));
-    AIVERSE_TEST_CHECK(sound.acoustics() && !audio.soundField());
+    NEMI_TEST_CHECK(sound.init(audio, loaded, bank, &error));
+    NEMI_TEST_CHECK(sound.acoustics() && !audio.soundField());
     sound.attach(*sim, 0, "maps/yard.json");
-    const auto field = [&] { auto f = audio.soundField(); AIVERSE_TEST_CHECK(f != nullptr); return f; };
+    const auto field = [&] { auto f = audio.soundField(); NEMI_TEST_CHECK(f != nullptr); return f; };
     const auto behind = field()->path({18, 1, 10});
-    AIVERSE_TEST_CHECK(behind.hidden > .3f && behind.gain < .5f && behind.distance > 14.5f);
-    AIVERSE_TEST_CHECK(field()->path({4, 1, 16}).hidden == 0);          // same side
-    AIVERSE_TEST_CHECK(field()->path({4, 1, 1}).gain < .9f);            // behind the box of the map
+    NEMI_TEST_CHECK(behind.hidden > .3f && behind.gain < .5f && behind.distance > 14.5f);
+    NEMI_TEST_CHECK(field()->path({4, 1, 16}).hidden == 0);          // same side
+    NEMI_TEST_CHECK(field()->path({4, 1, 1}).gain < .9f);            // behind the box of the map
 
     // the wall falls: heard freely again, and the simulation never noticed
     for (Simulation* s : {sim.get(), silent.get()})
@@ -46,23 +46,23 @@ int main() {
         sound.update(*sim, .05);
     }
     const auto open = field()->path({18, 1, 10});
-    AIVERSE_TEST_CHECK(open.hidden == 0 && open.gain > .99f);
-    AIVERSE_TEST_CHECK(sim->checksum() == silent->checksum());
+    NEMI_TEST_CHECK(open.hidden == 0 && open.gain > .99f);
+    NEMI_TEST_CHECK(sim->checksum() == silent->checksum());
     sound.detach();
-    AIVERSE_TEST_CHECK(!audio.soundField());
+    NEMI_TEST_CHECK(!audio.soundField());
 
     // bad values name their place; no section, straight lines
     const auto refuses = [&](const char* json, const char* where) {
         std::string why;
         const bool ok = sound.init(audio, loaded, Json::parse(json), &why);
         if (ok || why.find(where) == std::string::npos) std::cerr << where << " <- " << why << "\n";
-        AIVERSE_TEST_CHECK(!ok && why.find(where) != std::string::npos);
+        NEMI_TEST_CHECK(!ok && why.find(where) != std::string::npos);
     };
     refuses(R"({"propagation":{"cell":0}})", "propagation.cell");
     refuses(R"({"propagation":{"walls":1}})", "propagation.walls");
     refuses(R"({"propagation":{"types":{"wal":"brick"}}})", "propagation.types.wal");
     refuses(R"({"propagation":{"types":{"wall":"cheese"}}})", "brick");
     refuses(R"({"propagation":{"maps":{"yard":{"boxes":[{"at":[0,0,0],"size":[1,1,1],"surface":"cheese"}]}}}})", "propagation.maps.yard.boxes[0]");
-    AIVERSE_TEST_CHECK(sound.init(audio, loaded, Json::object(), &error) && !sound.acoustics());
+    NEMI_TEST_CHECK(sound.init(audio, loaded, Json::object(), &error) && !sound.acoustics());
     std::cout << "game acoustics: OK\n";
 }

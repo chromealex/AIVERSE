@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 
 struct Point {
     float x{}, y{}; // normalized, top-left origin, relative to the captured image
@@ -241,7 +241,7 @@ inline std::optional<std::string> agentClipboardText(const Annotation& a,
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out << std::fixed << std::setprecision(6);
-    out << "AIVERSE MARKUP / 1\n"
+    out << "Nemi MARKUP / 1\n"
         << "Investigate the annotated gameplay region and implement the requested correction. "
            "Verify against the original frame and provide a regression test where applicable.\n"
         << "Frame: epoch=" << a.frame.epoch << " serial=" << a.frame.serial
@@ -309,4 +309,4 @@ inline std::optional<std::string> agentClipboardText(const Annotation& a,
     out << "\nDeveloper comment:\n" << (hasText(a.comment) ? a.comment : std::string("(none; see region notes)")) << "\n";
     return out.str();
 }
-} // namespace aiverse::markup
+} // namespace nemi::markup

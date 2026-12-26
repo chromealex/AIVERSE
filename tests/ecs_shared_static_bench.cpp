@@ -16,12 +16,12 @@ namespace bench {
 struct LargeConfig {
     std::array<int32_t,32> fields{};
 };
-inline void io(aiverse::Archive& archive,LargeConfig& v) {
+inline void io(nemi::Archive& archive,LargeConfig& v) {
     for(auto& f:v.fields)archive(f);
 }
 }
-using namespace aiverse;
-namespace st=aiverse::storage;
+using namespace nemi;
+namespace st=nemi::storage;
 
 static bench::LargeConfig config(int n) {
     bench::LargeConfig value;

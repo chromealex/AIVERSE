@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 struct NativeSnowBinLoad {
     uint64_t normalLoadMilliN=0,binAreaCm2=0,coveredAreaCm2=0;
 };
@@ -56,4 +56,4 @@ inline bool nativeSnowLoadFromImpulse(uint64_t impulseMicroNs,uint32_t tickRate,
     milliN=(impulseMicroNs*tickRate+500)/1000;
     return milliN<=snowContactMaxForceMilliN;
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

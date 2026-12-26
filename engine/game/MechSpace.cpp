@@ -4,7 +4,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 void GameCore::mechAltitudeCommand(Simulation& sim, const Command& cmd) {
@@ -66,4 +66,4 @@ Real GameCore::mechContact3D(Simulation& sim, Entity a, Entity b) {
     return fxMax(d3 - A.radius - (B.structure ? Real{} : B.radius), Real{});
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -3,7 +3,7 @@
 #pragma once
 #include "engine/world/PlanetPhysicalDelivery.h"
 #include "engine/core/FixedQuaternion.h"
-namespace aiverse::lib::worldprocess {
+namespace nemi::lib::worldprocess {
 enum class ConsequenceKind:uint8_t {Structure,Plant};
 enum class ConsequenceShape:uint8_t {Box,Sphere,Capsule};
 struct ConsequenceKey {
@@ -117,4 +117,4 @@ inline bool commitConsequenceMotion(World& world,const game::Surface& surface,
     if(!motion.empty())return false;
     world.setResource<PlanetConsequenceResource>(std::move(next));return true;
 }
-} // namespace aiverse::lib::worldprocess
+} // namespace nemi::lib::worldprocess

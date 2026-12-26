@@ -5,7 +5,7 @@
 #include "engine/render/Model.h"
 #include <string>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 inline std::string videoScreenImageName(int materialIndex) { return "#video/screen/" + std::to_string(materialIndex); }
 
@@ -76,4 +76,4 @@ inline void unbindVideoScreen(render::Model& model, int materialIndex) {
         }
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

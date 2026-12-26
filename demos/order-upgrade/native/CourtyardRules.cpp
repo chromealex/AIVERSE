@@ -10,8 +10,8 @@
 #include <vector>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::game;
+using namespace nemi;
+using namespace nemi::game;
 
 struct CourtyardRules {
     struct State {
@@ -79,4 +79,4 @@ private:
 };
 } // namespace
 
-std::unique_ptr<aiverse::game::NativeModule> createCourtyardRules() { return NativeSystem::ported<CourtyardRules>(); }
+std::unique_ptr<nemi::game::NativeModule> createCourtyardRules() { return NativeSystem::ported<CourtyardRules>(); }

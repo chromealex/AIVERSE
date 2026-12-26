@@ -1,5 +1,5 @@
 // Light baker tests (agent-lightbake): small scenes with known answers, determinism, file round trip,
-// lightmap UV unwrap and sidecars. Run: aiverse_bake_tests
+// lightmap UV unwrap and sidecars. Run: nemi_bake_tests
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -15,8 +15,8 @@
 #include "engine/render/LightmapUv.h"
 #include "engine/render/Renderer3D.h"
 
-using namespace aiverse;
-using namespace aiverse::bake;
+using namespace nemi;
+using namespace nemi::bake;
 using render::float3;
 using render::float2;
 using render::mat4;

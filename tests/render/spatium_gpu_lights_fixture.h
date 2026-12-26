@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 inline void lightsRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
@@ -96,4 +96,4 @@ inline void runClusteredLights(gfx::Device& d){
     gpu.shutdown(d);
     std::cout<<"SPATIUM native GPU clustered lights parity PASS ("<<equal<<"/"<<total<<" clusters bit-exact, rest within margin)\n";
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

@@ -128,5 +128,5 @@ if __name__=='__main__':
  if a.parts<1 or not 0<=a.part<a.parts:raise ValueError('invalid partition')
  if a.materials is None:
   import sys;sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'pkg'))
-  from aiverse_pkg import package_dir;a.materials=package_dir('terrain-pbr')/'textures'
+  from nemi_pkg import package_dir;a.materials=package_dir('terrain-pbr')/'textures'
  bake(a.root,a.materials,a.size,a.part,a.parts,a.detail)

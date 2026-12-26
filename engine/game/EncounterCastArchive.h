@@ -2,7 +2,7 @@
 #include "Encounters.h"
 #include "engine/mechanics/EncounterPersistence.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // AVS5 identifies a cast by t.id. The runtime-only slot and generation are
 // private to the resource and must never affect save bytes or checksums.
@@ -29,4 +29,4 @@ inline void ioEncounterCasts(Archive& a, EncounterCasts& casts, size_t attackCou
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

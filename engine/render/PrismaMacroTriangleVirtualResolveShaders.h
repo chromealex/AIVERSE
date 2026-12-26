@@ -3,7 +3,7 @@
 #include "PrismaMacroTriangleResolveShaders.h"
 #include "MacroSurfaceRayVirtualPage.h"
 
-namespace aiverse::render::prisma {
+namespace nemi::render::prisma {
 inline const char* kMacroTriangleVirtualResolveHelpers=R"(
 struct SrVirtualFound {
     int face; SrPlanarBase base; float reserve;
@@ -181,4 +181,4 @@ inline std::string macroTriangleVirtualReceiverResolveBody(){
         "keep=srVirtualReintersection(ca,cb,tex7,triVirtualInfo,cp,base,px.xy,p0.x,depth,oldReceiver.x,pointLimit)?1.0:0.0;"))return {};
     return body;
 }
-} // namespace aiverse::render::prisma
+} // namespace nemi::render::prisma

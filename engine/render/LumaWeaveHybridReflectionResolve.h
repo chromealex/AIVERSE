@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridReflectionRays.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridReflectionResolveInput {
  float normalRoughness[4],view[4],baseMetal[4],directionPdf[4],radiance[4];
 };
@@ -43,7 +43,7 @@ void main(){uint i=gl_GlobalInvocationID.x,count=counts.x;float cap=settings.x;
 )S")+hybridReflectionResolveBody+"}";
 }
 inline std::string hybridReflectionResolveMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4

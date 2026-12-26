@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfGpuDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Fixed host-selected scale; reduction reports maximum and invalid count.
 // One word per pair avoids concurrent writes to packed INT16 samples.
 struct alignas(16) SdfQuantizeParams {uint32_t count,mode,pad0,pad1;float scale,error,pad2,pad3;};
@@ -37,7 +37,7 @@ void main(){uint i=gl_GlobalInvocationID.x,count=counts.x,mode=counts.y;float sc
 )S")+sdfQuantizeBody+"}";
 }
 inline std::string sdfQuantizeMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 struct Params{uint4 counts;float4 settings;};
 #define BITS(x) as_type<uint>(x)

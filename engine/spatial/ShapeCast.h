@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Shape casts (SPATIUM stage 45): sweep a box with half extents `extent`
 // rounded by `radius` (radius only = sphere cast, extent only = box cast,
@@ -166,4 +166,4 @@ inline GpuShapeHit shapeCastPacket(const GpuWidePacket& pk,const GpuShape& s){
     return h;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

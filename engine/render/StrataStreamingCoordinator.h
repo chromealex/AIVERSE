@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <functional>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 struct DeviceIndexBudgetStats {
     uint64_t limitBytes=0; // 0 = no global cap
@@ -68,4 +68,4 @@ bool acquireSharedDiskReady(size_t bytes, const std::atomic<bool>& cancelled);
 void releaseSharedDiskReady(size_t bytes);
 void wakeSharedDiskIo();
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

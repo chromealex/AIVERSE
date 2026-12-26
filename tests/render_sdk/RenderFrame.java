@@ -1,6 +1,6 @@
 import java.nio.file.Files;
 import java.nio.file.Paths;
-import org.aiverse.render.RenderModel;
+import software.nemi.render.RenderModel;
 public final class RenderFrame {
     public static void main(String[] args) throws Exception {
         try (RenderModel model=RenderModel.open(args[0])) {

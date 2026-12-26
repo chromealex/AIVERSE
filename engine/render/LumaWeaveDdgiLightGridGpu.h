@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveDdgiIndexedCandidates.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class DdgiLightGridGpu {
  gfx::Device* d_{};gfx::ComputeHandle pipeline_{};gfx::BufferHandle cells_{},indices_{};
  uint32_t cellCap_{},indexCap_{},cellCount_{},indexCount_{},globalCount_{},lightCount_{},maxList_{};

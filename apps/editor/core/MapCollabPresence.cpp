@@ -1,7 +1,7 @@
 #include "apps/editor/core/MapCollabPresence.h"
 #include <cmath>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 int hexDigit(char c) {
     if (c >= '0' && c <= '9') return c - '0';
@@ -96,4 +96,4 @@ Json collabViewPresence(const float eye[3], const float target[3], const std::ve
     return patch;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

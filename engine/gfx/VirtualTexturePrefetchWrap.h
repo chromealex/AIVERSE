@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 namespace prefetch_wrap_detail {
 using Range = std::pair<double,double>;
 
@@ -101,4 +101,4 @@ inline bool normalizeWrappedVirtualTextureRegions(
     output=std::move(normalized);
     return true;
 }
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

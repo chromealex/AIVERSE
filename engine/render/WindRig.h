@@ -1,4 +1,4 @@
-// AIVERSE hierarchical wind masks (2026-11-21).
+// Nemi hierarchical wind masks (2026-11-21).
 //
 // How strongly each part of an object sways is described by MASKS: small 1D
 // curves along a part (0 = attachment, 1 = tip). Parts form a HIERARCHY (trunk
@@ -35,7 +35,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::wind {
+namespace nemi::render::wind {
 
 inline constexpr int kMaskSamples = 32;          // per mask, uint8
 inline constexpr int kMaskTexels = kMaskSamples / 4;
@@ -474,4 +474,4 @@ inline uint64_t windTextureKey(const std::vector<uint8_t>& rgba) {
     return h;
 }
 
-} // namespace aiverse::render::wind
+} // namespace nemi::render::wind

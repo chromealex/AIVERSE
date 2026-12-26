@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE mesh-fracture: low-level plane-slicing primitives (SPATIUM FloatBoxHierarchy
+// Nemi mesh-fracture: low-level plane-slicing primitives (SPATIUM FloatBoxHierarchy
 // builder, AABB-plane classifier, canonical edge splitting, FlatEdgeCache, and HalfBuilder).
 // Zero dependency on engine/render.
 
@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::geometry::fracture::slicer_detail {
+namespace nemi::geometry::fracture::slicer_detail {
 
 inline constexpr double kEdgeSplitDenomEps = 1e-18;
 inline constexpr double kTriangleWeldInvQuant = 100000.0;
@@ -243,4 +243,4 @@ struct SlicerScratch {
     HalfBuilder posBuilder;
 };
 
-} // namespace aiverse::geometry::fracture::slicer_detail
+} // namespace nemi::geometry::fracture::slicer_detail

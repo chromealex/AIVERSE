@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::compute {
+namespace nemi::compute {
 
 namespace gpu_real_detail {
 inline constexpr char kDeterministic[] = R"S(
@@ -109,4 +109,4 @@ inline FloatReal gpuRealRead(const uint32_t* words, size_t k, FloatReal) {
     return FloatReal::fromDouble(double(f));
 }
 
-} // namespace aiverse::compute
+} // namespace nemi::compute

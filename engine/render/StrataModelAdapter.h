@@ -1,5 +1,5 @@
 #pragma once
-// Opt-in bridge from AIVERSE's existing CPU Model to Strata import assets.
+// Opt-in bridge from Nemi's existing CPU Model to Strata import assets.
 // This deliberately does not create render buffers or submit draw commands.
 #include "StrataBuilder.h"
 #include "Model.h"
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 struct ModelPrimitiveAsset {
     uint32_t mesh = 0;
@@ -168,4 +168,4 @@ private:
     std::vector<CookRecord> cookRecords_;
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

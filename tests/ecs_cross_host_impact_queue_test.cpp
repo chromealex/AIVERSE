@@ -2,15 +2,15 @@
 // Exercises queued direct/splash damage, delayed reentrant submission,
 // sequence IDs and deep/COW snapshot rollback without genre-module linkage.
 #include "tests/ecs_library_access_check.h"
-#include <aiverselib/mechanics/EcsImpactQueueSystems.h>
+#include <nemilib/mechanics/EcsImpactQueueSystems.h>
 #include <cstdint>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 static void check(bool ok,const char* message) {
     if(!ok)throw std::runtime_error(message);
 }
@@ -127,7 +127,7 @@ uint64_t exercise(bool cow) {
     SimSnapshot before;
     sim.saveState(before);
     auto run=[&]() {
-        aiverse::test::auditedLibraryStep(sim);
+        nemi::test::auditedLibraryStep(sim);
         const World& first=sim.world();
         const auto* queue=first.resourceConst<lg::OrderedImpactQueue>();
         const auto* trace=first.resourceConst<HitTrace>();
@@ -160,7 +160,7 @@ uint64_t exercise(bool cow) {
         check(first.tryGetConst<TestHealth>(host->secondary)->current==85,
               "splash and second direct hit ordered incorrectly");
 
-        aiverse::test::auditedLibraryStep(sim);
+        nemi::test::auditedLibraryStep(sim);
         const World& second=sim.world();
         const auto* pending=second.resourceConst<lg::OrderedImpactQueue>();
         const auto* after=second.resourceConst<HitTrace>();

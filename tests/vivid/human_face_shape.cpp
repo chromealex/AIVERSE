@@ -1,7 +1,7 @@
 #include "engine/character/vivid/HumanFaceShape.h"
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <iostream>
-using namespace aiverse;
+using namespace nemi;
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 int main(){try{
  auto doc=modeling::emptyDocument();doc.set("nodes",Json::parse(R"([{"id":"head","geometry":{"kind":"box"}}])"));

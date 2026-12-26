@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct AnimationParameters;
 
 class AnimationController {
@@ -127,4 +127,4 @@ private:
     static void sampleLayer(const ControllerPlayback&, size_t layer, const AnimationParameters& params, Layered& out);
     static void sampleMotion(const ControllerPlayback&, const AnimationController::Motion& m, double normalized, float cycleOffset, const AnimationParameters& params, Pose& out, bool reference, size_t depth);
 };
-} // namespace aiverse::render
+} // namespace nemi::render

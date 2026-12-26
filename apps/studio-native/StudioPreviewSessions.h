@@ -6,7 +6,7 @@
 #include <optional>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // UI/render-owner coordinator only. The host supplies owner identities; never
 // trust a caller-provided owner. GPU completion must be marshalled to this thread.
 class StudioPreviewSessions {

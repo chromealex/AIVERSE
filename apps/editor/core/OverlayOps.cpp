@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 
@@ -271,4 +271,4 @@ void registerOverlayOps(Workspace& ws) {
         [](const Json&) -> Json { throw std::runtime_error("Open the project in HTML Studio and connect to its editor link"); }, true);
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -3,16 +3,16 @@
 #include "CommunityStory.h"
 #include "CommunityReports.h"
 #include "CommunityPresentation.h"
-#include <aiverselib/BehaviorAuthoredEcs.h>
-#include <aiverselib/BehaviorOwnerEvents.h>
+#include <nemilib/BehaviorAuthoredEcs.h>
+#include <nemilib/BehaviorOwnerEvents.h>
 #include <array>
 #include <set>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::lib;
+using namespace nemi;
+using namespace nemi::lib;
 using namespace ai_gather_demo;
-namespace g=aiverse::game;
+namespace g=nemi::game;
 constexpr std::uint32_t gatherAction=1;
 constexpr systems::MemoryConfig memoryConfig{16,40};
 struct Agent {Entity actor;std::uint32_t definition;};
@@ -440,4 +440,4 @@ struct GatherLab {
     }
 };
 }
-std::unique_ptr<aiverse::game::NativeModule> createAiGatherLab(){return g::NativeSystem::installer<GatherLab>();}
+std::unique_ptr<nemi::game::NativeModule> createAiGatherLab(){return g::NativeSystem::installer<GatherLab>();}

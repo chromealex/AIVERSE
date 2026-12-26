@@ -4,14 +4,14 @@
 к RTS. RPG, MOBA, выживание, колония и город могут переиспользовать RTS-механику.
 FPS использует свой модуль. Наличие рецепта не означает готовую игру или интерфейс.
 
-`libraries/include/aiverselib/app/Genre.h` содержит 16 рецептов, включая два поджанра
+`libraries/include/nemilib/app/Genre.h` содержит 16 рецептов, включая два поджанра
 RTS. `allGenres` перечисляет их; `parseGenre` принимает стабильные ID и алиасы
 `rts` / `rpg`. Старые значения enum и ID сохранены. `family` задаёт группировку,
 `packages` — существующие пакеты, `acceptance` — обязательные игровые проверки,
 `integration` — необходимые точки подключения конкретного проекта.
 
 ```sh
-aiverse_app_tools genre examples/genres/recipes/platformer.json
+nemi_app_tools genre examples/genres/recipes/platformer.json
 ```
 
 CLI возвращает `coverage: "recipe"`: список требований, а не сертификат готовности.
@@ -69,17 +69,17 @@ rollback и продолжение после бинарного сохране�
 
 ```sh
 cmake -S . -B build/.temp/host -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_BUILD_GENRE_CLIENT=ON
-cmake --build build/.temp/host --target aiverse_client aiverse_genre_client aiverse_genre_tests
+  -DNEMI_BUILD_CLIENT=ON -DNEMI_BUILD_GENRE_CLIENT=ON
+cmake --build build/.temp/host --target nemi_client nemi_genre_client nemi_genre_tests
 python3 tools/genres/play.py list
 python3 tools/genres/play.py puzzle
 python3 tools/genres/play.py platformer
 python3 tools/genres/play.py action-rpg
 ```
 
-FPS запускается через существующий `aiverse_fps_client` (его опция
-`AIVERSE_BUILD_FPS_CLIENT=ON`). Скрипт выбирает клиент по модулю и передаёт RTS-проект
-через `AIVERSE_CONTENT`. Перед запуском создаёт временную копию проекта с общими
+FPS запускается через существующий `nemi_fps_client` (его опция
+`NEMI_BUILD_FPS_CLIENT=ON`). Скрипт выбирает клиент по модулю и передаёт RTS-проект
+через `NEMI_CONTENT`. Перед запуском создаёт временную копию проекта с общими
 engine assets под `build/.temp`; удаляет её после выхода. Исходный проект не меняет
 и shell-строки не выполняет.
 
@@ -89,7 +89,7 @@ engine assets под `build/.temp`; удаляет её после выхода.
 cmake -S tests/genres -B build/.temp/genres -DCMAKE_BUILD_TYPE=Release
 cmake --build build/.temp/genres
 ctest --test-dir build/.temp/genres --output-on-failure
-python3 tests/genres/aiverse_samples.py --headless build/.temp/host/aiverse_headless
+python3 tests/genres/nemi_samples.py --headless build/.temp/host/nemi_headless
 ```
 
 Проверяются чужой ход, некорректные команды, нехватка энергии, ограничение цепочек
@@ -118,7 +118,7 @@ RTS/FPS-шаблоны. Создание проекта копирует все 
 клиент с выбранной картой; это не встроенный симулятор устройств. RTS использует обычный
 клиент и редактор, FPS сохраняет существующий отдельный запуск.
 
-`aiversebuild` передаёт `game.json.module` в `AIVERSE_GAME_MODULE` и собирает штатный
+`nemibuild` передаёт `game.json.module` в `NEMI_GAME_MODULE` и собирает штатный
 платформенный target с нужной точкой входа. Экспорт исходников включает FPS и жанровый
 клиент. Данные и ресурсы загружаются после инициализации платформы, включая `content.rpak`.
 Без manifest старые низкоуровневые fixtures `rules.json` + `map.json` продолжают работать.
@@ -129,7 +129,7 @@ RTS/FPS-шаблоны. Создание проекта копирует все 
 
 ## Проверка интеграции (macOS, AppleClang 17)
 
-- Полный `aiverse_tests`: 6083 проверки, 0 ошибок. Для проверки локальных сокетов
+- Полный `nemi_tests`: 6083 проверки, 0 ошибок. Для проверки локальных сокетов
   запуск выполнен вне ограничивающей сеть песочницы.
 - Фильтр детерминизма: 350 проверок, 0 ошибок; отдельные board/motion-тесты прошли.
 - `genre_projects`: создание, открытие и сохранность карт всех 13 новых проектов.
@@ -137,7 +137,7 @@ RTS/FPS-шаблоны. Создание проекта копирует все 
 - Все 30 существующих шаблонов: headless seed 3 без ошибок процесса и Lua.
 - Все 9 библиотечных наборов, CLI жанров, 73 записи каталога и внешний native/export
   consumer прошли. Заголовки библиотек прошли самостоятельную компиляцию.
-- Все 16 рецептов прошли настоящую упаковку ресурсов (`aiversebuild --estimate`).
+- Все 16 рецептов прошли настоящую упаковку ресурсов (`nemibuild --estimate`).
 - Windows и Android: экспорт исходников с правильным модулем; Windows-экспорт
   конфигурируется как самостоятельное CMake-дерево на Mac.
 - Пакет `.app` с `content.rpak` запущен вне папки исходников. Проверены cards, puzzle,

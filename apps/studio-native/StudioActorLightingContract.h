@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline bool validActorLightingChange(std::string_view method, std::string_view key,
                                    double numeric, bool isNumeric, bool isText,
                                    std::string_view text, bool isBool) {
@@ -18,4 +18,4 @@ inline bool validActorLightingChange(std::string_view method, std::string_view k
     if (method == "studio.lightAdd" || method == "studio.lightDelete") return true;
     return false;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

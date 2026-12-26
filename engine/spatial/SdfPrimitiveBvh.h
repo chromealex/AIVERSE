@@ -3,7 +3,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // BVH over SDF primitives (SPATIUM stage 45): the union (min) of many
 // spheres, rounded boxes and capsules answered in O(log n) instead of O(n).
@@ -96,4 +96,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline constexpr uint32_t kGeometryClipmapMaxLevels = 16;
 inline constexpr int64_t kGeometryClipmapLimitCm = 1000000000;
@@ -163,4 +163,4 @@ inline GeometryClipmapPlan planGeometryClipmap(const GeometryClipmapSettings& s,
     return out;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

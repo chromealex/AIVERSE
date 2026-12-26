@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 // A bounded batch of screen sample sites, not a resident world point cloud.
 // Hosts can recycle storage after its real GPU completion/ordered consumption.
@@ -196,4 +196,4 @@ private:
     RenderDeviceLifetime::Lease lease_;
 };
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -6,7 +6,7 @@
 #include "engine/world/TerraWeaveCavernsOwnedRimGroup.h"
 #include "engine/world/TerraWeaveCavernsStreamJobs.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetBuildRegion {
     uint64_t id=0;
     CavePlanetFrame frame;
@@ -334,4 +334,4 @@ private:
     std::vector<CavePlanetBuildRegion> regions_;
     size_t region_=0;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

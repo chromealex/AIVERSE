@@ -1,4 +1,4 @@
-"""Unity uGUI / UI.Windows screens and Unity Localization tables -> AIVERSE game UI (RmlUi + Lua).
+"""Unity uGUI / UI.Windows screens and Unity Localization tables -> Nemi game UI (RmlUi + Lua).
 
     python3 tools/importers/unity_ui/import.py --source <UnityProject | Assets folder> --out <game folder>
         [--screens <folder under Assets> ...] [--prefab <uGUI prefab> ...] [--only <name> ...]

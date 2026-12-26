@@ -1,4 +1,4 @@
-// AIVERSE game-independent virtual texture visibility and prefetch planning.
+// Nemi game-independent virtual texture visibility and prefetch planning.
 // CPU-only. No camera geometry, ECS, filesystem or gfx::Device dependency:
 // a caller projects visible surfaces to normalized virtual UV rectangles.
 #pragma once
@@ -15,7 +15,7 @@
 #include <set>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 struct VirtualTextureVisibleRegion {
     // Normalized atlas UV rectangle, half-open [u0,u1) x [v0,v1).
@@ -222,4 +222,4 @@ private:
     VirtualTexturePrefetchStats stats_;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

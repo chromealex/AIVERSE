@@ -9,7 +9,7 @@
 #include <optional>
 #include <tuple>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 constexpr int64_t planetTrackOne=65536;
 constexpr int planetTrackMaxSide=1<<23;
 constexpr uint32_t planetTrackMaxRaw=200*65536;
@@ -122,4 +122,4 @@ private:
     }
     PlanetTrackBasis basis_{};bool valid_=false;
 };
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

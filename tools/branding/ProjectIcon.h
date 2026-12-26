@@ -1,6 +1,6 @@
-// Icons of the editor and of its project files (.aiverse), drawn from the editor logo
+// Icons of the editor and of its project files (.nemi), drawn from the editor logo
 // (apps/editor/branding/icon_1024.png; the engine's built-in icon when it's missing), so every OS gets
-// them from the same code — the macOS bundle at build time (aiverse_projicon), Windows / Linux when the
+// them from the same code — the macOS bundle at build time (nemi_projicon), Windows / Linux when the
 // editor registers the file type.
 #pragma once
 #include <string>
@@ -8,7 +8,7 @@
 
 #include "tools/branding/BrandImage.h"
 
-namespace aiverse::branding {
+namespace nemi::branding {
 
 // `logo`: square master image (nullptr = the engine's built-in icon)
 Image editorAppIcon(int size, const Image* logo = nullptr);        // rounded tile (launcher icon, Linux)
@@ -19,4 +19,4 @@ Image projectDocumentIcon(int size, const Image* logo = nullptr);  // a page wit
 // committed apps/editor/branding/AppIcon.icns. Returns the written paths, or empty + err.
 std::vector<std::string> writeEditorIcons(const std::string& dir, const std::string& logoPath = "", std::string* err = nullptr);
 
-} // namespace aiverse::branding
+} // namespace nemi::branding

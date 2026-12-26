@@ -20,7 +20,7 @@
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3DModels.cpp",
     "engine/render/Renderer3DProbes.cpp",
-    "skills/visuals/aiverse-lighting/SKILL.md",
+    "skills/visuals/nemi-lighting/SKILL.md",
     "tests/render/reflection_probes.cpp",
     "tests/render/reflection_probes_gpu.cpp",
     "tests/render/ssr_shader_compile.cpp",
@@ -53,7 +53,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Section \"Local reflection probes\" added to skills/visuals/aiverse-lighting/SKILL.md.",
+      "note": "Section \"Local reflection probes\" added to skills/visuals/nemi-lighting/SKILL.md.",
       "evidence": []
     },
     "mcp": {
@@ -114,7 +114,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Linux x86_64 clang Release at 8c8df38e: reflection_probes_unit, ssr_shader_compile (probe permutations GLSL ES 3.00 / GLSL 3.30 / SPIR-V + prefilter), aiverse_reflection_probes_gpu on GLES3 llvmpipe and Vulkan lavapipe (floor reflects the red ceiling through the probe, blue hemisphere without). Metal/MSL and the Mac quick gate NOT run.",
+      "note": "Linux x86_64 clang Release at 8c8df38e: reflection_probes_unit, ssr_shader_compile (probe permutations GLSL ES 3.00 / GLSL 3.30 / SPIR-V + prefilter), nemi_reflection_probes_gpu on GLES3 llvmpipe and Vulkan lavapipe (floor reflects the red ceiling through the probe, blue hemisphere without). Metal/MSL and the Mac quick gate NOT run.",
       "evidence": [
         "docs/evidence/reflection-probes-unit-linux.json",
         "docs/evidence/reflection-probes-shader-compile-linux.json",
@@ -131,7 +131,7 @@
     },
     "documentation": {
       "status": "not_run",
-      "note": "docs/agents/lighting.md section, docs/prisma.md Stage 99.2, demos/museum/README.md, aiverse-lighting skill.",
+      "note": "docs/agents/lighting.md section, docs/prisma.md Stage 99.2, demos/museum/README.md, nemi-lighting skill.",
       "evidence": []
     },
     "publishing": {
@@ -142,7 +142,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lighting"
+      "nemi-lighting"
     ],
     "mcp_tools": [],
     "studio_panels": [],

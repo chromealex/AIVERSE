@@ -39,7 +39,7 @@ Base: d33c6a56. This stage connects the previous regional Morton BLAS/instanced 
 Extended the existing registered CTest lumaweave_hybrid_ao_gpu_layout with recording-device automatic capture scenarios for both Metal and Vulkan backend contracts: shared rigid asset, transform-only reuse via the actual regional owner, asset revision, unversioned raw geometry, distinct pose jobs, pose budget, current submission, alpha rejection, model invalidation, Vulkan storage eligibility and retirement. Linked the existing RtDeform.cpp evaluator into the test. Source and GitHub diff reviewed. No full repository checkout, C++ build, CTest execution, real Metal/Vulkan shader compile, GPU image parity or timing was performed in this session. Recording-device scenarios are registered but NOT RUN; they are not real GPU acceptance.
 
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_lumaweave_hybrid_ao_gpu_layout_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_lumaweave_hybrid_ao_gpu_layout_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^lumaweave_hybrid_ao_gpu_layout$'
 ```
 

@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <memory>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct OrganicGoreDecals final {
     static constexpr int kCuppedPatchGrid = 4;
@@ -224,4 +224,4 @@ struct OrganicGoreDecals final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

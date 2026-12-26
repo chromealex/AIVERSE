@@ -8,9 +8,9 @@ Implementation `32535df16573d3c6bcfd8b0be28aa5b26d0e29ed` corrects QA-STRATA-01.
 
 ## Версия и окружение
 
-- Проверенный main SHA `076139d12d9ea2380a5445f823323f4e2c096811`. Изолированный checkout `/private/tmp/aiverse-strata-batching`, ветка `codex/strata-batching-integration`; перед прогоном чистый. Никакие чужие изменения основного checkout не затрагивались.
+- Проверенный main SHA `076139d12d9ea2380a5445f823323f4e2c096811`. Изолированный checkout `/private/tmp/nemi-strata-batching`, ветка `codex/strata-batching-integration`; перед прогоном чистый. Никакие чужие изменения основного checkout не затрагивались.
 - macOS 15.6 (24G84), Apple M3 Ultra. **Бинарники Mach-O x86_64, исполнение через Rosetta на arm64-хосте**; Metal исполняется на реальном GPU. Native arm64 сборка/выполнение этим прогоном не подтверждены.
-- Debug, assertions enabled, `-g0`, `AIVERSE_BUILD_STRATA=ON`, `AIVERSE_VULKAN=ON`, `AIVERSE_STRATA_METAL_GPU_TESTS=ON`. Сборка: `$BUILD_VOLUME/AIVERSE-builds/strata-batching-20261120/debug`; QA temp/cache/log/captures: `$BUILD_VOLUME/AIVERSE-builds/strata-system-qa-20261120`.
+- Debug, assertions enabled, `-g0`, `NEMI_BUILD_STRATA=ON`, `NEMI_VULKAN=ON`, `NEMI_STRATA_METAL_GPU_TESTS=ON`. Сборка: `$BUILD_VOLUME/AIVERSE-builds/strata-batching-20261120/debug`; QA temp/cache/log/captures: `$BUILD_VOLUME/AIVERSE-builds/strata-system-qa-20261120`.
 - Старт: 2026-11-20T16:00:33.917276+00:00; завершение отчёта: 2026-11-20T16:10:11.024750+00:00. Тестовых аккаунтов, серверных мутаций, платежей нет.
 - Реальные средства: существующие CMake/CTest runners, native Metal windows/readbacks, исходники/логи, GitHub CI read access. Обычный editor UI/end-user scene workflow не подменялся прямыми вызовами: здесь проверены именно native API/fixtures.
 
@@ -26,7 +26,7 @@ Implementation `32535df16573d3c6bcfd8b0be28aa5b26d0e29ed` corrects QA-STRATA-01.
 
 | ID | Сценарий / предусловия | Источник | Действия | Ожидание | Факт | Статус | Доказательство |
 |---|---|---|---|---|---|---|---|
-| Q01 | Сборка всего существующего STRATA набора | CMakeLists.txt; Stage19 | Собрать все 21 aiverse_strata_* executable target | Успешная компиляция/линковка | 21/21, без compiler errors/warnings | PASS | [build.log]($BUILD_VOLUME/AIVERSE-builds/strata-system-qa-20261120/build.log) |
+| Q01 | Сборка всего существующего STRATA набора | CMakeLists.txt; Stage19 | Собрать все 21 nemi_strata_* executable target | Успешная компиляция/линковка | 21/21, без compiler errors/warnings | PASS | [build.log]($BUILD_VOLUME/AIVERSE-builds/strata-system-qa-20261120/build.log) |
 | Q02 | Импорт, иерархия и материальные границы | strata.md: Current contract; Stage17 | strata_builder/model_adapter/seams/source_seams | Корректные иерархии; отказ T-junction/near-gap; транзакционность | Все четыре CTest прошли | PASS | [ctest.log]($BUILD_VOLUME/AIVERSE-builds/strata-system-qa-20261120/ctest.log) |
 | Q03 | Видимость, лимиты и CPU hysteresis | strata.md: Stage6,17.3,18 | strata_view + LOD trace, три запуска | Детерминизм, меньше переключений при h=0.2 | 240 кадров: 122→2 переключения; checksums стабильны 3/3 | PASS | [lod-audit.json]($BUILD_VOLUME/AIVERSE-builds/strata-system-qa-20261120/lod-audit.json) |
 | Q04 | GPU metadata и bounded selection API | strata.md: Stage7,8,17.4 | strata_gpu_scene/gpu_culling recording RHI | Проверки revision, overflow, кадров, отказов и temporal бюджета | Оба CTest PASS; это recording/mock, не GPU исполнение | PASS | [ctest.log]($BUILD_VOLUME/AIVERSE-builds/strata-system-qa-20261120/ctest.log) |
@@ -64,7 +64,7 @@ Implementation `32535df16573d3c6bcfd8b0be28aa5b26d0e29ed` corrects QA-STRATA-01.
 
 ### QA-STRATA-03 — [P3] Benchmark обещает CSV, но печатает литералы \n
 
-**Шаги:** `aiverse_strata_lod_benchmark > lod.csv`; прочитать `list(csv.reader(file))`. Ожидаются 4 строки (header+3 policies). Факт: одна строка, четыре буквальные последовательности backslash-n. Повторено 3/3; источник `tests/render/strata_lod_benchmark.cpp:93,100` использует двойное экранирование. **Влияние:** стандартный CSV импорт/аналитика не читает отдельные политики. Исходный stdout сохранён неизменным; нормализация в `lod-audit.json` сделана только для расследования, не как исправление PASS.
+**Шаги:** `nemi_strata_lod_benchmark > lod.csv`; прочитать `list(csv.reader(file))`. Ожидаются 4 строки (header+3 policies). Факт: одна строка, четыре буквальные последовательности backslash-n. Повторено 3/3; источник `tests/render/strata_lod_benchmark.cpp:93,100` использует двойное экранирование. **Влияние:** стандартный CSV импорт/аналитика не читает отдельные политики. Исходный stdout сохранён неизменным; нормализация в `lod-audit.json` сделана только для расследования, не как исправление PASS.
 
 ### QA-STRATA-04 — [P3] Раздел Current public contract противоречит текущей интеграции
 

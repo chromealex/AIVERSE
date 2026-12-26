@@ -1,6 +1,6 @@
 # Процедурное лазание и походка через IK
 
-`surfaceLocomotion` — rig-операция AIVERSE для многоногих персонажей. Она ищет зацепы,
+`surfaceLocomotion` — rig-операция Nemi для многоногих персонажей. Она ищет зацепы,
 удерживает опорные лапы относительно поверхности, переносит остальные по дуге и ведёт
 корпус вдоль поверхности. Поддерживаются пол, стены, потолок и автоматические переходы
 через внутренние углы. Число лап — 3..16; каждая использует двухкостную IK-цепь.
@@ -14,10 +14,10 @@ C++ host получает предлагаемые position/normal в отчёт
 ## Быстрый запуск
 
 ```sh
-python3 examples/animation/spider_showcase.py /tmp/aiverse-spider
+python3 examples/animation/spider_showcase.py /tmp/nemi-spider
 # Создаётся новый проект: models/spider.gltf + spider.bin, animations/spider.json.
-AIVERSE_CONTENT=/tmp/aiverse-spider AIVERSE_AUDIO=off AIVERSE_SPLASH=off \
-  build/<config>/AiverseGame --map 0 --spectate
+NEMI_CONTENT=/tmp/nemi-spider NEMI_AUDIO=off NEMI_SPLASH=off \
+  build/<config>/NemiGame --map 0 --spectate
 ```
 
 В редакторе откройте проект, окно **Риг анимации**, загрузите `spider`. Нажмите
@@ -101,7 +101,7 @@ rig и сбрасывает его состояние. Сохранение/appl
 ## C++
 
 ```cpp
-using namespace aiverse::render;
+using namespace nemi::render;
 AnimationParameters parameters;
 parameters.set("velocity", float3{0,0,0.4f});
 parameters.set("adhesion", 1.f);
@@ -155,9 +155,9 @@ view.animation(actor, {adhesion=1,reset=1}) -- повторный захват �
 Физическое окружение задаёт host C++, а Lua может программировать локальные obstacles
 и их positionParameter. Lua callback raycast внутри rig не вызывается.
 
-Проверки: `aiverse_animation_tests` проверяет фиксацию, бюджет опор, движение, повороты,
+Проверки: `nemi_animation_tests` проверяет фиксацию, бюджет опор, движение, повороты,
 потолок, потерю опор, reset, изоляцию экземпляров, вложенные графы и коллизии.
-`aiverse_tests animation_` включает реальное создание/управление/статус через Lua.
+`nemi_tests animation_` включает реальное создание/управление/статус через Lua.
 Перед публикацией проверьте сгенерированного паука в редакторе и клиенте.
 
 ## Динамические объекты сцены
@@ -199,7 +199,7 @@ rigid-модели. У танка корпус, башня, ствол и кол
 Проверочный проект с настоящим объектом танка:
 
 ```sh
-python3 examples/animation/spider_showcase.py /tmp/aiverse-spider-tank --dynamic-tank
+python3 examples/animation/spider_showcase.py /tmp/nemi-spider-tank --dynamic-tank
 ```
 
 Здесь `spider_scene.json` использует `world:true` и пустой список obstacles — никаких

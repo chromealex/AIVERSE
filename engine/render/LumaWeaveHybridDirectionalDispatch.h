@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridDirectionalSample.h"
 #include "LumaWeaveHybridLightingDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridProbeUpdateParams {uint32_t counts[4];float settings[4];};
 static_assert(sizeof(HybridProbeUpdateParams)==32);
 inline gfx::ComputeHandle createHybridDirectionalPipeline(gfx::Device& dev,bool update){

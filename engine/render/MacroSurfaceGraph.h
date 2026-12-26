@@ -3,7 +3,7 @@
 // with the ordinary baked normal/height chart as the authoritative fallback.
 #include "MacroSurfaceRayBinding.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr uint32_t maxSurfaceGraphCharts=16;
 inline constexpr size_t maxSurfaceGraphTexels=1024u*1024u;
 
@@ -74,4 +74,4 @@ inline bool prepareMacroSurfaceGraph(Model& model,Material& material,
         if(error)error->clear();return true;
     }catch(const std::exception& e){if(error)*error=e.what();return false;}
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

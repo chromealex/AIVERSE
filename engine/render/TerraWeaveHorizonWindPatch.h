@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct HorizonForestWindOverlay {
     uint32_t firstVertex=0;
@@ -273,4 +273,4 @@ inline HorizonForestWindPatchResult applyHorizonForestWindOverlay(
             plan->fullRangeFallback};
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -23,7 +23,7 @@
 #include "../render/Renderer3D.h"
 #include "../render/TextureCache.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 class SpectraFxSceneHost {
 public:
@@ -147,7 +147,7 @@ private:
             device,cpu_,*library_);
         playback_->configureGpuBudget(budget);
         playback_->setGlobalQuality(quality_);
-        playback_->setForceCpuTwin(std::getenv("AIVERSE_SPECTRAFX_CPU")!=nullptr);
+        playback_->setForceCpuTwin(std::getenv("NEMI_SPECTRAFX_CPU")!=nullptr);
         enabled_=true;
         return true;
     }
@@ -359,4 +359,4 @@ private:
     FxQuality quality_=FxQuality::Medium;
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

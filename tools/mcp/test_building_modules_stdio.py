@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise building functional modules through a real standalone MCP process (aiversemcp), not a mock.
+"""Exercise building functional modules through a real standalone MCP process (nemimcp), not a mock.
 
 building_module_simulate runs the native runtime owners headless; building_module_list must report
 that no live play session is attached in a standalone server."""

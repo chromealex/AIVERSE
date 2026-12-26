@@ -10,7 +10,7 @@
 #include <cstring>
 #include <stdexcept>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 namespace ei = lib::gameplay::enhanced;
 namespace {
 void require(XrResult result, const char* what) {
@@ -51,8 +51,8 @@ OpenXrInput::OpenXrInput(XrInstance instance, XrSystemId system, XrSession sessi
     try {
         hands_ = {path(instance, "/user/hand/left"), path(instance, "/user/hand/right")};
         XrActionSetCreateInfo setInfo{XR_TYPE_ACTION_SET_CREATE_INFO};
-        copyName(setInfo.actionSetName, "aiverse_inputflow");
-        copyName(setInfo.localizedActionSetName, "AIVERSE InputFlow");
+        copyName(setInfo.actionSetName, "nemi_inputflow");
+        copyName(setInfo.localizedActionSetName, "Nemi InputFlow");
         require(xrCreateActionSet(instance, &setInfo, &set_), "create action set");
         for (std::size_t i = 0; i < kOpenXrActions.size(); ++i) {
             const auto& info = kOpenXrActions[i];
@@ -279,4 +279,4 @@ void OpenXrInput::stopVibration(ei::XrHand hand) {
     xrStopHapticFeedback(session_, &info);
 }
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

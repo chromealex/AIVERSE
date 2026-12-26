@@ -2,7 +2,7 @@
 
 Last updated: 2026-11-19. Branch: `feature/terraweave`.
 PR #24 target: `main` (retargeted 2026-11-19; previous feature branch was historical base).
-Owner request: implement generic terrain/trees/foliage for AIVERSE; **update this file
+Owner request: implement generic terrain/trees/foliage for Nemi; **update this file
 at the end of EVERY development stage** so a different AI can pick up immediately.
 
 ## Stage 1 — generic generation core (IMPLEMENTED, build NOT VERIFIED)
@@ -17,7 +17,7 @@ Changes committed to branch (each is an individual commit):
   foliage distribution and input-order independence, thread-safe pure sampling,
   settings validation.
 - `94cbd6553b3ca797542baa02c9f852b7073b4a08`:
-  `CMakeLists.txt` registers `aiverse_terraweave_test` / CTest `terraweave`.
+  `CMakeLists.txt` registers `nemi_terraweave_test` / CTest `terraweave`.
 - `8edcd1fb4e4f4702b3341368febc69c400577e85`:
   `docs/terrain/TERRAWEAVE.md` API and integration design.
 
@@ -30,7 +30,7 @@ without logs. No screenshots or performance measurements yet.
 
 ## Code and design details
 
-- Namespace: `aiverse::terraweave`; header-only new engine API at
+- Namespace: `nemi::terraweave`; header-only new engine API at
   `engine/world/TerraWeave.h`. Native C++ modules can include it directly.
 - World X/Z horizontal, Y height. All input/output distances integer cm.
   `ChunkKey` is signed int64 for negative regions. No GPU or float state.
@@ -54,18 +54,18 @@ without logs. No screenshots or performance measurements yet.
 
 ## Immediate follow-up — Stage 1b (blocking)
 
-1. Compile `aiverse_terraweave_test` on Clang/GCC/MSVC, including -Wall/-Wextra.
+1. Compile `nemi_terraweave_test` on Clang/GCC/MSVC, including -Wall/-Wextra.
    Run CTest; fix issues in branch, log results here.
 2. Verify settings validation/overflow at extreme signed world coordinates;
    establish a supported finite world extent and fail cleanly.
 3. Validate that all instances are stable when chunk size changes and with
    more than two species. Add dense forest quality stats.
-4. Finish adding `skills/world/aiverse-terraweave/SKILL.md` and an `AGENTS.md`
+4. Finish adding `skills/world/nemi-terraweave/SKILL.md` and an `AGENTS.md`
    rule (if not already present on branch; verify before editing).
 
 ## Next stage — Stage 2: existing terrain integration
 
-Goal: generated chunks visible in the existing AIVERSE renderer and editor,
+Goal: generated chunks visible in the existing Nemi renderer and editor,
 not a competing renderer.
 
 1. Read `docs/terrain.md`, `docs/editor-windows.md`,
@@ -124,7 +124,7 @@ Commit history (all on `feature/terraweave`):
   `tests/terraweave_arbor_test.cpp` to test branch topology, LOD, seeded
   variation, input validation and parallel purity.
 - `20843a5a2d800fdb44a8089599e046275db25ba7`: added CMake/CTest
-  `aiverse_terraweave_arbor_test` / `terraweave_arbor`.
+  `nemi_terraweave_arbor_test` / `terraweave_arbor`.
 - `5c2951343ca819360b45f31f0953bdc165ed7519`: test include fix.
 - `dd0714b2e51306b87928032bff65dc792e8f3020`: added
   `engine/world/TerraWeaveArborMesh.h` to build bark tube triangles and
@@ -138,8 +138,8 @@ Commit history (all on `feature/terraweave`):
 success was observed at this stage. The PR is still Draft (#24).
 Run:
 ```sh
-cmake -S . -B build/terraweave-test -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/terraweave-test --target aiverse_terraweave_test aiverse_terraweave_arbor_test -j
+cmake -S . -B build/terraweave-test -DNEMI_BUILD_TESTS=ON
+cmake --build build/terraweave-test --target nemi_terraweave_test nemi_terraweave_arbor_test -j
 ctest --test-dir build/terraweave-test --output-on-failure -R '^terraweave(_arbor)?$'
 ```
 Record exact output here (including platform and failure lines); repair first.
@@ -170,7 +170,7 @@ each phase.
   `tests/terraweave_flora_test.cpp`: species+LOD grouping, radius
   culling, stable order/dedup, configurable far thinning, validation.
 - `97763f8e85b806d453268dae338c6859298361d4`:
-  `CMakeLists.txt` registers test `aiverse_terraweave_flora_test` /
+  `CMakeLists.txt` registers test `nemi_terraweave_flora_test` /
   CTest `terraweave_flora`.
 - `1bad4434381c7316761796d036b675542975a7e3`:
   `docs/terrain/TERRAWEAVE.md` updated with public Flora API.
@@ -178,8 +178,8 @@ each phase.
 **Verification:** files committed to PR #24, but no successful
 CTest/CI run observed. Run:
 ```sh
-cmake -S . -B build/terraweave-test -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/terraweave-test --target aiverse_terraweave_test aiverse_terraweave_arbor_test aiverse_terraweave_flora_test -j
+cmake -S . -B build/terraweave-test -DNEMI_BUILD_TESTS=ON
+cmake --build build/terraweave-test --target nemi_terraweave_test nemi_terraweave_arbor_test nemi_terraweave_flora_test -j
 ctest --test-dir build/terraweave-test --output-on-failure -R '^terraweave(_arbor|_flora)?$'
 ```
 
@@ -228,8 +228,8 @@ inside a real editor scene; add screenshot and FPS/RTS no-regression.
   `tests/terraweave_model_test.cpp` checks three meshes, bounds,
   material/primitive structure, indices and repeatability.
 - `6745d9ea4ac8903fe25a09a0ea6384888f091e01`:
-  `CMakeLists.txt` registers `aiverse_terraweave_model_test` /
-  CTest `terraweave_model`, links `aiverse_models aiverse_zstd_dec`,
+  `CMakeLists.txt` registers `nemi_terraweave_model_test` /
+  CTest `terraweave_model`, links `nemi_models nemi_zstd_dec`,
   and enables active assertions in Release for all TerraWeave tests
   on GCC/Clang.
 - `b8948a55820b1b1650f03f2fa5cfb791bba5bab8`:
@@ -237,8 +237,8 @@ inside a real editor scene; add screenshot and FPS/RTS no-regression.
 
 **Tests**: not run or observed successful. Must compile and run:
 ```sh
-cmake -S . -B build/terraweave-test -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/terraweave-test --target aiverse_terraweave_test aiverse_terraweave_arbor_test aiverse_terraweave_flora_test aiverse_terraweave_model_test -j
+cmake -S . -B build/terraweave-test -DNEMI_BUILD_TESTS=ON
+cmake --build build/terraweave-test --target nemi_terraweave_test nemi_terraweave_arbor_test nemi_terraweave_flora_test nemi_terraweave_model_test -j
 ctest --test-dir build/terraweave-test --output-on-failure -R '^terraweave(_arbor|_flora|_model)?$'
 ```
 
@@ -255,7 +255,7 @@ render as **opaque green cards** unless a material/texture is supplied.
 Prototypes must be cached/reused; per-tree unique Model allocations
 are not acceptable for large forests. No GPU benchmarks taken.
 
-**Next agent acceptance test:** open a real scene in AIVERSE and draw
+**Next agent acceptance test:** open a real scene in Nemi and draw
 an Arbor prototype via standard renderer with several instances,
 then wire the same to flora groups. Validate on Metal/GL/Vulkan,
 compare screenshots and existing RTS/FPS test checksums. Fix compile
@@ -268,7 +268,7 @@ and tests before extending further. Append the next stage to this file.
   PR relevant changes, manual dispatch). Matrix GCC and Clang on Ubuntu,
   Release builds. Builds only the four TerraWeave CTest targets and runs
   the `^terraweave(_arbor|_flora|_model)?$` suite. Enables test checks without
-  requiring the entire 1258-target AIVERSE build to succeed.
+  requiring the entire 1258-target Nemi build to succeed.
 
 **Observed broader CI failure (PR #24 initial head
 `f6491d60360a5703ce67906a336569862ca446c1`):**
@@ -318,8 +318,8 @@ Commits:
 **Tests:** authored/committed, no observed successful execution.
 Run all five:
 ```sh
-cmake -S . -B build/terraweave-test -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/terraweave-test --target aiverse_terraweave_test aiverse_terraweave_arbor_test aiverse_terraweave_flora_test aiverse_terraweave_model_test aiverse_terraweave_heightmap_test -j
+cmake -S . -B build/terraweave-test -DNEMI_BUILD_TESTS=ON
+cmake --build build/terraweave-test --target nemi_terraweave_test nemi_terraweave_arbor_test nemi_terraweave_flora_test nemi_terraweave_model_test nemi_terraweave_heightmap_test -j
 ctest --test-dir build/terraweave-test --output-on-failure -R '^terraweave(_arbor|_flora|_model|_heightmap)?$'
 ```
 
@@ -377,18 +377,18 @@ actual run/job logs before marking tests as passing.
 **Verification commands:**
 ```sh
 cmake -S . -B build/terraweave-test -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_EDITOR=OFF \
-  -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_SERVER=OFF \
-  -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_FBX=OFF
+  -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_EDITOR=OFF \
+  -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_SERVER=OFF \
+  -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_FBX=OFF
 cmake --build build/terraweave-test --parallel 2 --target \
-  aiverse_terraweave_test aiverse_terraweave_arbor_test \
-  aiverse_terraweave_flora_test aiverse_terraweave_model_test
+  nemi_terraweave_test nemi_terraweave_arbor_test \
+  nemi_terraweave_flora_test nemi_terraweave_model_test
 ctest --test-dir build/terraweave-test --output-on-failure \
   -R '^terraweave(_arbor|_flora|_model)?$'
 ```
 
 **Known limitations:** the adapter is a bridge API, not a host runtime/editor
-integration. No generated terrain or forest is drawn in a real AIVERSE scene
+integration. No generated terrain or forest is drawn in a real Nemi scene
 until a host constructs `ArborForestAdapter`, uploads its prototypes, builds
 Flora batches and invokes `submit` between `beginScene` and `render`.
 CPU `FloraView` distance LOD buckets are advisory; the renderer selects LOD
@@ -501,12 +501,12 @@ isolated TerraWeave GitHub workflow before asserting status.
 **Reproduce (same CI target as previous stage):**
 ```sh
 cmake -S . -B build/terraweave-ci -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_EDITOR=OFF \
-  -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_SERVER=OFF \
-  -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_FBX=OFF
+  -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_EDITOR=OFF \
+  -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_SERVER=OFF \
+  -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_FBX=OFF
 cmake --build build/terraweave-ci --parallel 2 --target \
-  aiverse_terraweave_test aiverse_terraweave_arbor_test \
-  aiverse_terraweave_flora_test aiverse_terraweave_model_test
+  nemi_terraweave_test nemi_terraweave_arbor_test \
+  nemi_terraweave_flora_test nemi_terraweave_model_test
 ctest --test-dir build/terraweave-ci --output-on-failure \
   -R '^terraweave(_arbor|_flora|_model)?$'
 ```
@@ -560,7 +560,7 @@ existing RTS/FPS maps unless a user invokes the generation action.
   `tests/terraweave_ops_test.cpp`: deterministic 9×9 preview, versioned
   metadata, invalid configuration checks.
 - `308aed89ce74076cb447637b80f18f9a696702b4` —
-  `CMakeLists.txt`: `aiverse_terraweave_ops_test` / CTest `terraweave_ops`.
+  `CMakeLists.txt`: `nemi_terraweave_ops_test` / CTest `terraweave_ops`.
 - `a34e7cde606cb75160ccc176027fb889743bb1ca` —
   `.github/workflows/terraweave.yml`: six independent TerraWeave
   CTest targets and paths for editor changes.
@@ -586,13 +586,13 @@ workflow logs and record actual results before merging.
 **How to test immediately:**
 ```sh
 cmake -S . -B build/terraweave-test -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_EDITOR=OFF \
-  -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_SERVER=OFF \
-  -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_FBX=OFF
+  -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_EDITOR=OFF \
+  -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_SERVER=OFF \
+  -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_FBX=OFF
 cmake --build build/terraweave-test --parallel 2 --target \
-  aiverse_terraweave_test aiverse_terraweave_arbor_test \
-  aiverse_terraweave_flora_test aiverse_terraweave_model_test \
-  aiverse_terraweave_heightmap_test aiverse_terraweave_ops_test
+  nemi_terraweave_test nemi_terraweave_arbor_test \
+  nemi_terraweave_flora_test nemi_terraweave_model_test \
+  nemi_terraweave_heightmap_test nemi_terraweave_ops_test
 ctest --test-dir build/terraweave-test --output-on-failure \
   -R '^terraweave(_arbor|_flora|_model|_heightmap|_ops)?$'
 ```
@@ -679,7 +679,7 @@ Capture screenshot/performance once the user requests tests.
 **Branch:** `feature/terraweave` / PR #24 Draft.
 **Commits:**
 - `add07dc38341b2ef539bc61cec5b9e7d0ab79397`:
-  `skills/world/aiverse-terraweave/SKILL.md` documents safe
+  `skills/world/nemi-terraweave/SKILL.md` documents safe
   `terraweave_preview` / `terraweave_generate` agent workflow.
 - `7393938e914ee647bf2b57b9e9d9395ebffb8fe9`:
   `tests/terraweave_editor_test.cpp` constructs the actual
@@ -688,10 +688,10 @@ Capture screenshot/performance once the user requests tests.
   `map.extra.terraweave` metadata, Undo/Redo, and detail/splat
   replacement with restoration.
 - `524a6b4da21eb9d774ba722d45ead7ced83226c6`:
-  `CMakeLists.txt` adds `aiverse_terraweave_editor_test` / CTest
-  `terraweave_editor` **only if `aiverse_editor_core` is built**.
-  Requires desktop `AIVERSE_BUILD_TOOLS=ON` or
-  `AIVERSE_BUILD_EDITOR=ON`; intentionally not included in isolated
+  `CMakeLists.txt` adds `nemi_terraweave_editor_test` / CTest
+  `terraweave_editor` **only if `nemi_editor_core` is built**.
+  Requires desktop `NEMI_BUILD_TOOLS=ON` or
+  `NEMI_BUILD_EDITOR=ON`; intentionally not included in isolated
   six-test CPU-only workflow.
 - `a0691a2790bb2960234bdc55dc1979e383d2f3e4`:
   updated the integration test to call with source `editor` to
@@ -702,12 +702,12 @@ CTest/editor runtime was executed/observed, so status is UNVERIFIED.
 Check compilation before claiming integration works. Run:
 ```sh
 cmake -S . -B build/terraweave-editor-test -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_BUILD_EDITOR=OFF \
-  -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_SERVER=OFF \
-  -DAIVERSE_BUILD_HEADLESS=OFF
+  -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_TOOLS=ON -DNEMI_BUILD_EDITOR=OFF \
+  -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_SERVER=OFF \
+  -DNEMI_BUILD_HEADLESS=OFF
 cmake --build build/terraweave-editor-test --target \
-  aiverse_terraweave_editor_test --parallel 2
+  nemi_terraweave_editor_test --parallel 2
 ctest --test-dir build/terraweave-editor-test --output-on-failure \
   -R '^terraweave_editor$'
 ```
@@ -803,7 +803,7 @@ No local compilation/CTest/editor launch/GPU screenshot has been
 run or observed. DO NOT mark as passing or ready to merge.
 
 **Next concrete tasks:**
-1. Compile the entire `aiverse_editor` target (Mac/Clang first),
+1. Compile the entire `nemi_editor` target (Mac/Clang first),
    fix any API or linkage errors and record exact logs.
 2. Add a CPU-only/editor compile smoke target for
    `TerraWeaveForestPreview.h`, and tests for coordinate rebasing,
@@ -908,7 +908,7 @@ Append a new handoff after each phase.
   ranges early. On partial GPU prototype upload failure, releases
   already uploaded model resources rather than leaking them.
 - `07836187c1f5109d60f65c7b21cfb15a647ddab0` —
-  `skills/world/aiverse-terraweave/SKILL.md`: instructs agents
+  `skills/world/nemi-terraweave/SKILL.md`: instructs agents
   how to use the new atlas/forest host, and warns of deferred tests.
 
 **Architecture:** CPU scatter bound is validated in
@@ -923,7 +923,7 @@ against pathological configurations, *not* a measured latency
 guarantee.
 
 **Next agent:** during formal verification, check that
-`AIVERSE_BUILD_TESTS=ON` compiles the new WorldScene integration,
+`NEMI_BUILD_TESTS=ON` compiles the new WorldScene integration,
 run `terraweave_model`/`terraweave_flora` and true runtime
 WorldScene capture, validate memory/draw count under the bounds.
 Implement asynchronous streaming with bounded pending job queue and
@@ -949,7 +949,7 @@ may be working on this branch concurrently. Always refetch HEAD.
   cell mask, entity clearance, road segments, outside-map values
   and invalid settings.
 - `ba92d702ffe3d420e17fef24b5ff3fc637a75a52`:
-  registers `aiverse_terraweave_preview_test` in CMake.
+  registers `nemi_terraweave_preview_test` in CMake.
 - `bf2a64e2835830bd41dd82aaffa02f8e218f2dd0`:
   adds preview target + changed editor paths to isolated
   `.github/workflows/terraweave.yml`.
@@ -981,7 +981,7 @@ splines, footprint data or physics/AI collision. Preview foliage is
 not saved as authored trees and does not become ECS entities.
 
 **Next agent exactly**:
-1. Configure/build `aiverse_editor` and run isolated CTests for
+1. Configure/build `nemi_editor` and run isolated CTests for
    `terraweave_preview` + other TerraWeave targets. Fix errors and
    record actual commands/output.
 2. In a real editor project, use `Рельеф → TerraWeave` to generate,
@@ -1058,7 +1058,7 @@ are changing adjacent TerraWeave components; fetch current file SHAs.
   callback updates while preserving placement keys, filters,
   invalidation/revisions and an invalid height exception.
 - `e170f218bdfce3c5124faba2bb1938d4f8c7ee33` —
-  registers `aiverse_terraweave_forest_scene_test` in CMake.
+  registers `nemi_terraweave_forest_scene_test` in CMake.
 - `ed67760eb9c9d6b18cb841d6137360608c34ea47` —
   includes the new target in isolated GCC/Clang workflow.
 - `e31b0fe1c820a0db9980b39c610953ddfcdb393d` —
@@ -1177,8 +1177,8 @@ unverified until the user resumes testing.
 **Next agent instructions:**
 - Inspect HEAD and current file SHAs before editing, because other
   agents are committing simultaneously on this feature branch.
-- Once tests resume, build the TerraWeave targets + `aiverse_world` /
-  `aiverse_editor`, exercise negative-coordinate tile edges,
+- Once tests resume, build the TerraWeave targets + `nemi_world` /
+  `nemi_editor`, exercise negative-coordinate tile edges,
   irregular terrain resolutions, collision-box footprints, sync and
   async mask-only settings, concurrent landscape revisions, undo
   of editor heightfield changes, and persistence across patch unload.
@@ -1225,7 +1225,7 @@ current HEAD before changing anything under `engine/world`.
   `TerraWeaveForestScene.h` mask callback support.
 - `80aa190851de58a9452ef2fb7c7f156bba0c0409`:
   forest scene CTest target now links the existing
-  `aiverse_world` streaming library needed by async methods.
+  `nemi_world` streaming library needed by async methods.
 
 **Verification:** GitHub commits succeeded. No C++ compiler/CTest or
 runtime race test observed. Note that another agent subsequently
@@ -1281,14 +1281,14 @@ several kilometres without rendering a billboard/model per tree.
   `tests/terraweave_horizon_test.cpp` deterministic atlas,
   mesh topology/indices, resident budget limits and constructor.
 - `6e2b270e96d7bbeeacbadbffbb1431fc66c4c070`:
-  CMake test registration (links `aiverse_world`, models, zstd).
+  CMake test registration (links `nemi_world`, models, zstd).
 - `154d6025bbb0e22adb7e9f8aeaa70912d885c360`:
   isolated GCC/Clang workflow includes Horizon target.
 - `ec476fb4f6ff6d510de28923c6c8168973c39ccf`:
   `docs/terrain/TERRAWEAVE.md` HLOD architecture, config,
   budgets and known visual limitations.
 - `3e61539f58657c3b2d55db9fe6161dabd4bd193c`:
-  `skills/world/aiverse-terraweave/SKILL.md` agent usage.
+  `skills/world/nemi-terraweave/SKILL.md` agent usage.
 
 **Architecture:** nearby trees remain the existing ForestScene
 LOD/geometry. At ~250m..1km the canopy is represented by 128m
@@ -1415,8 +1415,8 @@ this PR ready for merge yet. Previous GitHub DNS/clone
 limitations prevented authoring-container checkout.
 
 **Critical acceptance for next agent**:
-1. Build `aiverse_terraweave_horizon_test` plus
-   `aiverse_world` and `aiverse_editor` using real Clang
+1. Build `nemi_terraweave_horizon_test` plus
+   `nemi_world` and `nemi_editor` using real Clang
    and GCC. Run `ctest -R 'terraweave|world_async'`;
    record failures and compiler/linker diagnostics.
 2. Load opt-in `terraweaveHorizon` with
@@ -1652,8 +1652,8 @@ the user explicitly assigned tests to another agent. The
 implementation is unverified. Do not merge the Draft PR.
 
 **Tester agent exact work:**
-1. Configure and compile `aiverse_world`,
-   `aiverse_terraweave_horizon_test` and the editor for
+1. Configure and compile `nemi_world`,
+   `nemi_terraweave_horizon_test` and the editor for
    AppleClang/GCC/Clang; expand tests for round-trip, magic,
    wrong content hash, FNV checksum, out-of-bounds fields,
    truncated arrays and two-view atlases.
@@ -1696,7 +1696,7 @@ genre independence and the per-stage handoff rule.
   runtime archive regeneration and filesystem operation NOT RUN, per
   user's explicit functions-first/testing-by-other-agent split.
 - **Next functional step:** expose the batch API via a host-only CLI
-  `aiverse_horizon_bake` using the same manifest parser, without
+  `nemi_horizon_bake` using the same manifest parser, without
   changing gameplay, and register it as an opt-in build tool. Add
   docs for exact invocation. A separate test agent validates
   region-key edge cases, stale hashes, partial outputs and cancellation.
@@ -1708,7 +1708,7 @@ genre independence and the per-stage handoff rule.
   `settings()`, allowing the host tool to reuse the same manifest
   configuration used by runtime.
 - `4e17b7139dcd5415163b3647831d07e6b1d3c75b`:
-  `tools/horizon/main.cpp` CLI `aiverse_horizon_bake`:
+  `tools/horizon/main.cpp` CLI `nemi_horizon_bake`:
   `--manifest <world.json> --out <dir> --cells minX minZ maxX maxZ`
   with `--force`, `--max-regions N`, `--quiet`.
   It reads the same Horizon manifest, resolves procedural seed
@@ -1718,14 +1718,14 @@ genre independence and the per-stage handoff rule.
   and stages writes to a `.partial` file before rename.
   No runtime filesystem writes, GPU device or ECS changes.
 - `a1e59600763933b02c9a10133d9ddba3b5466a0e`:
-  `CMakeLists.txt` registers `aiverse_horizon_bake`
-  for `AIVERSE_BUILD_TOOLS=ON`, non-Emscripten, linked against
+  `CMakeLists.txt` registers `nemi_horizon_bake`
+  for `NEMI_BUILD_TOOLS=ON`, non-Emscripten, linked against
   the existing model/world libraries; it is an ordinary optional
   build target, **not a new test**.
 
 **Example (once built by the tester/other agent):**
 ```sh
-./build/<config>/aiverse_horizon_bake \
+./build/<config>/nemi_horizon_bake \
   --manifest content/world.json \
   --out content/world/horizon-cache \
   --cells -4 -4 4 4
@@ -1844,7 +1844,7 @@ encoder and host executable, stable fixed atlas slots and TWH2
 format revision, asynchronous region-source ownership, optional
 partial CPU atlas/terrain rebuild for world edits, WorldScene
 publication of changed authored tile bounds. The head includes
-all docs and `skills/world/aiverse-terraweave/SKILL.md`
+all docs and `skills/world/nemi-terraweave/SKILL.md`
 changes (latest skill commit `00cda4672a3310c8dd289cf52438f4a92bbcf52f`).
 
 **Tests actually executed:** NONE. Tests and screenshots were
@@ -2041,7 +2041,7 @@ This is NOT implemented; do not claim it is.
 
 **Verification actually performed:** inspected `AsyncChunkStream`, `render::Model`, `gfx::Device` source and committed code through GitHub connector. **NO CMake, CTest, sanitizer, real editor/world launch, GPU capture or performance benchmark run** — explicitly owned by separate testing agent. Keep Draft PR; no claim of correct runtime execution.
 
-**Testing agent acceptance tasks:** build all relevant AIVERSE targets; exercise A→B→A GPU cache hit and ensure no extra `uploadModel`, verify cached GPU IDs preserved, A→B→C over-budget LRU eviction, and high-quality two-view cache byte accounting; test async late results after return to A, removed catalog cells and staging capacity (including WebGL no-thread mode); test source-revision invalidation while B is pending, edits inside vs outside visible region, no-cache mobile mode, model teardown/shutdown/device swap, memory and GPU framing on Metal/GL/Vulkan. Record pass/fail logs, not assumptions.
+**Testing agent acceptance tasks:** build all relevant Nemi targets; exercise A→B→A GPU cache hit and ensure no extra `uploadModel`, verify cached GPU IDs preserved, A→B→C over-budget LRU eviction, and high-quality two-view cache byte accounting; test async late results after return to A, removed catalog cells and staging capacity (including WebGL no-thread mode); test source-revision invalidation while B is pending, edits inside vs outside visible region, no-cache mobile mode, model teardown/shutdown/device swap, memory and GPU framing on Metal/GL/Vulkan. Record pass/fail logs, not assumptions.
 
 **Next implementation-only work:** Add optional GPU residency visualization/diagnostics in existing editor scene UI, if useful, and consider seamless camera-region proxy transitions or atlas paging only with real GPU measurements. No tests added/executed in this stage.
 
@@ -2132,7 +2132,7 @@ Minimal/Mobile default transition off.
 
 **Actually verified:** commits written via GitHub connector,
 source contract inspected. **NOT RUN:** compiler, full
-AIVERSE build, CTest, shader capture, renderer screenshots,
+Nemi build, CTest, shader capture, renderer screenshots,
 memory/FPS measurements, sanitizer or native runtime.
 Dedicated testing agent owns these and must report real
 results here before the Draft PR is merged.
@@ -2300,7 +2300,7 @@ TWH3 round-trip seam parity. Keep PR Draft.
 - `a471d2a2e584492215add6b368832d830a3c340c`: `engine/render/TerraWeaveHorizonModel.h` clips coarse far-ground **quads** only where `nearOwnedQuads` reports complete near coverage. Adds up to 512 inner boundary lip segments (two extra bottom vertices and two triangles each) along the near/far interface. The lip belongs to existing material slot 0 and uses the same model, without a new draw call. If the map has too many fragmented edges, only the lip is skipped; the conservative ownership clip remains intact.
 - `a17c35826350a5db70fe230fe9a6a91fd07bad32`: `engine/world/WorldScene.cpp` connects the existing immutable `AuthoredWorldHeightSnapshot` to `HorizonSurfaceSources::ownsNearTerrainRect`. Worker reads a shared immutable snapshot, not mutable ECS/gameplay state. Loaded near terrain tiles own their actual coverage; missing/unloaded tiles let Horizon fill the gap rather than leaving a one-kilometre radial hole.
 - `1333e0ae321f7e15da879ecf76f7f13f9e4a323a`: `engine/world/TerraWeaveHorizon.h` adds `HorizonSettings::innerTerrainLipCm` (0–200, default 40cm), corresponding `HorizonBake` field and worst-case analytic geometry bounds for 512 optional lip segments.
-- `594aaf7e320306b4752473b826486e9a91d7b720`: `engine/world/TerraWeaveHorizonArchive.h` advances to **TWH4/version 4**. New wire fields contain inner lip depth and the near-owned N×N 0/1 map (including a distinct empty-map mode), while the generator fingerprint includes `terrainGridSnapSteps` and lip depth. Old TWH1–TWH3 blobs are rejected and may be regenerated by existing `aiverse_horizon_bake` or worker fallback. Archive decoder validates near map length and values; size bounds stay 20MiB.
+- `594aaf7e320306b4752473b826486e9a91d7b720`: `engine/world/TerraWeaveHorizonArchive.h` advances to **TWH4/version 4**. New wire fields contain inner lip depth and the near-owned N×N 0/1 map (including a distinct empty-map mode), while the generator fingerprint includes `terrainGridSnapSteps` and lip depth. Old TWH1–TWH3 blobs are rejected and may be regenerated by existing `nemi_horizon_bake` or worker fallback. Archive decoder validates near map length and values; size bounds stay 20MiB.
 - `3f01784d3c7b574ac88eb30228aff950bf42808a`: `engine/world/TerraWeaveHorizon.h` snaps terrain grid start to the **nearest** global multi-step anchor, with default 4-grid-step grouping (Minimal 1, Mobile 2). Repeated 128m forest region updates can reuse the same far terrain sample positions, reducing visible skyline shifts. The distant canopy radius is conservatively limited to the guaranteed area covered by the snapped terrain patch (approximately 5+km in default Balanced mode) so the forest cannot render over unsupported outer sky.
 - `615c7f6eecda7a6ff9c4d0c28caa7700e6813c2b`: manifest adds optional `terrainGridSnapSteps=1..16` and `innerTerrainLipCm=0..200`.
 - `43ad868544d97e406de0888945ca277273cbf335`: `engine/render/TerraWeaveHorizonGpuPatch.h` requires identical inner lip depth and per-cell near ownership mask before reusing a GPU index/layout. Changes in near-terrain residency fall back to full model upload instead of writing mismatched buffers.
@@ -2343,7 +2343,7 @@ This is **conservative quad-granularity ownership**, not exact polygon intersect
 - `7bd33d2d6bd67d8b6e085c6df87d7dec01c2881d`: new `engine/render/TerraWeaveHorizonClip.h`, CPU-only, genre-independent polygon subtractor. Each coarse far-ground quad consists of the SAME two original triangles. For every intersecting immutable resident near-terrain rectangle, subtract its X/Z footprint by clipping against four nonoverlapping outside halfplanes; fan-triangulate remaining convex polygons. The original triangle winding and exact far-plane surface are retained by barycentric interpolation. `planHorizonNearGroundClipping(bake)` returns an all-or-nothing plan capped by `bake.maxNearClipTriangles`; `nullopt` means fallback to the previous conservative full-quad ownership cutout.
 - `757b6ba4480a93e97a84001d72e3fc575a350415`: clipping core computes polygon area relative to local first vertex to avoid cancellation at distant world positions; initializes triangle polygons with explicit iterator range.
 - `d5475b5be1a579f3dab09014b841107599e21267`: `engine/render/TerraWeaveHorizonModel.h` uses the plan to suppress original triangles only in affected partial coarse cells, then emits the bounded resulting clipped triangles and interpolates height, normals, UV and vertex colours from each original source triangle. Keeps existing material slot 0, forest slot 1 and one RHI Model; does not create a new terrain renderer. If planner returns nullopt, **no partial clipping is applied** and preceding full-quad logic remains.
-- `ee011b1c31c38ad07c2cbf967281b3dd7f960455`: `engine/world/TerraWeaveHorizonArchive.h` upgrades wire format to **TWH5/version 5**, persisting bounded near coverage clip rectangles and max clip triangle budget; adds bounds, counts and truncation checks and changes settings fingerprint. Older TWH1–TWH4 static assets are intentionally rejected and must be rebaked with `aiverse_horizon_bake` or runtime fallback.
+- `ee011b1c31c38ad07c2cbf967281b3dd7f960455`: `engine/world/TerraWeaveHorizonArchive.h` upgrades wire format to **TWH5/version 5**, persisting bounded near coverage clip rectangles and max clip triangle budget; adds bounds, counts and truncation checks and changes settings fingerprint. Older TWH1–TWH4 static assets are intentionally rejected and must be rebaked with `nemi_horizon_bake` or runtime fallback.
 - `4a7e403ef6abfe0a6e833b61422ba148db0e07b1`: `engine/world/TerraWeaveHorizonManifest.h` accepts `terraweaveHorizon.maxNearClipTriangles` (0..8192).
 - `77b2b9d7351ceb6987260486c7c8b5c5bb64604c`: `engine/render/TerraWeaveHorizonGpuPatch.h` requires identical near clip rectangles and the same clip triangle cap for in-place RHI updates. Changes that affect triangulation use existing full-model replacement rather than unsafe partial vertex/index writes.
 - `dbad7fed7ce4a62555e655585360d4ff74d16e11`: `engine/world/TerraWeaveHorizon.h` high-quality preset increases max partial clipping to 4096 triangles; Balanced remains 2048, Mobile 512 and Minimal disables. Analytic worst-case vertex/triangle counts include the configured cap.
@@ -2422,7 +2422,7 @@ rather than silently presenting the geometry as exact.
 - `89a5ec010f014a262bdd0337478c8ad33598befc`: `engine/render/TerraWeaveHorizonScene.h` invokes seam sampling immediately after CPU `bakeHorizon()` and BEFORE putting the immutable bake into the CPU cache, emitting a model, and writing a static archive. Valid archives are read without consulting the current collision state on the render thread.
 - `540689e2d3de5aa19677d0c148f9a658b3f8d275`: `engine/world/TerraWeaveHorizonBatch.h` adds the same optional seam sampling to native offline `bakeHorizonBatch`, keeping asset builds and runtime worker results consistent.
 - `3ed7395c4d8a9d314a3021bb00da5c34586c5bce`: `engine/render/TerraWeaveHorizonModel.h` looks up each clipped polygon vertex in the immutable height map and matches its near-surface Y; interior far vertices remain unchanged. `HorizonModelBuildStats` adds `weldedVertices` and `maxWeldHeightDeltaCm`. No extra geometry, GPU model, material or RHI backend.
-- `3c9d709fc82aea3914ec10db9f2f008b6e820dac`: `engine/world/TerraWeaveHorizonArchive.h` bumps current asset format to **TWH6/version 6**, with a count and packed `(i64 XQ16, i64 ZQ16, i32 nearHeight)` per near seam sample. Checks world extents, count <=4096 and truncated data. The fingerprint uses the new version, so legacy **TWH1–TWH5 must be regenerated** with `aiverse_horizon_bake` or worker fallback; existing `.twh` asset path convention unchanged.
+- `3c9d709fc82aea3914ec10db9f2f008b6e820dac`: `engine/world/TerraWeaveHorizonArchive.h` bumps current asset format to **TWH6/version 6**, with a count and packed `(i64 XQ16, i64 ZQ16, i32 nearHeight)` per near seam sample. Checks world extents, count <=4096 and truncated data. The fingerprint uses the new version, so legacy **TWH1–TWH5 must be regenerated** with `nemi_horizon_bake` or worker fallback; existing `.twh` asset path convention unchanged.
 - `48fe3014995f457a3e80d4751e580a34c4a034fa`: `engine/render/TerraWeaveHorizonGpuCache.h` retains the two seam diagnostics during GPU LRU model reuse.
 - `2f3bb3254887eda67f654fd616c41d623b1b56f3`: `engine/render/TerraWeaveHorizonScene.h` publishes `HorizonRuntimeStats::weldedNearVertices` and `maxNearWeldDeltaCm` from CPU preparation through full GPU upload, GPU patch, empty model and cached-region restore.
 
@@ -2558,7 +2558,7 @@ testing agent retains ownership.
 - `2e027de24eb4fdfc68893a417d87fe5a3e420a03`: `engine/world/WorldScene.cpp`: supplies the Q16 callback from the SAME immutable authored snapshot as the existing near coverage and height callbacks.
 - `036a105a06fb7428b7b5fafd8e00a94d19e8fa74`: `engine/render/TerraWeaveHorizonClip.h`: samples exact clipped perimeter Q16 positions, clamping to at most 1/65536 cm INSIDE the resident half-open authored tile instead of offsetting by up to 1 cm. Computes bounded near-surface slope X/Z using +/- 200 cm (2 m) Q16 finite-difference stencil restricted to the SAME resident tile. Missing gradient samples fall back to face-normal shading; missing required height keeps the prior all-or-nothing height-weld fallback and slope guard.
 - `920ac22bfcfad73b753492a0c97955c53378a2c0`: `engine/render/TerraWeaveHorizonModel.h`: seam vertices blend with the authored source normal at Q16-welded positions when valid; otherwise the earlier Stage 20 area-weighted clipped face normal path remains. Interior far-terrain normals continue to use previous conservative blending. No new model vertices/indices or draw calls.
-- `a2e8e489231f1dbfca029986658bee06a0cdd92f`: `engine/world/TerraWeaveHorizonArchive.h` migrates to **TWH8/version 8**, storing two signed slope permille values and a bounded normal-valid flag per `NearSeamSample` (now 32 bytes vs 20). TWH7 and older assets are intentionally rejected; regenerate via `aiverse_horizon_bake` or runtime fallback.
+- `a2e8e489231f1dbfca029986658bee06a0cdd92f`: `engine/world/TerraWeaveHorizonArchive.h` migrates to **TWH8/version 8**, storing two signed slope permille values and a bounded normal-valid flag per `NearSeamSample` (now 32 bytes vs 20). TWH7 and older assets are intentionally rejected; regenerate via `nemi_horizon_bake` or runtime fallback.
 
 **Important invariants:** WorldScene captures a single immutable authored source snapshot in each worker; neither GPU renderer nor gameplay state is consulted while reconstructing model vertices. All existing CPU triangle clipping, 4096 maximum welded seam samples, area-weighted normal continuity and `maxNearWeldSlopePermille` all-or-none slope guard remain. The Q16 sampler does not change the native integer-height `sample()` behavior. Terrain/forest geometry counts and shader/RHI contracts remain unchanged; only CPU sampling, stored per-seam metadata, vertex normal attributes and the TWH8 archive change.
 
@@ -2714,7 +2714,7 @@ Added owner-thread `requestedCell_` updated after camera hysteresis chooses `des
 
 **Commits and changed files:**
 - `f8da28202882c62370799d4cff73ac644add9fab` — `docs/terrain/TERRAWEAVE.md`: updated 2026-11-19 status and appended a current Stage 22 contract (neighbor-aware Q16 seam slopes, optional WorldScene/native callback, nullopt fallback order, active/requested cells/revisions, empty vs pending, source-stale proxy semantics, CPU sample provenance and TWH8 archive limitations). Includes host C++ inspection example and a table of each diagnostic field.
-- `e36ada1ed4a385ec7fb9e4ab4ef427a58fe42ada` — `skills/world/aiverse-terraweave/SKILL.md`: marks TWH8 / Stage 22 as current, adds deterministic/genre-independent implementation recipe, strict flags-before-values and unknown-vs-zero provenance rules, safe GPU patch/lifecycle guidance, and a concrete separate-test-agent acceptance checklist.
+- `e36ada1ed4a385ec7fb9e4ab4ef427a58fe42ada` — `skills/world/nemi-terraweave/SKILL.md`: marks TWH8 / Stage 22 as current, adds deterministic/genre-independent implementation recipe, strict flags-before-values and unknown-vs-zero provenance rules, safe GPU patch/lifecycle guidance, and a concrete separate-test-agent acceptance checklist.
 - This handoff append records documentation synchronization after those two commits.
 
 **Architecture/API summary:**
@@ -2727,7 +2727,7 @@ Added owner-thread `requestedCell_` updated after camera hysteresis chooses `des
 
 **Limitations:** Docs describe committed source behavior, not verified on-device guarantees; older archived TWH6/TWH7 passages in this large document are historical and current version is explicitly called out at Stage 22. Neighbor-aware fallback deliberately does not remove cliffs or height discontinuities. Diagnostic provenance is not persisted in the archive; a zero counter without availability is not an observed zero.
 
-**Next agent action:** The independent testing agent should compile and execute `aiverse_terraweave_horizon_test` plus related terrain/forest/scene tests, run an archive TWH8 hit/miss fixture and revision/empty-region/GPU cache lifecycle tests, inspect real slope/near-far seams and captures on target backends, measure draw/triangle/overdraw budgets, then append actual command outputs and outcomes here. If a source bug is found, create a focused source commit with an updated handoff. Preserve universal (genre-independent) APIs, avoid unrelated FPS/RTS code, and do not merge PR #24 until verified.
+**Next agent action:** The independent testing agent should compile and execute `nemi_terraweave_horizon_test` plus related terrain/forest/scene tests, run an archive TWH8 hit/miss fixture and revision/empty-region/GPU cache lifecycle tests, inspect real slope/near-far seams and captures on target backends, measure draw/triangle/overdraw budgets, then append actual command outputs and outcomes here. If a source bug is found, create a focused source commit with an updated handoff. Preserve universal (genre-independent) APIs, avoid unrelated FPS/RTS code, and do not merge PR #24 until verified.
 
 ## Stage 23a — CI log triage and Stage 22 regression tests (SOURCE/TESTS COMMITTED; NEW CI PENDING)
 
@@ -2790,7 +2790,7 @@ Direct cloning from `github.com` into the agent's container failed with `Could n
 
 **Implementation:**
 - Add top-level `concurrency` group `terraweave-${{ github.workflow }}-${{ github.ref }}` and `cancel-in-progress: true`. This should cancel obsolete **future runs using this workflow configuration** for the same GitHub ref; no guarantee of retroactively canceling already-queued runs created with the old workflow.
-- Remove the `docs/terrain/**` and `skills/world/aiverse-terraweave/**` paths from the **push** trigger. A handoff/docs-only commit no longer schedules a redundant C++ build. The existing `pull_request` paths (source/tests/CMake/workflow) and manual `workflow_dispatch` remain unchanged.
+- Remove the `docs/terrain/**` and `skills/world/nemi-terraweave/**` paths from the **push** trigger. A handoff/docs-only commit no longer schedules a redundant C++ build. The existing `pull_request` paths (source/tests/CMake/workflow) and manual `workflow_dispatch` remain unchanged.
 - Leave GCC and Clang Release builds, `-UNDEBUG` assertions, nine test build targets and CTest invocation unchanged.
 
 **Actual verification:**
@@ -2821,7 +2821,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 
 **NOT RUN:** local CMake/Ninja/compiler, current-HEAD GitHub Actions GCC/Clang tests, CTest, live editor or game, RHI snapshots, GPU rendering screenshots or benchmarks. Existing TerraWeave CI was queued in preceding stage; no pass or failure can be inferred from GitHub's `mergeable=true`. PR REST also reported `mergeable_state=unstable` after cleanup, so not ready to merge.
 
-**Risks:** Although final PR diff is TerraWeave-focused, its historical commits still contain VFX work later undone by the cleanup commit; recommend a **squash merge only after full validation**. Scoped VFX paths were restored from `main` so no other agent's work is merged accidentally. Shared renderer/WorldScene/AGENTS/CMake modifications still require build/integration verification. The generic skill catalog on this branch was restored to the version from main; its registration of `skills/world/aiverse-terraweave/SKILL.md` should be audited before merge (the earlier branch catalog also did not contain that registration).
+**Risks:** Although final PR diff is TerraWeave-focused, its historical commits still contain VFX work later undone by the cleanup commit; recommend a **squash merge only after full validation**. Scoped VFX paths were restored from `main` so no other agent's work is merged accidentally. Shared renderer/WorldScene/AGENTS/CMake modifications still require build/integration verification. The generic skill catalog on this branch was restored to the version from main; its registration of `skills/world/nemi-terraweave/SKILL.md` should be audited before merge (the earlier branch catalog also did not contain that registration).
 
 ### Exact next step
 
@@ -2835,8 +2835,8 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 **Date:** 2026-11-19. **Branch:** `feature/terraweave`. **PR #24 target:** `main` (Draft).
 
 **Code commits and changed files:**
-- `689209b46235220a4b04591a8d1cc521fc6378a1`: `tools/skills/catalog.py`. Added `aiverse-terraweave` to `WORKFLOWS`, sourced from `docs/terrain/TERRAWEAVE.md`, and added mixed English/Russian search vocabulary in `WORKFLOW_ALIASES`. Did NOT restore any unrelated SpectraFX skills after the Stage 23d cleanup.
-- `2e214b088082260f9a11fe4deee8e53946233acd`: `skills/catalog.json`. Added the matching `aiverse-terraweave` workflow/tool entry for the existing `skills/world/aiverse-terraweave/SKILL.md`, preserving alphabetical ID ordering and the generator's JSON formatting. Existing catalog contained 211 skills; new catalog has 212.
+- `689209b46235220a4b04591a8d1cc521fc6378a1`: `tools/skills/catalog.py`. Added `nemi-terraweave` to `WORKFLOWS`, sourced from `docs/terrain/TERRAWEAVE.md`, and added mixed English/Russian search vocabulary in `WORKFLOW_ALIASES`. Did NOT restore any unrelated SpectraFX skills after the Stage 23d cleanup.
+- `2e214b088082260f9a11fe4deee8e53946233acd`: `skills/catalog.json`. Added the matching `nemi-terraweave` workflow/tool entry for the existing `skills/world/nemi-terraweave/SKILL.md`, preserving alphabetical ID ordering and the generator's JSON formatting. Existing catalog contained 211 skills; new catalog has 212.
 - This handoff documents the catalog stage.
 
 **Why needed:** The Stage 23d VFX scope cleanup restored shared skill registry files to their main versions. The TerraWeave skill already existed on this branch but had **never been registered** in the old shared catalog, so `tools/skills/catalog.py check` would reject it as unregistered against `skills/world/*/SKILL.md`.
@@ -2883,7 +2883,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 
 **Actually observed:** GitHub write completed for the test file. CI [run 44481763123](https://github.com/chromealex/AIVERSE/actions/runs/44481763123), the first PR TerraWeave run on source commit `7f55b9a...`, was **queued** for BOTH `terraweave (gcc)` and `terraweave (clang)` when inspected; equivalent push run `44481758254` was `completed/cancelled`, consistent with Stage 23g normalized workflow concurrency. The broader `CI` workflow on that commit was `pending` at inspection. Earlier head `20caef17...` CI had `in_progress` status but job summaries subsequently showed some canceled jobs; no usable CTest or GPU pass obtained from it. The previously confirmed historical GCC/Clang compiler error `prepared->bake.terrainResolution` belongs to older source and was already fixed in Stage 23a.
 
-**Validation status:** Static source review and successful GitHub commit only. **NOT RUN / NO PASS CLAIM:** full C++ compilation, actual execution of new assert statements, CTest, cross-platform archive fixtures, editor/native GPU execution, screenshots, GPU frame time/draw calls. A complete AIVERSE checkout remains inaccessible in the local container (GitHub DNS failure). Current PR remains Draft. CI queued runs must NOT be reported as passing.
+**Validation status:** Static source review and successful GitHub commit only. **NOT RUN / NO PASS CLAIM:** full C++ compilation, actual execution of new assert statements, CTest, cross-platform archive fixtures, editor/native GPU execution, screenshots, GPU frame time/draw calls. A complete Nemi checkout remains inaccessible in the local container (GitHub DNS failure). Current PR remains Draft. CI queued runs must NOT be reported as passing.
 
 **Known limitations:** New tests use synthetic, flat authored terrain, not actual GPU/WorldScene residency. Checksum rejection covers one bit corruption only, not a fuzz corpus. Exact near-seam samples and normal blend output still require renderer/on-device validation. The `HorizonBake` provenance counters remain intentionally excluded from the TWH8 format.
 
@@ -2898,7 +2898,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 - `769d0a5eca329e99de816a485f46a07166354c5b`: `engine/world/TerraWeaveForestScene.h` fixes `restoreTree` so both hidden and regrowth states are cleared even when the schedule existed, avoiding short-circuit side effects.
 - `9fcd5de84db154fb2b42628b4f56fad7f9df0cd6`: `engine/world/WorldScene.h` exposes an optional const/nonconst `forestScene()` pointer to native C++ hosts, preserving null behavior for scenes without `terraweaveForest` opt-in.
 - `7d297188858e1c6af29ba89bae99694994644e14`: `docs/terrain/TERRAWEAVE.md` documents API/units/save examples and lifecycle ownership.
-- `4e2bf2fd7639ab0ce2ef97ca145ec04be8f0e27f`: `skills/world/aiverse-terraweave/SKILL.md` documents usage contract for other agents. This handoff is a separate follow-up documentation commit.
+- `4e2bf2fd7639ab0ce2ef97ca145ec04be8f0e27f`: `skills/world/nemi-terraweave/SKILL.md` documents usage contract for other agents. This handoff is a separate follow-up documentation commit.
 
 **Exact semantics and invariants:**
 - `ForestRegrowthSchedule{ForestTreeIdentity tree, uint64_t regrowAtTick, uint64_t matureAtTick, uint32_t initialScalePermille=150}`. A scheduled identity is hidden before its start tick; for each supplied tick in [regrowAtTick,matureAtTick), `visibleBatches()` evaluates a deterministic integer interpolation factor, applied to the *copied* `FoliageInstance.scalePermille` before existing draw-list grouping. At or after mature tick, factor=1000 (full generator scale). Equal start/mature ticks imply immediate full-scale appearance.
@@ -2920,7 +2920,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 - `72d55a552d3ad4a23c60909d67139ef08ecd7150` — `engine/world/WorldScene.h`: added public `setVegetationClearings(std::vector<terraweave::RectCm>)` and const `vegetationClearings()`; retained the current and pre-update clearing rectangles plus one dirty flag in WorldScene. Header explicitly imports `engine/world/TerraWeave.h` for the reusable world-centimetre rectangle type. No genre-specific include.
 - `c5fb660093501f0330629e95055a275cfde0bd37` — `engine/world/WorldScene.cpp`: setter enforces <=4096 positive-area half-open rectangles within +/-1e9cm, canonical geometric sorting, exact deduplication and no-op on unchanged set. The next WorldScene update rebuilds the existing immutable `FoliageExclusionMask` with resident collision footprints PLUS clearing rectangles, publishes it to near `TerraWeaveForestScene::setLandscapeSources` and far `HorizonSurfaceSources::allowsCanopyAt`. Both previous and new clearing rectangles are passed in the edited list to `TerraWeaveHorizonScene::setSurfaceSources`, invalidating old and restored canopy tiles. Multiple setter calls prior to update preserve only the first previous and latest new versions; jobs are canceled through existing revision-token lifecycle. No extra GPU buffers, materials, shader permutations, engine terrain geometry or per-tree ECS entities.
 - `f145ece0b515851d712684dd6a64d0d956771a36` — `docs/terrain/TERRAWEAVE.md` documents clearings, save/restore API, units, shared near/far publication, limitations.
-- `9f671b085681e1918fd121ba0089cf7e1bd29f9e` — `skills/world/aiverse-terraweave/SKILL.md` teaches AI agents the same cross-LOD ownership and no-genre rules.
+- `9f671b085681e1918fd121ba0089cf7e1bd29f9e` — `skills/world/nemi-terraweave/SKILL.md` teaches AI agents the same cross-LOD ownership and no-genre rules.
 
 **Behavior:** while Stage 24 sparse tree regrowth schedules affect per-tree `visibleBatches()`, Stage 25 rectangular forest area clearings affect both near scatter placement AND Horizon's far silhouette samples. This is the native project-facing mechanism for fields harvested as a group, construction clearings and restoration. Hosts own authoritative game state, saves, replication, collision/navmesh. The caller should capture and restore the sorted `vegetationClearings()` list; the scene has no new binary save format. Large edited arrays may cause bounded full Horizon rebakes instead of incremental re-use.
 
@@ -2938,7 +2938,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 - `460213ea232cb2cc346a277a21e6e1da3ca3eab8`: `engine/world/TerraWeaveForestScene.h`. Adds `nearestTreeAt(xCm,zCm,radiusCm=500)` (optional instance) and `treesInRect(RectCm,maxResults=1024)` (sorted bounded instances) for generic native harvesting/selection. Queries inspect only existing bounded CPU resident patch cache, regardless of camera frustum or LOD. Uses a coarse per-patch rectangle precheck and exact circle or half-open rectangle checks, excludes removed/hidden regrowth and exposes the current grow-scale on returned copies.
 - `460213ea...` also factors the Stage 24 regrowth/removal visibility logic into a shared private `presentationInstance` helper used by both `visibleBatches()` and these new queries, so interactions and rendering agree without duplicating lifecycle math. Added explicit `<optional>` include.
 - `3f95caa75a28cb8e6efa12b1c6f926e9fa3ad53b`: `docs/terrain/TERRAWEAVE.md` describes query units, stable IDs, limits, native examples and residency-only scope.
-- `cb2fef632821043f9def950225de6f73b7207aae`: `skills/world/aiverse-terraweave/SKILL.md` adds native-agent usage and feature-first handoff rules.
+- `cb2fef632821043f9def950225de6f73b7207aae`: `skills/world/nemi-terraweave/SKILL.md` adds native-agent usage and feature-first handoff rules.
 
 **Semantics:** Nearest query radius 1..10,000,000cm with bounded squared-distance arithmetic. At equal distance choose lowest stable `ForestTreeIdentity{speciesId,key}`. Query returns no tree if forest is not streamed, if an instance is harvested/removed, or if it is not yet visible due to a scheduled regrowth. Rectangle query bounds must be nonempty and inside +/-1e9cm and caller result cap 1..100,000; exceeding cap throws instead of returning nondeterministic truncated contents. Stable output order: species ID, key, X, Z. This does not create ECS entities, upload any GPU models or touch collision/navigation.
 
@@ -2959,7 +2959,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 - `e38c5d5ec6dfda9711c16e9545e686e298da602a`: `engine/world/WorldScene.h` exposes native `setVegetationPhenology` and `vegetationPhenology()`, state and dirty flag.
 - `26de150117b5e941a07c68e242102e866076eec2`: `engine/world/WorldScene.cpp` validates/sets value, immediately adjusts near shared species materials without re-scattering, and republishes an immutable Horizon source on next scene update. Season-only changes leave near forest async sources intact. Unchanged value short circuits.
 - `21cf2cad2f84ee46c2e4a0790ec8cc930e83fdd4`: `docs/terrain/TERRAWEAVE.md` updated with public API, cache behavior and limitations.
-- `e4df9a45c11002f8facb57620bab75015434c364`: `skills/world/aiverse-terraweave/SKILL.md` updated for next AI agents. This handoff closes the stage.
+- `e4df9a45c11002f8facb57620bab75015434c364`: `skills/world/nemi-terraweave/SKILL.md` updated for next AI agents. This handoff closes the stage.
 
 **Contracts:** PHYSIS/calendar/gameplay owns authoritative environment timing and chooses POD values; TerraWeave does not link to PHYSIS, FPS, RTS or any game module. Near Arboreal branches keep bark opaque; leaf materials use shared tinted/opacity variants. Single-quad impostors include bark + foliage and therefore fade the entire billboard when cover<1000 (known visual limitation). Horizon silhouette atlas changes via existing bounded CPU worker and GPU replacement/patch; no extra model, atlas or draw pass. Live season changes can briefly show the old distant region while a replacement uploads. Static TWH8 archive is bypassed for nondefault seasons.
 
@@ -2979,7 +2979,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 - `474e25e2e139986f3bb1a053c6ed464a507c1567`: `engine/world/TerraWeaveForestScene.h` forwards wind and presentation tick to the render adapter, using the previously exposed deterministic tree presentation time.
 - `38340310cf6a4ed5b984dbbf11e6b908b680029a` and `d83cf44990b6564f8c38d32b7d55c576e0a48568`: `engine/world/WorldScene.h/.cpp` expose `setVegetationWind`, `vegetationWind()`, `setVegetationPresentationTick`, `vegetationPresentationTick()`. The native host feeds wind velocity and deterministic time; no leaf rescatters or Horizon worker invalidation occur for mere wind/tick changes.
 - `779cb1930a687d001f569cc2f9846077465b53a5`: `docs/terrain/TERRAWEAVE.md` usage, unit rules, limitations and PHYSIS bridge.
-- `68956710b552cc745653f2ff2df32de68607b83d`: `skills/world/aiverse-terraweave/SKILL.md` agent instructions.
+- `68956710b552cc745653f2ff2df32de68607b83d`: `skills/world/nemi-terraweave/SKILL.md` agent instructions.
 - This handoff append completes the stage.
 
 **API/invariants:** `ForestWindState{xCmPerSec,zCmPerSec,gustPermille=350,cycleTicks=120,maxLeanMilliDegrees=1500}`. Vector magnitude <=5000cm/s, gust 0..1000, cycle 8..4096 ticks, max lean 0..3000 millidegrees; `validateForestWind` rejects invalid states. `forestTreeLean` uses a stable hashed phase and bounded signed integer triangle wave, yielding X/Z lean in milli-degrees. `ArborForestAdapter` converts to cosmetic `render::mat4` rotations before draw submission. Trees/billboards share models, collision remains unaffected and existing world origin rebasing is preserved. PHYSIS may call the WorldScene setters from the owning host; TerraWeave has no compile/link dependency on PHYSIS, FPS/RTS, tick scheduler or a graphics backend beyond existing Arbor presentation.
@@ -2998,7 +2998,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 - `1baab68ebda77c9aae21a0e7b76e62cb2c69464f` and offset follow-up `4913bad412a533aa6cbca82a0d8aa79e5df3c22b`: `engine/render/TerraWeaveImpostorAtlas.h` now creates two disjoint horizontal page sets for each multi-azimuth tree atlas: bark-only first, foliage-only second, same shared RGBA8 texture/model. The 1-mesh/1-node output now has bark and leaf cutout primitives, 8 vertices, 12 indices, two material slots and two per-azimuth UV overrides; leaf quad sits +2cm in model camera-facing Z. Max input combination `2 * width * views <= 8192`. Identical TreeSkeleton across views and leaf/bark layers.
 - `c6c6bea92ef899a62621ec4c1b474c3f0c416f22`: `engine/render/TerraWeaveForestAdapter.h` seasons foliage material index 1 only, leaves bark index 0 unchanged, and sets existing `ModelDraw::primitiveMaterialFilter=0` at 0 canopy coverage to draw only bark on both near tree and impostor models. Full-canopy default material overrides remain compatible with `viewMaterials[view]` as a vector of two rather than one.
 - `677e9528c9ba956ac7e4b2e3e6801033819ad134`: `docs/terrain/TERRAWEAVE.md` describes output layout, costs, seasonal semantics and migration.
-- `3eb62a4f44a955c9280915cce108fbdf1e2e33a0`: `skills/world/aiverse-terraweave/SKILL.md` documents renderer contract and required later test updates. This separate handoff append records the feature stage.
+- `3eb62a4f44a955c9280915cce108fbdf1e2e33a0`: `skills/world/nemi-terraweave/SKILL.md` documents renderer contract and required later test updates. This separate handoff append records the feature stage.
 
 **API/architecture:** `makeArborImpostorAtlas` still returns `ArborImpostorAtlas{unique_ptr<Model>,viewMaterials,views}`; model material count changes from one to two and `viewMaterials[azimuth]` from 1 to 2. `ModelDraw::materials` pointer is borrowed for the renderer frame; lifetime remains owned by ArborForestAdapter. Atlas pixel width doubles relative to previous default; only one texture object remains. `makeArborBillboardModel` standalone single-azimuth utility is deliberately unchanged. Generic ECS, physics, PHYSIS input and TWH8 distant-Horizon archive formats untouched.
 
@@ -3018,7 +3018,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 - `39f93f3a324e5f9579ce2d9bedec31a02c533fc2`: `engine/world/TerraWeaveForestScene.h` forwards native `setBranchPoseBudgetBytes(bytes)` and `branchPoseBudgetBytes()` (0..8MiB, default 4MiB) to Arbor adapter; no GPU state changes.
 - `174b60822e1ecc5d0fcefb268dff63a66bd09088`: `engine/render/TerraWeaveForestAdapter.h` tapers branch sway by near Flora LOD tier so branch motion decreases approaching impostors.
 - `8aac800d5ec8165ceacbfa3f20606dec9d0bf954`: `docs/terrain/TERRAWEAVE.md` API, pose lifetime, cost, limitations.
-- `1786d8686cf7d491fd76bacd9c4e9d0300e0857c`: `skills/world/aiverse-terraweave/SKILL.md` feature and future QA instructions.
+- `1786d8686cf7d491fd76bacd9c4e9d0300e0857c`: `skills/world/nemi-terraweave/SKILL.md` feature and future QA instructions.
 - This entry is the separate handoff commit for Stage 30.
 
 **Architecture:** No change to TreeSkeleton authoritative procedural data, no ECS entities per branch, new shader, GPU buffer, skinning pass, TWH8 archive changes, or new draw API. Existing Arbor BranchLOD model uses one rigid render node per branch; their baked mesh vertices are in original model tree coordinates. The wind adapter composes each child node's model-space transform from its parent's pose, then rotates about its original branch-start pivot. Renderer3D::drawModel synchronously reads `ModelDraw::nodeWorld` and copies poses into render items. Borrowed nodeWorld references remain stable in a deque until the next `forEachDraw` call; callers storing ModelDraw objects longer than that must not dereference those pointers. The mutable pose arena is single-thread, render-owner usage only.
@@ -3044,7 +3044,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 - `8761fcbddfa90d92e6046d491d48d1e1f34e2b28` — `engine/render/TerraWeaveHorizonModel.h`: far HLOD forest-card vertex alpha weight 0 at bottom, 255 at top, while forest material vertexColors=false preserves its alpha-cutout texture. Terrain material and near seam geometry unaffected; no new draw primitives.
 - `d34f37983d29db14ba0001d2ec9d5780ad6399be` — `engine/render/TerraWeaveHorizonScene.h`: `setWind(ForestWindState)`, `setPresentationTick(uint64_t)`, getters; `submit` applies shared Shader Graph to forest material slot 1 on active and crossfade models, using a conservative 30% per-instance GPU lean. Terrain slot 0 is inert. Material graph changes do not invalidate source revisions, create new region bakes or update atlas pixels.
 - `8ddcd9fb70bcd5961ab957fed2c3942abbce2be8` — `engine/world/WorldScene.cpp`: existing generic host `setVegetationWind`/`setVegetationPresentationTick` now feed BOTH optional `TerraWeaveForestScene` and `TerraWeaveHorizonScene`. No direct PHYSIS/FPS/RTS dependencies.
-- `26be07288a59262dd2fae3e14c45b81a7d114339` — `docs/terrain/TERRAWEAVE.md` public API/assumptions; `695a767e64d6a37e2aff8eac159e4cfb1f10a49e` — `skills/world/aiverse-terraweave/SKILL.md` agent rules. This handoff append closes Stage 31.
+- `26be07288a59262dd2fae3e14c45b81a7d114339` — `docs/terrain/TERRAWEAVE.md` public API/assumptions; `695a767e64d6a37e2aff8eac159e4cfb1f10a49e` — `skills/world/nemi-terraweave/SKILL.md` agent rules. This handoff append closes Stage 31.
 
 **Architecture and compatibility:** Material Shader Graph's existing GLSL/MSL `// SG_VERTEX` injection supports the engine-authored `vertexOffset`; default no-wind behaviour retains original matrices and unmodified default model material paths. No TWH8 archive migration, renderer UBO layout change, per-tree ECS entity, new shader backend or per-frame Horizon CPU bake. Stage 30 CPU BranchLOD poses remain independently optional and can be disabled by setting the branch pose memory budget to zero; Stage 31's GPU leaf flutter remains bounded and enabled by nonzero branch-flex. `ModelDraw` per-instance shader parameter channel is generic and may be used by unrelated rigid ShaderGraph material effects when it does not conflict with animation/lightmap U0 data. GPU graph may still cause pipeline permutation warm-up on the first enabled draw, NOT on every tick.
 
@@ -3077,7 +3077,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 - `13b03be3e7ebf4f513802d4f6c366406a77d9c2b` — `engine/render/TerraWeaveHorizonScene.h`. Exposes `setWindField`/`windField`; each `submit` samples the field at the most recent observer X/Z **once** for a consistent macro wind shared by the current and outgoing HLOD regions. Wind changes do NOT cause a Horizon source revision, CPU silhouette bake, TWH8 disk cache miss or atlas RHI upload. Horizon remains a statistical/batched forest: this single macro wind is a deliberate bounded approximation, not separate local PHYSIS state for every far card.
 - `09acd151aa4d999e491b83415067e51dca353336` and `eeac1fd44cf925a5e1f17ce163f3c53e103ffed4` — `engine/world/WorldScene.h/.cpp`. Adds owner-thread `setVegetationWindField(shared_ptr<const ForestWindField>)` and `vegetationWindField()` (nullable), validates before publishing and forwards the **same** immutable snapshot to optional near Flora and Horizon systems, independent of FPS/RTS/PHYSIS modules. Setters are a no-op if the same shared-pointer object is submitted again.
 - `dbdbe0d22ac68862496a5110583b1075a43d8d7b` — `docs/terrain/TERRAWEAVE.md` documents API, units, publisher/fallback model, bilinear/feather transition, LOD blend, cost, limits and known far macro approximation.
-- `ec8d7e10ad9407c38a30233bfd45da94b9897c7d` — `skills/world/aiverse-terraweave/SKILL.md` documents ownership/agent guidance. This handoff append closes the stage.
+- `ec8d7e10ad9407c38a30233bfd45da94b9897c7d` — `skills/world/nemi-terraweave/SKILL.md` documents ownership/agent guidance. This handoff append closes the stage.
 
 **Native usage:** build a `std::shared_ptr<ForestWindField>` with signed absolute world-centimetre lattice node coordinates and X/Z wind speeds in cm/s; fill `samples` in row-major X-fastest order; call `validate()`, publish as `std::shared_ptr<const ForestWindField>` using `worldScene.setVegetationWindField(snapshot)`. Leave existing `worldScene.setVegetationWind(fallback)` / `setVegetationPresentationTick(tick)` active. PHYSIS or custom game weather remains an **upstream source only** and never becomes a TerraWeave link dependency. Rebuild an entirely new immutable snapshot when PHYSIS data changes, and set null to return to uniform fallback. No direct renderer worker callbacks should reference mutable field data.
 
@@ -3099,7 +3099,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 - `7441b4bc6e5cbde21ea6b62ba6beaacd5c6f0a42` — `engine/render/TerraWeaveHorizonScene.h`. In active + outgoing region submission, selects `horizonSpatialWindGraph()` for nonzero macro wind by default; optional `setSpatialWindVariation(bool)` / `spatialWindVariation()` switches back to Stage31's old uniform macro `canopyWindGraph()`. Zero-wind still selects no shader graph. Shader graph selection reuses existing shared cached Program, vertex-data layout and U0 wind params; DOES NOT trigger a Horizon source revision/worker/atlas update or per-tick renderer shader recompile.
 - `159d35a1cd76a34e6ea41cd05783743bc9d6232e` and `340f750cf8fda57b5c375d87d0ddae0b898f16a6` — `engine/world/WorldScene.h/.cpp`. Public `setVegetationHorizonSpatialWind(bool)` and `vegetationHorizonSpatialWind()` (default true) forward to optional HorizonScene. No genre, PHYSIS, weather solver, ECS or physics dependencies.
 - `a9bd48a9b12161b13d65ee754589a70a7c97937f` — `docs/terrain/TERRAWEAVE.md` public API, format, actual limits and distinction from exact PHYSIS per-cluster fields.
-- `7d4150efec1dce128492989f4ce5f5b0ae2e750c` — `skills/world/aiverse-terraweave/SKILL.md` added agent rules for cluster attributes, shader selection, unchanged archive/atlas and accurate quality scope. This handoff is the final documentation commit for Stage 33.
+- `7d4150efec1dce128492989f4ce5f5b0ae2e750c` — `skills/world/nemi-terraweave/SKILL.md` added agent rules for cluster attributes, shader selection, unchanged archive/atlas and accurate quality scope. This handoff is the final documentation commit for Stage 33.
 
 **Architecture, ownership and native API:** The existing PHYSIS-neutral `WorldScene::setVegetationWind(ForestWindState)`, `setVegetationWindField(shared_ptr<const ForestWindField>)`, and `setVegetationPresentationTick(tick)` still supply macro wind sampled at the observer (Stage32). This new effect adds **procedural local direction, speed and phase subvariation** for distant clusters, not a direct query of PHYSIS velocity for each cluster. Near Flora still receives exact near-tree samples and blends toward the macro vector before cull distance. Horizon active/outgoing models use identical world-anchored noise functions, preserving the wind pattern when an observer crosses HLOD region cells. Shader stays one GPU material and one existing forest primitive per region; heightfield/near terrain cutout, Q16 welding, archive fingerprint/TWH8, LOD geometry and atlas pixels unchanged. Runtime switch controls shader variant, not model data; the spatial attributes are always embedded so no buffer re-upload is needed when toggling. The default is ON, zero wind behaves like Stage31.
 
@@ -3122,7 +3122,7 @@ Previous handoff reported PR #24 as nonmergeable with `main`. That was inaccurat
 - `049eb1b6bd2a5221b294e57e6951efed59224fae`, `55c78000dfb30f30ab3b4cdcc2f1b06bf895108d`, and transition-retire ordering improvement `6460f825c9c3d31fbdb59e5a8ebb021001771ea8`: `engine/render/TerraWeaveHorizonScene.h`. Adds `setExactSpatialWindField(bool)`/`exactSpatialWindField()` (default true). Tracks a **separate, presentation-only** `windFieldRevision_` advanced on immutable field pointer changes, exact-mode toggle and fallback wind changes while a field exists. Captures new forest-only CPU vertex shadow before initial full model upload, preserves/moves it through `retireActive` and `adoptCached`, clears it at shutdown. The render-owner `update(device)` calls `refreshForestWindGpu()` AFTER finishing expired transitions and BEFORE its early-return paths; attempts the active region first and outgoing transition second under one **2MiB total RHI upload budget per update**. A newly published/cached model with stale metadata continues to render with the existing safe macro graph until its own full region update is applied, then switches to exact-field graph. With no field or exact mode disabled, the bounded patch restores Stage33 procedural metadata before re-enabling procedural per-cluster graph. This keeps zero-wind, initial default, PHYSIS fallback and LRU reactivation safe. Adds `HorizonRuntimeStats::windOverlayPatchWrites/Bytes`, `windOverlayPending`, `exactWindFieldActive`. Existing terrain-source revisions, TWH8 archive fingerprint, atlases, vertex/index topology, near-seam welding and worker scheduling are untouched.
 - `91a56b56fde5585e1d4bd4d05fb3357d8980b0a4`, `3883983620d69b073a1d39e5778ef94b0a60f466`: `engine/world/WorldScene.h/.cpp`. Adds public `setVegetationHorizonExactWindField(bool)` and `vegetationHorizonExactWindField()` forwarding to optional Horizon. PHYSIS/game code continues publishing a single immutable `ForestWindField` to both near and far modules using Stage32's native API.
 - `74ef1ec716017c705a931b59af32199dbaa86c07`: `docs/terrain/TERRAWEAVE.md` details sample/quantization format, source-revision separation, lifecycle, budgets, fallback, native use, limitations.
-- `0fe46d4f6c1a140509647e06e573201e59f4dfb2`: `skills/world/aiverse-terraweave/SKILL.md` teaches next agent exact field mode, buffer ownership, migration/QA requirements. This handoff is the separate last stage commit.
+- `0fe46d4f6c1a140509647e06e573201e59f4dfb2`: `skills/world/nemi-terraweave/SKILL.md` teaches next agent exact field mode, buffer ownership, migration/QA requirements. This handoff is the separate last stage commit.
 
 ### Architecture/API and semantics
 `ForestWindField` stays a bounded PHYSIS-neutral immutable world-centimetre lattice, with at most 4096 host-supplied nodes. Stage34 samples it via existing Q16 bilinear interpolation at every **distant HLOD cluster centre**. This is now a real geographically varying field sample, not Stage33's procedural variation on the observer macro. GPU vertex RGB8 is necessarily **quantized** (~40 cm/sec), not lossless PHYSIS force. The new first-party ShaderGraph uses existing GLSL/MSL vertexOffset hooks, one shared forest material, the existing U0 packed rigid `Inst.anim` and original atlas/mesh. No new GPU vertex/index buffer, compute pipeline, per-tree entity, vertex attribute, per-vertex field texture or renderer backend. The GPU update edits the original VB's forest suffix only, with maximum 2MiB bytes/update across active and crossfade models; upload only when a field snapshot actually changes and the quantized target differs. A frame with no safe RHI update shows the previous macro wind rather than risking an inconsistent exact-field graph. Cached regions retain their forest CPU shadow and can be restored without regenerating Horizon terrain or canopy silhouettes. Clear the wind field or switch `setVegetationHorizonExactWindField(false)` to restore Stage33 procedural metadata through the same bounded path.
@@ -3150,7 +3150,7 @@ The optional `setVegetationHorizonSpatialWind(false)` remains a choice about **p
 - Same source commit: `applyHorizonForestWindOverlay(...,remainingUploadBytes)` builds the full candidate CPU colours **before any RHI mutation**, verifies independent unpooled device buffers and a forest primitive matching the captured absolute firstVertex/count, computes the pure plan, checks the sum of **selected** bytes against the remaining budget, validates all individual absolute vertex offsets/counts/byte addresses, then issues only the planned `gfx::Device::updateBuffer` contiguous ranges. On budget failure or unsafe GPU state it performs **no writes and does not advance the applied revision**, preserving the safe fallback graph. After successful issue of all writes it atomically swaps the candidate CPU shadow and advances its revision. `HorizonForestWindPatchResult` adds `ranges`, `changedClusters`, `fullRangeFallback`; old readiness/upload/byte fields retain their meaning.
 - `0c97d30a8d0419aaf2cf93a2a6a25506c7b6d7cd` — `engine/render/TerraWeaveHorizonScene.h`: `refreshForestWindGpu(device)` retains its **2MiB total budget for active + outgoing crossfade models** but now accounts for the actual sparse byte sum. Existing `windOverlayPatchWrites` counts region update batches rather than individual writes. New runtime counters: `windOverlayPatchRanges` (actual RHI buffer calls), `windOverlayChangedClusters`, `windOverlayFullRangeFallbacks`, and `windOverlayNoopRevisions`. Deferred updates still keep their old macro/Stage33 graph until a complete region revision reaches GPU.
 - `956a8e515b4deb7dbeaa0eafef7161face589428` — `docs/terrain/TERRAWEAVE.md`: Stage35 architecture, thresholds, public planner API, budget/fallback, telemetry, existing rendering contracts, QA debt.
-- `bc4e9aefff2d5a90a16ab2e98a46e89e00c7b991` — `skills/world/aiverse-terraweave/SKILL.md`: Stage35 agent-facing sparse GPU update instructions and exact future verification cases.
+- `bc4e9aefff2d5a90a16ab2e98a46e89e00c7b991` — `skills/world/nemi-terraweave/SKILL.md`: Stage35 agent-facing sparse GPU update instructions and exact future verification cases.
 - This handoff append completes Stage35.
 
 ### Important architecture and invariants
@@ -3183,7 +3183,7 @@ Continue **feature-first** work only where a functional gap remains, e.g. a conf
 - `eb532e841d3f42b396ce4b384c6dbd6a8948c9f8` — `engine/world/WorldScene.h` publishes `setVegetationHorizonWindUploadPolicy` and `vegetationHorizonWindUploadPolicy`; stores default value even when the optional Horizon system is absent.
 - `7aaa2ef0b4e5c389a0f18ea88d0b3898b69bba0b` — `engine/world/WorldScene.cpp` validates and forwards policy to the optional Horizon system before changing its stored value. No PHYSIS/ECS/genre-specific includes.
 - `2c140bf77a13bd99d7816c078c60359317602e23` — `docs/terrain/TERRAWEAVE.md` Stage36 public API, sample mobile budget, contracts and limitations.
-- `52b4d4a70ba2986aa448d871aac35ce05f535de4` — `skills/world/aiverse-terraweave/SKILL.md` Stage36 native agent rules, invariants and future QA.
+- `52b4d4a70ba2986aa448d871aac35ce05f535de4` — `skills/world/nemi-terraweave/SKILL.md` Stage36 native agent rules, invariants and future QA.
 - `7e9a2273eae21e65075134efe03deb07f9aaf02e` — `AGENTS.md` Stage36 cross-agent owner-thread, policy and validation contract.
 - This separate handoff entry closes the Stage36 functional stage.
 
@@ -3228,14 +3228,14 @@ Exactly the same default 2MiB/8/70 Stage35 policy is preserved. Terrain+canopy g
 - `53f409307fe35e9aa6ac4b736eb69314b476e129` — `engine/world/WorldScene.h`: includes new public policy header; exposes `setVegetationHorizonWindShadowCachePolicy`/`vegetationHorizonWindShadowCachePolicy` to any native project without PHYSIS, FPS or RTS headers. Stores policy even with optional Horizon disabled.
 - `b064c330fb71d409c33677165053b0853f5e5af6` — `engine/world/WorldScene.cpp`: validates before publishing or forwarding to the optional Horizon system; no new runtime jobs, engine-specific logic or GPU call inside setter.
 - `b215de03bf60d303535134bb8171a1c59e59021c` — `docs/terrain/TERRAWEAVE.md`: user-facing API example, safe eviction/reentry model, byte semantics, telemetry, limits and QA.
-- `a2c0ff8a309925e9a0a55a2d66be420a7908cdb3` — `skills/world/aiverse-terraweave/SKILL.md`: new agent usage, invariants and future QA.
+- `a2c0ff8a309925e9a0a55a2d66be420a7908cdb3` — `skills/world/nemi-terraweave/SKILL.md`: new agent usage, invariants and future QA.
 - `75cf032caff17f418449cc7db79e7b6602c7728e` — root `AGENTS.md`: project-wide reminder to never detach an overlay from an exact-field GPU VB and to keep accurate Stage37 handoffs.
 - This **separate handoff commit** closes Stage37 and is the durable next-agent continuation checkpoint.
 
 ### Public API, behavior and compatibility
 
 ```cpp
-aiverse::terraweave::HorizonWindShadowCachePolicy policy{};
+nemi::terraweave::HorizonWindShadowCachePolicy policy{};
 policy.maxCachedShadowBytes=0; // Do not keep dormant wind overlays in GPU LRU
 worldScene.setVegetationHorizonWindShadowCachePolicy(policy);
 ```
@@ -3272,14 +3272,14 @@ Default policy 16MiB exceeds the upper bound of three cached overlays (each exis
 - `9cf48063f3bee4f4f60b030194af416a9cf593be`, `ca7ed7ddd41fe24fd54873fe9d2f04084df5a3d7`, `8e86910bb6fc28a414f2ef62090e18b7576e2ff1` — `engine/render/TerraWeaveHorizonGpuCache.h`: counts both packed and uncompressed vertex vector **capacities**, plus uncompressed signed cluster centres, toward the inactive CPU budget. `retain` may compress a dormant region without RHI modification. `compactWindShadows` supports enabling the policy **after** cache population: at most one packing attempt per cache entry, even for nonbeneficial/no-forest entries. `take` restores exact bytes before returning the still-uploaded GPU model to active ownership. The device-aware `take(device,cell,revision)` catches malformed-stream logic errors, retires that full GPU cache entry with the existing RHI owner-thread release operation, and reports a cache miss so the normal asynchronous region prepare/upload path can run. `std::bad_alloc` is not swallowed. Added compact/restored/decode-failure counters and compressed inactive-entry count.
 - `35ff5b91db99520f7fbe3786854f8295f47d9b3e`, `26292dc242e4a315d02e885ce4253b373d39b39d`, `0a8e061175e47490c8d77ed0c097354ae33ec01e` — `engine/render/TerraWeaveHorizonScene.h`: forwards `compressCachedShadows` at both retirement/transition completion `gpuCache_.retain` sites; compacts old entries on the next owner-thread `update(device)` before Stage37 LRU budget trimming; reactivates cache using device-aware `take`. Exposes `HorizonRuntimeStats::gpuCachedCompressedWindShadows`, `gpuWindShadowCompressions`, `gpuWindShadowRestores` and `gpuWindShadowDecodeFailures` without changes to prior stats semantics.
 - `c85679786b8e79e2ee1da4c143fd3c7cd33b4dce` — `docs/terrain/TERRAWEAVE.md`: API example, codec, CPU budget, RHI lifecycle, error fallback and QA boundaries.
-- `49110c8794f97b9b62967849094a06ffc6987c38` — `skills/world/aiverse-terraweave/SKILL.md`: next-agent rules including safe ownership, exact restoration and data validation.
+- `49110c8794f97b9b62967849094a06ffc6987c38` — `skills/world/nemi-terraweave/SKILL.md`: next-agent rules including safe ownership, exact restoration and data validation.
 - `99127d85d263a2f7b87d6e62867431820511a2a1` — `AGENTS.md`: genre-independent Stage38 ownership/QA constraints.
 - This entry is a distinct committed **per-stage handoff** after the functional source/doc commits.
 
 ### Native API, correctness and lifecycle
 
 ```cpp
-aiverse::terraweave::HorizonWindShadowCachePolicy policy;
+nemi::terraweave::HorizonWindShadowCachePolicy policy;
 policy.maxCachedShadowBytes=2u*1024u*1024u;
 policy.compressCachedShadows=true;
 worldScene.setVegetationHorizonWindShadowCachePolicy(policy);
@@ -3316,7 +3316,7 @@ Compression is deliberately **opt-in** and accepted only when byte capacity shri
 - `228c62a589d8bf701c6e5c6c1be9d7b917bd1e9b` — `engine/world/WorldScene.cpp`: copies the optional manifest-applied direct HorizonScene policy into WorldScene's pre-existing per-policy fields during construction. Setter validates the full policy before applying the four existing switches/budgets, so an invalid bundle cannot cause partial mutation. No authoritative gameplay state touched.
 - `5a101a849942dca0ac6427033150fb30ffe8883a` — `engine/render/TerraWeaveHorizonScene.h`: `HorizonRuntimeStats` effective `windUploadBudgetBytes`, `cachedWindShadowBudgetBytes`, `windUploadSparseRangeCap`, `windUploadFullFallbackPercent`, `windShadowCompressionEnabled`, `spatialWindVariationEnabled`, independent of any originally chosen named preset.
 - `f59e79205151490471e87abae1c692119628714f` — `docs/terrain/TERRAWEAVE.md` explains independent geometry/presentation policies, manifest/native samples, exact preset values and limits.
-- `a32de2e9bb9dc5efdba3750570c6324bbf536325` — `skills/world/aiverse-terraweave/SKILL.md` records API ownership, safe defaults, testing and why to reuse the existing wind/cache stages.
+- `a32de2e9bb9dc5efdba3750570c6324bbf536325` — `skills/world/nemi-terraweave/SKILL.md` records API ownership, safe defaults, testing and why to reuse the existing wind/cache stages.
 - `3bb59e2de4cd4bb472a5c8798223f55b0a9e5408` — root `AGENTS.md` captures the Stage39 composability rule, avoiding duplicate wind render subsystems.
 - This separately committed handoff is the mandatory final entry for Stage39.
 
@@ -3334,7 +3334,7 @@ Existing worlds **without** `presentationQuality` still use Stage38 runtime defa
 Native usage:
 
 ```cpp
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 worldScene.setVegetationHorizonPresentationQualityPreset(
     HorizonPresentationQualityPreset::Mobile);
 auto policy=worldScene.vegetationHorizonPresentationPolicy();
@@ -3370,14 +3370,14 @@ Startup JSON: `"terraweaveHorizon": { "quality":"high", "presentationQuality":"m
 - `9b28474845ebb59e9533b7c8b19dfb125ee0b0fa` — `engine/world/WorldScene.cpp`: forwards real timing samples to the optional Horizon scene; after an automatic transition keeps all existing `WorldScene` Stage39 effective policy getters synchronized; mirrors manual override opt-out and initializes the config getter from an optional manifest-provided Horizon controller. Disabled/absent Horizon returns false on submissions rather than inventing sample data.
 - `1dcaf5a71b6227bb0bb88ad0b7564444a59ab502` + BatterySaver floor follow-up `8b6ccb2e46043df6499557b109a32821e28d2cbb` — `engine/world/TerraWeaveHorizonManifest.h`: strictly opt-in nested `terraweaveHorizon.adaptiveQuality` object. Bounded fields: `enabled`, `minimum`, `maximum`, `initial`, `targetFrameUs`, `downgradePercent`, `upgradePercent`, `downgradeFrames`, `upgradeFrames`, `cooldownFrames`. Values are parsed/validated; bad names/types/ranges throw `JsonError`. If initial is omitted, inherited `presentationQuality` is used, else Balanced; choosing static BatterySaver expands the default minimum to BatterySaver. Existing `quality` geometry bake semantics are untouched.
 - `48eb033eb9d0a9d00d1a054c5ed27b8693031bab` — `docs/terrain/TERRAWEAVE.md`: native/manifest usage, real CPU/GPU time ownership, hysteresis and QA limitations.
-- `4220a0b5f00fdb8b46cae221f182feb857606ff0` — `skills/world/aiverse-terraweave/SKILL.md`: agent-facing source ownership, native API, safe timing and future test cases.
+- `4220a0b5f00fdb8b46cae221f182feb857606ff0` — `skills/world/nemi-terraweave/SKILL.md`: agent-facing source ownership, native API, safe timing and future test cases.
 - `d68767f738823c5ed714b09f13d23aa54df5ce09` — `AGENTS.md`: root cross-agent rule on measured frame samples, no geometry/PHYSIS ownership or fabricated GPU telemetry.
 - This appended **separate handoff commit** closes Stage40 implementation and records actual status for the next developer.
 
 ### Native API and manifest example
 
 ```cpp
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 HorizonAdaptiveQualityConfig config;
 config.enabled=true;
 config.minimum=HorizonPresentationQualityPreset::Mobile;
@@ -3437,7 +3437,7 @@ The controller is an **optional presentation quality policy over existing Stage3
 
 ## Stage 41 — real RTS/FPS frame timing integration into adaptive TerraWeave Horizon (FEATURE SOURCE COMMITTED; TESTS DEFERRED)
 
-**Date:** 2026-11-19. **Branch:** `feature/terraweave`. **PR:** [#24](https://github.com/chromealex/AIVERSE/pull/24), Draft, base `main`. At stage start GitHub compare reported `main` was ancestral (`behind_by=0`); no merge, rebase or force push performed. User approved the preceding Stage40 follow-up: wire the controller to real AIVERSE game frame measurements. The user continues **features first, tests by a separate agent later**.
+**Date:** 2026-11-19. **Branch:** `feature/terraweave`. **PR:** [#24](https://github.com/chromealex/AIVERSE/pull/24), Draft, base `main`. At stage start GitHub compare reported `main` was ancestral (`behind_by=0`); no merge, rebase or force push performed. User approved the preceding Stage40 follow-up: wire the controller to real Nemi game frame measurements. The user continues **features first, tests by a separate agent later**.
 
 ### Exact implementation and documentation commits
 
@@ -3446,7 +3446,7 @@ The controller is an **optional presentation quality policy over existing Stage3
 - `096c12ea1269cb14ca833fdac8a7f188f992cdc0` — `apps/client/GameClient.cpp`: in an actual game frame, bridge `begin` is called before streamed WorldScene GPU uploads/render submission, and `finish` after the existing client UI/render work on the same device frame. Real CPU time starts at `GameClient::frame` entry (not clamped `dt`). Loading, planet/non-streamed scenes, shutdown and new match reset local pending timings. Platform already owns `beginFrame/endFrame` for the RTS callback; no duplicate device frame calls introduced.
 - `f71f308db6615a4190e1c33294b27ea306c45bd7` — `apps/fps/client.cpp`: FPS App owns the same bridge; measured CPU callback begins at FPS frame entry. The bridge calls `begin` immediately after the FPS client's **existing** `device.beginFrame`; `finish` executes after the original `endPass/endFrame`, with shutdown discard. Existing FPS network, simulation, prediction, weapons, input and renderer code untouched.
 - `204b98dc20f9525553b052e5aaeb6c0b02faa293` — `docs/terrain/TERRAWEAVE.md`: Stage41 measurement architecture, backend API semantics, RTS/FPS host ownership and caveats.
-- `da4d1124f82e14e7d6d524370e6b7a808e9b0f61` — `skills/world/aiverse-terraweave/SKILL.md`: agent-facing instructions for reusable bridge, correct timing tags and device stream ownership.
+- `da4d1124f82e14e7d6d524370e6b7a808e9b0f61` — `skills/world/nemi-terraweave/SKILL.md`: agent-facing instructions for reusable bridge, correct timing tags and device stream ownership.
 - `d2d94c06d0380dcee1d23f628950f6c02c09a2c0` — root `AGENTS.md`: duplicate-frame/timer restrictions, no invented GPU time and deferred native QA.
 - This Stage41 handoff commit is separate from all code/docs and is the final next-agent checkpoint.
 
@@ -3489,13 +3489,13 @@ The bridge polls already completed GPU tags on later frame submissions and outpu
 - `0350ced1a89006ee6c6460a03f222d8b7229e77f` — `tests/geometry/instance_preview.cpp`: same migration for GPU timing preview, with unsubscribe at shutdown; existing gameplay/model logic untouched.
 - `64674249a24c7031d314e8b4a9d6d815cb7d3910` — NEW generic `docs/render/GPU_TIMING_ROUTER.md`: stable API, ownership, limits, backend semantic limitations, diagnostics and future testing.
 - `9a4ff0ca0a0ee8ee8f898b54bffbd937cef483de` — `docs/terrain/TERRAWEAVE.md`: Stage42 migration and Stage40 QoS compatibility.
-- `d3b298366c5aff55b96bebfffa1726c5307729c2` — `skills/world/aiverse-terraweave/SKILL.md`: updated per-agent usage and no-direct-device-drain rule, reusable by Prisma/VFX systems.
+- `d3b298366c5aff55b96bebfffa1726c5307729c2` — `skills/world/nemi-terraweave/SKILL.md`: updated per-agent usage and no-direct-device-drain rule, reusable by Prisma/VFX systems.
 - `9e5bdad3c387c8b27276440b3874a1e31057d506` — root `AGENTS.md`: cross-agent contract that all GPU timing consumers use a shared per-device router; no duplicate GPU collection loops.
 - This separate Stage42 handoff commit is the mandatory final stage artifact.
 
 ### Architecture/API / compatibility contract
 
-AIVERSE already had `gfx::Device::timeGpuFrame(tag)` and `takeGpuTimings()`; the latter destructively consumes the entire device-wide result queue. Previously Stage41's TerraWeave bridge and editor/render benchmarks would race when they used a shared Device. The Stage42 router gives every consumer an independent subscription ID and maps a globally unique internal raw tag back to `{subscriber,originalClientTag}`. `GpuTimingRouter::poll(device)` alone calls the destructive raw method and buffers each known result in a bounded per-subscriber mailbox. `take(owner)` can **never steal another owner's completed measurement**. Request rejection is nonblocking (unsupported GPU timing, GL busy, per-router capacity); clients retain CPU-only/unsupported behavior rather than waiting. `cancel` and `unsubscribe` drop only that owner's metadata, while a late backend completion becomes an unowned result safely ignored. This is a **shared RHI service**, not TerraWeave weather physics or a genre-specific GPU profiler.
+Nemi already had `gfx::Device::timeGpuFrame(tag)` and `takeGpuTimings()`; the latter destructively consumes the entire device-wide result queue. Previously Stage41's TerraWeave bridge and editor/render benchmarks would race when they used a shared Device. The Stage42 router gives every consumer an independent subscription ID and maps a globally unique internal raw tag back to `{subscriber,originalClientTag}`. `GpuTimingRouter::poll(device)` alone calls the destructive raw method and buffers each known result in a bounded per-subscriber mailbox. `take(owner)` can **never steal another owner's completed measurement**. Request rejection is nonblocking (unsupported GPU timing, GL busy, per-router capacity); clients retain CPU-only/unsupported behavior rather than waiting. `cancel` and `unsubscribe` drop only that owner's metadata, while a late backend completion becomes an unowned result safely ignored. This is a **shared RHI service**, not TerraWeave weather physics or a genre-specific GPU profiler.
 
 Usage:
 
@@ -3533,11 +3533,11 @@ router.unsubscribe(owner);          // before owner lifetime ends
 
 **Fix implemented:** store the member as `std::shared_ptr<const GenerationSnapshot> asyncSnapshot_` and access it **exclusively** via standard `std::atomic_store_explicit` (memory_order_release) and `std::atomic_load_explicit` (memory_order_acquire) free functions, including shutdown's typed empty pointer. The two release publications, one acquire worker read and shutdown release were all updated. No plain concurrent read/write is introduced. The snapshot is still immutable and ref-counted for worker lifetime. No API, generation revision, ECS/PHYSIS, render, archive or game behavior changes intended.
 
-**Verification:** exact source pattern counts checked prior to source replacement and GitHub commit returned successfully; recompile/test on user machine **NOT RUN by this agent**. Next local action: pull `feature/terraweave`, run `cmake --build build/terraweave-qa --parallel 4 --target aiverse_terraweave_forest_scene_test`, then `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave_forest_scene$'`. If further failures, capture full compile/CTest logs and report the first error; never mark test passing without actual output. Keep PR #24 Draft.
+**Verification:** exact source pattern counts checked prior to source replacement and GitHub commit returned successfully; recompile/test on user machine **NOT RUN by this agent**. Next local action: pull `feature/terraweave`, run `cmake --build build/terraweave-qa --parallel 4 --target nemi_terraweave_forest_scene_test`, then `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave_forest_scene$'`. If further failures, capture full compile/CTest logs and report the first error; never mark test passing without actual output. Keep PR #24 Draft.
 
 ## Mac Studio Horizon Clang QA fix — near seam lambda / portable atomic shared_ptr (2026-11-19)
 
-**User-provided actual failure log:** `cmake --build build/terraweave-qa --parallel 4 --target aiverse_terraweave_horizon_test` under Mac Studio Xcode/macOS26.2 SDK stopped while compiling `tests/terraweave_horizon_test.cpp`. `engine/render/TerraWeaveHorizonClip.h:218` declared `const discardIncompleteSamples=[&bake]() { ... }` with no `auto` (hard C++ error); same file around line 309 had `const auto slope=[scale]` where `scale` is a local `constexpr` and clang emitted `-Wunused-lambda-capture`. `engine/render/TerraWeaveHorizonScene.h:1118` declared `std::atomic<std::shared_ptr<const SourceGeneration>>`, which this Apple libc++ rejects because the atomic specialization is not available. CTest subsequently printed `Unable to find executable`; this was **Not Run** due to failed compilation, not a failing test assertion.
+**User-provided actual failure log:** `cmake --build build/terraweave-qa --parallel 4 --target nemi_terraweave_horizon_test` under Mac Studio Xcode/macOS26.2 SDK stopped while compiling `tests/terraweave_horizon_test.cpp`. `engine/render/TerraWeaveHorizonClip.h:218` declared `const discardIncompleteSamples=[&bake]() { ... }` with no `auto` (hard C++ error); same file around line 309 had `const auto slope=[scale]` where `scale` is a local `constexpr` and clang emitted `-Wunused-lambda-capture`. `engine/render/TerraWeaveHorizonScene.h:1118` declared `std::atomic<std::shared_ptr<const SourceGeneration>>`, which this Apple libc++ rejects because the atomic specialization is not available. CTest subsequently printed `Unable to find executable`; this was **Not Run** due to failed compilation, not a failing test assertion.
 
 **Fix source commits:**
 - `30679da09fe7311e254251e2a8ea8f265db96b0b` — `engine/render/TerraWeaveHorizonClip.h`: `const auto discardIncompleteSamples=[&bake]() { ... }` and remove the unnecessary `[scale]` capture from the non-capturing slope lambda (`scale` is a compile-time integral constant used directly).
@@ -3548,10 +3548,10 @@ router.unsubscribe(owner);          // before owner lifetime ends
 **Next command on isolated user worktree (always fetch/pull the feature branch, no interaction with main repo's rebase):**
 
 ```bash
-cd ~/Projects/AIVERSE-terraweave-qa
+cd ~/Projects/Nemi-terraweave-qa
 git fetch origin feature/terraweave
 git pull --ff-only origin feature/terraweave
-cmake --build build/terraweave-qa --parallel 4 --target aiverse_terraweave_horizon_test
+cmake --build build/terraweave-qa --parallel 4 --target nemi_terraweave_horizon_test
 ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave_horizon$'
 ```
 
@@ -3559,7 +3559,7 @@ If compilation fails again, capture the **first primary compiler error**, not ju
 
 ## Mac Studio Horizon QA fix — conservative HLOD triangle budget test (2026-11-19)
 
-**User-provided, actually executed local QA result:** after pulling `f2165994957f` into the isolated `~/Projects/AIVERSE-terraweave-qa` worktree, `cmake --build build/terraweave-qa --parallel 4 --target aiverse_terraweave_horizon_test` **succeeded**. The executable linked without the earlier lambda / Apple libc++ errors. The subsequent `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave_horizon$'` **failed 0/1** with `Assertion failed: (budget.maxTriangles<=settings.terrainResolution*settings.terrainResolution*2+budget.maxForestClusters*4)`, `tests/terraweave_horizon_test.cpp:39`. This log supersedes an older pasted build log containing the already-fixed lambda and atomic shared_ptr errors.
+**User-provided, actually executed local QA result:** after pulling `f2165994957f` into the isolated `~/Projects/Nemi-terraweave-qa` worktree, `cmake --build build/terraweave-qa --parallel 4 --target nemi_terraweave_horizon_test` **succeeded**. The executable linked without the earlier lambda / Apple libc++ errors. The subsequent `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave_horizon$'` **failed 0/1** with `Assertion failed: (budget.maxTriangles<=settings.terrainResolution*settings.terrainResolution*2+budget.maxForestClusters*4)`, `tests/terraweave_horizon_test.cpp:39`. This log supersedes an older pasted build log containing the already-fixed lambda and atomic shared_ptr errors.
 
 **Diagnosis:** the old test assumed the conservative triangle *upper bound* included only base ground quads (`resolution²*2`) plus 4 crossed-card triangles per forest cluster. The actual `estimateHorizonBudget` in `engine/world/TerraWeaveHorizon.h` conservatively includes additional optional skirt triangles (`8*terrainResolution`), up to 512 seam inner-lip edges (2 triangles/edge = 1024), and `maxNearClipTriangles` for near-owned ground clipping. Thus the previous `<=` test assertion was stale and contradicted intentional geometry feature budgets, not evidence that the production generator was over-budget. The next default test (`defaults.maxTriangles<10000`) was stale for the same reason: its exact conservative default is 4,608 ground + 384 skirt + 1,024 inner lip + 2,048 near clip + 3,328 forest = **11,392** triangles.
 
@@ -3570,10 +3570,10 @@ If compilation fails again, capture the **first primary compiler error**, not ju
 **Next local command (always pull the feature branch, isolated worktree only):**
 
 ```bash
-cd ~/Projects/AIVERSE-terraweave-qa
+cd ~/Projects/Nemi-terraweave-qa
 git fetch origin feature/terraweave
 git pull --ff-only origin feature/terraweave
-cmake --build build/terraweave-qa --parallel 4 --target aiverse_terraweave_horizon_test
+cmake --build build/terraweave-qa --parallel 4 --target nemi_terraweave_horizon_test
 ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave_horizon$'
 ```
 
@@ -3581,7 +3581,7 @@ On a further failure, capture and report the *first new failing assertion/compil
 
 ## Mac Studio Horizon QA fix — skirt-aware model vertex count, plus separate local rebase warning (2026-11-19)
 
-**Actual user-provided QA:** local `~/Projects/AIVERSE-terraweave-qa` compiled and linked `aiverse_terraweave_horizon_test` after the previous conservative triangle-budget fix, but CTest `terraweave_horizon` failed `tests/terraweave_horizon_test.cpp:120`: `model->vertices.size() < (13*13)+bake.clusters.size()*8+8`. This is the next obsolete Stage29-era assertion, not a production crash.
+**Actual user-provided QA:** local `~/Projects/Nemi-terraweave-qa` compiled and linked `nemi_terraweave_horizon_test` after the previous conservative triangle-budget fix, but CTest `terraweave_horizon` failed `tests/terraweave_horizon_test.cpp:120`: `model->vertices.size() < (13*13)+bake.clusters.size()*8+8`. This is the next obsolete Stage29-era assertion, not a production crash.
 
 **Diagnosis:** `makeHorizonModel` explicitly adds `4*(terrainResolution+1)` bottom skirt vertices when `terrainSkirtDepthCm>0`, optional near-ownership inner-lip vertices (up to 1024) and clipped triangle vertices (up to `3*maxNearClipTriangles`). The old test allowed just 8 extra vertices over base terrain + 8 vertices per forest cluster; for the tested resolution 12, the legitimate skirt alone adds 52 vertices. `estimateHorizonBudget(settings).maxVertices` already includes these additional conservative components.
 
@@ -3589,25 +3589,25 @@ On a further failure, capture and report the *first new failing assertion/compil
 
 **Actually checked:** GitHub source inspections of `makeHorizonModel` terrain, skirt, lip and canopy construction, `estimateHorizonBudget` and exact failed test. GitHub write commit returned; native CTest after this fix **NOT YET RUN**.
 
-**Separate local Git state:** user reports a recurrent local Git rebase while multiple feature agents work on AIVERSE. This is separate from the TerraWeave test assertion. **Do not** rebase the shared `~/Projects/AIVERSE` checkout to fetch TerraWeave; use the isolated QA worktree `~/Projects/AIVERSE-terraweave-qa` for `git fetch origin feature/terraweave` + `git pull --ff-only origin feature/terraweave`. Never run `git rebase --continue`, `--skip`, `reset --hard` or `clean -fd` blindly on unrelated PHYSIS/SpectraFX changes. Inspect `git status -sb`, `git worktree list` and any rebase state in each checkout independently; if a rebase is running, finish/abort it only after preserving intended conflict resolutions and local commits. No local Git operations were performed by the agent.
+**Separate local Git state:** user reports a recurrent local Git rebase while multiple feature agents work on Nemi. This is separate from the TerraWeave test assertion. **Do not** rebase the shared `~/Projects/Nemi` checkout to fetch TerraWeave; use the isolated QA worktree `~/Projects/Nemi-terraweave-qa` for `git fetch origin feature/terraweave` + `git pull --ff-only origin feature/terraweave`. Never run `git rebase --continue`, `--skip`, `reset --hard` or `clean -fd` blindly on unrelated PHYSIS/SpectraFX changes. Inspect `git status -sb`, `git worktree list` and any rebase state in each checkout independently; if a rebase is running, finish/abort it only after preserving intended conflict resolutions and local commits. No local Git operations were performed by the agent.
 
-**Next QA:** pull latest TerraWeave into the isolated QA worktree, build `aiverse_terraweave_horizon_test`, rerun `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave_horizon$'`; record further failing assertions verbatim. Keep PR #24 Draft until full native tests and graphics acceptance.
+**Next QA:** pull latest TerraWeave into the isolated QA worktree, build `nemi_terraweave_horizon_test`, rerun `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave_horizon$'`; record further failing assertions verbatim. Keep PR #24 Draft until full native tests and graphics acceptance.
 
 ## Mac Studio QA verified — Horizon test pass after vertex-layout assertion correction (2026-11-19)
 
 **Actually executed by user (not inferred from GitHub CI):**
-- In isolated detached QA worktree `$HOME/Projects/AIVERSE-terraweave-qa`, fetched/pulled `feature/terraweave`, fast-forwarded from `5b51c2779` to `561a85f87`.
-- `cmake --build build/terraweave-qa --parallel 4 --target aiverse_terraweave_horizon_test` **PASSED**: dependencies `aiverse_zstd`, `aiverse_meshoptimizer_lod`, `aiverse_engine`, `aiverse_pack`, `aiverse_world`, `aiverse_models` were built; test C++ compiled and linked successfully.
+- In isolated detached QA worktree `$HOME/Projects/Nemi-terraweave-qa`, fetched/pulled `feature/terraweave`, fast-forwarded from `5b51c2779` to `561a85f87`.
+- `cmake --build build/terraweave-qa --parallel 4 --target nemi_terraweave_horizon_test` **PASSED**: dependencies `nemi_zstd`, `nemi_meshoptimizer_lod`, `nemi_engine`, `nemi_pack`, `nemi_world`, `nemi_models` were built; test C++ compiled and linked successfully.
 - `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave_horizon$'` **PASSED 1/1**: `Test #101 terraweave_horizon`, 0.92 s; 0 tests failed. This confirms the updated triangle budget and skirt-aware vertex assertions no longer abort the tested code path on the user's macOS/Xcode toolchain.
 - Separately, the user already reported `terraweave_forest_scene` **PASSED 1/1**, 1.00 s on the same QA worktree, after the portable atomic shared_ptr fix.
 
-**Main worktree caution:** `~/Projects/AIVERSE` returned `## HEAD (no branch)`, unresolved merge entry `UU docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md`, and untracked `build-metal/`. This is a completely separate interrupted rebase with another agent's SpectraFX/PHYSIS changes. Do not touch or reset it as part of TerraWeave tests; do not infer it was fixed.
+**Main worktree caution:** `~/Projects/Nemi` returned `## HEAD (no branch)`, unresolved merge entry `UU docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md`, and untracked `build-metal/`. This is a completely separate interrupted rebase with another agent's SpectraFX/PHYSIS changes. Do not touch or reset it as part of TerraWeave tests; do not infer it was fixed.
 
 **Remaining QA:** The two named suites above are confirmed green, **not the entire TerraWeave suite**. Next compile the 9 TerraWeave targets documented by `.github/workflows/terraweave.yml` using the isolated QA worktree; run `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave(_arbor|_flora|_model|_heightmap|_ops|_preview|_forest_scene|_horizon)?$'`. Capture any first failing assertion and fix on `feature/terraweave`. Native RTS/FPS/editor integration and GPU Metal/Vulkan/GL are still **NOT RUN**. Keep PR #24 Draft.
 
 ## Mac Studio all-TerraWeave CTest: 8/9 passed; two-layer Arbor impostor test correction (2026-11-19)
 
-**Actual user-local QA:** in `~/Projects/AIVERSE-terraweave-qa`, all nine named C++ test targets compiled and linked; running `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave(_arbor|_flora|_model|_heightmap|_ops|_preview|_forest_scene|_horizon)?$'` returned **8/9 pass, 1/9 failure** in 3.57 seconds. Passed: `terraweave`, `terraweave_arbor`, `terraweave_flora`, `terraweave_heightmap`, `terraweave_ops`, `terraweave_preview`, `terraweave_forest_scene`, `terraweave_horizon`. Failed: `terraweave_model` (#96) with `Assertion failed: (billboard->indices.size() == 6 && billboard->vertices.size() == 4)`, `tests/terraweave_model_test.cpp:106`.
+**Actual user-local QA:** in `~/Projects/Nemi-terraweave-qa`, all nine named C++ test targets compiled and linked; running `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave(_arbor|_flora|_model|_heightmap|_ops|_preview|_forest_scene|_horizon)?$'` returned **8/9 pass, 1/9 failure** in 3.57 seconds. Passed: `terraweave`, `terraweave_arbor`, `terraweave_flora`, `terraweave_heightmap`, `terraweave_ops`, `terraweave_preview`, `terraweave_forest_scene`, `terraweave_horizon`. Failed: `terraweave_model` (#96) with `Assertion failed: (billboard->indices.size() == 6 && billboard->vertices.size() == 4)`, `tests/terraweave_model_test.cpp:106`.
 
 **Diagnosis:** `ArborForestAdapter::addPrototype` constructs `makeArborImpostorAtlas`, not the single-quad legacy `makeArborBillboardModel`. `engine/render/TerraWeaveImpostorAtlas.h` now deliberately creates *two* overlapping 4-vertex, 6-index cards, one for bark and one for seasonally hideable foliage, with **two alpha-masked materials and two primitives** but still **one mesh, one node, one RGBA8 atlas image**. The image has 8 viewpoints per layer, total `128*8*2=2048` pixels wide, 256 high. The old model test asserted only one quad and atlas width `128*8`, so it would fail more than once despite correct production logic.
 
@@ -3615,11 +3615,11 @@ On a further failure, capture and report the *first new failing assertion/compil
 
 **Actually verified by agent:** read source of test, `TerraWeaveForestAdapter.h`, `TerraWeaveImpostorAtlas.h` and `TerraWeaveArborBillboard.h`, committed source test correction. **NOT YET RUN after this commit:** local C++ build / CTest, real graphics tests. PR #24 remains Draft; never claim 9/9 until tester supplies a new result.
 
-**Next QA command:** in isolated `~/Projects/AIVERSE-terraweave-qa`, `git fetch origin feature/terraweave && git pull --ff-only origin feature/terraweave`; compile `aiverse_terraweave_model_test` then rerun `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave_model$'`. If successful, rerun all nine named TerraWeave tests. Continue keeping main checkout's unrelated rebases/merge conflicts untouched.
+**Next QA command:** in isolated `~/Projects/Nemi-terraweave-qa`, `git fetch origin feature/terraweave && git pull --ff-only origin feature/terraweave`; compile `nemi_terraweave_model_test` then rerun `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave_model$'`. If successful, rerun all nine named TerraWeave tests. Continue keeping main checkout's unrelated rebases/merge conflicts untouched.
 
 ## Mac Studio isolated TerraWeave QA complete — all nine CPU tests green (2026-11-19)
 
-**Actual user-reported complete result, after fixing the split bark/foliage impostor test:** `cmake --build build/terraweave-qa --parallel 4 --target` (nine TerraWeave targets) **succeeded**. `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave(_arbor|_flora|_model|_heightmap|_ops|_preview|_forest_scene|_horizon)?$'` in the isolated macOS `~/Projects/AIVERSE-terraweave-qa` worktree passed **9/9, 0 failures, 1.01 seconds**. Exact tests:
+**Actual user-reported complete result, after fixing the split bark/foliage impostor test:** `cmake --build build/terraweave-qa --parallel 4 --target` (nine TerraWeave targets) **succeeded**. `ctest --test-dir build/terraweave-qa --output-on-failure -R '^terraweave(_arbor|_flora|_model|_heightmap|_ops|_preview|_forest_scene|_horizon)?$'` in the isolated macOS `~/Projects/Nemi-terraweave-qa` worktree passed **9/9, 0 failures, 1.01 seconds**. Exact tests:
 - #93 `terraweave`: PASSED 0.04s
 - #94 `terraweave_arbor`: PASSED 0.03s
 - #95 `terraweave_flora`: PASSED 0.03s
@@ -3632,9 +3632,9 @@ On a further failure, capture and report the *first new failing assertion/compil
 
 This validates the native CPU suites including the Stage29 legacy assertions updated in `terraweave_horizon_test.cpp` (`a1128bab`, `36479dc3`) and `terraweave_model_test.cpp` (`eb8ca745`). **No further code changes were necessary in this verification stage**. Independent Linux CI, full native Editor/RTS/FPS client integration build, optional `terraweave_editor` integration test, Metal GPU rendering and performance tests have **NOT** been reported/run at this stage.
 
-**Git safety:** the main `~/Projects/AIVERSE` checkout still has an unrelated VFX/PHYSIS rebase conflict as previously reported; use only `~/Projects/AIVERSE-terraweave-qa`, whose pull from `origin/feature/terraweave` fast-forwarded successfully. Do not automatically rebase, reset or clean the main checkout.
+**Git safety:** the main `~/Projects/Nemi` checkout still has an unrelated VFX/PHYSIS rebase conflict as previously reported; use only `~/Projects/Nemi-terraweave-qa`, whose pull from `origin/feature/terraweave` fast-forwarded successfully. Do not automatically rebase, reset or clean the main checkout.
 
-**Next step: native integration build in a separate build directory (avoid changing current tested configuration):** fetch/pull `feature/terraweave` in the QA worktree; configure `build/terraweave-integration` with `AIVERSE_BUILD_CLIENT=ON`, `AIVERSE_BUILD_FPS_CLIENT=ON`, `AIVERSE_BUILD_EDITOR=ON`, `AIVERSE_BUILD_TESTS=ON`, server/headless/tools/FBX OFF; compile `aiverse_client`, `aiverse_fps_client`, `aiverse_editor`, and `aiverse_terraweave_editor_test`, then run `ctest --test-dir build/terraweave-integration --output-on-failure -R '^terraweave_editor$'`. The actual CMake targets and options were inspected in `CMakeLists.txt` and `engine/actor/CMakeLists.txt`. Capture the first actual compile error on Mac and keep PR #24 Draft until integration and graphics acceptance.
+**Next step: native integration build in a separate build directory (avoid changing current tested configuration):** fetch/pull `feature/terraweave` in the QA worktree; configure `build/terraweave-integration` with `NEMI_BUILD_CLIENT=ON`, `NEMI_BUILD_FPS_CLIENT=ON`, `NEMI_BUILD_EDITOR=ON`, `NEMI_BUILD_TESTS=ON`, server/headless/tools/FBX OFF; compile `nemi_client`, `nemi_fps_client`, `nemi_editor`, and `nemi_terraweave_editor_test`, then run `ctest --test-dir build/terraweave-integration --output-on-failure -R '^terraweave_editor$'`. The actual CMake targets and options were inspected in `CMakeLists.txt` and `engine/actor/CMakeLists.txt`. Capture the first actual compile error on Mac and keep PR #24 Draft until integration and graphics acceptance.
 
 
 ## Stage 43 — shared GPU timing router CPU regression and CI coverage (2026-11-19)
@@ -3644,7 +3644,7 @@ This validates the native CPU suites including the Stage29 legacy assertions upd
 
 **Actual source commits and paths:**
 - `35d4b9c10fe76862ccdabff4589f214e1427aeff` — NEW `tests/gpu_timing_router_test.cpp`, pure C++20 fake GPU backend fixture.
-- `a2e2d3c5e9d223c64084aeddcc2d634052d4b2d1` — `CMakeLists.txt`, adds `aiverse_gpu_timing_router_test` and CTest `gpu_timing_router`; assertions explicitly enabled on AppleClang/Clang/GCC Release.
+- `a2e2d3c5e9d223c64084aeddcc2d634052d4b2d1` — `CMakeLists.txt`, adds `nemi_gpu_timing_router_test` and CTest `gpu_timing_router`; assertions explicitly enabled on AppleClang/Clang/GCC Release.
 - `97d3e99739cb2913d57820ebfed48ffe979cbfba` — `.github/workflows/terraweave.yml`, builds the router fixture in isolated GCC/Clang matrix and runs it with the existing nine TerraWeave CPU cases.
 - `e717646a54c680cb37104748faf8b7b47efbb241` — `docs/render/GPU_TIMING_ROUTER.md`, hardware-free regression coverage; this handoff and the AI skill are updated in following source commits.
 
@@ -3652,41 +3652,41 @@ This validates the native CPU suites including the Stage29 legacy assertions upd
 
 **Verification performed:** GitHub returned new source commits and read-back confirmed the new test file and CMake registrations. **NOT RUN in agent runtime:** CMake configure, Clang/GCC compilation, the new `gpu_timing_router` CTest, macOS integration/editor/native game/graphics tests, profiler, screenshots, performance measurements. Existing 9/9 TerraWeave CPU green result was reported by the Mac Studio user on the previous head; do not attribute that result to this new revision or count the new case as passed. GitHub's commit workflow query returned no PR-triggered runs for the queried docs commit; that is not evidence of a successful CI build.
 
-**Branch integration warning:** Current `main` has moved significantly since TerraWeave's feature base (last checked: 605 commits ahead / 370 behind and PR mergeability `dirty`). Do not merge this Draft PR or run a destructive rebase in the user's shared `~/Projects/AIVERSE` checkout. That checkout was previously reported to contain an unrelated VFX/PHYSIS rebase conflict. Use the isolated `~/Projects/AIVERSE-terraweave-qa` worktree and coordinate integration/reconciliation separately.
+**Branch integration warning:** Current `main` has moved significantly since TerraWeave's feature base (last checked: 605 commits ahead / 370 behind and PR mergeability `dirty`). Do not merge this Draft PR or run a destructive rebase in the user's shared `~/Projects/Nemi` checkout. That checkout was previously reported to contain an unrelated VFX/PHYSIS rebase conflict. Use the isolated `~/Projects/Nemi-terraweave-qa` worktree and coordinate integration/reconciliation separately.
 
 **Next independent QA commands** (in the existing isolated macOS worktree, after confirming no local rebase):
 ```sh
-cd ~/Projects/AIVERSE-terraweave-qa
+cd ~/Projects/Nemi-terraweave-qa
 git fetch origin feature/terraweave
 git pull --ff-only origin feature/terraweave
-cmake --build build/terraweave-qa --parallel 4 --target aiverse_gpu_timing_router_test
+cmake --build build/terraweave-qa --parallel 4 --target nemi_gpu_timing_router_test
 ctest --test-dir build/terraweave-qa --output-on-failure -R '^gpu_timing_router$'
 ```
-Then configure a **separate** `build/terraweave-integration` with `-DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_BUILD_FPS_CLIENT=ON -DAIVERSE_BUILD_EDITOR=ON -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_FBX=OFF`; build `aiverse_client aiverse_fps_client aiverse_editor aiverse_terraweave_editor_test`; run CTest `terraweave_editor`. Record exact first C++/link error and fix feature-branch source only. After native integration, run real Metal graphics screenshot/performance and inspect GPU timing behavior; do not infer real GPU correctness from fake backend tests. Keep PR Draft.
+Then configure a **separate** `build/terraweave-integration` with `-DNEMI_BUILD_CLIENT=ON -DNEMI_BUILD_FPS_CLIENT=ON -DNEMI_BUILD_EDITOR=ON -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_SERVER=OFF -DNEMI_BUILD_HEADLESS=OFF -DNEMI_FBX=OFF`; build `nemi_client nemi_fps_client nemi_editor nemi_terraweave_editor_test`; run CTest `terraweave_editor`. Record exact first C++/link error and fix feature-branch source only. After native integration, run real Metal graphics screenshot/performance and inspect GPU timing behavior; do not infer real GPU correctness from fake backend tests. Keep PR Draft.
 
 
 ## Stage 43 QA follow-up — CMake cache did not contain the new GPU router target (2026-11-19)
 
-**Actual tester output:** after successful `git fetch origin feature/terraweave` and `git pull --ff-only` (`Already up to date`), the command `cmake --build build/terraweave-qa --parallel 4 --target aiverse_gpu_timing_router_test` stopped with `make: *** No rule to make target 'aiverse_gpu_timing_router_test'. Stop.`. The following `ctest --test-dir build/terraweave-qa -R '^gpu_timing_router$'` printed `No tests were found!!!`.
+**Actual tester output:** after successful `git fetch origin feature/terraweave` and `git pull --ff-only` (`Already up to date`), the command `cmake --build build/terraweave-qa --parallel 4 --target nemi_gpu_timing_router_test` stopped with `make: *** No rule to make target 'nemi_gpu_timing_router_test'. Stop.`. The following `ctest --test-dir build/terraweave-qa -R '^gpu_timing_router$'` printed `No tests were found!!!`.
 
-**Diagnosis, bounded to observed evidence:** GitHub branch source inspection confirms that `CMakeLists.txt` registers the new executable and CTest when `AIVERSE_BUILD_TESTS=ON` and `NOT EMSCRIPTEN`, and `tests/gpu_timing_router_test.cpp` exists. The local `build/terraweave-qa` build tree therefore does not currently contain that target: it has not been regenerated for this source/configuration, or its cache disables tests, or it belongs to a different CMake source root. This is **NOT** a compiler failure, failing assertion, or evidence of a source defect. The exact local CMake cache was not provided and the precise cause among these alternatives was not confirmed. Separate NEREID `ctest-full exit=0` applies to NEREID only.
+**Diagnosis, bounded to observed evidence:** GitHub branch source inspection confirms that `CMakeLists.txt` registers the new executable and CTest when `NEMI_BUILD_TESTS=ON` and `NOT EMSCRIPTEN`, and `tests/gpu_timing_router_test.cpp` exists. The local `build/terraweave-qa` build tree therefore does not currently contain that target: it has not been regenerated for this source/configuration, or its cache disables tests, or it belongs to a different CMake source root. This is **NOT** a compiler failure, failing assertion, or evidence of a source defect. The exact local CMake cache was not provided and the precise cause among these alternatives was not confirmed. Separate NEREID `ctest-full exit=0` applies to NEREID only.
 
 **Corrected non-destructive Mac Studio invocation** (new isolated build tree, preserving the prior 9/9 CPU-tested tree and untouched shared main worktree):
 ```sh
-cd ~/Projects/AIVERSE-terraweave-qa
+cd ~/Projects/Nemi-terraweave-qa
 git fetch origin feature/terraweave
 git pull --ff-only origin feature/terraweave
 cmake -S . -B build/terraweave-router-qa \
   -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_EDITOR=OFF \
-  -DAIVERSE_BUILD_CLIENT=OFF \
-  -DAIVERSE_BUILD_FPS_CLIENT=OFF \
-  -DAIVERSE_BUILD_SERVER=OFF \
-  -DAIVERSE_BUILD_HEADLESS=OFF \
-  -DAIVERSE_BUILD_TOOLS=OFF \
-  -DAIVERSE_FBX=OFF
-cmake --build build/terraweave-router-qa --parallel 4 --target aiverse_gpu_timing_router_test
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_EDITOR=OFF \
+  -DNEMI_BUILD_CLIENT=OFF \
+  -DNEMI_BUILD_FPS_CLIENT=OFF \
+  -DNEMI_BUILD_SERVER=OFF \
+  -DNEMI_BUILD_HEADLESS=OFF \
+  -DNEMI_BUILD_TOOLS=OFF \
+  -DNEMI_FBX=OFF
+cmake --build build/terraweave-router-qa --parallel 4 --target nemi_gpu_timing_router_test
 ctest --test-dir build/terraweave-router-qa --output-on-failure -R '^gpu_timing_router$'
 ```
 
@@ -3696,29 +3696,29 @@ ctest --test-dir build/terraweave-router-qa --output-on-failure -R '^gpu_timing_
 ## Stage 43 QA verified — standalone GPU timing router CTest passes on Mac Studio (2026-11-19)
 
 **Actual user-local validation (after the corrected fresh CMake configure):**
-- CMake build tree: `$HOME/Projects/AIVERSE-terraweave-qa/build/terraweave-router-qa` in isolated TerraWeave worktree.
-- `cmake --build build/terraweave-router-qa --parallel 4 --target aiverse_gpu_timing_router_test`: C++ object compilation and executable linkage **SUCCEEDED**.
+- CMake build tree: `$HOME/Projects/Nemi-terraweave-qa/build/terraweave-router-qa` in isolated TerraWeave worktree.
+- `cmake --build build/terraweave-router-qa --parallel 4 --target nemi_gpu_timing_router_test`: C++ object compilation and executable linkage **SUCCEEDED**.
 - `ctest --test-dir build/terraweave-router-qa --output-on-failure -R '^gpu_timing_router$'`: **PASS 1/1**, `gpu_timing_router` #93, individual runtime **0.32s**, total **0.33s**, `100% tests passed, 0 tests failed`.
 
 This resolves the previously observed stale/misconfigured `build/terraweave-qa` "No rule to make target" / "No tests were found" issue for the new router test, using a **fresh** build tree. The error did not require production or test source modifications.
 
-**Cumulative confirmed validation (separate runs):** previously reported TerraWeave CPU suite **9/9** passed in `build/terraweave-qa`; newly introduced `gpu_timing_router` **1/1** passed in `build/terraweave-router-qa`. Do not describe this as a single 10/10 run or infer a full AIVERSE test suite pass. Separately reported NEREID `ctest-full exit=0` is for the NEREID test suite, not TerraWeave.
+**Cumulative confirmed validation (separate runs):** previously reported TerraWeave CPU suite **9/9** passed in `build/terraweave-qa`; newly introduced `gpu_timing_router` **1/1** passed in `build/terraweave-router-qa`. Do not describe this as a single 10/10 run or infer a full Nemi test suite pass. Separately reported NEREID `ctest-full exit=0` is for the NEREID test suite, not TerraWeave.
 
-**Still NOT RUN / NOT REPORTED:** desktop editor integration target `aiverse_terraweave_editor_test` and `terraweave_editor` CTest, native `aiverse_client`, `aiverse_fps_client`, `aiverse_editor` build/startup, cross-backend GPU visuals/profiling and real GPU timer concurrent-tag behavior, Linux CI on this head, complete PR/main reconciliation. PR #24 remains Draft.
+**Still NOT RUN / NOT REPORTED:** desktop editor integration target `nemi_terraweave_editor_test` and `terraweave_editor` CTest, native `nemi_client`, `nemi_fps_client`, `nemi_editor` build/startup, cross-backend GPU visuals/profiling and real GPU timer concurrent-tag behavior, Linux CI on this head, complete PR/main reconciliation. PR #24 remains Draft.
 
-**Next isolated native integration commands (preserve old passing test directories and shared AIVERSE checkout):**
+**Next isolated native integration commands (preserve old passing test directories and shared Nemi checkout):**
 ```sh
-cd ~/Projects/AIVERSE-terraweave-qa
+cd ~/Projects/Nemi-terraweave-qa
 git fetch origin feature/terraweave
 git pull --ff-only origin feature/terraweave
 cmake -S . -B build/terraweave-integration \
   -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_BUILD_FPS_CLIENT=ON \
-  -DAIVERSE_BUILD_EDITOR=ON -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_SERVER=OFF \
-  -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_FBX=OFF
+  -DNEMI_BUILD_CLIENT=ON -DNEMI_BUILD_FPS_CLIENT=ON \
+  -DNEMI_BUILD_EDITOR=ON -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_SERVER=OFF \
+  -DNEMI_BUILD_HEADLESS=OFF -DNEMI_FBX=OFF
 cmake --build build/terraweave-integration --parallel 4 \
-  --target aiverse_client aiverse_fps_client aiverse_editor aiverse_terraweave_editor_test
+  --target nemi_client nemi_fps_client nemi_editor nemi_terraweave_editor_test
 ctest --test-dir build/terraweave-integration --output-on-failure -R '^terraweave_editor$'
 ```
 On failure capture **first** compiler/linker/CTest diagnostic for the agent, not only aggregate make/CTest status. Do not alter the unrelated main-worktree VFX/PHYSIS rebase. Integrate `main` via a separate safe integration branch/worktree only after inspecting the current ahead/behind and preserving concurrent teams' work.
@@ -3750,7 +3750,7 @@ On failure capture **first** compiler/linker/CTest diagnostic for the agent, not
 **Task:** NEREID must undermine soft sandy banks and fell supported trees/shrubs, gameplay excavation must expose roots, and grass must scale to hundreds of thousands of blades per area without per-blade ECS or expensive full vegetation reconstruction. Every plant needs stable age/light environmental inputs and deterministic draw state. Physics and renderer updates remain explicit owner-thread boundaries.
 
 **Source commits:**
-- \`c085a48d\`, \`2968f177\`: new \`libraries/include/aiverselib/water/NereidErosion.h\`. Pure deterministic fixed/integer shoreline erosion with \`ShoreSoil\` (sand/silt/loam/clay/gravel/rock), wave/current/slope/wetness forcing, root-binding bank reinforcement, bedrock bound, per-tick cut/deposit budgets, suspended sediment and fractional carries. This is a soil policy consuming NEREID water velocity, NOT a second water simulation.
+- \`c085a48d\`, \`2968f177\`: new \`libraries/include/nemilib/water/NereidErosion.h\`. Pure deterministic fixed/integer shoreline erosion with \`ShoreSoil\` (sand/silt/loam/clay/gravel/rock), wave/current/slope/wetness forcing, root-binding bank reinforcement, bedrock bound, per-tick cut/deposit budgets, suspended sediment and fractional carries. This is a soil policy consuming NEREID water velocity, NOT a second water simulation.
 - \`3b701005\`, \`26ea5afd\`, \`26dddd2c\`: new \`engine/world/TerraWeaveVegetationSoil.h\`: tree vs shrub smaller root radii/depth and falling support thresholds; no visible grass roots; sample exactly 8 locations around a plant's retained planting height, expose roots only when a cliff/excavation/erosion lowers ground sufficiently, choose integer fall direction, produce stable root segments only on demand. \`PlantEnvironment\` and \`plantAppearance\` derive deterministic maturity, light, moisture, nutrient, aging/leaf/scale responses. \`GrassPatch\` is ONE bounded patch with deterministic procedural blade samples, age/light and coverage; \`erodeGrassCoverage\` edits patch coverage in constant time rather than per blade.
 - \`0b973a0a\`: new \`engine/world/TerraWeaveEarthworks.h\`: genre-independent sparse grid-overlay heightfield dig/fill, fixed world bounds, per-stroke 65,536-vertex work cap, bedrock limit, signed cm heights, dirty-rectangle and explicit replayable edit list, atomic copy/swap publication. Does not support caves/undercuts, or automatically change GPU/collision/navmesh.
 - \`88ec8c01\`: new \`engine/world/TerraWeaveNereidSoilBridge.h\`: checks authoritative soil vs native terrain height, applies NEREID erosion output to Earthworks, emits root support + one stable fall-event ID on threshold crossing, handles grass coverage per patch. No ECS structural writes in the pure kernel.
@@ -3769,7 +3769,7 @@ On failure capture **first** compiler/linker/CTest diagnostic for the agent, not
 **Branch / PR:** `feature/terraweave` / Draft PR #24. **Source commits:**
 - `498a46afa619bc8726a301c1c06d245fe6308b0a` — NEW `engine/world/TerraWeaveNereidErosionBridge.h`.
 - `ca21d1c41a680b845cb5ec78e0f4c19f7874f30e` — `engine/world/TerraWeaveRootEvents.h`, transactional support update and correct explicit replant fall reset.
-- Prior required kernels: `libraries/include/aiverselib/water/NereidErosion.h` (`c085a48d` / rate follow-up `2968f177`), `engine/world/TerraWeaveEarthworks.h`, `engine/world/TerraWeaveVegetationSoil.h`.
+- Prior required kernels: `libraries/include/nemilib/water/NereidErosion.h` (`c085a48d` / rate follow-up `2968f177`), `engine/world/TerraWeaveEarthworks.h`, `engine/world/TerraWeaveVegetationSoil.h`.
 
 **Behavior and public API:** `terraweave::NereidEarthworksBridge(EarthworksLayer&)` consumes at most 16,384 bounded, unique `NereidBankProbe` entries from a completed NEREID water ECS tick, sorted by `EarthVertex` independent of input order. A probe supplies `lib::nereid::WaterSample` (flow), wet-bank contact, wave energy, local slope, substrate type, bedrock and plant-root reinforcement. Missing water suppresses erosion; the bridge never invents currents or pretends every surface below sea level belongs to a river. `step(probes,completedTick,dtMs,RootSupportRegistry*,settings)` derives local water-driven erosion/deposition through `lib::nereid::erodeShore`, accumulates integer sediment/fractional carry state, preflights all sparse `EarthVertexEdit`s and commits to the existing `EarthworksLayer::applyEdits` single transaction. The bridge retains bounded state with `snapshot()/setSnapshot()` for save/replay and rejects duplicate/backward ticks. It then optionally evaluates `RootSupportRegistry` against the same new terrain and reports `PlantFallEvent` for trees and shrubs, once per persistent identity. No grass-blade ECS records.
 
@@ -3786,7 +3786,7 @@ On failure capture **first** compiler/linker/CTest diagnostic for the agent, not
 
 - **Conditional root GPU geometry:** \`engine/render/TerraWeaveRootModel.h\` converts pure exposed root segments to one shared \`render::Model\` bark mesh per species/exposure tier. \`ArborForestAdapter\` now holds per-species root policy and sparse \`RootState\` identities, lazily creates at most 3 root LOD tiers per exposed species (no model/allocation/draw until root exposure is reported), uploads/releases with regular model cache via \`gfx::Device\`, and submits one extra standard Renderer3D draw only for near/medium/low exposed plants, not impostors/grass. No new shader backend. Individual root directions share prototype seeded morphology and tree yaw, not unique GPU meshes. Root height is now anchored at original planted Y instead of following eroded ground.
 - **WorldScene:** \`world::WorldScene::setVegetationRootStates(vector<RootState>)\`, \`vegetationRootPrototypeCount()\` forward soil presentation state to TerraWeaveForestScene. \`WorldScene::update\` performs lazy GPU uploads only on the owning Device phase when new root models are pending. Existing NEREID water and TerraWeave forest/Horizon code paths continue sharing \`WorldScene\`.
-- **ECS shoreline:** \`libraries/include/aiverselib/water/NereidShorelineSystems.h\` adds persistent \`WaterBankSoilComponent\` and \`WaterBankErosionOutputComponent\` plus \`addNereidBankErosionSystem\` after water sampling, with fixed native dt, all fixed/integer source values, 1 stable bank-cell entity per terrain sample (never per plant/blade). Opt in through \`NativeWaterPipelineConfig::enableBankErosion\` and \`bankErosionTickMs\` (OFF by default). Existing WaterSample flow/current/confluences/cascades are consumed unchanged; shoreline slope/wave/wet-contact and root reinforcement are host-authoritative inputs. \`terraweave::applyEcsBankErosion\` applies the precomputed output to the sparse soil layer after the simulation read barrier without calling \`erodeShore\` twice.
+- **ECS shoreline:** \`libraries/include/nemilib/water/NereidShorelineSystems.h\` adds persistent \`WaterBankSoilComponent\` and \`WaterBankErosionOutputComponent\` plus \`addNereidBankErosionSystem\` after water sampling, with fixed native dt, all fixed/integer source values, 1 stable bank-cell entity per terrain sample (never per plant/blade). Opt in through \`NativeWaterPipelineConfig::enableBankErosion\` and \`bankErosionTickMs\` (OFF by default). Existing WaterSample flow/current/confluences/cascades are consumed unchanged; shoreline slope/wave/wet-contact and root reinforcement are host-authoritative inputs. \`terraweave::applyEcsBankErosion\` applies the precomputed output to the sparse soil layer after the simulation read barrier without calling \`erodeShore\` twice.
 - **Editor excavation:** \`apps/editor/core/TerraWeaveEarthworksOps.h\` registers \`terraweave_excavate\` from \`TerraWeaveOps.h\`: bounded dig/fill of existing flat RTS corner heightfield using \`EarthworksLayer\`, optional saved generation world origin/spacing, change preview/quantization and one MapDoc undo step, detail residual replay and splat-material preservation. Reject FPS/planet MapDoc operations; no silent flat map changes. Heightfield holes/ditches only, not volumetric caves/undercuts.
 - **Detailed design/ownership:** \`docs/nereid/TERRAIN_EROSION.md\` documents the pure ECS/water/soil/physics/root/grass contracts, units, save boundaries, launch order and limitations.
 
@@ -3801,7 +3801,7 @@ User authorized TerraWeave ownership of PBR vegetation/terrain and integration i
 PBR history integration commit 39501d9213b1cda25e564a0e39e9ae2334be1cbb: combines TerraWeave reconciliation with terrain/vegetation packs and experimental offline authoring checkpoints. Native APIs retain merged main ownership; generated demo is not production Arbor replacement. Native merged build/tests pending. Next: rebuild editor and TerraWeave tests on this exact source, then publish feature/terraweave.
 
 ## 2026-11-20 bark UV and integration verification
-Code 9be468a4149bfd8aea56bd48882abab6aaff93f1: experimental authoring tool now projects bark V on the unbounded segment tangent rather than clamping at each capsule endpoint; fixes constant-V ring bands. Corrected periodic U seam unwrap for signed [-0.5,0.5] angles. Real editor reload and scene screenshot /private/tmp/aiverse-feature-showcase-20261120/bark-uv-verified.png confirm trunk ring bands removed. Root/branch UV junction seams remain visible; not complete. Native editor and all 13 TerraWeave test targets built Release arm64; ctest -R '^terraweave' PASS 13/13 (2.60s), assertions retained with -UNDEBUG. PBR pack/installer audit PASS; 48 GLSL/GLES pairs and 12 actual Metal shader libraries PASS. Full regression/CI/GPU LOD transitions NOT RUN. User clarified: merge main ONLY after beautiful varied trees, existing planned TerraWeave branch LOD and screenshots are ready. Therefore do not publish main based merely on this build/test success. Next: smooth junction UVs, reduce polygon counts, reuse native per-branch LOD and prototype variation; capture scene-only evidence and then merge.
+Code 9be468a4149bfd8aea56bd48882abab6aaff93f1: experimental authoring tool now projects bark V on the unbounded segment tangent rather than clamping at each capsule endpoint; fixes constant-V ring bands. Corrected periodic U seam unwrap for signed [-0.5,0.5] angles. Real editor reload and scene screenshot /private/tmp/nemi-feature-showcase-20261120/bark-uv-verified.png confirm trunk ring bands removed. Root/branch UV junction seams remain visible; not complete. Native editor and all 13 TerraWeave test targets built Release arm64; ctest -R '^terraweave' PASS 13/13 (2.60s), assertions retained with -UNDEBUG. PBR pack/installer audit PASS; 48 GLSL/GLES pairs and 12 actual Metal shader libraries PASS. Full regression/CI/GPU LOD transitions NOT RUN. User clarified: merge main ONLY after beautiful varied trees, existing planned TerraWeave branch LOD and screenshots are ready. Therefore do not publish main based merely on this build/test success. Next: smooth junction UVs, reduce polygon counts, reuse native per-branch LOD and prototype variation; capture scene-only evidence and then merge.
 
 ## 2026-11-20 bounded meshes and connected bark atlas
 Implementation 112030a39009a3ecb1cb2c2559c8eac4da1b9fc1: tools/vegetation/bake_bark_atlas.py uses xatlas connected charts and object-space triplanar SAMPLE blending baked to standard basecolor/normal/ORM textures. Removed UV-coordinate blending that caused swirls. Offline prototype budgets: oak 9000 wood+770 leaf triangles; shrub 1400+350. Runtime/shader/save APIs unchanged. Dependencies: numpy/scipy/scikit-image/fast-simplification/xatlas/Pillow. Native editor screenshot bark-atlas-verified.png and scene-only crop bark-atlas-scene.png visually confirm ring bands and root UV hard seams/swirl removed at inspected angle.
@@ -3814,28 +3814,28 @@ Root contact checkpoint 7bb270b234288b38517b8b17b35234c0ee3583e2: authoring root
 ## 2026-11-20 expanded PBR library and proven terrain banding fix
 Implementation: e3bbc69ae00bc15fcb0fe569cbc734d1fc47d46f on local feature/aiv87_terrain_pbr, published through feature/terraweave. Terrain pack now has 10 materials / 90 maps, adding forest floor, wet soil, gravel soil and snow crust alongside fresh snow. Vegetation pack has 8 materials / 64 maps, including oak/pine/birch/spruce bark and oak/shrub/spruce/pine foliage. Sources and provenance are retained under tools/{terrain,vegetation}/pbr_sources; bakers, pack tests and documentation updated. Ordinary PBR textures and existing material format; no C++ API/save changes. Translucency maps remain authoring data, not consumed by the standard shader. Snow materials do not implement automatic snow accumulation on crowns.
 Terrain stripes were isolated in real Metal editor A/B: shadows disabled still produced stripes; flat color removed them; original albedo alone restored them; removing broad albedo illumination drift removed them. Full PBR with normal/AO and normal shadows then passed both near and far inspection. Grass baker removes periodic low-frequency color drift, preserving detail. Regression blur-64 luminance standard deviation: old 0.0057615, new 0.0003337, limit 0.001.
-Executed: terrain pack audit (90 maps) and installer preservation/refusal PASS; vegetation pack audit (64 maps) PASS; scoped git diff --check PASS. Real native material gallery inspected on secondary editor port 47323, with normal shadows. Evidence: /private/tmp/aiverse-feature-showcase-20261120/expanded-materials-render-scene.png; terrain-bands-fixed-full-pbr-scene.png and terrain-bands-fixed-far.png in the same directory. Initial gallery generation with system Python failed (missing Pillow); explicit ARM Python with temporary dependencies succeeded. No new C++ changes; full regression/CI NOT RUN for this asset stage. Earlier 13/13 TerraWeave native checks apply to the earlier integrated code checkpoint.
+Executed: terrain pack audit (90 maps) and installer preservation/refusal PASS; vegetation pack audit (64 maps) PASS; scoped git diff --check PASS. Real native material gallery inspected on secondary editor port 47323, with normal shadows. Evidence: /private/tmp/nemi-feature-showcase-20261120/expanded-materials-render-scene.png; terrain-bands-fixed-full-pbr-scene.png and terrain-bands-fixed-far.png in the same directory. Initial gallery generation with system Python failed (missing Pillow); explicit ARM Python with temporary dependencies succeeded. No new C++ changes; full regression/CI NOT RUN for this asset stage. Earlier 13/13 TerraWeave native checks apply to the earlier integrated code checkpoint.
 Initial handoff write and Git lock creation failed with disk-full errors after implementation commit. Cleaned owned reproducible temporary dependencies/worktree; disk now reports 32 GiB available; retried handoff. No user assets deleted.
 Outstanding: ten tree species, stable growth seeds/heights, native age-driven presentation, winter morphology and per-branch LOD/impostor integration are NOT completed by these assets. Preserve FoliageInstance age and CanopyPhenology as existing authorities. Current repeated sparse oak demo does not meet the supplied visual reference. Next implement bounded diverse presentation prototypes and mixed forest QA; do not merge main before visual/LOD readiness.
 
 ## 2026-11-20 native sky integration for valley showcase
-Merge 247f811e467be424cdff4c3c796da685492b9f35 imports existing main physical sky implementation 1397dfb52 into local feature/aiv87_terrain_pbr, destined for feature/terraweave. Merge clean; no renderer reimplementation. User explicitly rejected generated sky backdrop in favor of existing engine sky. Current offline valley scene is external at /private/tmp/aiverse-alpine-valley. Prior renders used older binary without native sky and are not final. Compile/new GPU validation NOT RUN at this checkpoint. Next forward optional postfx.physicalSky through renderbench host, rebuild and capture native sky; remove backdrop from final project. main untouched.
+Merge 247f811e467be424cdff4c3c796da685492b9f35 imports existing main physical sky implementation 1397dfb52 into local feature/aiv87_terrain_pbr, destined for feature/terraweave. Merge clean; no renderer reimplementation. User explicitly rejected generated sky backdrop in favor of existing engine sky. Current offline valley scene is external at /private/tmp/nemi-alpine-valley. Prior renders used older binary without native sky and are not final. Compile/new GPU validation NOT RUN at this checkpoint. Next forward optional postfx.physicalSky through renderbench host, rebuild and capture native sky; remove backdrop from final project. main untouched.
 
 ## 2026-11-20 renderbench native sky host
-Code d9c9ab1ec3761400f4269eef91db73e12ad194c1 forwards optional postfx.physicalSky through existing parsePhysicalSky / Prisma setter, supplies frozen or presentation clock, and reports physicalSkyRequested (requested is not proof of active HDR pass). Existing absent-block default remains OFF; low quality retains existing fallback. No new sky shader. Native Release arm64 renderbench build PASS; first combined build command finished renderbench but could not find newly regenerated test target in the invoking Make instance. Repeated target build PASS and CTest physical_sky 1/1 PASS (0.18s). Real 1600x1000 Metal valley capture with native sky PASS, sourceMisses44 / pipelines49 / pipelineFailures0; image inspected at /private/tmp/aiverse-alpine-valley/vista-native-sky.png. Full suite/GL/Vulkan/mobile/CI NOT RUN. External scene remains presentation geometry with a static PBR river, not live NEREID simulation or TerraWeave lifecycle/LOD completion. Generated sky backdrop removed from active scene per user correction. Next finish external scene cameras/save package; main stays unchanged pending original vegetation acceptance.
+Code d9c9ab1ec3761400f4269eef91db73e12ad194c1 forwards optional postfx.physicalSky through existing parsePhysicalSky / Prisma setter, supplies frozen or presentation clock, and reports physicalSkyRequested (requested is not proof of active HDR pass). Existing absent-block default remains OFF; low quality retains existing fallback. No new sky shader. Native Release arm64 renderbench build PASS; first combined build command finished renderbench but could not find newly regenerated test target in the invoking Make instance. Repeated target build PASS and CTest physical_sky 1/1 PASS (0.18s). Real 1600x1000 Metal valley capture with native sky PASS, sourceMisses44 / pipelines49 / pipelineFailures0; image inspected at /private/tmp/nemi-alpine-valley/vista-native-sky.png. Full suite/GL/Vulkan/mobile/CI NOT RUN. External scene remains presentation geometry with a static PBR river, not live NEREID simulation or TerraWeave lifecycle/LOD completion. Generated sky backdrop removed from active scene per user correction. Next finish external scene cameras/save package; main stays unchanged pending original vegetation acceptance.
 
 ## 2026-11-20 native procedural rocks and boulders
 Implementation f22e60ae6500e82b38b6e15a670a1e5e5b14718d on feature/aiv87_terrain_pbr (publication target feature/terraweave). New engine/world/TerraWeaveRocks.h: integer stable-key lattice scatter, half-open bounds, negative-coordinate/chunk invariance, four-color immediate-neighbor variant selection, one-million candidate cap, optional height source/filter, nine support samples, slope rejection and burial. New engine/render/TerraWeaveRockModel.h: Rounded/Boulder/Slab/Shard profiles, seed-owned clipped weathered shape, nested ico geometry 1280/320/80 triangles, analytic surface normals and generated tangents, standard Model LOD 100/28px, origin-relative rockPose. CPU geometry is cosmetic float, not authoritative collision or a portable replay checksum. Default PBR fallback; native host owns shared textures and bounded prototype cache.
-Tool tools/terrain/rocks.cpp / aiverse_terraweave_rocks reuses native generation and existing modeling::exportGlb, writes external glTF/bin with rtsLods and four once-shared PBR maps. Refuses any existing output directory. Public/save compatibility additive: no old state changed, tool catalog v1; no automatic WorldScene/Studio installation. Docs rocks.md, skill, AGENTS and all nine READMEs updated.
-Executed: native Release arm64 targets aiverse_terraweave_rocks_test and aiverse_terraweave_rocks build PASS; strict c++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only on both sources PASS. CTest ^terraweave final 14/14 PASS (0.35s), assertions explicitly -UNDEBUG. Checks cover closed outward nondegenerate triangles, unit normals/tangents, seed reproducibility and distinct full-geometry hashes, LOD budgets, buried bottoms at every LOD, chunk/negative/neighbor/filter invariance, missing support/steep-slope rejection and bad settings/budget. Initial uniqueness check based only on AABB sum failed (different surfaces can share extrema); replaced with full geometry hash, not weakened geometry requirements.
-Unified run-tests.sh --quick --no-build refused Release cache because this older wrapper requires Debug; recorded in /private/tmp/rocks-test-report.log. Direct CTest above actually passed with assertions enabled; wrapper/full suite/CI NOT passed or claimed. Exported 12 prototypes to /private/tmp/aiverse-native-rocks-v3, native glTF importer roundtrip PASS for LOD, four 1024 images and dielectric material. Existing-directory overwrite refusal PASS. README checker 9 files / 0 problems; git diff --check PASS.
-Actual native Metal 1600x1000 twelve-shape preview inspected: /private/tmp/aiverse-rock-garden/rocks-final.png; report complete=true, no asset warnings and zero pipeline failures. Existing renderbench binary hosts exported assets; its recorded revision predates this CPU-only generator. No new shader/render engine. GL/Vulkan/mobile, live LOD transition timing and performance NOT RUN. Sampling is approximate support, no terrain-conforming collision, automatic slope tilt, physics/destruction, erosion or lifecycle. Spherical UV poles can pinch. Immediate lattice-neighbor variety does not promise uniqueness after sparse filtering. Next install generated pack into external forest valley and capture natural close-up; keep main unchanged while earlier tree visual/LOD acceptance remains unfinished.
+Tool tools/terrain/rocks.cpp / nemi_terraweave_rocks reuses native generation and existing modeling::exportGlb, writes external glTF/bin with rtsLods and four once-shared PBR maps. Refuses any existing output directory. Public/save compatibility additive: no old state changed, tool catalog v1; no automatic WorldScene/Studio installation. Docs rocks.md, skill, AGENTS and all nine READMEs updated.
+Executed: native Release arm64 targets nemi_terraweave_rocks_test and nemi_terraweave_rocks build PASS; strict c++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only on both sources PASS. CTest ^terraweave final 14/14 PASS (0.35s), assertions explicitly -UNDEBUG. Checks cover closed outward nondegenerate triangles, unit normals/tangents, seed reproducibility and distinct full-geometry hashes, LOD budgets, buried bottoms at every LOD, chunk/negative/neighbor/filter invariance, missing support/steep-slope rejection and bad settings/budget. Initial uniqueness check based only on AABB sum failed (different surfaces can share extrema); replaced with full geometry hash, not weakened geometry requirements.
+Unified run-tests.sh --quick --no-build refused Release cache because this older wrapper requires Debug; recorded in /private/tmp/rocks-test-report.log. Direct CTest above actually passed with assertions enabled; wrapper/full suite/CI NOT passed or claimed. Exported 12 prototypes to /private/tmp/nemi-native-rocks-v3, native glTF importer roundtrip PASS for LOD, four 1024 images and dielectric material. Existing-directory overwrite refusal PASS. README checker 9 files / 0 problems; git diff --check PASS.
+Actual native Metal 1600x1000 twelve-shape preview inspected: /private/tmp/nemi-rock-garden/rocks-final.png; report complete=true, no asset warnings and zero pipeline failures. Existing renderbench binary hosts exported assets; its recorded revision predates this CPU-only generator. No new shader/render engine. GL/Vulkan/mobile, live LOD transition timing and performance NOT RUN. Sampling is approximate support, no terrain-conforming collision, automatic slope tilt, physics/destruction, erosion or lifecycle. Spherical UV poles can pinch. Immediate lattice-neighbor variety does not promise uniqueness after sparse filtering. Next install generated pack into external forest valley and capture natural close-up; keep main unchanged while earlier tree visual/LOD acceptance remains unfinished.
 
 ## 2026-11-20 native canopy/grass and Terra-first routing
 
 Implementation 88cd9b8b9ce3ff5ff6628991019aeafe1cea877e on feature/aiv87_terrain_pbr, publish to feature/terraweave. Existing ArborMesh/ModelAdapter now have opt-in naturalConifer needle sprays anchored to curved branches, 2x2 shared atlas, reduced side-branch thickness, longitudinal/radial/spray LOD and generated tangents. The integer skeleton and gameplay saves are unchanged. GrassRender adds bounded 1..4-segment indexed bent ribbons, randomized yaw, height/width and CPU placement mask, with quality invalidation. Existing grass default visual orientation/width changes; density belongs to host patch settings. New native exporter tools/terrain/vegetation.cpp reuses these APIs (no Python tree/grass solver), 12 spruce/pine prototype profiles, shared PBR maps and optional bounded grid-driven grass. No live-host default switch, ten species, seasonal snow or root-junction completion claim.
 
-New skills aiverse-terra-first and aiverse-terra-vegetation, catalog 228, wizard/orchestrator routing and nine READMEs. User explicitly requires ALL environment creation through TerraWeave (terrain/biomes/plants/rocks) + NEREID (all water), custom only for demonstrated gaps. AGENTS, core Terra skill, water and NEREID skills updated; retain PRISMA/PHYSIS ownership and legacy compatibility.
+New skills nemi-terra-first and nemi-terra-vegetation, catalog 228, wizard/orchestrator routing and nine READMEs. User explicitly requires ALL environment creation through TerraWeave (terrain/biomes/plants/rocks) + NEREID (all water), custom only for demonstrated gaps. AGENTS, core Terra skill, water and NEREID skills updated; retain PRISMA/PHYSIS ownership and legacy compatibility.
 
 Executed: full rebuild of 14 TerraWeave test targets and exporter Release arm64 PASS; final ctest -R '^terraweave' 14/14 PASS (0.37s), assertions -UNDEBUG. Strict c++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only exporter/model test PASS. Native export 12 prototypes +205 grass patches PASS; existing-directory refusal PASS. Actual Metal scene-only riverbank capture /private/tmp/forest-final.png inspected; zero pipelineFailures. Final tree triangles pine ~17736/5904/2316, spruce ~23448/7808/3064, not scene totals. Earlier first image was too skeletal; side branches thinned and crossed sprays enlarged before final capture. Grass indexed ribbon uses 7 vertices versus prior 15 at three segments. No measured GPU speedup.
 
@@ -3852,7 +3852,7 @@ NereidManifestHost composes existing parser/residency/draw in renderbench and na
 
 Executed: Release arm64 editor, renderbench, landscape/vegetation exporter and new landscape test builds PASS. CTest ^terraweave 15/15 PASS (0.72s), assertion checks enabled. Strict c++20 Wall/Wextra/Werror syntax landscape PASS; skills catalog 228 PASS; diff check PASS. Exported 48 terrain tiles, 12 tree prototypes and 202 grass patches; PBR binding audit PASS (192 terrain material bindings, 24 tree bindings, 202 constant dielectric grass materials). First generic PBR audit incorrectly required textures on constant-PBR grass and raised KeyError; corrected assertion explicitly checks grass dielectric factors. First landscape run aborted due dangling Json reference, fixed above and rerun successfully. Earlier build attempts lacked native manifest link library, then fixed a namespace ambiguity and RockInstance field name before successful build. Do not repeat those failures.
 
-Real Metal renderbench capture /private/tmp/terra-nereid-final.png inspected: native river present, pipelineFailures=0, 61 pipelines. External project $HOME/Projects/AIVERSE-AlpineValley active rules use models/native-world.gltf; map NEREID points offset +24m X/Z to match asset entity. Actual editor Scene screenshot /private/tmp/terra-nereid-editor.png inspected and confirms water/terrain placement. Terrain/forest/mountains are authored by Terra, river by NEREID, sky uses existing PRISMA. The project has 935 trees and 200 rocks; counts are objects, not draw calls. Initial broad foam ribbon reduced with standard NEREID parameters, no shader fork.
+Real Metal renderbench capture /private/tmp/terra-nereid-final.png inspected: native river present, pipelineFailures=0, 61 pipelines. External project $HOME/Projects/Nemi-AlpineValley active rules use models/native-world.gltf; map NEREID points offset +24m X/Z to match asset entity. Actual editor Scene screenshot /private/tmp/terra-nereid-editor.png inspected and confirms water/terrain placement. Terrain/forest/mountains are authored by Terra, river by NEREID, sky uses existing PRISMA. The project has 935 trees and 200 rocks; counts are objects, not draw calls. Initial broad foam ribbon reduced with standard NEREID parameters, no shader fork.
 
 Limits: current mountains are visibly round, crowns still lack requested species/age/winter diversity; this is integration evidence, NOT final art acceptance or SpeedTree parity. Editor lighting differs from renderbench; no Game-view capture, native gameplay buoyancy/contact test, GL/Vulkan/mobile, CI or full suite run. No performance improvement claimed. Main remains unchanged. Next: refine Terra mountain composition, canopy profiles and mixed species, season/age and near/far LOD acceptance; keep native ownership and capture scene-only results before main merge.
 
@@ -3897,7 +3897,7 @@ HTML5 UI is being implemented independently on feature/studio-html5 using genera
 
 Implementation d182b5c32111db5c12d919de390c0b39c67f1721 on feature/aiv87_terrain_pbr, publish feature/terraweave. Grass quality appends stable tuft size/radius, exporter uses16 blades per15cm tuft plus three stable density LODs. Ground export adds optional waterHeightCm and exact blade filter excludes local shore heights below270cm, preventing interpolated cover from bleeding onto sand. Density recipe8192 blades/64m2; actual final pack154 nonempty patches,897888 base-tier blades (asset total, NOT frame submissions). Audit reads exported roots and confirms min relative height269.5cm within integer grid rounding, all patches3 strictly decreasing tiers.
 
-Generic per-asset sidecar independentShadowLod defaultsfalse. Eligible rigid meshes choose camera detail independently, with separate shadow-only mesh at the original shadow projection and no shadow fade. Variants/node overrides/deformation/geometry keep existing gates. Opt-in disables immutable CPU packets and GPU-LOD path; ordinary transforms/cache/material validation unchanged. Model sidecar strict bool parsing. Native SceneWindow diagnostics via AIVERSE_LOD_DIAGNOSTICS; geometry_stats and renderbench expose camera-level counters. Minor grade integer-ID and disabled-ECS-grade fixes included.
+Generic per-asset sidecar independentShadowLod defaultsfalse. Eligible rigid meshes choose camera detail independently, with separate shadow-only mesh at the original shadow projection and no shadow fade. Variants/node overrides/deformation/geometry keep existing gates. Opt-in disables immutable CPU packets and GPU-LOD path; ordinary transforms/cache/material validation unchanged. Model sidecar strict bool parsing. Native SceneWindow diagnostics via NEMI_LOD_DIAGNOSTICS; geometry_stats and renderbench expose camera-level counters. Minor grade integer-ID and disabled-ECS-grade fixes included.
 
 Executed: Release arm64 native editor, renderbench, exporters, terraweave_model and model_batching_policy builds PASS. Targeted CTest model_batching_policy + ecs_nereid_river_grade_test + terraweave_model3/3 PASS0.43s. Tests include tuft proximity/determinism and sidecar import; actual Metal sidecar A/B at same far camera: baseline camera levels1015/258/117 with1171 shadow-limited nodes; independent102/905/383 with0 shadow-limited nodes. Native editor source counters via scene-only API: near508/159/107, far568/241/159; blocked0/shadow-limited0 in both, visible counts differ with camera. Thus no false whole-frame triangle/FPS comparison. Captures /private/tmp/editor-{near,far}.png are Scene API verification only; final user media uses renderbench without editor controls. Main vista /private/tmp/terra-final-vista.png inspected, zero pipeline failures. Far diagnostic shows finite terrain edges, not final hero art.
 
@@ -3921,7 +3921,7 @@ NEREID entity-owned local surface data compiles read-only to the existing native
 
 External AlpineValley active map replaced packed valley entity with1391 stable IDs:48 TerraTerrain tiles,967 TerraTree,221 TerraRock,154 TerraGrassPatch and1 NereidWater. Shared assets under content/models, generated legacy rules bindings match canonical StaticModel refs. Generated assets~992MiB remain local/reproducible; native/install-entities.py and recipe/notes persist the conversion. Grass patches are individual document entities, NOT individual tuft/blade identities. User wants all environment objects as entities; per-tuft authoring remains a known unfinished part rather than an implied ECS conversion.
 
-Executed: Release arm64 aiverse_editor and aiverse_editor_scene_adapter_tests builds PASS; final targeted CTest editor_scene_adapter PASS0.33s. Coverage includes new blank-map entity mode, authored XYZ/Y/scale/yaw, Undo/Redo, invalid atomic edit, duplicate identity, translated water and component-owned flow Undo. Initial build target AiverseEditor failed (wrong target name); corrected aiverse_editor. Two temporary Python editing scripts had indentation errors before any execution; corrected and reran. No current build failure. Actual final Metal editor via local API rendered1390 Terra model nodes plus native water; LOD chains1342, blocked0, shadowLimited0, camera levels48/834/508 at initial camera (counts are nodes, not draw calls/FPS). Clean scene capture /private/tmp/terra-entity-clean.png inspected: green rectangular standard ground absent. Actual map_new32x32 capture /private/tmp/terra-empty-entity-map.png inspected: empty dark viewport, no floor. Returned test editor to maps/valley.json afterward. Screenshot-only API never captures desktop; full-editor fallback prohibited for scene/game requests.
+Executed: Release arm64 nemi_editor and nemi_editor_scene_adapter_tests builds PASS; final targeted CTest editor_scene_adapter PASS0.33s. Coverage includes new blank-map entity mode, authored XYZ/Y/scale/yaw, Undo/Redo, invalid atomic edit, duplicate identity, translated water and component-owned flow Undo. Initial build target NemiEditor failed (wrong target name); corrected nemi_editor. Two temporary Python editing scripts had indentation errors before any execution; corrected and reran. No current build failure. Actual final Metal editor via local API rendered1390 Terra model nodes plus native water; LOD chains1342, blocked0, shadowLimited0, camera levels48/834/508 at initial camera (counts are nodes, not draw calls/FPS). Clean scene capture /private/tmp/terra-entity-clean.png inspected: green rectangular standard ground absent. Actual map_new32x32 capture /private/tmp/terra-empty-entity-map.png inspected: empty dark viewport, no floor. Returned test editor to maps/valley.json afterward. Screenshot-only API never captures desktop; full-editor fallback prohibited for scene/game requests.
 
 Studio HTML5 counterpart code f1aaffadab5b4212a3688955aa367d4622132248 on feature/studio-html5: stable entity:@ID, real model component transform/asset, Inspector Y/yaw/scale, masked/LOD rigid render support, no automatic plane/grid. Native app/tests built PASS; CTest editor_scene_adapter + studio_terrain_geometry + studio_session3/3 PASS6.19s. Its actual UI visual QA remains NOT VERIFIED; prior CUA session failed and desktop screenshot was auto-review rejected, no bypass. Root unrelated AGENTS/npm changes preserved.
 
@@ -3937,7 +3937,7 @@ User steering: fetch fresh main973b32970654cc5318fa6b6571f35d020501dcdd and feat
 
 ## 2026-11-20 main integration before HTML5 sync
 
-Merge code a25d8ade51259b768199e3d01820a9ac0a6422a6, branch feature/aiv87_terrain_pbr, parents Terra366b8e100 and origin/main973b32970654cc5318fa6b6571f35d020501dcdd. User explicitly requested both main and HTML5; this is the first merge only. Resolved19 files semantically: retained new main GI/Luma/LENS immutable terrain preparation and GPU packet identities; retained Terra PBR uniforms/shading and NEREID host, no implicit terrain flag, independent CPU camera/shadow LOD. GI contribution and Terra dielectric PBR coexist in GLSL/MSL. Staged TerrainRenderer clones now preserve mapSurfaceEnabled so secondary captures do not restore hidden ground. SpectraFX uses main's validated resource-retirement call labels. CMake includes both new main tests and native Terra exporters/tests. Skills catalog regenerated/check PASS236; README translations updated to236. New instructions mandate ALL future build/temp/compiler/module outputs on BUILD_VOLUME; source worktree remains /private/tmp/aiverse-terrain-pbr.
+Merge code a25d8ade51259b768199e3d01820a9ac0a6422a6, branch feature/aiv87_terrain_pbr, parents Terra366b8e100 and origin/main973b32970654cc5318fa6b6571f35d020501dcdd. User explicitly requested both main and HTML5; this is the first merge only. Resolved19 files semantically: retained new main GI/Luma/LENS immutable terrain preparation and GPU packet identities; retained Terra PBR uniforms/shading and NEREID host, no implicit terrain flag, independent CPU camera/shadow LOD. GI contribution and Terra dielectric PBR coexist in GLSL/MSL. Staged TerrainRenderer clones now preserve mapSurfaceEnabled so secondary captures do not restore hidden ground. SpectraFX uses main's validated resource-retirement call labels. CMake includes both new main tests and native Terra exporters/tests. Skills catalog regenerated/check PASS236; README translations updated to236. New instructions mandate ALL future build/temp/compiler/module outputs on BUILD_VOLUME; source worktree remains /private/tmp/nemi-terrain-pbr.
 
 Executed: copied prior668MiB feature build dependencies to $BUILD_VOLUME/AIVERSE-builds/terraweave-unified/native, relocated CMakeCache paths and configured merged main with Studio+renderbench enabled PASS. Log $BUILD_VOLUME/AIVERSE-builds/terraweave-unified/configure-main.log. Existing external Studio web bundle is only a configuration placeholder until fresh HTML5 merge/build. Compile/tests/Metal/Vulkan/CI for merged result NOT RUN yet; next merge requested HTML5 before final build. git diff cached check reports inherited main trailing whitespace in unrelated docs/STRATA/tools; resolved files have no conflict markers and scoped whitespace check is clean. No engine main push or force operations. Root original checkout AGENTS/npm changes remain untouched. Next immediate action: merge local feature/studio-html5 dffc3e8e12794c1935df2d1ff3b6d45fb75d7a72 (contains freshly fetched remote545e3daf3 plus this chat's LOD checkpoint), resolve UI/lighting/authoring integration, separate merge handoff, then build/verify on BUILD_VOLUME and resume tree/LOD art/budget work.
 
@@ -3946,7 +3946,7 @@ Executed: copied prior668MiB feature build dependencies to $BUILD_VOLUME/AIVERSE
 
 Merge 070ea79054e2a98ccc63a3e7ab11d5701794716d on feature/aiv87_terrain_pbr includes local feature/studio-html5 dffc3e8e12794c1935df2d1ff3b6d45fb75d7a72 (fresh remote545e3daf3 plus preserved LOD checkpoint) and previous main merge a25d8ade5. Resolved24 overlapping files and integrated the remaining native/UI interfaces; original root checkout's dirty AGENTS/npm artifacts untouched. One working tree now contains main GI/Luma/LENS, current HTML5 navigation/game/assets/pinned Inspector, canonical Terra/static/water entities and independent CPU camera/shadow LOD. Shared DocumentEntityIdentity now owns authored entity:@ID as well as stable light IDs; Studio adapters delegate to it. Preserved typed light component edits, NEREID Undo flow and pins. Pinned Inspector reads its own flat fields rather than another selection's components. Main frame-scope cleanup, HDR/PRISMA and lighting owner preserved. Actual assets render independently; fallback lighting proxy model excludes them/water and respects entities terrain mode, so no hidden automatic floor/proxy boxes return. Shared giModelGeometry snapshots real opaque model instances with explicit one-million-face admission, never silently truncates. Oversized GI snapshot reports rejection and retains normal rendering; alpha foliage is still outside opaque GI geometry. Existing Metal lighting fixture explicitly requests legacy terrain receiver instead of depending on a new map's automatic floor.
 
-Executed: CMake arm64 Studio+renderbench configure PASS on BUILD_VOLUME; TypeScript check PASS, Vite web bundle PASS $BUILD_VOLUME/AIVERSE-builds/terraweave-unified/web/dist; web88/88 PASS, PythonUI contracts41/41 PASS. Initial TypeScript merge error missing select destructuring fixed; initial Python contract expected old rules-only asset string/opaque-only rejection, updated to component asset priority and permitted alpha-mask/LOD behavior, rerun PASS. Skills236 checkPASS. Native unified Studio/renderbench/exporter/tests build currently RUNNING in $BUILD_VOLUME/AIVERSE-builds/terraweave-unified/native, log native-build.log; no compiler error observed at checkpoint. Configured web bundle still previous placeholder: after native build, reconfigure AIVERSE_STUDIO_WEB_DIST to fresh unified dist and rebuild asset packaging before app QA. Old internal-drive build will not be used for further compilation. Original unchanged editor scene /private/tmp/terra-trees-before captures remains baseline13.22M far camera. No tree geometry changed yet.
+Executed: CMake arm64 Studio+renderbench configure PASS on BUILD_VOLUME; TypeScript check PASS, Vite web bundle PASS $BUILD_VOLUME/AIVERSE-builds/terraweave-unified/web/dist; web88/88 PASS, PythonUI contracts41/41 PASS. Initial TypeScript merge error missing select destructuring fixed; initial Python contract expected old rules-only asset string/opaque-only rejection, updated to component asset priority and permitted alpha-mask/LOD behavior, rerun PASS. Skills236 checkPASS. Native unified Studio/renderbench/exporter/tests build currently RUNNING in $BUILD_VOLUME/AIVERSE-builds/terraweave-unified/native, log native-build.log; no compiler error observed at checkpoint. Configured web bundle still previous placeholder: after native build, reconfigure NEMI_STUDIO_WEB_DIST to fresh unified dist and rebuild asset packaging before app QA. Old internal-drive build will not be used for further compilation. Original unchanged editor scene /private/tmp/terra-trees-before captures remains baseline13.22M far camera. No tree geometry changed yet.
 
 NOT RUN for final integrated result: completed native build, CTest, real integrated Studio/Metal scene, Vulkan/mobile/CI. Do not call source merge visual acceptance. Next: complete native compile and fix any integration errors; then implement lower-cost native conifer canopy geometry/LODs and sensible screen thresholds, audit all Terra object consumers plus NEREID autoLOD, regenerate prototypes and measure same cameras/actual editor host before main/gallery. Append a separate code/handoff after each bounded stage. Main itself unchanged.
 
@@ -3973,7 +3973,7 @@ New user steering: ground visibly pixelated. Verified active content/models/nati
 
 Code33adfb5e9 on feature/aiv87_terrain_pbr. User clarified filtering must be general, not Terra-only. Existing common gfx TextureDesc.filter defaultsLinear; SamplerDesc min/mag defaultsLinear, mipLinear. Metal/GL/Vulkan source map to backend linear samplers; ModelGltf defaults linear and retains explicit9728Nearest. No replacement filter implementation or forced pixel-art change. Added real generic2D GPU regression to existing opt-in Metal texture fixture: a2x2 checker sampled at centre must return128 from four texels withLinear versus0 withNearest, tolerance1LSB. Independent of terrain/material/genre. Terra ExportModel now explicitly writes mag9729/min9987 and clamp/repeat wrap for all exported PBR assets, preserving mip filtering and addressing semantics.
 
-Executed on BUILD_VOLUME: CMake configure with AIVERSE_TEXTURE_METAL_GPU_TESTS=ON PASS and fresh AIVERSE_STUDIO_WEB_DIST path corrected; build aiverse_metal_texture_gpu_test + vegetation PASS filter-build.log. Real Metal CTest metal_texture_gpu1/1 PASS1.65s, including original texture/VT/readback checks and new PASS bilinear averages four texels / PASS nearest retains authored pixel sampling in LastTest.log. Vulkan/GL hardware tests NOT RUN; backend source inspection only. Studio packaging not rebuilt yet after dist config correction. Existing active project assets not rewritten. No main publish.
+Executed on BUILD_VOLUME: CMake configure with NEMI_TEXTURE_METAL_GPU_TESTS=ON PASS and fresh NEMI_STUDIO_WEB_DIST path corrected; build nemi_metal_texture_gpu_test + vegetation PASS filter-build.log. Real Metal CTest metal_texture_gpu1/1 PASS1.65s, including original texture/VT/readback checks and new PASS bilinear averages four texels / PASS nearest retains authored pixel sampling in LastTest.log. Vulkan/GL hardware tests NOT RUN; backend source inspection only. Studio packaging not rebuilt yet after dist config correction. Existing active project assets not rewritten. No main publish.
 
 New requested Terra material mode still pending implementation: grayscale texture as underlay, overlaid surface textures with0..20percent TRANSPARENCY (therefore80..100percent opacity), independent noise world scale. Must preserve opaque surface/PBR normals/ORM, not make ground optically transparent. Explain this does not restore lost microdetail16texels/m. Next implement opt-in shared/native material path (or clearly label offline bake scope), retain continuous world coordinates/seed and bounded assets, inspect no-tiling near/far. Tree/grass/water final art and10species/winter/age, active-scene LOD A/B and scene-only final screenshots remain open. Main untouched.
 
@@ -3987,7 +3987,7 @@ Report code/docs commit bab4563585e82fa97b92a920483185753187c6f0 on feature/aiv8
 
 Code 1ba820ca4b34e9871439e6fb3e97797b7dc589d1, feature/aiv87_terrain_pbr. NereidUnderwaterView now resolves graded local surface/bottom before camera volume admission/priority/depth. New small NereidUnderwaterPrisma adapter maps snapshot to existing PrismaUnderwater; old WorldScene bridge delegates. Shared NereidManifestHost updates PRISMA after prepare in native editor Scene/Game, HTML5 Studio and renderbench. Studio always passes its HDR/PRISMA pipeline even with GI/direct lighting disabled; underwater no longer depends on lighting opt-in. No new water solver, authoritative simulation change or postprocess copy. Editor still respects its Scene postprocess toggle. Temporal underwater snapshot is currently one shared Prisma state; multi-camera smoothing isolation remains a limitation. Optical ray clipping uses local horizontal plane approximation of inclined water, not a full graded-plane ray equation.
 
-Executed BUILD_VOLUME: ecs_nereid_renderer_contract_test build PASS and CTest1/1 PASS0.44s, includes graded above/below regression. Full native aiverse_editor build PASS; command then stopped on wrong target aiverse_studio_html5 (actual target aiverse_studio). Corrected renderbench+Studio build RUNNING underwater-host-build.log, not yet a PASS. No GPU underwater scene capture yet. Prepared above/crossing/submerged reference configs on BUILD_VOLUME. User video $HOME/Projects/video.mp4 decoded via AVFoundation18.033s,12frames; ffprobe unavailable, Swift extraction succeeds with deprecation warnings. Reference shows moving waterline and lingering lens drops after exit. User explicitly assigns screen effects to PRISMA and requires lens film to be separate DISABLABLE/CONFIGURABLE effect, independent of underwater absorption. Next stage add opt-in PRISMA lensWater catalog effect (amount/drop size/density/refraction/drain/dry time), per-view wetness, common GLSL/MSL compositor and real frames. Do not describe current host fix as full video parity. Water tiling/current/foam,1K/4m high-detail terrain, multiple sand variants/noise underlay and final tree/grass art remain pending. Main untouched.
+Executed BUILD_VOLUME: ecs_nereid_renderer_contract_test build PASS and CTest1/1 PASS0.44s, includes graded above/below regression. Full native nemi_editor build PASS; command then stopped on wrong target nemi_studio_html5 (actual target nemi_studio). Corrected renderbench+Studio build RUNNING underwater-host-build.log, not yet a PASS. No GPU underwater scene capture yet. Prepared above/crossing/submerged reference configs on BUILD_VOLUME. User video $HOME/Projects/video.mp4 decoded via AVFoundation18.033s,12frames; ffprobe unavailable, Swift extraction succeeds with deprecation warnings. Reference shows moving waterline and lingering lens drops after exit. User explicitly assigns screen effects to PRISMA and requires lens film to be separate DISABLABLE/CONFIGURABLE effect, independent of underwater absorption. Next stage add opt-in PRISMA lensWater catalog effect (amount/drop size/density/refraction/drain/dry time), per-view wetness, common GLSL/MSL compositor and real frames. Do not describe current host fix as full video parity. Water tiling/current/foam,1K/4m high-detail terrain, multiple sand variants/noise underlay and final tree/grass art remain pending. Main untouched.
 
 
 ## 2026-11-21 configurable PRISMA lensWater
@@ -4009,7 +4009,7 @@ Shared ModelSurfacePicking.h implements rigid visual triangle hits, node/world t
 
 Selection mask disables normal extrusion, applies small read-only depth bias and produces exterior contour without coplanar internal holes. Studio enables shared screen outline and replaces AABB decoration with actual cube selection masks. Scene/game-preview Scene suppress generic world/screen gameplay overlays via appended default-true GameScene.gameplayOverlays; actual Game view preserves module HUD. No authoritative health/ECS changes or experimental batching default changes.
 
-Executed on BUILD_VOLUME (TMPDIR and CLANG_MODULE_CACHE_PATH there): cmake --build native --target aiverse_studio_model_picking_tests aiverse_model_batching_policy_tests aiverse_editor aiverse_studio aiverse_studio_metal_lighting_tests -j6 PASS, editor-visual-selection-final-build.log. Final mouse-dispatch/planet correction rebuilt aiverse_editor PASS, editor-visual-selection-route-build.log. CTest -R '^(model_batching_policy|editor_scene_adapter|studio_metal_lighting|studio_model_picking)$' --output-on-failure:4/4 PASS5.61s, actual Metal fixture5.18s. Tests cover alpha holes, bilinear threshold, UV offset, missing alpha fail-closed, face policy, triangle-vs-empty bounds, retention/default release. Python unittest discover tools/studio:41 run,40PASS/1SKIP (source-local Vite dist absent; external configured dist used), editor-visual-ui-contracts.log. No web source changed; TypeScript/Vite not rerun this stage (Stage88 PASS). git diff --check PASS with existing CRLF normalization warnings.
+Executed on BUILD_VOLUME (TMPDIR and CLANG_MODULE_CACHE_PATH there): cmake --build native --target nemi_studio_model_picking_tests nemi_model_batching_policy_tests nemi_editor nemi_studio nemi_studio_metal_lighting_tests -j6 PASS, editor-visual-selection-final-build.log. Final mouse-dispatch/planet correction rebuilt nemi_editor PASS, editor-visual-selection-route-build.log. CTest -R '^(model_batching_policy|editor_scene_adapter|studio_metal_lighting|studio_model_picking)$' --output-on-failure:4/4 PASS5.61s, actual Metal fixture5.18s. Tests cover alpha holes, bilinear threshold, UV offset, missing alpha fail-closed, face policy, triangle-vs-empty bounds, retention/default release. Python unittest discover tools/studio:41 run,40PASS/1SKIP (source-local Vite dist absent; external configured dist used), editor-visual-ui-contracts.log. No web source changed; TypeScript/Vite not rerun this stage (Stage88 PASS). git diff --check PASS with existing CRLF normalization warnings.
 
 Actual latest native editor loaded AlpineValley1391entities, dirty:false. Owned test editor port47325 rebuilt/restarted; original user editor47324 preserved. Scene-only screenshot /private/tmp/editor-rock-selection-final.png903x605 visually reviewed: exterior white rock silhouette, no internal worms, no HP bar. At camera x253.8/z136.05/distance6/pitch25/yaw135, view_pick(.485,.47) => rock-0054,index1069; (.538,.397) outside contour => terrain-014,index14. Earlier occluded rock-0057 does not steal terrain click. Diagnostic calls same pickObject dispatcher as mouse, not a synthetic radius test. No map/assets saved or changed. Screenshot is selection evidence, not final environment art.
 
@@ -4022,7 +4022,7 @@ Limits/NOT RUN: full FPS/runtime migration (legacy FPS SceneRenderable AABBs and
 
 Code 4855fae0b0a71cb5a532e2b5445fc60f334c5164, feature/aiv87_terrain_pbr; follows Stage89 and user report missing third axis. SceneWindow still deliberately enabled/rendered X/Z only under stale legacy2D comment although component-authored entities support Transform.y. Enable XYZ for authored entity selection; legacy grid units remain X/Z because their adapter rejects Y. Matching render/hit pivot uses authored height instead of terrain height. Y drag is independent of ground intersection, filters locked/unsupported selection members and writes through existing translateDocumentEntities with one beginEdit per gesture. No new UI panel, save format, authoritative ECS or renderer change. Existing FPS implementation unchanged.
 
-Actually executed on BUILD_VOLUME: aiverse_editor Release build PASS editor-y-axis-build.log; CTest ^editor_scene_adapter$1/1 PASS0.04s including authored XYZ+Undo/Redo; Python tools/studio/test_reference_pin_zoom.py18/18 PASS; git diff --check PASS (existing CRLF warnings). Actual new native editor Scene-only screenshot /private/tmp/editor-rock-xyz-gizmo.png903x605 viewed: redX/greenY/blueZ all visible on selected rock-0054. Map dirty:false before restarting owned test instance47325; original user instance47324 preserved. No project file edits/saves. Mouse drag end-to-end NOT RUN; adapter regression proves persistence/undo, screenshot proves display. Vertical drag uses existing FPS-like screen delta scaled by camera distance; exact projected world-axis drag and near top-down interaction remain future improvements. Web/native Studio gizmo unchanged, no TS/build rerun required. CI/GL/Vulkan/mobile NOT RUN; no remote push/main merge.
+Actually executed on BUILD_VOLUME: nemi_editor Release build PASS editor-y-axis-build.log; CTest ^editor_scene_adapter$1/1 PASS0.04s including authored XYZ+Undo/Redo; Python tools/studio/test_reference_pin_zoom.py18/18 PASS; git diff --check PASS (existing CRLF warnings). Actual new native editor Scene-only screenshot /private/tmp/editor-rock-xyz-gizmo.png903x605 viewed: redX/greenY/blueZ all visible on selected rock-0054. Map dirty:false before restarting owned test instance47325; original user instance47324 preserved. No project file edits/saves. Mouse drag end-to-end NOT RUN; adapter regression proves persistence/undo, screenshot proves display. Vertical drag uses existing FPS-like screen delta scaled by camera distance; exact projected world-axis drag and near top-down interaction remain future improvements. Web/native Studio gizmo unchanged, no TS/build rerun required. CI/GL/Vulkan/mobile NOT RUN; no remote push/main merge.
 
 Next: verify real Y mouse drag/release/Undo and mixed selection in editor, then continue Stage89 remaining picking routes and original terrain/water/art work. Do not infer all environment acceptance from gizmo fix.
 
@@ -4031,7 +4031,7 @@ Next: verify real Y mouse drag/release/Undo and mixed selection in editor, then 
 
 Code 768fdb19e106c111b1396e3edb4977211634c069, feature/aiv87_terrain_pbr. Shared tools/terrain/terrain_detail_graph.py + build_detail_materials.py build native Shader Graph from existing source PBR: four shared layers grass/sand/rock/snow, each1024px per4m, three2176px guttered atlases and continuous per-tile RGB weights. Mask alpha packs grayscale noise. Optional0..20% gray underlay transparency; surface remains opaque. Existing offline baker adds --detail, retains normal fallback outputs and replaces broad sinusoidal cosmetic bands with continuous world lattice noise. No height solver/ECS/physics changes. Material-only explicit sampleBudget1..16 keeps default8 and four texture bindings/node128; graph uses13samples/126nodes. Renderbench applyGraphs previously compiled programs without loading referenced images; now decodes/binds all graph resources before upload and logs counts.
 
-Executed BUILD_VOLUME: shader graph+renderbench native Release builds PASS terrain-detail-build.log and terrain-detail-host-build.log. CTest ^shader_graph$1/1 PASS0.22s, explicit budget/default/domain/bounds tested. Existing Python environment PYTHONPATH=/private/tmp/aiverse-pbr-python with /private/tmp/aiverse-substance-venv/bin/python; system python lacks NumPy. One existing native tile exported to $BUILD_VOLUME/terrain-detail-v1, --size1024 --detail and atlas package PASS. CPU assertions verified12source images unresized1024 and exact periodic gutters; invalid noise transparency rejected; finite world noise. py_compile3files and diff --check PASS. Actual final Metal report complete:true/error empty/textures8, graph4resources/13samples, pipelineFailures0. Close image reviewed, high-detail grass and sand visible. Technical terrain-only view, not final art acceptance. Main/native editor not rebuilt or installed with these materials yet.
+Executed BUILD_VOLUME: shader graph+renderbench native Release builds PASS terrain-detail-build.log and terrain-detail-host-build.log. CTest ^shader_graph$1/1 PASS0.22s, explicit budget/default/domain/bounds tested. Existing Python environment PYTHONPATH=/private/tmp/nemi-pbr-python with /private/tmp/nemi-substance-venv/bin/python; system python lacks NumPy. One existing native tile exported to $BUILD_VOLUME/terrain-detail-v1, --size1024 --detail and atlas package PASS. CPU assertions verified12source images unresized1024 and exact periodic gutters; invalid noise transparency rejected; finite world noise. py_compile3files and diff --check PASS. Actual final Metal report complete:true/error empty/textures8, graph4resources/13samples, pipelineFailures0. Close image reviewed, high-detail grass and sand visible. Technical terrain-only view, not final art acceptance. Main/native editor not rebuilt or installed with these materials yet.
 
 Diagnostics corrected: initial camera missed tile because local0..64 geometry lacked its(-64,-64)placement; fixed only diagnostic node transform. First host run showed white mask because old linked binary did not yet include graph image loading; rebuilt/logged actual4resources and verified report textures8 instead of4. One helper ran from external output cwd and failed relative source paths; reran from explicit worktree. No original map/assets modified. Earlier all-white frames are NOT acceptance evidence.
 
@@ -4053,7 +4053,7 @@ Code 4c218cee84df82019d2697400227abe380a52010, feature/aiv87_terrain_pbr. Ten na
 
 Exporter --catalog botanical --variants1..8 --season summer|winter --age-ticks/--mature-ticks/--lifespan-ticks; default conifers still12names. V5exports on BUILD_VOLUME: botanical-summer-v5, botanical-winter-v5, botanical-young-v5 (10/100ticks), each40prototypes/10kinds and3decreasing geometric LODs. Metadata records seed/species/age/maturity/lifespan/foliage. Winter removes leaf geometry only for deciduous recipes; no snow coat yet. Four new bundled PBR leaf families birch/maple/apple/willow: four original imagegen transparent2x2 atlases in tools/vegetation/pbr_sources and36derived1024maps in engine/assets/materials/vegetation/textures. Source provenance/prompt set in README. First cloudy birch alpha was rejected and corrected through built-in image edit. Existing tuned bark maps preserved; selective baker --only avoids rerunning/replacing old art. Relief derives from albedo detail, NOT a measured scan/translucency solver.
 
-Actually executed on BUILD_VOLUME (all TMPDIR/module caches there): final aiverse_terraweave_arbor_test + model_test + vegetation Release build PASS botanical-shoot-direction-build.log. CTest terraweave_arbor+terraweave_model2/2 PASS0.63s (assertions enabled via-UNDEBUG). Includes deterministic presets, younger size, seasonal leaf removal, parent centreline attachment, normalized meshes/LOD budgets, isolated branch foliage and native larch seasonal material retaining bark alpha1/leafalpha0. ForestScene target build+CTest1/1 PASS0.22s botanical-forest-build.log, public optional mesh API checked; last subsequent leaf-direction body change covered by model tests. Native exporter V5three runs PASS. CPU pack assertions PASS36maps1024, alpha holes+opaque leaves, unit normals tolerance.015, metallic0;3x40exports,10kinds, decreasing tiers and expected juvenile/winter canopy. Selective PBR bake PASS botanical-pbr-bake.log, py_compile and diff --check PASS. Three actual Metal captures botanical-summer-0-v5, summer-1-v5, winter-1-v5 report completeTRUE/error empty; each pipelineFailures0, source prototypes/geometry loaded. PNG review copies /private/tmp/botanical-{summer-0,summer-1,winter-1}-v5.png inspected. These are plain blue diagnostic lineup images, NOT final beauty screenshots.
+Actually executed on BUILD_VOLUME (all TMPDIR/module caches there): final nemi_terraweave_arbor_test + model_test + vegetation Release build PASS botanical-shoot-direction-build.log. CTest terraweave_arbor+terraweave_model2/2 PASS0.63s (assertions enabled via-UNDEBUG). Includes deterministic presets, younger size, seasonal leaf removal, parent centreline attachment, normalized meshes/LOD budgets, isolated branch foliage and native larch seasonal material retaining bark alpha1/leafalpha0. ForestScene target build+CTest1/1 PASS0.22s botanical-forest-build.log, public optional mesh API checked; last subsequent leaf-direction body change covered by model tests. Native exporter V5three runs PASS. CPU pack assertions PASS36maps1024, alpha holes+opaque leaves, unit normals tolerance.015, metallic0;3x40exports,10kinds, decreasing tiers and expected juvenile/winter canopy. Selective PBR bake PASS botanical-pbr-bake.log, py_compile and diff --check PASS. Three actual Metal captures botanical-summer-0-v5, summer-1-v5, winter-1-v5 report completeTRUE/error empty; each pipelineFailures0, source prototypes/geometry loaded. PNG review copies /private/tmp/botanical-{summer-0,summer-1,winter-1}-v5.png inspected. These are plain blue diagnostic lineup images, NOT final beauty screenshots.
 
 Failures corrected: secondary limbs exceeded former crown bound; conservative hierarchy bounds expanded. Tiny1cm integer limbs need bounded-segment tolerance rather than strict .3.. .95interpolation fraction; upward-only old validator relaxed only for new descending botanical recipes. Source compile failed once due skeleton variable-name collision in regression; renamed leafySkeleton. A following CTest accidentally ran older binaries because shell lacked fail-fast: that run is NOT final acceptance. Corrected set-e build botanical-shared-verified-build.log and subsequent final build passed before real tests. Full vegetation bake would have replaced existing manually tuned bark; restored only our own tracked texture changes, added selective mode, retained new maps. Two helper commands ran from external output cwd and failed relative py_compile/source paths; reran in explicit worktree. Imagegen built-in used, never substitute generated artwork for actual engine frames.
 
@@ -4062,7 +4062,7 @@ NOT READY: plain lineup still synthetic/pruned, no smooth branch junction weldin
 
 ## 2026-11-21 coverage-preserving alpha-test mip upload
 
-Code ed9400f3e42dc53f4a7da8a67a35d25a16ab4662, feature/aiv87_terrain_pbr. Common AlphaCoverageMips.h builds bounded explicit smaller RGBA8mips for ordinary uncompressed static model cutouts; original/baseRGBA unchanged. RGB reduces in linear light weighted by alpha and bleeds one transparent edge texel to avoid bilinear black fringes. Histogram chooses coverage nearest source at material cutoff/base-alpha factor. Subsequent reductions use unscaled alpha, not cumulatively dilated output. <=4096per dimension/4Msource pixels. Model upload derives compatible policy, GPU texture cache includes byte threshold, metadata alphaCoverageMipmaps exposes applied/fallback. Mixed opaque/blended/data/graph image reuse or differingcutoffs disable policy conservatively; nearest/compressed/VT fallback retain legacy paths. Image.preserveAlphaCoverage=false opts out BEFORE upload; env AIVERSE_ALPHA_COVERAGE_MIPS=0 enables same-binary load-time A/B. MutableHorizonModel opts out, GPU patch refuses manual chains so backend auto-regeneration contract survives. No shaders/GPU uniform/RHI ABI/authoritative ECS/save format change; appended ImageCPU fields require native client rebuild. Primary renderbench report counts applied primary images.
+Code ed9400f3e42dc53f4a7da8a67a35d25a16ab4662, feature/aiv87_terrain_pbr. Common AlphaCoverageMips.h builds bounded explicit smaller RGBA8mips for ordinary uncompressed static model cutouts; original/baseRGBA unchanged. RGB reduces in linear light weighted by alpha and bleeds one transparent edge texel to avoid bilinear black fringes. Histogram chooses coverage nearest source at material cutoff/base-alpha factor. Subsequent reductions use unscaled alpha, not cumulatively dilated output. <=4096per dimension/4Msource pixels. Model upload derives compatible policy, GPU texture cache includes byte threshold, metadata alphaCoverageMipmaps exposes applied/fallback. Mixed opaque/blended/data/graph image reuse or differingcutoffs disable policy conservatively; nearest/compressed/VT fallback retain legacy paths. Image.preserveAlphaCoverage=false opts out BEFORE upload; env NEMI_ALPHA_COVERAGE_MIPS=0 enables same-binary load-time A/B. MutableHorizonModel opts out, GPU patch refuses manual chains so backend auto-regeneration contract survives. No shaders/GPU uniform/RHI ABI/authoritative ECS/save format change; appended ImageCPU fields require native client rebuild. Primary renderbench report counts applied primary images.
 
 Executed BUILD_VOLUME: explicit CMake configure PASS alpha-coverage-configure.log after initial new target 'No rule to make target' (not yet regenerated). Final CPU helper/model policy/Metal fixture/renderbench targets build PASS alpha-coverage-color-build.log. CTest alpha_coverage_mips + model_batching_policy + metal_texture_gpu + terraweave_horizon4/4 PASS2.29s, realMetal1.59s. Tests cover sparse coverage, exact source retention, alpha-weighted color ignoring transparent magenta, bilinear color bleed, odd edge pixels, bounds, full per-mip model upload, backend fallback, pixel-art bypass, opaque/shared/conflictingpolicy bypass, baseAlphaFactor and exact threshold cache separation/lease replay; mutableHorizon opts out. Actual Metal fragment test samples same minified alpha-test source: ordinary chain discards black, preserved chain returns opaque white. Existing generic bilinear/nearest and all texture/VT fixtures continue PASS. CPU direct binaries also passed. Final git diff --check PASS(CRLF warnings only).
 
@@ -4077,7 +4077,7 @@ Next bounded stage: rebuild actual native editor/Studio, install40botanical summ
 
 Code 9dc2ac5eddbaf0ff30d4f245dd245f66393c1cdd, feature/aiv87_terrain_pbr. Shared allocation-free ModelSamplingPolicy.h computes effective graph/base-PBR, VT, R8 alpha and dynamic-GI bindings for BOTH Renderer3D modelPipeline and drawModelBatch. Four graph sources require slots13..16; on16-slot devices use authored base PBR instead of invalid pipeline/dropped terrain. Dynamic GI shifts sources to14 when no VT; re-evaluate admission after graph fallback. If VT+GI cannot fit, use resident material fallback before rejecting base GI. Only effective graph resources bind; below-quality graphs no longer bind unused source slots. Existing32-slot Metal layouts retained, experimental ICB flags unchanged/OFF. No RHI/GPU ABI/save/ECS change. Fallback omits graph-only displacement/material behavior by definition; base authored assets must remain valid. Additional resolver query is read-only, no saved view/LOD decisions.
 
-Actually executed on BUILD_VOLUME: fail-fast Release build aiverse_model_batching_policy_tests, aiverse_metal_texture_gpu_test, aiverse_renderbench, aiverse_editor PASS, model-sampling-fallback-build.log. CTest model_batching_policy+alpha_coverage_mips+metal_texture_gpu3/3 PASS1.34s, realMetal1.31s, model-sampling-fallback-tests.log. Admission table/exhaustive16/32-slot combinations cover graph/GI/VT/R8/palette exclusions and oversized source count without unsafe casts. Direct policy binary PASS. Actual native terrain detail graph render detail-policy-metal-report.json completeTRUE/error empty,32768triangles,8textures, Metal pipelineFailures0. This is positive supported-Metal pixel execution; constrained16-slot GL/Vulkan pixel parity NOT RUN (CPU admission tested only). No GPU speedup claim. diff --check PASS apart from CRLF warnings. CI NOT RUN/no push.
+Actually executed on BUILD_VOLUME: fail-fast Release build nemi_model_batching_policy_tests, nemi_metal_texture_gpu_test, nemi_renderbench, nemi_editor PASS, model-sampling-fallback-build.log. CTest model_batching_policy+alpha_coverage_mips+metal_texture_gpu3/3 PASS1.34s, realMetal1.31s, model-sampling-fallback-tests.log. Admission table/exhaustive16/32-slot combinations cover graph/GI/VT/R8/palette exclusions and oversized source count without unsafe casts. Direct policy binary PASS. Actual native terrain detail graph render detail-policy-metal-report.json completeTRUE/error empty,32768triangles,8textures, Metal pipelineFailures0. This is positive supported-Metal pixel execution; constrained16-slot GL/Vulkan pixel parity NOT RUN (CPU admission tested only). No GPU speedup claim. diff --check PASS apart from CRLF warnings. CI NOT RUN/no push.
 
 Current native editor binary rebuilt with latest botanical/Image layout and fallback; running review editor47326 still older process until restart. Review project original files preserved,1391entities dirty:false. Technical screenshots forest-current-before-botanical.png / forest-current-sky.png show poor crown/LOD silhouette, excessive haze and black lower horizon; NOT beauty acceptance. view_postfx high/scene:true exposes existing physical sky, so no replacement sky needed. Computer-use native inventory reported Mac locked; mouse Y drag/release/Undo NOT RUN, async unlock request sent; socket and Metal work remains available. CUA completed with blocked-interface summary. Original user app47324 untouched. Next: native canopy morphology (flat broadleaf layers, monotonic pine envelope), organic roots/junctions and native no-adjacent botanical palette; export/install separate review project, actual near/mid/far again. Remaining broad user tasks in previous checkpoints stay active, no final/main publish.
 
@@ -4176,7 +4176,7 @@ Review-project-v5 preserves1391 old entity IDs/transforms and adds40 grass entit
 
 Code ae519e2f2, feature/aiv87_terrain_pbr. Appended opt-in GrassRenderQuality.naturalBlades=false, resident invalidation includes it. Shared CPU generation adds seeded sweep/width variation, narrow-root shoulder, folded per-edge normals and tuft-coherent pigment/root-to-tip gradient with8% dry tufts. No topology/population/material/texture budget growth. Exporter enables naturalBlades, default halfwidth1cm versus3cm, explicit overrides retained; ordinary rough dielectric PBR, not a new textured-species/wind system. C++ layout requires rebuild; no save/ECS/schema change.
 
-BUILD_VOLUME build exporter+terraweave_model PASS natural-grass-build.log; CTest1/1 PASS0.54s, checks repeated seeded vertices/colors, grounded roots, finite/unit normals, pigment variation and identical topology against plain profile. First build FAILED because new test used unqualified render namespace; corrected aiverse::render and reran. flora-meadow-v1 export40prototypes/194patches PASS. Actual native review-project-v6 retains1431entity IDs/transforms, mapdirtyfalse; original user app/project untouched. Scene-only /private/tmp/grass-meadow-v1.png inspected at prior shore camera: thinner varied meadow, less solid green plank appearance.1433drawcalls same; camera6475462triangles/shadow554980, LOD495/217/39,730chains,0blocked (live settling differs from prior counters, not a controlled GPU performance result). Owned47326 session69397. No nativeEditor rebuild needed for exported-only asset check; resident header consumer full builds NOT RUN this stage. CI/GL/mobile/performance NOT RUN. Textured grass varieties, wind and final art acceptance remain. Next stage fix NEREID authored-current advection versus independent six-direction wave phase and move contact foam to undistorted depth, then verify actual Metal movement/shore frames. Full broad goals/main/gallery remain unfinished.
+BUILD_VOLUME build exporter+terraweave_model PASS natural-grass-build.log; CTest1/1 PASS0.54s, checks repeated seeded vertices/colors, grounded roots, finite/unit normals, pigment variation and identical topology against plain profile. First build FAILED because new test used unqualified render namespace; corrected nemi::render and reran. flora-meadow-v1 export40prototypes/194patches PASS. Actual native review-project-v6 retains1431entity IDs/transforms, mapdirtyfalse; original user app/project untouched. Scene-only /private/tmp/grass-meadow-v1.png inspected at prior shore camera: thinner varied meadow, less solid green plank appearance.1433drawcalls same; camera6475462triangles/shadow554980, LOD495/217/39,730chains,0blocked (live settling differs from prior counters, not a controlled GPU performance result). Owned47326 session69397. No nativeEditor rebuild needed for exported-only asset check; resident header consumer full builds NOT RUN this stage. CI/GL/mobile/performance NOT RUN. Textured grass varieties, wind and final art acceptance remain. Next stage fix NEREID authored-current advection versus independent six-direction wave phase and move contact foam to undistorted depth, then verify actual Metal movement/shore frames. Full broad goals/main/gallery remain unfinished.
 
 
 ## 2026-11-21 independent NEREID optics and transported irregular whitewater
@@ -4200,7 +4200,7 @@ No CI/performance/GPU time or mobile parity claim. No main merge/push/final gall
 
 Code f9d094e336afb9f93c02d733b18da98fc06e1de5, feature/aiv87_terrain_pbr. Resolved NEREID absorption/refraction already includes background colour; old85%-capped mix followed by ordinary opacity added unattenuated riverbed again. Now one absorbed-background/Fresnel surface composite, authored opacity scales optical density/refraction/Fresnel internally and final framebuffer alpha is contact coverage when optics resolved. Invalid depth/legacy untagged water retains old alpha fallback. Contact coverage fades only over3.5cm, independent of foam band, and foam strength scales with authored opacity. Existing style range .001.. .98 unchanged; this intentionally changes NEREID appearance, not save format/Fixed current/body or GPU uniform layout. LDR colour-space approximation/TAA/underwater/backfaces still need broader parity; do not call this full spectral/physical water BRDF.
 
-Explicit read-only AIVERSE_NEREID_DIAGNOSTIC env selects depth,coefficients,basecolor,transmission,coverage shader variants in a separate owned process. Default0 compiler guards preserve ordinary GLSL/MSL; invalid value leaves normal rendering. Red depth/4m, negative green/unavailable blue; other modes inspect actual inputs/opacity after display postfx. No scene mutation, frontend UI/bridge or public struct ABI addition. Diagnostic images are NEVER final screenshots.
+Explicit read-only NEMI_NEREID_DIAGNOSTIC env selects depth,coefficients,basecolor,transmission,coverage shader variants in a separate owned process. Default0 compiler guards preserve ordinary GLSL/MSL; invalid value leaves normal rendering. Red depth/4m, negative green/unavailable blue; other modes inspect actual inputs/opacity after display postfx. No scene mutation, frontend UI/bridge or public struct ABI addition. Diagnostic images are NEVER final screenshots.
 
 Investigation actual Metal water-contact-v1: depth-scene-v2 and depth-graph both centreRGB205,0,0, matching1.58m known ground snapshot; coefficient graph211,131,239; basecolor0,50,58; transmission46gray; coverage231gray. All7 inspection reports completeTRUE/error empty/pipelineFailures0. This excluded missing depth/parameters/source albedo and located excessive background mixing rather than moving river height. Final optical-new/minimum/no-water reports3/3 completeTRUE/error empty/pipelineFailures0, source terrain ShaderGraph13samples/4textures actually enabled. Minimum opacity.001 versus no water: final meanRGBdelta0.0631963, P99=1,max=1; ordinary.88 vs absent has a substantial colour difference (previous iteration47.5261mean), no fake screenshots. First test tried opacity0; existing manifest rejected it as expected, corrected to documented minimum. No widening of valid save/style input.
 
@@ -4226,16 +4226,16 @@ Next bounded stage smooth shared bark projection weights (current face derivativ
 
 Code305b9e5ea, feature/aiv87_terrain_pbr. Object-position face derivatives formerly gave constant-per-triangle projection weights despite smooth lighting normals. New graph recovers interpolated normal into object space via corresponding world/object derivative frames. Native uniformly scaled/rotated rigid trees share the same graph. Derivative epsilon scaling retained. Bundled4family graphs/material library/catalog rebuilt:92nodes (was73),6samples/2sources unchanged, below128node/8sample budget. No public GPU layout/save/ECS change. Nonuniform transforms/deformed poses remain unverified. Height/ORM/albedo sources unchanged; geometric fork intersection and directional grain on horizontal branches are NOT solved by this stage.
 
-BUILD_VOLUME aiverse_graphcheck and shader_graph_tests build PASS bark-smooth-graph-build.log; CTest shader_graph1/1 PASS0.03s. Four bundled graphs compile with engine GLSL/MSL emitter,92nodes6samples2sources. Existing dump-bark-graph emits real expressions; glslangValidator ES300/GL330 eight variants PASS. Actual Metal bark-smooth-summer/winter/low/opposite reports4/4 completeTRUE/error empty/pipelineFailures0; actual summer/winter PNGs inspected. Same emitted geometry as previous stage. First regeneration script incorrectly searched small float constants and failed on pine after one oak file write; abandoned extraction and regenerated ALL graphs from canonical source catalog heightMeters*.35 before testing/commit. No rejected partial graph left.
+BUILD_VOLUME nemi_graphcheck and shader_graph_tests build PASS bark-smooth-graph-build.log; CTest shader_graph1/1 PASS0.03s. Four bundled graphs compile with engine GLSL/MSL emitter,92nodes6samples2sources. Existing dump-bark-graph emits real expressions; glslangValidator ES300/GL330 eight variants PASS. Actual Metal bark-smooth-summer/winter/low/opposite reports4/4 completeTRUE/error empty/pipelineFailures0; actual summer/winter PNGs inspected. Same emitted geometry as previous stage. First regeneration script incorrectly searched small float constants and failed on pine after one oak file write; abandoned extraction and regenerated ALL graphs from canonical source catalog heightMeters*.35 before testing/commit. No rejected partial graph left.
 
 NativeEditor/Studio code unchanged from prior full build; fullscene installation of new graph NOT RUN yet, review-project-v10 still uses native-bark-projection-v2. Actual rigid macro checked using new shared bark-projection-smooth-v3 on BUILD_VOLUME. Non-Metal pixels/mobile performance/CI NOT RUN. Next stage generic opt-in thin-sheet PBR transmission for leaves (shadowDiffusion is NOT SSS), then install verified shared material changes in full native scene. All broad goals still active; no main merge/push/gallery finalization.
 
 
 ## 2026-11-21 opt-in generic thin diffuse PBR transport
 
-Code4f34cfb71, feature/aiv87_terrain_pbr. Appended Material.thinTransmission default0; material-library clamped0..1, modeling input validates0..1, glTF/GLB native extras.aiverseThinTransmission roundtrip validates finite0..1. Non-native viewers may ignore extras. Botanical organic recipes and bundled leaf materials opt into.35. Generic PBR sun diffuse splits reflected/transmitted energy using opposing normal hemispheres, suppresses metal transmission and uses light-facing receiver shadow normal for backlit sheets. Zero retains the legacy sun path; unlit fixed shading unchanged. This is bounded direct diffuse thin-sheet transport, NOT volumetric SSS/refraction/point-light BTDF or spatial translucency/thickness-map support. Ambient/GI remain existing approximation. GPU U2 nine-vec4 ABI unchanged: uv1.w is thin fraction for PBR, old fixedShade.y for Unlit. C++ Material layout changed, rebuild clients. Equality/hash, merge keys, GeometryScene and static packet material fallback include the value; versioned owners must bump revisions on edits. ICB pack shares same helper; experimental ICB remains OFF/unverified.
+Code4f34cfb71, feature/aiv87_terrain_pbr. Appended Material.thinTransmission default0; material-library clamped0..1, modeling input validates0..1, glTF/GLB native extras.nemiThinTransmission roundtrip validates finite0..1. Non-native viewers may ignore extras. Botanical organic recipes and bundled leaf materials opt into.35. Generic PBR sun diffuse splits reflected/transmitted energy using opposing normal hemispheres, suppresses metal transmission and uses light-facing receiver shadow normal for backlit sheets. Zero retains the legacy sun path; unlit fixed shading unchanged. This is bounded direct diffuse thin-sheet transport, NOT volumetric SSS/refraction/point-light BTDF or spatial translucency/thickness-map support. Ambient/GI remain existing approximation. GPU U2 nine-vec4 ABI unchanged: uv1.w is thin fraction for PBR, old fixedShade.y for Unlit. C++ Material layout changed, rebuild clients. Equality/hash, merge keys, GeometryScene and static packet material fallback include the value; versioned owners must bump revisions on edits. ICB pack shares same helper; experimental ICB remains OFF/unverified.
 
-BUILD_VOLUME thin-pbr-host-final-build.log renderbench/exporter/batching/appearance/modeling targets PASS. CTest model_batching_policy/view_appearance_authoring/modeling_authoring3/3PASS0.69s, covers material-state distinction, inheritance and actual GLB load/save. NativeEditor+Studio both built PASS thin-pbr-editors-build.log; command afterward FAILED because plural aiverse_terraweave_model_tests target does not exist. Correct aiverse_terraweave_model_test built in thin-pbr-model-build.log, CTest1/1PASS0.42s. First build FAILED meshSettings reference accidentally applied to branch adapter; fixed to settings.mesh then reran all consumers. No failed command presented as a pass. Six full model GLSL ES300/GL330 Low/Medium/High (normal+alpha mask) compilePASS.
+BUILD_VOLUME thin-pbr-host-final-build.log renderbench/exporter/batching/appearance/modeling targets PASS. CTest model_batching_policy/view_appearance_authoring/modeling_authoring3/3PASS0.69s, covers material-state distinction, inheritance and actual GLB load/save. NativeEditor+Studio both built PASS thin-pbr-editors-build.log; command afterward FAILED because plural nemi_terraweave_model_tests target does not exist. Correct nemi_terraweave_model_test built in thin-pbr-model-build.log, CTest1/1PASS0.42s. First build FAILED meshSettings reference accidentally applied to branch adapter; fixed to settings.mesh then reran all consumers. No failed command presented as a pass. Six full model GLSL ES300/GL330 Low/Medium/High (normal+alpha mask) compilePASS.
 
 Actual Metal thin-sheet-metal-v1 nine reports completeTRUE/error empty/pipelineFailures0. Fixed light/camera/quad alpha atlas, fractions0/.35/1: front meanRGB14.3211/11.7742/4.09056, back1.06226/6.42552/12.6172, sun-off all1.06226 and BYTE-IDENTICAL pixels (no fake emission). Actual native review-project-v11 Scene-only forest-thin-pbr-v11-near.png inspected, still needs art improvement under canopy; do not call SpeedTree parity. All1431entityIDs/transforms preserved/mapdirtyFALSE,7144682cameraModeltris+2048water,1442drawcalls, LOD492/219/39,729chains0blocked. Owned47326/session90040. New botanical-palette-v10 preserves prior v8 catalog/40binarygeometry files exactly; material-only. Initial v9 exported defaultseed42 and equivalence check FAILED; rejected. Recovered originalseed2718 from bijective mix64, reran v10 with explicitseed. This provenance must be retained. Smooth bark-projection-smooth-v3 graphs installed in all40native rules. Original user apps/project untouched.
 
@@ -4362,7 +4362,7 @@ Merge code 23d05c50f, branch feature/aiv87_terrain_pbr; parents 8d7d744a6 and lo
 
 Native MaterialOps/Studio validation/preview and existing Studio schema expose thinTransmission [0,1], using existing UI controls and allowlist. No new CSS/window/browser file writes. Added tests/render/verify_sss_transmission.py with reproducible capture mode and optional HDR fixture controls. Default fixture unchanged. No new save migration; additive material fields/default-zero compatibility.
 
-All build/cache/temp/compiler outputs $BUILD_VOLUME/AIVERSE-builds/terraweave-unified. Initial native build completed Editor/Studio/renderbench, then FAILED absent HDR target because local AIVERSE_BUILD_HDR_TESTS was OFF. Enabled existing local test option, rebuilt HDR Metal/GL, native Studio/material/batching/appearance/session tests, aiversebuild and fresh Terra model/exporter tools PASS. CTest five material/batching/appearance/session tests 5/5 PASS 1.02s; fresh terraweave_model 1/1 PASS .45s. HTML5 typecheck and test:web PASS. First external source-mirror Vite build FAILED relative branding import; corrected invocation from actual source with external outDir, no app import modification. Production build PASS (953ms); copied native Studio index references index-CRpxJ1sF.js containing Thin transmission. Python UI contracts 41 tests OK, 1 skipped; Substance tests 6/6 PASS .014s. Logs html5-local-merge-*.log on BUILD_VOLUME.
+All build/cache/temp/compiler outputs $BUILD_VOLUME/AIVERSE-builds/terraweave-unified. Initial native build completed Editor/Studio/renderbench, then FAILED absent HDR target because local NEMI_BUILD_HDR_TESTS was OFF. Enabled existing local test option, rebuilt HDR Metal/GL, native Studio/material/batching/appearance/session tests, nemibuild and fresh Terra model/exporter tools PASS. CTest five material/batching/appearance/session tests 5/5 PASS 1.02s; fresh terraweave_model 1/1 PASS .45s. HTML5 typecheck and test:web PASS. First external source-mirror Vite build FAILED relative branding import; corrected invocation from actual source with external outDir, no app import modification. Production build PASS (953ms); copied native Studio index references index-CRpxJ1sF.js containing Thin transmission. Python UI contracts 41 tests OK, 1 skipped; Substance tests 6/6 PASS .014s. Logs html5-local-merge-*.log on BUILD_VOLUME.
 
 Public capture command: PYTHONPYCACHEPREFIX=$BUILD_VOLUME/python-cache python3 tests/render/verify_sss_transmission.py $BUILD_VOLUME/material-interop-metal-gl-v2 --build-dir $BUILD_VOLUME/native. All16 actual GPU captures PASS; inactive SSS scale leaves Thin byte-identical, all PBR controls leave unlit byte-identical, positive controls change >100 pixels. Metal/GL mean RGB differences .2624-.2821. Earlier v1 independently passed. Thin nine-case High/Low regression 18/18 complete/noerror/pipelineFailures0; all nine High PPMs byte-identical to premerge, sun-zero thin0/1 identical (no emission). These are fixture pixels, not full scene/mobile/performance acceptance.
 
@@ -4372,11 +4372,11 @@ Next: restart owned editor on new binary; improve mountain recipe (disable infin
 
 ## 2026-11-21 overlapping alpine composition and native foothill extension
 
-Code cca9bf791, feature/aiv87_terrain_pbr. Recipe only: five overlapping RidgedMassif profiles, valleyHalfWidthCm0 (no infinite valley cut through distant peaks), vegetation bounds maxZ250m. No new generator/render/physics API. Main128tile native export alpine-massif-v5 used samefinal geometry but initial190mvegetation bound; cheap single-tile massif-v5-foothill-scatter native export evaluated same source at270m then installed only half-open190..250mstrip. Botanical-foothills-v1 native exporter uses existing treePrototypeVariant policy, seed2718,40 prototypes EXACT catalog equality v12. Initial audit comparing old placement yCm FAILED because original v12 placements precede previous landscape re-grounding; corrected audit preserves XZ/yaw/scale/species/prototypeSeed, and current shared ground owns Y. All967 original coordinate/palette entries match. No custom scatter/height solver. 292 newstrip trees, total1803entities, original1511IDs/XZ retained, 0 existingYchanges. First260 sharedgroundrows exactv4, existing grass untouched. NewprojectvalidIDcom.aiverse.alpine_valley (does not modify user's project).
+Code cca9bf791, feature/aiv87_terrain_pbr. Recipe only: five overlapping RidgedMassif profiles, valleyHalfWidthCm0 (no infinite valley cut through distant peaks), vegetation bounds maxZ250m. No new generator/render/physics API. Main128tile native export alpine-massif-v5 used samefinal geometry but initial190mvegetation bound; cheap single-tile massif-v5-foothill-scatter native export evaluated same source at270m then installed only half-open190..250mstrip. Botanical-foothills-v1 native exporter uses existing treePrototypeVariant policy, seed2718,40 prototypes EXACT catalog equality v12. Initial audit comparing old placement yCm FAILED because original v12 placements precede previous landscape re-grounding; corrected audit preserves XZ/yaw/scale/species/prototypeSeed, and current shared ground owns Y. All967 original coordinate/palette entries match. No custom scatter/height solver. 292 newstrip trees, total1803entities, original1511IDs/XZ retained, 0 existingYchanges. First260 sharedgroundrows exactv4, existing grass untouched. NewprojectvalidIDcom.nemi.alpine_valley (does not modify user's project).
 
-First native export command FAILED wrong executable path native/tools/terrain; corrected actual native/aiverse_terraweave_landscape PASS128tiles. check_landscape_export.py PASS29823boundary comparisons/3145728 integer ground checks. Native PBR bake1024/detail all128 PASS, six-layer1K4m height-normal graph builder PASS. Newreview-project-v22 installs canonical/rule routes consistently, everyterrain4LODs; unique1803IDs. All generated assets/logs/build/cache BUILD_VOLUME. Source recipe is portable; generated scene remains external. No C++change/tests needed for recipe-onlystage.
+First native export command FAILED wrong executable path native/tools/terrain; corrected actual native/nemi_terraweave_landscape PASS128tiles. check_landscape_export.py PASS29823boundary comparisons/3145728 integer ground checks. Native PBR bake1024/detail all128 PASS, six-layer1K4m height-normal graph builder PASS. Newreview-project-v22 installs canonical/rule routes consistently, everyterrain4LODs; unique1803IDs. All generated assets/logs/build/cache BUILD_VOLUME. Source recipe is portable; generated scene remains external. No C++change/tests needed for recipe-onlystage.
 
-Postmerge Editor owned47326 restarted safely after exactPID/commandguard; original47324/47325untouched. First v21 cleanrequest timedout50s while sample33712 showed Metal pipeline compilation in setPipeline; later same1280x720request PASS and inspected. Actualshaderfullscene afterSSS merge verified, not onlyfixtures. ZeroLODdiagnostics initially meant disabledinspector, notLODfailure; v22 launched AIVERSE_LOD_DIAGNOSTICS1. Current ownedPID34786/session11122, mapclean1803entities, clean forest-massif-v22.png internal/output1280x720 inspected. Cinematiccamera[258,80,500],distance400,pitch-11,yaw180:11711152modeltris+2048water,2616drawcalls, LOD[598,454,121,0],1173chains0blocked0shadowlimited. Addedforest increasesworkload; noFPSclaim/no noLODcomparison.
+Postmerge Editor owned47326 restarted safely after exactPID/commandguard; original47324/47325untouched. First v21 cleanrequest timedout50s while sample33712 showed Metal pipeline compilation in setPipeline; later same1280x720request PASS and inspected. Actualshaderfullscene afterSSS merge verified, not onlyfixtures. ZeroLODdiagnostics initially meant disabledinspector, notLODfailure; v22 launched NEMI_LOD_DIAGNOSTICS1. Current ownedPID34786/session11122, mapclean1803entities, clean forest-massif-v22.png internal/output1280x720 inspected. Cinematiccamera[258,80,500],distance400,pitch-11,yaw180:11711152modeltris+2048water,2616drawcalls, LOD[598,454,121,0],1173chains0blocked0shadowlimited. Addedforest increasesworkload; noFPSclaim/no noLODcomparison.
 
 Newsilhouette removes single isolated egg/valleycut, but broadwhite snow still hides rockstrata and looks artificial. NOT finalart. Next boundedstage make offline snowline recipe-configurable (legacy default retained), increase alpine snow altitude, break monotony with slope/seed variation through existing bake, inspectactualnativepixels. Then treeLODcalibration/photorealart, actualliveerosion/root/fall/age/seasonhost, PRISMAreference/deformedpicking/GI/STRATA/VIVID/site/mainremainopen. MacstilllockedUIpointerNOTRUN. RemoteTerrafastforward f5d9dbcad->d04ca32a0 already succeeded; latestrecipe/handoff notpushedatcheckpoint. No CI/main/gallerypublication.
 
@@ -4388,7 +4388,7 @@ Actuallyexecuted tests/terrain/test_snow_cover.py with existingPIL/numpyvenv:3/3
 
 OwnedEditor47326/session27812 v23 actualclean forest-snowline-v23.png and mountains-snowline-v23.png internal/output1280x720 inspected. Forestframe mountainROImeanRGBdifference4.46 vs v22, changesrealbutnotdramatic. Closemountaincamera[256,180,760],distance360,pitch8,yaw180:1362416modeltris+128water,193drawcalls,LOD[38,9,3,0],50chains0blocked0shadowlimited. CameraCURRENTmountainclose. Itreveals underlyingpyramidal/foldedmassifgeometryandfeaturelessmacroappearance, NOTfinalrealisticmountains; finiteterrainblackhorizon makescloseframe diagnostic, notpublishhero. Nextstage inspectTerraWeaveAlpine.h existing RidgedMassif formulation (do not invent scene-script generator), improvecragged/multiscalemorphology withboundedslopes+deterministicseams andactualnativepixels, then treeLOD/artandallremaininggoals.
 
-Modulechecker firstFAILED guessednative/tools/aiversebuild/aiversebuildpath; correctednative/aiversebuild review-project-v22 --targetmacos --check-engine-modules PASSlegacydefaults. No wasm/sizeclaim. Build/Pythoncache onBUILD_VOLUME, noadditionalnativebuildneededPython-onlystage. NoCI/nonMetalpixels/performanceclaim/main/site. MaclockedpointerparityremainsNOTRUN. LatestTerraremoted04ca32a0; thesecomposition/snowstagesnotpushedyet. Userdoeverythingobjectiveactive, liveerosion/root/fall/age/season/PRISMAreference/deformedpicking/GI/STRATA/VIVID/finalgallery/mainallstillpending.
+Modulechecker firstFAILED guessednative/tools/nemibuild/nemibuildpath; correctednative/nemibuild review-project-v22 --targetmacos --check-engine-modules PASSlegacydefaults. No wasm/sizeclaim. Build/Pythoncache onBUILD_VOLUME, noadditionalnativebuildneededPython-onlystage. NoCI/nonMetalpixels/performanceclaim/main/site. MaclockedpointerparityremainsNOTRUN. LatestTerraremoted04ca32a0; thesecomposition/snowstagesnotpushedyet. Userdoeverythingobjectiveactive, liveerosion/root/fall/age/season/PRISMAreference/deformedpicking/GI/STRATA/VIVID/finalgallery/mainallstillpending.
 
 ## 2026-11-21 optional cragged alpine profile, isolated native proof
 
@@ -4416,11 +4416,11 @@ Code c8c0c108c, feature/aiv87_terrain_pbr. User prioritised poor performance (18
 
 Editor geometry_stats now reads alreadycompleted Device.gpuFrameMs and existing PRISMA per-view timing records, separately labelled scopes. No GPU polling/waits/newtimestamps, empty viewportGpuTimings means unsupported/notavailable; never convert triangle counts intoGPUtime. Additive JSONfields only, no Studio bridge allowlist/UIchange. No simulation/schema/shader/mesh/texture/LOD/batching/defaultICBchange. Rebuild all C++ hosts for changed GameView stats layout.
 
-Actuallyexecuted BUILD_VOLUME: nativeEditor+aiverse_tests buildPASS immediate-surface-perf-build.log; later EditorAgent observabilitybuildPASS immediate-surface-observability-build.log. Existing unusedvariable/parameterwarnings atRtsView.cpp414/GameGroundFx.cpp1314 unrelated, notsilentlyfixed. native/aiverse_tests lens_ PASS440checks0failed, immediate-surface-lens-tests.log. New test threeordinaryframes sourceSnapshots0, retainedprewarm1, in-place grid.creep mutationstillrejectsretainedlease andfreshimmediatefallbackpublisheswithoutanotherunusedsnapshot. Existing stale map/camera/visibility/topology/midprepareGPUfail/rollbackcohort suite included. Actual retainedLENS Metal RTcamera/fullGL/Vulkan NOTRUN; ordinarynativeMetalScene ran below.
+Actuallyexecuted BUILD_VOLUME: nativeEditor+nemi_tests buildPASS immediate-surface-perf-build.log; later EditorAgent observabilitybuildPASS immediate-surface-observability-build.log. Existing unusedvariable/parameterwarnings atRtsView.cpp414/GameGroundFx.cpp1314 unrelated, notsilentlyfixed. native/nemi_tests lens_ PASS440checks0failed, immediate-surface-lens-tests.log. New test threeordinaryframes sourceSnapshots0, retainedprewarm1, in-place grid.creep mutationstillrejectsretainedlease andfreshimmediatefallbackpublisheswithoutanotherunusedsnapshot. Existing stale map/camera/visibility/topology/midprepareGPUfail/rollbackcohort suite included. Actual retainedLENS Metal RTcamera/fullGL/Vulkan NOTRUN; ordinarynativeMetalScene ran below.
 
-A/B/A actualsame review-project-v24,1803entities, shorelinecamera[244,1,99],distance25,pitch48,yaw135. SourceA executable saved $BUILD_VOLUME/perf-baseline-AiverseEditor, Bnativec8code. All runs same AIVERSE_FRAME_TRACE1,AIVERSE_PRISMA_VIEWPORT_GPU_TIMING1,AIVERSE_LOD_DIAGNOSTICS1, no experimental flags. Eight latest120-frame rolling summaries perrun, medians (notperframeP95): A setup12.6035/view14.550/Scene18.2485ms; B .300/2.0575/5.155ms; repeatedA12.3855/14.1705/17.1125ms. RendererCPU A2/B1.4595/1.462ms unchanged. JSON forest-performance-aba-cpu.json andthreeforest-performance*.logs BUILD_VOLUME. About70%less sceneCPU vs repeatedA, NOTa70%FPS/GPUclaim. A/Bcamera counters EXACT959302model+2048water,355drawcalls,1653731shadowtris,LOD[67,23,0,0],90chains0blocked0shadowlimited. before/afteractualclean1280x720PNGs inspected numerically; animatedwater/cloud/tone differenceswholeRGBmean2.105,foregroundROI.672, notbyte-identicalpixelproof. No geometry/appearanceconfigchange.
+A/B/A actualsame review-project-v24,1803entities, shorelinecamera[244,1,99],distance25,pitch48,yaw135. SourceA executable saved $BUILD_VOLUME/perf-baseline-NemiEditor, Bnativec8code. All runs same NEMI_FRAME_TRACE1,NEMI_PRISMA_VIEWPORT_GPU_TIMING1,NEMI_LOD_DIAGNOSTICS1, no experimental flags. Eight latest120-frame rolling summaries perrun, medians (notperframeP95): A setup12.6035/view14.550/Scene18.2485ms; B .300/2.0575/5.155ms; repeatedA12.3855/14.1705/17.1125ms. RendererCPU A2/B1.4595/1.462ms unchanged. JSON forest-performance-aba-cpu.json andthreeforest-performance*.logs BUILD_VOLUME. About70%less sceneCPU vs repeatedA, NOTa70%FPS/GPUclaim. A/Bcamera counters EXACT959302model+2048water,355drawcalls,1653731shadowtris,LOD[67,23,0,0],90chains0blocked0shadowlimited. before/afteractualclean1280x720PNGs inspected numerically; animatedwater/cloud/tone differenceswholeRGBmean2.105,foregroundROI.672, notbyte-identicalpixelproof. No geometry/appearanceconfigchange.
 
-GPUwholecompletedtimevariable20..63ms inB, onesample34.799708; per-viewGPUcounterempty onthisbackend/config. Anotheroriginaleditor active, so NOTisolatedGPUbenchmark/FPSacceptance. OwnQA stoppedbetweenmeasurementsandafterA2 toavoidunnecessarycompetition; ONLYport47326 exactownedPID/binaryguard, user47325untouched. CUAcom.aiverse.editor resolvedoldbaselinewindowatfirst, so createdBUILD_VOLUME/AiverseTerraQA.app copiedbuiltbundle183MiB, uniquecom.aiverse.editor.terraqa/displaynameAIVERSETerraQA, removeddocumentassociationsandadhocsignedlocalartifact. No engineInfo.plist/sourceprojectchange. UIunlockconfirmed, actualYdrag/UndomouseNOTRUN becauseusersteeredtoperformance. BaselineUIread27FPSatdifferentfar10.23Mcamera isNOTcomparabletouser18FPS4.90Mimage; do notclaimthatgain. QA CURRENTNOTRUNNING, itsbinarycurrentlyAfromfinalrepeat. NativebuiltbinaryBincludesfix. Helper/private/tmp/run-terra-perf-version.py restoresAorB guardedonlyQAport; /private/tmp/terra-review-api.py needslive47326.
+GPUwholecompletedtimevariable20..63ms inB, onesample34.799708; per-viewGPUcounterempty onthisbackend/config. Anotheroriginaleditor active, so NOTisolatedGPUbenchmark/FPSacceptance. OwnQA stoppedbetweenmeasurementsandafterA2 toavoidunnecessarycompetition; ONLYport47326 exactownedPID/binaryguard, user47325untouched. CUAcom.nemi.editor resolvedoldbaselinewindowatfirst, so createdBUILD_VOLUME/NemiTerraQA.app copiedbuiltbundle183MiB, uniquecom.nemi.editor.terraqa/displaynameNEMITerraQA, removeddocumentassociationsandadhocsignedlocalartifact. No engineInfo.plist/sourceprojectchange. UIunlockconfirmed, actualYdrag/UndomouseNOTRUN becauseusersteeredtoperformance. BaselineUIread27FPSatdifferentfar10.23Mcamera isNOTcomparabletouser18FPS4.90Mimage; do notclaimthatgain. QA CURRENTNOTRUNNING, itsbinarycurrentlyAfromfinalrepeat. NativebuiltbinaryBincludesfix. Helper/private/tmp/run-terra-perf-version.py restoresAorB guardedonlyQAport; /private/tmp/terra-review-api.py needslive47326.
 
 NEW active waterbug findings (notfixed): NereidWaterScene.h draw samples whitewaterAt(tile.center) into onehydraulicsuniformpertile, untiledfallbacksamplesobservercamera(windX/Z) andappliesit towholebody. Shaders.h basewave/rapid/wakeadvection alluseuniformwaterHydraulics.xy, so localSpline current/grade existscanonically butrenderusescoarse/camera-dependent direction. User providedbendimage andexplicitlyrequiresturningalongriver. Nextwaterstage needs camera-independent localflowpresentation fieldusingexisting gradedWaterBody/waterCurrentWithVortices/manualeditorcontrols; stableworldmapping acrossLOD, useit consistentlyfornormaladvection/rapidfoam/waketails. DoNOTcreate scene-localwatersolver. Existing Renderer3D.setPresentationTime +renderbench.freezeTime DOcontrolwater (Bench.h411); earlierauthoringdocstatementnotfrozenisoutdated. Usefixedtime/cameraA-Bworld-pointflowdebug andnativeMetal/GL captures toprovebend/camerainvariance.
 
@@ -4432,7 +4432,7 @@ Read-onlysecondCPUhotspot: fullfarforest RendererCPU~14ms andsamplemanyModelShad
 
 Code87ea8c294, feature/aiv87_terrain_pbr. Newengine/world/NereidFlowMap.h snapshots EXISTING gradedWaterBody +waterCurrentWithVortices atlocalgraded surfaceY-.1m. NereidFlowMapSource borrowscanonicalbody/geometry/grade/current/vortexcomponents onlyduringbuild; outputownsfloattexels, noWorld/GPUhandles/RNG/save state. Finiteboundsindependentofcamera/meshLOD, default2mworldlattice, max256axis/16384texels, power-of-two spacing growthunderbudget. Infinitewaterrequiresboundedexplicitpatch; overlappingequal-scale patches sampleidenticalworldcentres. RGworldXZvelocitym/s,Blocalrapidintensity,Avalid. CPUclamp+bilinearsampler, rebasedrecthelper, invalidnonfinite/budget/boundsreject ordisabledsourceempty. Headeruses Fixed::fromRaw roundedcanonicalpositions (no nonexistentfromDouble); floatneverfeedsphysics. No canonicalwatermembershipreplacement.
 
-BUILD_VOLUMEflow-map-configure.log CMakePASS; flow-map-build/final-build/guards-build PASSnewtargetaiverse_nereid_flow_map_tests. Final CTestnereid_flow_map1/1PASS.53s. Testsmanualconstantflow/rapidintensity/clamp/nonfiniteinput, gradeprojectionfollows31degreebend(nearp0X0,p1XnegativewithXZratio.6), manualoverrideunchanged, additiveexistingcurrentnodes/vortexincludingcanonicaltexelcompare, copiedsnapshotunchangedaftersourcemutation, overlappinginfinitepatchsamplingidentical, boundedenlargedgrid, invalidbudget/NaN/disable. NoGPU/editorintegrationclaimed. CMakeonlytesttarget, nopackagedclientdependency/moduledefaultchange. Architecture explicitlystatesCPUreadinessandmissingrendererhook.
+BUILD_VOLUMEflow-map-configure.log CMakePASS; flow-map-build/final-build/guards-build PASSnewtargetnemi_nereid_flow_map_tests. Final CTestnereid_flow_map1/1PASS.53s. Testsmanualconstantflow/rapidintensity/clamp/nonfiniteinput, gradeprojectionfollows31degreebend(nearp0X0,p1XnegativewithXZratio.6), manualoverrideunchanged, additiveexistingcurrentnodes/vortexincludingcanonicaltexelcompare, copiedsnapshotunchangedaftersourcemutation, overlappinginfinitepatchsamplingidentical, boundedenlargedgrid, invalidbudget/NaN/disable. NoGPU/editorintegrationclaimed. CMakeonlytesttarget, nopackagedclientdependency/moduledefaultchange. Architecture explicitlystatesCPUreadinessandmissingrendererhook.
 
 NEXT REQUIRED GPUstage: currentNereidWaterScene drawstillonehydraulicsvectorpertile/observer-dependentuntiledfallback; userbugNOTyetfixedinvisiblewater. UploadthisCPUfield asboundedlinearRGBA16F (reusehdr_detail::toHalf), texslot6freeinlitMeshshader(existing0shadow1lights2reflection3height4opaque5depth); increaseShaderDesc.textureSlots6->7andbindwhite6fornonwater/reflection. AddwaterFlowRectvec4 toDrawUniforms+DrawUniformsR andALLmatchingGLSL/MSLU0blocks; appendborrowedflowTexture/rect toCameraGeometryCommand+DrawItemandpreservecapture/replayinCameraModelSnapshot. SampleflowatfragmentWORLDXZ, useitforbasewaveadvection/rapidfoam/obstacletails. Keepmanual/grade controlscanonical, legacyuntaggedwaterunchanged. Avoidunboundedworld-flow*time shearingforvariableflow: boundeddual-phaseflowmapadvectionwithsmoothresetmayberequired. Fixed renderer.setPresentationTime /bench.freeze-time alreadyexists, doNOTinventanotherclock.
 
@@ -4525,14 +4525,14 @@ Branch `feature/aiv510_photo_foliage`, code and verification SHA
 `b5dd669d6a7a7692ca131696d0f7486dcd3ed049` on top of planning handoff `bc396233cb`.
 
 - `tools/terrain/PhotoFoliage.{h,cpp}`, `tools/terrain/vegetation.cpp`, `CMakeLists.txt` and
-  `tests/terraweave_photo_foliage.cpp` add desktop target `aiverse_photo_foliage`, in-memory
+  `tests/terraweave_photo_foliage.cpp` add desktop target `nemi_photo_foliage`, in-memory
   `bakePhotoFoliage` and file adapter `exportPhotoFoliage`. The existing exporter accepts
   `--photo IMAGE --out NEW_DIR [--height-cm 70] [--threshold 48]` as a separate input mode.
   The output is one GLB with shared embedded textures and three authored tiers, its WindRig
   sidecar and a catalog v1 plants array. No changes to earlier exports, project formats,
   simulation or saves. The mask uses Modeling's existing classifier and connected components,
   the geometry uses AtlasMesh. GPU-TWIN: exempt — bounded one-off authoring bake.
-- Updated `docs/terrain/vegetation-authoring.md`, `skills/world/aiverse-terra-vegetation/SKILL.md`,
+- Updated `docs/terrain/vegetation-authoring.md`, `skills/world/nemi-terra-vegetation/SKILL.md`,
   `tools/skills/catalog.py`, `skills/catalog.json` and `docs/features/terraweave-photo-foliage.json`.
 - Mac arm64 Debug. The original build running during edits linked new CLI code with stale CMake
   dependencies and failed on the missing export function. Direct AppleClang rebuild against
@@ -4551,16 +4551,16 @@ Branch `feature/aiv510_photo_foliage`, code and verification SHA
   compared to origin/main after removing the new roadmap item was identical.
 - Build settings with `B="$BUILD_ROOT/aiv510_photo_foliage/mac"`, `TMPDIR="$B/tmp"`,
   `CLANG_MODULE_CACHE_PATH="$B/modules"`, `CCACHE_DIR="$B/ccache"`, `PYTHONDONTWRITEBYTECODE=1`,
-  `AIVERSE_BACKGROUND=1`. The first Make invocation across CMake regeneration built the CLI
+  `NEMI_BACKGROUND=1`. The first Make invocation across CMake regeneration built the CLI
   but had no rule for the newly added test. A fresh invocation used the regenerated targets.
   CMake CLI produced byte-identical GLB, sidecar and catalog on the real JPEG.
 
 ```sh
-cmake -S . -B "$B" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Debug -DAIVERSE_DEBUG_INFO=none \
-  -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_BUILD_STUDIO_HTML5=OFF \
-  -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_FETCH_TEMPLATES=OFF -DAIVERSE_PORTABLE_PATHS=ON \
+cmake -S . -B "$B" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Debug -DNEMI_DEBUG_INFO=none \
+  -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_TOOLS=ON -DNEMI_BUILD_STUDIO_HTML5=OFF \
+  -DNEMI_BUILD_EDITOR=OFF -DNEMI_FETCH_TEMPLATES=OFF -DNEMI_PORTABLE_PATHS=ON \
   -DCMAKE_OSX_ARCHITECTURES=arm64
-cmake --build "$B" --target aiverse_terraweave_vegetation aiverse_terraweave_photo_foliage_test --parallel 10
+cmake --build "$B" --target nemi_terraweave_vegetation nemi_terraweave_photo_foliage_test --parallel 10
 ctest --test-dir "$B" --output-on-failure -R '^terraweave_photo_foliage$' --no-tests=error
 ```
 
@@ -4579,7 +4579,7 @@ and an undoable palette insertion. Keep the 5.1.0 entry in progress.
 Stage `0ca3d270aade195ed7542b16c7e18de651fae111` on `feature/aiv510_photo_foliage` for `5.1.0`.
 Changes in `tools/terrain/PhotoFoliage.{h,cpp}`, `tools/terrain/vegetation.cpp`,
 `tests/terraweave_photo_foliage.cpp`, `docs/terrain/vegetation-authoring.md`,
-`skills/world/aiverse-terra-vegetation/SKILL.md`, the feature manifest and delivery record.
+`skills/world/nemi-terra-vegetation/SKILL.md`, the feature manifest and delivery record.
 
 - Built both Mac arm64 Debug targets with the preceding CMake commands. The first
   CTest failed because the assertion included auxiliary WindRig images. Checking the

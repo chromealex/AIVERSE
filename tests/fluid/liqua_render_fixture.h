@@ -15,8 +15,8 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::fluid::test {
-using namespace aiverse;
+namespace nemi::fluid::test {
+using namespace nemi;
 namespace detail {
 inline int failures = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++failures; std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
@@ -208,4 +208,4 @@ inline int runLiquaRender(gfx::Device& d, const std::string& dir, const char* ba
     std::printf("LIQUA render PASS: water/mud/lava surfaces on %s\n", backend);
     return 0;
 }
-} // namespace aiverse::fluid::test
+} // namespace nemi::fluid::test

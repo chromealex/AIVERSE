@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE XR · controller haptics through the shared haptics system (roadmap xr-ar, stage X2b).
+// Nemi XR · controller haptics through the shared haptics system (roadmap xr-ar, stage X2b).
 //
 // platform::haptics::System mixes effects and rules (game.json "haptics") and drives gamepad motors. A headset has
 // no gamepad, so without this bridge every effect would go to the phone channel or nowhere. XrHapticsBridge
@@ -26,7 +26,7 @@
 #include <cmath>
 #include <functional>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 struct XrHapticsOptions {
     float lowHz = 80.0f;     // heavy motor only
@@ -161,4 +161,4 @@ private:
     std::uint64_t pulses_ = 0;
 };
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

@@ -31,7 +31,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 
@@ -496,25 +496,25 @@ private:
             if (m.emissiveTex >= 0 && !j.has("emissiveFactor")) m.emissive = {0, 0, 0};
             std::string am = j.getStr("alphaMode", "OPAQUE");
             m.alpha = am == "MASK" ? AlphaMode::Mask : am == "BLEND" ? AlphaMode::Blend : AlphaMode::Opaque;
-            if(j["extras"].has("aiverseBlend") && !parseMaterialBlend(j["extras"].getStr("aiverseBlend"),m.alpha))
-                fail("aiverseBlend must be opaque, mask, alpha, additive or additive-unweighted");
+            if(j["extras"].has("nemiBlend") && !parseMaterialBlend(j["extras"].getStr("nemiBlend"),m.alpha))
+                fail("nemiBlend must be opaque, mask, alpha, additive or additive-unweighted");
             m.alphaCutoff = float(num(j["alphaCutoff"], 0.5));
             m.doubleSided = j.getBool("doubleSided");
-            if (j["extras"].has("aiverseShadowDiffusion")) {
-                const double radius = num(j["extras"]["aiverseShadowDiffusion"], -1);
+            if (j["extras"].has("nemiShadowDiffusion")) {
+                const double radius = num(j["extras"]["nemiShadowDiffusion"], -1);
                 if (!std::isfinite(radius) || radius < 0 || radius > 1)
-                    fail("aiverseShadowDiffusion must be a number in 0..1");
+                    fail("nemiShadowDiffusion must be a number in 0..1");
                 m.shadowDiffusion = float(radius);
             }
-            m.thinTransmission = float(num(j["extras"]["aiverseThinTransmission"],0));
+            m.thinTransmission = float(num(j["extras"]["nemiThinTransmission"],0));
             if (!std::isfinite(m.thinTransmission) || m.thinTransmission<0 || m.thinTransmission>1)
-                fail("aiverseThinTransmission must be 0..1");
+                fail("nemiThinTransmission must be 0..1");
             const Json& ext = j["extensions"];
             if (ext.has("KHR_materials_unlit")) m.shading = ShadingModel::Unlit;
             loadSubsurface(j, m);
             m.emissiveStrength = float(num(ext["KHR_materials_emissive_strength"]["emissiveStrength"], 1));
             // Optional portable fallback + native layered eye, versioned and bounded.
-            if (const Json& eye=j["extras"]["aiverseEye"]; eye.isObject()) {
+            if (const Json& eye=j["extras"]["nemiEye"]; eye.isObject()) {
                 const Json& o=eye["optics"];
                 bool valid=eye.getInt("version",0)==1 && o.size()==4;
                 float values[6]{};
@@ -525,7 +525,7 @@ private:
                     std::isfinite(values[4])&&values[4]>=1&&values[4]<=2&&
                     std::isfinite(values[5])&&values[5]>=0&&values[5]<=1;
                 if(valid){m.shading=ShadingModel::Eye;m.eyeOptics={values[0],values[1],values[2],values[3]};m.humanProfile={values[4],values[5]};}
-                else warn("material '"+m.name+"': invalid aiverseEye extras, retaining PBR fallback");
+                else warn("material '"+m.name+"': invalid nemiEye extras, retaining PBR fallback");
             }
             if (const Json& sg = ext["KHR_materials_pbrSpecularGlossiness"]; sg.isObject() && !j.has("pbrMetallicRoughness")) {
                 // approximation: diffuse becomes base colour, glossiness becomes 1 - roughness, dielectric
@@ -541,7 +541,7 @@ private:
         }
         // References may point forward. Validate both endpoints after importing all profiles.
         for(size_t i=0;i<mats.size();++i){
-            const auto& j=mats[i]["extras"]["aiverseMacroParticleMix"];
+            const auto& j=mats[i]["extras"]["nemiMacroParticleMix"];
             if(j.isNull())continue;
             auto& m=model_->materials[i];
             const auto numeric=[&](const char* name,double fallback){
@@ -554,7 +554,7 @@ private:
                 v.alpha==AlphaMode::Opaque;};
             if(!j.isObject()||numeric("version",-1)!=1||!(index>=0&&index<mats.size())||
                index!=std::floor(index)||size_t(index)==i||!endpoint(m)||!endpoint(model_->materials[size_t(index)])||
-               mats[size_t(index)]["extras"].has("aiverseMacroParticleMix")||
+               mats[size_t(index)]["extras"].has("nemiMacroParticleMix")||
                !(seed>=0&&seed<=4294967295.0)||seed!=std::floor(seed)||!(fraction>=0&&fraction<=1)||
                !(cell>=1e-6&&cell<=100.)||(source!="constant"&&source!="COLOR_0.a")||
                (j.has("weightSource")&&!j["weightSource"].isString())){
@@ -1083,4 +1083,4 @@ std::unique_ptr<Model> loadGltf(const std::string& path, const std::string& byte
     return r.load(bytes);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

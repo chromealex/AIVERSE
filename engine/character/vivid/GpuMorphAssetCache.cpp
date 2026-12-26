@@ -6,7 +6,7 @@
 #include <span>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 struct Hasher {
     std::uint64_t left=14695981039346656037ull;
@@ -85,4 +85,4 @@ std::size_t GpuMorphAssetCache::pruneExpired() {
     return erased;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

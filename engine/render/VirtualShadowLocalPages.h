@@ -9,7 +9,7 @@
 #include <cmath>
 #include <tuple>
 
-namespace aiverse::render {
+namespace nemi::render {
 enum class VirtualShadowLightKind : uint8_t { Directional,Spot,Point,Area };
 struct VirtualShadowMapIdentity {
     uint64_t light=0,lifetime=0,projectionRevision=0;
@@ -113,4 +113,4 @@ inline LocalShadowRequest localShadowFeedbackRequest(gfx::VirtualPageKey key,int
     const auto p=captured.fromKey(key);
     return current.contains(p)?LocalShadowRequest{p,priority}:LocalShadowRequest{};
 }
-} // namespace aiverse::render
+} // namespace nemi::render

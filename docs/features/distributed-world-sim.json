@@ -45,7 +45,7 @@
     "engine/net/shard/WorldShard.h",
     "site/manifest.json",
     "skills/catalog.json",
-    "skills/network/aiverse-distributed-world/SKILL.md",
+    "skills/network/nemi-distributed-world/SKILL.md",
     "tests/shard/processes.py",
     "tests/shard/world_servers_demo.cpp",
     "tests/shard/world_shard.cpp",
@@ -88,7 +88,7 @@
       "status": "pass",
       "note": "Routing, steps and traps.",
       "evidence": [
-        "skills/network/aiverse-distributed-world/SKILL.md"
+        "skills/network/nemi-distributed-world/SKILL.md"
       ]
     },
     "mcp": {
@@ -198,7 +198,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-distributed-world"
+      "nemi-distributed-world"
     ],
     "mcp_tools": [
       "world_shard_trial"

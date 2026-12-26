@@ -5,7 +5,7 @@
 #include <cmath>
 #include <algorithm>
 #include <limits>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) DdgiSpatialSurface {
  float positionRadius[4]{}; // grid-local position and support radius
  float normal[4]{}; // unit normal, confidence

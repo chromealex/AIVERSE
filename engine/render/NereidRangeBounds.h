@@ -3,7 +3,7 @@
 #include "ConservativeClipAabb.h"
 #include "Math3D.h"
 #include <limits>
-namespace aiverse::render {
+namespace nemi::render {
 struct NereidRangeBounds {
     float3 lo{},hi{};
     bool valid=false;
@@ -33,4 +33,4 @@ inline bool nereidRangeVisible(const NereidRangeBounds& bounds,
     }
     return conservativeClipAabbVisible(axes[0],axes[1],axes[2],vp.m,zeroToOne);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

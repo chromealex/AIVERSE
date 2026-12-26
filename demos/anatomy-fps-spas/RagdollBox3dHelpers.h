@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct RagdollBox3dFactory final {
     static constexpr float kLongCapsuleShrink = 0.78f;
@@ -133,4 +133,4 @@ struct RagdollBox3dFactory final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

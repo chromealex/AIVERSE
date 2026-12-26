@@ -1,4 +1,4 @@
-"""lockstep_* operations through the standalone MCP server (aiversemcp) on a copied game: the project's multiplayer
+"""lockstep_* operations through the standalone MCP server (nemimcp) on a copied game: the project's multiplayer
 mode (refusal without an explicit deterministic numeric mode, setDeterministic, read-back from game.json), replay
 verification of a real recorded match, desync reports at a tick and their diff, and path confinement.
 Usage: lockstep_mcp.py MCP ENGINE HEADLESS"""
@@ -40,7 +40,7 @@ def error(reply):
     return reply["content"][0]["text"]
 
 
-templates = os.environ.get("AIVERSE_TEMPLATES_DIR") or str(Path.home() / ".aiverse/packages/templates")
+templates = os.environ.get("NEMI_TEMPLATES_DIR") or str(Path.home() / ".nemi/packages/templates")
 with tempfile.TemporaryDirectory() as tmp:
     project = Path(tmp) / "game"
     shutil.copytree(Path(templates) / "skirmish", project)
@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ])
     first = payload(r[0])
     assert first["ok"] and first["mode"] == "none" and first["numericMode"] == "float" and not first["numericModeSet"], first
-    # The build's own mode (AIVERSE_NUMERIC_MODE): lockstep sessions exist only in a deterministic build.
+    # The build's own mode (NEMI_NUMERIC_MODE): lockstep sessions exist only in a deterministic build.
     assert first["buildNumericMode"] in ("deterministic", "float"), first
     assert first["lockstepInThisBuild"] is (first["buildNumericMode"] == "deterministic"), first
     refused = json.loads(error(r[1]))   # ok=false is reported as an MCP error with the reason

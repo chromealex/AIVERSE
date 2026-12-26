@@ -5,7 +5,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 SoundPropagation::SoundPropagation(AudioEngine& audio, const SoundSpaceConfig& c)
     : audio_(audio), config_(c), space_(c.corner, c.cell, c.size[0], c.size[1], c.size[2]) {}
@@ -83,4 +83,4 @@ void paintSoundSpace(SoundSpace& space, const Json& j, const std::string& path) 
     each("openings", [&](const Json&, const std::string&, SoundPoint p, SoundPoint size, float yaw) { space.open(p, size, yaw); });
 }
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

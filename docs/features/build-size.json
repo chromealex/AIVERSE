@@ -76,12 +76,12 @@
     "engine/view/game/GamePlanetShaders.h",
     "engine/view/game/GameTerrainShaders.h",
     "platform/android/template/app/build.gradle",
-    "skills/workflow/aiverse-release-build/SKILL.md",
+    "skills/workflow/nemi-release-build/SKILL.md",
     "tests/build/build-size/msl_gate.cpp",
     "tests/build/build-size/run.sh",
     "tests/build/build-size/settings.cpp",
-    "tools/aiversebuild/BuildSize.h",
-    "tools/aiversebuild/main.cpp"
+    "tools/nemibuild/BuildSize.h",
+    "tools/nemibuild/main.cpp"
   ],
   "traits": {
     "editable": false,
@@ -92,7 +92,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Stage 1: CMake AIVERSE_RELEASE_SIZE (section GC, Apple dead_strip incl. iOS client, lld ICF on Android, MSVC /OPT:REF,ICF) sharing the AIVERSE_PROTECT_STRIP visibility+strip block; AIVERSE_STRIP_FOREIGN_SHADERS drops Metal text on non-Apple size builds; aiversebuild packaging.optimizeSize, Android Release arm64-only ABIs, PHYSIS flipbooks only for projects with a physis block. Stage 2: Studio Size card. Stage 4 (user decision): a missing packaging.engineModules means [\"auto\"] for every project; [\"all\"] keeps the old link-everything set.",
+      "note": "Stage 1: CMake NEMI_RELEASE_SIZE (section GC, Apple dead_strip incl. iOS client, lld ICF on Android, MSVC /OPT:REF,ICF) sharing the NEMI_PROTECT_STRIP visibility+strip block; NEMI_STRIP_FOREIGN_SHADERS drops Metal text on non-Apple size builds; nemibuild packaging.optimizeSize, Android Release arm64-only ABIs, PHYSIS flipbooks only for projects with a physis block. Stage 2: Studio Size card. Stage 4 (user decision): a missing packaging.engineModules means [\"auto\"] for every project; [\"all\"] keeps the old link-everything set.",
       "evidence": [
         "docs/agent-handoffs/build-size-stage1.md",
         "docs/agent-handoffs/build-size-stage2.md",
@@ -101,21 +101,21 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Reuses the protected-build strip block, the existing MetalShaderSource.h wrapper and the aiversebuild engine-asset ignore rules; genre-free; off for Debug, editor, tools and tests.",
+      "note": "Reuses the protected-build strip block, the existing MetalShaderSource.h wrapper and the nemibuild engine-asset ignore rules; genre-free; off for Debug, editor, tools and tests.",
       "evidence": [
         "docs/agent-handoffs/build-size-stage1.md"
       ]
     },
     "native_api": {
       "status": "pass",
-      "note": "CMake options AIVERSE_RELEASE_SIZE / AIVERSE_STRIP_FOREIGN_SHADERS, macro AIVERSE_MSL_SOURCE_KEPT, tools/aiversebuild/BuildSize.h (releaseSizeOn, androidAbis, androidAbiFilters).",
+      "note": "CMake options NEMI_RELEASE_SIZE / NEMI_STRIP_FOREIGN_SHADERS, macro NEMI_MSL_SOURCE_KEPT, tools/nemibuild/BuildSize.h (releaseSizeOn, androidAbis, androidAbiFilters).",
       "evidence": [
         "docs/agent-handoffs/build-size-stage1.md"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "skills/workflow/aiverse-release-build step 3f describes the size defaults, optimizeSize, android abis and engineModules auto.",
+      "note": "skills/workflow/nemi-release-build step 3f describes the size defaults, optimizeSize, android abis and engineModules auto.",
       "evidence": [
         "docs/agent-handoffs/build-size-stage1.md"
       ]
@@ -188,7 +188,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "tests/build/build-size/run.sh: settings.cpp (optimizeSize, per-target override, Android ABIs, rejections) and msl_gate.cpp (Metal text kept / dropped with AIVERSE_STRIP_FOREIGN_SHADERS). Linux packaged client builds and links with AIVERSE_RELEASE_SIZE=ON (handoff). Stage 2: apps/studio-web npm run test:shell 70/70 incl. buildSize.test.mjs.",
+      "note": "tests/build/build-size/run.sh: settings.cpp (optimizeSize, per-target override, Android ABIs, rejections) and msl_gate.cpp (Metal text kept / dropped with NEMI_STRIP_FOREIGN_SHADERS). Linux packaged client builds and links with NEMI_RELEASE_SIZE=ON (handoff). Stage 2: apps/studio-web npm run test:shell 70/70 incl. buildSize.test.mjs.",
       "evidence": [
         "docs/agent-handoffs/build-size-stage1.md",
         "docs/agent-handoffs/build-size-stage2.md",
@@ -218,7 +218,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-release-build"
+      "nemi-release-build"
     ],
     "mcp_tools": [
       "set_manifest",

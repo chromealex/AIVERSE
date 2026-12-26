@@ -4,7 +4,7 @@ import { Link2, Search, X } from 'lucide-react';
 import type { FieldOption } from '../propertyLogic';
 import './EntityReferencePicker.css';
 
-const ENTITY_DRAG_MIME = 'application/x-aiverse-entity';
+const ENTITY_DRAG_MIME = 'application/x-nemi-entity';
 interface Props {
   label: string;
   value: string;

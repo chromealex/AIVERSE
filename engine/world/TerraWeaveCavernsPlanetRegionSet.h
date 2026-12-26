@@ -6,7 +6,7 @@
 #include <charconv>
 #include <map>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 inline constexpr const char* kPlanetCaveMapKey="terraweavePlanetCaverns";
 inline constexpr size_t kMaxPlanetCaveRegions=32;
 struct CavePlanetAuthorityEntry {
@@ -179,4 +179,4 @@ inline CaveAuthorityChange applyAuthorizedPlanetCaveStampCommand(World& world,ui
     validatePlanetCaveSet(next);
     world.setResource<CavePlanetAuthoritySet>(std::move(next));return change;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

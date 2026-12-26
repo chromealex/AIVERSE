@@ -23,9 +23,9 @@
 #include "../core/ECS.h"
 #include "../core/Fixed.h"
 
-namespace aiverse { class Simulation; class Hasher; class Archive; }
+namespace nemi { class Simulation; class Hasher; class Archive; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 struct MapGrid;
@@ -111,4 +111,4 @@ void gridFieldVisionBlockers(Simulation& sim, const std::function<void(int x, in
 void gridFieldReveal(Simulation& sim, const std::function<void(uint8_t, size_t)>& see);
 void gridFieldApplyEffect(Simulation& sim, GameCore& m, const EffectDef& e, const EffectCtx& ctx);   // EffectKind::Field
 
-} // namespace aiverse::game
+} // namespace nemi::game

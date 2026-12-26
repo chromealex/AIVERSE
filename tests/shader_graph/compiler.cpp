@@ -6,7 +6,7 @@
 #include <functional>
 #include <string_view>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 void rejects(const Json& g){try {render::graph::compile(g);}catch(const std::exception&){return;}throw std::runtime_error("invalid graph accepted");}
 int main(){try {

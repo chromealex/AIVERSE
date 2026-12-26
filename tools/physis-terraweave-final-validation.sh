@@ -7,9 +7,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 BUILD="${1:-$ROOT/build/physis-terraweave-onepass}"
 case "$BUILD" in /*) ;; *) BUILD="$ROOT/$BUILD" ;; esac
-JOBS="${AIVERSE_TEST_JOBS:-4}"
-case "$JOBS" in ""|*[!0-9]*) echo "Invalid AIVERSE_TEST_JOBS" >&2; exit 2 ;; esac
-if (( JOBS < 1 )); then echo "AIVERSE_TEST_JOBS must be positive" >&2; exit 2; fi
+JOBS="${NEMI_TEST_JOBS:-4}"
+case "$JOBS" in ""|*[!0-9]*) echo "Invalid NEMI_TEST_JOBS" >&2; exit 2 ;; esac
+if (( JOBS < 1 )); then echo "NEMI_TEST_JOBS must be positive" >&2; exit 2; fi
 if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
     echo "ERROR: tracked working tree is dirty; commit/stash deliberately before acceptance." >&2
     exit 2
@@ -19,7 +19,7 @@ mkdir -p "$BUILD"
 REPORT="$BUILD/onepass-reports/$(date -u +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$REPORT"
 HEAD="$(git rev-parse HEAD)"
-printf 'AIVERSE PHYSIS+TerraWeave ONE-PASS acceptance\ncommit=%s\nreport=%s\n' "$HEAD" "$REPORT" | tee "$REPORT/summary.txt"
+printf 'Nemi PHYSIS+TerraWeave ONE-PASS acceptance\ncommit=%s\nreport=%s\n' "$HEAD" "$REPORT" | tee "$REPORT/summary.txt"
 printf 'merge-parents=%s\n' "$(git show -s --format='%P' HEAD)" | tee -a "$REPORT/summary.txt"
 trap 'rc=$?; printf "FAILED exit=%s; logs=%s\\n" "$rc" "$REPORT" >&2; printf "Disk remaining at failure:\\n" >&2; df -h "$BUILD" >&2 || true; printf "Current acceptance build size:\\n" >&2; du -sh "$BUILD" >&2 || true' ERR
 
@@ -34,14 +34,14 @@ bash "$ROOT/tools/studio/build-validation-web.sh"
 echo '[1/4] Configure ALL desktop test targets (Box3D required)'
 cmake -S "$ROOT" -B "$BUILD" \
   -DCMAKE_BUILD_TYPE=Debug \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_ENABLE_PHYSICS=ON \
-  -DAIVERSE_PLACE_FAST_DEBUG=ON \
-  -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON \
-  -DAIVERSE_BUILD_TOOLS=ON \
-  -DAIVERSE_BUILD_HEADLESS=ON \
-  -DAIVERSE_BUILD_SERVER=ON \
-  -DAIVERSE_BUILD_CLIENT=OFF \
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_ENABLE_PHYSICS=ON \
+  -DNEMI_PLACE_FAST_DEBUG=ON \
+  -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=ON \
+  -DNEMI_BUILD_TOOLS=ON \
+  -DNEMI_BUILD_HEADLESS=ON \
+  -DNEMI_BUILD_SERVER=ON \
+  -DNEMI_BUILD_CLIENT=OFF \
   2>&1 | tee "$REPORT/configure.log"
 
 echo '[2/4] Build ALL registered test executables exactly once'
@@ -69,8 +69,8 @@ echo '[4/4] Run the FULL unfiltered CTest suite ONE TIME'
 # CTest normally holds individual test stdout until completion/failure.
 # Opt-in verbose mode forwards the new Place progress checkpoints live,
 # without changing its 5ms budget, scene, 4G clients or simulation ticks.
-if [[ "${AIVERSE_CTEST_VERBOSE:-0}" == "1" ]]; then
-  echo "CTest live verbose output enabled (AIVERSE_CTEST_VERBOSE=1)"
+if [[ "${NEMI_CTEST_VERBOSE:-0}" == "1" ]]; then
+  echo "CTest live verbose output enabled (NEMI_CTEST_VERBOSE=1)"
   ctest --test-dir "$BUILD" --config Debug \
     --no-tests=error --verbose --parallel "$JOBS" \
     --output-junit "$REPORT/ctest.xml" \
@@ -83,4 +83,4 @@ else
 fi
 
 df -h "$BUILD" | tee "$REPORT/disk-after.txt"
-printf 'PASS: ALL AIVERSE CTest selected by default, including PHYSIS/TerraWeave/Box3D\ncommit=%s\nlogs=%s\n' "$HEAD" "$REPORT" | tee -a "$REPORT/summary.txt"
+printf 'PASS: ALL Nemi CTest selected by default, including PHYSIS/TerraWeave/Box3D\ncommit=%s\nlogs=%s\n' "$HEAD" "$REPORT" | tee -a "$REPORT/summary.txt"

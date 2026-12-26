@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
-using namespace aiverse;
+using namespace nemi;
 using namespace render::texture_graph::gpu;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){

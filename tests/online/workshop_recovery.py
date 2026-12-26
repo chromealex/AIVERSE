@@ -118,7 +118,7 @@ def verify(build, out, before, after):
     # Check the confirmed inputs and both hashes before comparing actual rendered frames.
     for name, cp in [('before', before), ('after', after)]:
         (out / name).write_text(json.dumps(cp))
-    replay = subprocess.run([build / 'aiverse_mechanics520_network_tests', out / 'game',
+    replay = subprocess.run([build / 'nemi_mechanics520_network_tests', out / 'game',
                              out / 'before', out / 'after'], check=True, stdout=subprocess.PIPE, text=True)
     print(replay.stdout, end='', flush=True)
     events = {line.split()[1]: int(line.split()[-1]) for line in replay.stdout.splitlines()

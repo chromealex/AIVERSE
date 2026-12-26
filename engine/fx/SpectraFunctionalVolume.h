@@ -8,7 +8,7 @@
 #include <array>
 #include <cmath>
 
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 using volume::float3;
 inline constexpr size_t kMaxParts=64;
 inline constexpr float kMaxTime=86400.f;
@@ -311,4 +311,4 @@ private:
     Definition def_{};
     bool ready_=false;
 };
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

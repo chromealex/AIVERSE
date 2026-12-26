@@ -1,8 +1,8 @@
 #include "apps/editor/EditorTransformGizmo.h"
 #include <cstdlib>
 
-using namespace aiverse::render;
-using namespace aiverse::editor;
+using namespace nemi::render;
+using namespace nemi::editor;
 
 static void require(bool condition) {
     // Active in Release builds too; assertions are compiled out by NDEBUG.

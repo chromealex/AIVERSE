@@ -1,4 +1,4 @@
-// AIVERSE XR stage X9a: packs mock XRFrames with engine/platform/web/webxr.js and checks the layout; with
+// Nemi XR stage X9a: packs mock XRFrames with engine/platform/web/webxr.js and checks the layout; with
 // --write it refreshes tests/xr/fixtures/webxr_frames.json, which the C++ decoder test (xr_webxr_protocol) reads.
 // Usage: node tests/xr/webxr_pack.mjs [--write]
 import { createRequire } from 'node:module';

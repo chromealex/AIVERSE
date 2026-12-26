@@ -5,13 +5,13 @@
 #include <cstdio>
 #include <fstream>
 #include <vector>
-using namespace aiverse::spectra::functional;
-struct View {aiverse::render::mat4 vp;float3 target,eye,dir,up;};
+using namespace nemi::spectra::functional;
+struct View {nemi::render::mat4 vp;float3 target,eye,dir,up;};
 static View makeView(float x,float z){
-    View v;v.target={x,.8f,z};v.dir=aiverse::render::normalize({0,-.55f,.8351647f});v.up={0,v.dir.z,-v.dir.y};v.eye=v.target-v.dir*12;
+    View v;v.target={x,.8f,z};v.dir=nemi::render::normalize({0,-.55f,.8351647f});v.up={0,v.dir.z,-v.dir.y};v.eye=v.target-v.dir*12;
     v.vp.at(0,0)=2/16.f;v.vp.at(0,3)=-v.target.x*2/16.f;
-    v.vp.at(1,1)=v.up.y*2/6.f;v.vp.at(1,2)=v.up.z*2/6.f;v.vp.at(1,3)=-aiverse::render::dot(v.up,v.target)*2/6.f;
-    v.vp.at(2,1)=v.dir.y*.04f;v.vp.at(2,2)=v.dir.z*.04f;v.vp.at(2,3)=-aiverse::render::dot(v.dir,v.eye)*.04f;
+    v.vp.at(1,1)=v.up.y*2/6.f;v.vp.at(1,2)=v.up.z*2/6.f;v.vp.at(1,3)=-nemi::render::dot(v.up,v.target)*2/6.f;
+    v.vp.at(2,1)=v.dir.y*.04f;v.vp.at(2,2)=v.dir.z*.04f;v.vp.at(2,3)=-nemi::render::dot(v.dir,v.eye)*.04f;
     return v;
 }
 static bool clip(float3 eye,float3 dir,float3 lo,float3 hi,float& a,float& b){
@@ -34,7 +34,7 @@ static bool capture(const SceneFunctionalPlan& plan,const View& view,const char*
     for(int py=0;py<h;++py)for(int px=0;px<w;++px){
         const float sx=(px+.5f)/w,sy=1-(py+.5f)/h,x=(sx-.5f)*16,y=(sy-.5f)*6;
         const auto eye=view.eye+float3{x,0,0}+view.up*y;float a=0,b=40;
-        aiverse::spectra::volume::RayResult r;
+        nemi::spectra::volume::RayResult r;
         const unsigned mask=batchTileMask(tiles,sx,sy);
         if(mask&&clip(eye,view.dir,packet.lo,packet.hi,a,b)&&!field.march(eye,view.dir,a,b,plan.primarySteps,3.8f,r,light,mask)){++bad;continue;}
         const float bg=.006f+.008f*std::exp(-x*x*.03f-y*y*.10f);const float3 color=r.radiance+float3{bg,bg,bg*1.15f}*(1-r.alpha);

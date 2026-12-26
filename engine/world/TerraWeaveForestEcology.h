@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ForestEcologySpecies {
     uint32_t speciesId=0;
@@ -605,4 +605,4 @@ inline ForestEcologyResult advanceForestEcology(
     return result;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

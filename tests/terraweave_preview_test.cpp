@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-using namespace aiverse::editor;
+using namespace nemi::editor;
 
 int main() {
     TerraWeaveForestPreview preview;
@@ -14,7 +14,7 @@ int main() {
     for (int side : {16, 192, 512, 2048})
         for (int32_t cell : {50, 100, 400}) {
             const auto hs = TerraWeaveForestPreview::editorHorizonSettings(side, side, cell);
-            aiverse::terraweave::validateHorizonSettings(hs);
+            nemi::terraweave::validateHorizonSettings(hs);
             assert(hs.orientationViews == 2 && hs.crownDetail == 3);
         }
     assert(!preview.enabled());

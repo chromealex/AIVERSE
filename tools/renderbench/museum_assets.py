@@ -13,7 +13,7 @@ Every zip present is checked against SHA256SUMS (a mismatch or a zip missing fro
 unpacked into <scene>/metahumans and <scene>/weapons. <scene>/metahumans/index.json lists the packages
 with paths relative to that folder; museum_rooms/range__vivid.py writes them into scene.json relative to
 the scene folder, which VividHumans.h resolves against the scene folder, so the unzipped package finds them.
-Prints the shell exports for the generator (AIVERSE_MUSEUM_METAHUMANS, AIVERSE_MUSEUM_WEAPONS) on stdout
+Prints the shell exports for the generator (NEMI_MUSEUM_METAHUMANS, NEMI_MUSEUM_WEAPONS) on stdout
 lines starting with "export ". A missing optional zip is logged; the museum keeps its fallback for it.
 
 Licences (owner decision 2026-11-30, credited on the in-museum plaques and in THIRD-PARTY-NOTICES.txt):
@@ -117,19 +117,19 @@ def metahumans(folder):
             # Studio's package step over the pinned companion source maps (metahuman-to-glb, SHA-256 per
             # file), the same as run.command on the Mac; a failure keeps the raw package (runtime fallbacks).
             try:
-                maps = fetch_maps(d.name.lower(), Path(tempfile.gettempdir()) / "aiverse-metahuman-maps")
+                maps = fetch_maps(d.name.lower(), Path(tempfile.gettempdir()) / "nemi-metahuman-maps")
                 if maps is not None:
                     import shutil as _sh
                     if not _sh.which("node"):
                         raise RuntimeError("node is not installed")
-                    tooling = Path(tempfile.gettempdir()) / "aiverse-metahuman-tooling"
+                    tooling = Path(tempfile.gettempdir()) / "nemi-metahuman-tooling"
                     if not tooling_ready(tooling):
                         install_tooling(tooling)
                     raw = d / "model.raw.glb"
                     model.replace(raw)
                     try:
                         # <name>/outfit/ (optional): the outfit's own UE source maps (museum_metahumans.py doc)
-                        bake_spec, bake_maps = merge_outfit(d, spec, maps, Path(tempfile.gettempdir()) / "aiverse-metahuman-maps" / (d.name.lower() + ".merged"))
+                        bake_spec, bake_maps = merge_outfit(d, spec, maps, Path(tempfile.gettempdir()) / "nemi-metahuman-maps" / (d.name.lower() + ".merged"))
                         prov = bake_package(raw, bake_spec, bake_maps, d, tooling)
                         raw.unlink()
                         print(f"assets: metahumans/{d.name}: baked {len(prov['bakedMaterials'])} material steps", file=sys.stderr)
@@ -177,7 +177,7 @@ def main():
         check_contents(downloads, "museum-metahumans", scene / "metahumans")
         pkgs = metahumans(scene / "metahumans")
         print(f"assets: {len(pkgs)} MetaHuman package(s) in {scene / 'metahumans'}", file=sys.stderr)
-        print(f"export AIVERSE_MUSEUM_METAHUMANS={(scene / 'metahumans').resolve()}")
+        print(f"export NEMI_MUSEUM_METAHUMANS={(scene / 'metahumans').resolve()}")
     else:
         print("assets: museum-metahumans.zip not in the release: hall 6 uses VIVID procedural humans", file=sys.stderr)
 
@@ -193,7 +193,7 @@ def main():
                     shutil.move(str(found[0]), root / f)
         have = [f for f in WEAPON_FILES if (root / f).is_file()]
         print(f"assets: weapons {len(have)}/{len(WEAPON_FILES)} ({', '.join(have) or 'none'}) in {root}", file=sys.stderr)
-        print("export AIVERSE_MUSEUM_WEAPONS=weapons")
+        print("export NEMI_MUSEUM_WEAPONS=weapons")
     else:
         print("assets: museum-weapons.zip not in the release: the range runs without weapons", file=sys.stderr)
     return 0

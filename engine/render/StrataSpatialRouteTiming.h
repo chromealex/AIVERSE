@@ -3,7 +3,7 @@
 #include "engine/spatial/MortonMeasuredRoute.h"
 #include <chrono>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Diagnostic benchmark bridge. Host measures equivalent isolated calls,
 // including CPU preparation, uploads, selector encode and GPU execution.
@@ -96,4 +96,4 @@ private:
     spatial::MortonMeasuredRoute policy_;
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

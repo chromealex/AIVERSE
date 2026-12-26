@@ -4,7 +4,7 @@
 #include <limits>
 #include <utility>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 namespace {
 
 bool finite(float3 n) {
@@ -169,4 +169,4 @@ bool sampleNormalHeight(const NormalHeightTile& tile,float2 uv,ReliefSample& out
     s.tangentNormal=n*(1.f/len);out=s;return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

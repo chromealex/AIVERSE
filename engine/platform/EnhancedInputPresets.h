@@ -6,9 +6,9 @@
 #include <cstdint>
 #include <utility>
 
-namespace aiverse::platform::enhanced_presets {
-namespace ei = aiverse::lib::gameplay::inputflow;
-namespace ecfg = aiverse::platform::enhanced_config;
+namespace nemi::platform::enhanced_presets {
+namespace ei = nemi::lib::gameplay::inputflow;
+namespace ecfg = nemi::platform::enhanced_config;
 
 inline ecfg::Asset characterReference() {
     ecfg::Asset result;
@@ -302,4 +302,4 @@ inline ecfg::Asset xrReference() {
     return result;
 }
 
-} // namespace aiverse::platform::enhanced_presets
+} // namespace nemi::platform::enhanced_presets

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # build.sh DEMO EMSCRIPTEN_CMAKE_BUILD OUT: links demos/DEMO/*.cpp with the engine libraries of the web client
-# (aiversebuild --target web, or ninja aiverse_client) and puts the page next to it. DEMO_LIBS: more libraries of that build.
+# (nemibuild --target web, or ninja nemi_client) and puts the page next to it. DEMO_LIBS: more libraries of that build.
 # DEMO_FILES: a folder the program reads as /content (index.data).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)

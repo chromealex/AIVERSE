@@ -7,7 +7,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 namespace {
 
@@ -291,4 +291,4 @@ ChunkManager::Status ChunkManager::status(const Pack& pack, size_t index) const 
     return Status::NotDownloaded;
 }
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

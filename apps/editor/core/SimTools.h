@@ -10,7 +10,7 @@
 #include "engine/sim/Simulation.h"
 #include "engine/game/GameCore.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 const char* simEventName(uint16_t type);          // "" for unknown types
 int simEventByName(const std::string& name);      // -1 if unknown
@@ -63,4 +63,4 @@ Json regionOwnershipJson(const World* world);
 Json mapForSim(Json map, const std::string& gameDir);
 
 Real toFixed(double v);
-} // namespace aiverse::editor
+} // namespace nemi::editor

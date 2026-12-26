@@ -1,7 +1,7 @@
 #pragma once
 #include "GiChunkedGeometry.h"
 #include "LumaWeaveDdgiSpatialMaterials.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Transform maps world-space geometry into the same local grid as SDF.
 // Lighting callback supplies linear diffuse albedo, direct irradiance and emissive.
 template<class Transform,class Lighting>

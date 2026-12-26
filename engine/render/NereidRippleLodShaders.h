@@ -1,7 +1,7 @@
 // Production GLSL for opt-in mobile ripple filtering.
 #pragma once
-#define AIVERSE_GLSL_NEREID_RIPPLE_LOD \
-    "#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_RIPPLE_LOD_DISABLED)\n" \
+#define NEMI_GLSL_NEREID_RIPPLE_LOD \
+    "#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_RIPPLE_LOD_DISABLED)\n" \
     "// Approximate radial Gaussian pixel filter. Not exact two-dimensional integration.\n" \
     "float nereidRippleVisibility(float footprint,float radius){\n" \
     "    return 1.0-smoothstep(1.0,4.0,footprint/max(radius+0.5,0.5));\n" \

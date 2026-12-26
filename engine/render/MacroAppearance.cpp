@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 namespace {
 
 double hashValue(uint32_t seed,int64_t u,int64_t v,uint32_t channel){
@@ -167,4 +167,4 @@ bool evaluateGrainAppearance(const MaterialProfile& profile,const AppearanceSamp
     chart.precisionLimited|=local.precisionLimited;
     out=chart;return true;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

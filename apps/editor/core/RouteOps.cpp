@@ -3,7 +3,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 Json str(const std::string& s) { return Json::string(s); }
@@ -212,4 +212,4 @@ void registerRouteOps(Workspace& ws) {
         });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

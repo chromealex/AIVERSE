@@ -2,7 +2,7 @@
 # SpectraFX ONE-COMMAND acceptance runner. Native compile, full CTest,
 # SpectraFX contracts and real Metal compute/raster validation on macOS.
 # Usage: bash tools/spectrafx/acceptance.sh [build-dir]
-# AIVERSE_ACCEPTANCE_REQUIRE_METAL=1 makes skipped MetalGPU tests fatal.
+# NEMI_ACCEPTANCE_REQUIRE_METAL=1 makes skipped MetalGPU tests fatal.
 # On hosted CI without an actual device, per-test PASS/SKIP is always reported.
 # Never pulls, rebases or merges user worktrees.
 set -Eeuo pipefail
@@ -12,9 +12,9 @@ ARG="${1:-build/spectrafx-validation}"
 if [[ "$ARG" = /* ]]; then BUILD="$ARG"; else BUILD="$ROOT/$ARG"; fi
 LOG="$BUILD/spectrafx-acceptance"
 mkdir -p "$LOG"
-JOBS="${AIVERSE_ACCEPTANCE_JOBS:-4}"
+JOBS="${NEMI_ACCEPTANCE_JOBS:-4}"
 if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || (( JOBS > 64 )); then
-    echo "AIVERSE_ACCEPTANCE_JOBS must be 1..64" >&2
+    echo "NEMI_ACCEPTANCE_JOBS must be 1..64" >&2
     exit 2
 fi
 OS="$(uname -s)"
@@ -51,18 +51,18 @@ skip() {
 
 opts=(
     -S "$ROOT" -B "$BUILD"
-    -DAIVERSE_BUILD_TESTS=ON
-    -DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_BUILD_HEADLESS=ON
-    -DAIVERSE_BUILD_TOOLS=ON
+    -DNEMI_BUILD_TESTS=ON
+    -DNEMI_BUILD_CLIENT=ON -DNEMI_BUILD_HEADLESS=ON
+    -DNEMI_BUILD_TOOLS=ON
 )
 web="$ROOT/apps/studio-web"
 dist="$BUILD/spectrafx-studio-web"
 stage studio_dependencies npm --prefix "$web" install --no-audit --no-fund --package-lock=false
 stage studio_web npm --prefix "$web" run build -- --outDir "$dist"
-opts+=(-DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON "-DAIVERSE_STUDIO_WEB_DIST=$dist")
+opts+=(-DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=ON "-DNEMI_STUDIO_WEB_DIST=$dist")
 # Preserve an existing Mac build cache and avoid needlessly rebuilding.
 if [[ ! -f "$BUILD/CMakeCache.txt" ]]; then opts+=(-DCMAKE_BUILD_TYPE=Debug); fi
-if [[ "${AIVERSE_ACCEPTANCE_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
+if [[ "${NEMI_ACCEPTANCE_WARNINGS_AS_ERRORS:-0}" == 1 ]]; then
     opts+=(-DCMAKE_COMPILE_WARNING_AS_ERROR=ON)
 fi
 
@@ -70,28 +70,28 @@ if stage configure cmake "${opts[@]}"; then
     # Compile genre-neutral SpectraFX first. Host binaries are a separate
     # integration gate and cannot suppress core's focused CTest results.
     targets=(
-        aiverse_spectrafx_header_smoke aiverse_spectrafx_contract_tests
-        aiverse_vfx_graph_tests aiverse_vfx_ecs_tests aiverse_vfx_assets_tests
-        aiverse_spectrafx_retirement_tests
-        aiverse_spectrafx_preview_policy_tests aiverse_vfx_gpu_tests
-        aiverse_spectrafx_entity_effects_tests aiverse_vfx_ops_tests
-        aiverse_vfx_spfx_diagnostics_test aiverse_vfx_graph_runtime_tests
-        aiverse_vfx_shared_batch_tests aiverse_vfx_cue_scheduler_tests
-        aiverse_native_registry_link_test
+        nemi_spectrafx_header_smoke nemi_spectrafx_contract_tests
+        nemi_vfx_graph_tests nemi_vfx_ecs_tests nemi_vfx_assets_tests
+        nemi_spectrafx_retirement_tests
+        nemi_spectrafx_preview_policy_tests nemi_vfx_gpu_tests
+        nemi_spectrafx_entity_effects_tests nemi_vfx_ops_tests
+        nemi_vfx_spfx_diagnostics_test nemi_vfx_graph_runtime_tests
+        nemi_vfx_shared_batch_tests nemi_vfx_cue_scheduler_tests
+        nemi_native_registry_link_test
     )
     if [[ "$OS" == Darwin ]]; then
-        targets+=(aiverse_spectrafx_metal_gpu_test aiverse_spectrafx_metal_billboard_test
-                  aiverse_spectrafx_metal_rhi_test aiverse_spectrafx_metal_scene_test
-                  aiverse_spectrafx_metal_allocator_test aiverse_vfx_metal_smoke
-                  aiverse_spectrafx_cpu_gpu_parity_test)
+        targets+=(nemi_spectrafx_metal_gpu_test nemi_spectrafx_metal_billboard_test
+                  nemi_spectrafx_metal_rhi_test nemi_spectrafx_metal_scene_test
+                  nemi_spectrafx_metal_allocator_test nemi_vfx_metal_smoke
+                  nemi_spectrafx_cpu_gpu_parity_test)
     fi
-    if [[ "$OS" == Linux ]] && grep -q '^AIVERSE_VULKAN:BOOL=ON$' "$BUILD/CMakeCache.txt"; then
-        targets+=(aiverse_spectrafx_vulkan_allocator_test)
+    if [[ "$OS" == Linux ]] && grep -q '^NEMI_VULKAN:BOOL=ON$' "$BUILD/CMakeCache.txt"; then
+        targets+=(nemi_spectrafx_vulkan_allocator_test)
     fi
     target_ok=0
     stage spectrafx_core_build cmake --build "$BUILD" --config Debug --parallel "$JOBS" --target "${targets[@]}" && target_ok=1 || true
     stage architecture python3 "$ROOT/tools/spectrafx/check_boundaries.py" || true
-    stage host_integration_build cmake --build "$BUILD" --config Debug --parallel "$JOBS" --target aiverse_desktop_editor aiverse_client || true
+    stage host_integration_build cmake --build "$BUILD" --config Debug --parallel "$JOBS" --target nemi_desktop_editor nemi_client || true
     full_ok=0
     stage full_build cmake --build "$BUILD" --config Debug --parallel "$JOBS" && full_ok=1 || true
     if (( full_ok )); then
@@ -104,15 +104,15 @@ if stage configure cmake "${opts[@]}"; then
         if [[ "$OS" == Darwin ]]; then
             stage ctest_metal ctest --test-dir "$BUILD" -C Debug -L MetalGPU -R '^spectrafx_' -V --output-on-failure || true
             metal_args=("$LOG/ctest_metal.log")
-            if [[ "${AIVERSE_ACCEPTANCE_REQUIRE_METAL:-0}" == 1 ]]; then
+            if [[ "${NEMI_ACCEPTANCE_REQUIRE_METAL:-0}" == 1 ]]; then
                 metal_args+=(--require-all)
             fi
             # CTest exits 0 when tests SKIP. Do not silently call this a
             # hardware PASS; explicitly report the five required hardware results.
             stage metal_evidence python3 "$ROOT/tools/spectrafx/verify_metal_ctest.py" "${metal_args[@]}" || true
-            if [[ -n "${AIVERSE_SPECTRAFX_SCENE_CAPTURE:-}" ]]; then
+            if [[ -n "${NEMI_SPECTRAFX_SCENE_CAPTURE:-}" ]]; then
                 stage visual_review python3 "$ROOT/tools/spectrafx/review_frames.py" \
-                    --prefix "$AIVERSE_SPECTRAFX_SCENE_CAPTURE" \
+                    --prefix "$NEMI_SPECTRAFX_SCENE_CAPTURE" \
                     --output-prefix "$LOG/spectrafx-visual-review" --strict || true
             fi
         else

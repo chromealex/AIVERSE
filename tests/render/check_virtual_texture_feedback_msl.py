@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile embedded AIVERSE virtual-texture feedback MSL helpers on macOS.
+"""Compile embedded Nemi virtual-texture feedback MSL helpers on macOS.
 
 Requires xcrun and the macOS Metal SDK. Missing toolchain is a failure,
 not a false shader PASS.
@@ -36,14 +36,14 @@ def main():
     shader = (
         "#include <metal_stdlib>\nusing namespace metal;\n"
         + encoder + "\n" + material + "\n"
-        "fragment float4 aiverse_feedback_validation("
+        "fragment float4 nemi_feedback_validation("
         "float2 uv [[user(locn0)]],"
         "constant int &mip [[buffer(0)]],"
         "constant int &layer [[buffer(1)]],"
         "constant int2 &tiles [[buffer(2)]]) {"
-        "return aiverse_material_feedback(uv,mip,layer,tiles); }\n"
+        "return nemi_material_feedback(uv,mip,layer,tiles); }\n"
     )
-    with tempfile.TemporaryDirectory(prefix="aiverse-metal-feedback-") as temp:
+    with tempfile.TemporaryDirectory(prefix="nemi-metal-feedback-") as temp:
         src = pathlib.Path(temp) / "feedback.metal"
         output = pathlib.Path(temp) / "feedback.air"
         src.write_text(shader, encoding="utf-8")

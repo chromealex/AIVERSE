@@ -5,7 +5,7 @@ Current feature branch: `feature/vivid-digital-humans`. Other agents edit models
 
 ## Ownership and contract
 - Own `engine/character/vivid/`, `tests/vivid/`, `docs/vivid.md`, `docs/agent-handoffs/vivid.md`.
-- Core facial module must remain C++20, native, portable and independent of rendering, UI and game. Public API `aiverse::vivid`, linked as `AIVERSE::vivid`.
+- Core facial module must remain C++20, native, portable and independent of rendering, UI and game. Public API `nemi::vivid`, linked as `NEMI::vivid`.
 - Face channels use the fixed, indexed 52 ARKit-style names in `Face.h`; changing order is an asset/network compatibility concern. Do not silently renumber.
 - Layers Tracking -> Emotion -> Speech are masked and blended in order; animation sampling explicitly calls `advance(dt)` or `snap()`.
 - All numeric external inputs must reject NaN/Inf, saturate normalised controls, and avoid unintended state changes on errors.
@@ -49,7 +49,7 @@ Current feature branch: `feature/vivid-digital-humans`. Other agents edit models
   a pending GPU draw. MotionWeave owns body/node animation.
 - One-shot Mac acceptance: `bash tools/vivid-validate.sh` after fetching the
   branch; includes 16 CTests and four real GUI modes (1/12 actors, procedural
-  Creator, imported OBJ Creator). The full AIVERSE regression is
+  Creator, imported OBJ Creator). The full Nemi regression is
   `bash tools/vivid-validate.sh --full` when merge readiness is required.
   **Never claim new stages Passed until actual host logs exist.**
 - After each stage append source SHAs, actually run tests, known limitations

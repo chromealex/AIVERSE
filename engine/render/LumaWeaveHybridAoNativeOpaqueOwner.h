@@ -4,7 +4,7 @@
 #include <limits>
 #include <memory>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class HybridAoNativeOpaqueStatus:uint8_t {
  Idle,InvalidSnapshot,BudgetExceeded,Busy,AllocationFailed,StageFailed,BuildFailed,Encoded,Reused,Quarantined
 };

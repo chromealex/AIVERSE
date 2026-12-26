@@ -11,7 +11,7 @@ commercially-sold products, but you may not resell this data directly, even in c
 It is not public domain, so the files are not committed: they are downloaded (or copied from
 <incoming>, default demos/museum/assets-incoming/mocap) into <out>, checked against the pinned SHA-256,
 and listed in <out>/index.json {"clips": [{"name", "file", "source", "licence", "subject"}]}, which
-museum_showcase.py (museum_rooms/range__vivid.py) reads through AIVERSE_MUSEUM_MOCAP=<out>.
+museum_showcase.py (museum_rooms/range__vivid.py) reads through NEMI_MUSEUM_MOCAP=<out>.
 A clip that cannot be fetched or verified is skipped; the walker then uses MotionWeave's generated walk.
 """
 import argparse

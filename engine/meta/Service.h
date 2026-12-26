@@ -2,7 +2,7 @@
 #include "Social.h"
 #include <memory>
 
-namespace aiverse::meta {
+namespace nemi::meta {
 // Trusted host supplies identity, time and privilege; never deserialize these from client arguments.
 struct Principal {
     std::string player;
@@ -36,4 +36,4 @@ class Service {
     Commit commit_;
     RewardDraw draw_;
 };
-} // namespace aiverse::meta
+} // namespace nemi::meta

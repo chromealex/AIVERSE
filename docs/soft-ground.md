@@ -5,7 +5,7 @@ the dent. Both belong to the simulation: the same tracks on every machine, in sa
 
 Code: `engine/world/ground/`: `SoftGround.h` (a field of heights), `GpuGround.h` (its moving slopes on the GPU, bit for bit), `SoftBody.h`
 (a lattice of links), `GroundEcs.h` (entities and the map section). Picture: `engine/render/GroundSurface.h`. Skill:
-`skills/world/aiverse-soft-ground/SKILL.md`. Demo: `demos/soft-ground`.
+`skills/world/nemi-soft-ground/SKILL.md`. Demo: `demos/soft-ground`.
 
 ## In a map
 

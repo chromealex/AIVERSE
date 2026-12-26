@@ -1,7 +1,7 @@
 #pragma once
 #include "CommunityEvolution.h"
-#include <aiverselib/BehaviorCreativityEcs.h>
-#include <aiverselib/BehaviorGameOrders.h>
+#include <nemilib/BehaviorCreativityEcs.h>
+#include <nemilib/BehaviorGameOrders.h>
 
 namespace ai_gather_demo {
 inline constexpr std::uint32_t communityCreativeDefinition=4,communityCreativeCredits=2048;

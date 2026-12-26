@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 enum class ArmoryWeaponKind : int {
     TacticalCarbine = 0, // [1] 5.56mm tactical rifle: 30-rd mag, neat holes, RMB ADS
@@ -144,4 +144,4 @@ struct EjectedShellVisual {
     uint8_t shellKind = 0; // 0 = red 12ga buckshot, 1 = green 12ga slug, 2 = 5.56 brass casing
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

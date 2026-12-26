@@ -37,7 +37,7 @@
     "docs/evidence/tuning-compute-merged-mac.log.txt",
     "docs/features/difficulty-curve-editor.json",
     "docs/handoff/studio-html5/difficulty-pulse-5.md",
-    "skills/verification/aiverse-balance-lab/SKILL.md",
+    "skills/verification/nemi-balance-lab/SKILL.md",
     "tests/detail_curve_checks.py",
     "tests/difficulty_curve_mcp.py",
     "tools/balance/curve.py",
@@ -78,7 +78,7 @@
       "status": "pass",
       "note": "Existing catalog verification workflow updated. Catalog validation succeeded.",
       "evidence": [
-        "skills/verification/aiverse-balance-lab/SKILL.md"
+        "skills/verification/nemi-balance-lab/SKILL.md"
       ]
     },
     "mcp": {
@@ -205,7 +205,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-balance-lab"
+      "nemi-balance-lab"
     ],
     "mcp_tools": [
       "balance_curve_get",

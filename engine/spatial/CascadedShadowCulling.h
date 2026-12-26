@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Cascaded shadow-map caster culling (SPATIUM stage 45). The camera frustum is
 // cut into cascades at practical split distances (blend of logarithmic and
@@ -85,4 +85,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -3,7 +3,7 @@
 #include "GameView.h"
 #include "../../render/GroundTread.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Any object that stands on the ground and can move there, whoever
 // steers it and whatever game it is in. `ground`: height of the ground under it; `index`: its place in the scene, the
@@ -20,4 +20,4 @@ inline bool treadBody(const SceneObject& o, const UnitType& type, float ground, 
     return true;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

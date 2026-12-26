@@ -2,7 +2,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 enum class ClipDepth { MinusOneToOne, ZeroToOne };
 
@@ -29,4 +29,4 @@ bool homogeneousBoxOutside(Corner&& corner,ClipDepth depth){
     return mask!=0;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -12,7 +12,7 @@
 #include <cstdlib>
 #include <algorithm>
 
-namespace aiverse::gen {
+namespace nemi::gen {
 namespace {
 
 struct Rng {
@@ -1001,4 +1001,4 @@ bool generateCity(Ctx& c, const GenRequest& req, Json& map, std::string* err) {
     return true;
 }
 
-} // namespace aiverse::gen
+} // namespace nemi::gen

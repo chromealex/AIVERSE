@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 using lib::systems::StyleMaterial;
 using lib::systems::StyledStructure;
 
@@ -165,4 +165,4 @@ inline std::unique_ptr<render::Model> runtimeAtlasBuildingModel(
     }
     return model;
 }
-} // namespace aiverse::building
+} // namespace nemi::building

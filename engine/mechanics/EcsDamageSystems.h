@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 struct HitPointsComponent {
     int32_t current=100;
@@ -274,4 +274,4 @@ void addDamageResolutionSystem(Simulation& sim,std::string systemName,
         });
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

@@ -1,4 +1,4 @@
-// Video mocap (MIMIC) editor operations (release 4.2.0, built only with AIVERSE_VIDEO_MOCAP).
+// Video mocap (MIMIC) editor operations (release 4.2.0, built only with NEMI_VIDEO_MOCAP).
 //
 // Captures live in <project>/mocap/<name>.landmarks.json (native "aiverse.landmarks", parseLandmarkJson reads it
 // back) with an optional <name>.face.json (52 channels). Every operation reads and writes project-relative paths
@@ -22,8 +22,8 @@
 #include "engine/animation/capture/PoseSolver.h"
 #include "engine/animation/capture/TrackCleanup.h"
 #include "engine/animation/director/ClipBake.h"
-#include "libraries/include/aiverselib/animation/HumanoidProfile.h"
-#include <aiverselib/modeling/Modeling.h>
+#include "libraries/include/nemilib/animation/HumanoidProfile.h"
+#include <nemilib/modeling/Modeling.h>
 #include "engine/animation/capture/PoseImage.h"
 #include "engine/render/Model.h"
 #include <algorithm>
@@ -37,7 +37,7 @@
 #include <mutex>
 #include <sstream>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 namespace cap = animation::capture;
@@ -719,7 +719,7 @@ void registerMocapOps(Workspace& ws) {
                 Json gp = Json::object();
                 gp.set("name", Json::string(p.getStr("sequence")));
                 const Json seq = ws.call("motion_get", gp, "editor");
-                require(!seq.has("error"), "sequence: " + seq.getStr("error") + " (Motion Director operations need AIVERSE_MOTION_DIRECTOR)");
+                require(!seq.has("error"), "sequence: " + seq.getStr("error") + " (Motion Director operations need NEMI_MOTION_DIRECTOR)");
                 Json doc = seq["document"];
                 Json clips = doc["clips"].isArray() ? doc["clips"] : Json::array();
                 Json ref = Json::object();
@@ -742,4 +742,4 @@ void registerMocapOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

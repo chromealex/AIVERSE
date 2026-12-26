@@ -1,6 +1,6 @@
 // REEL platform backend for Windows (docs/video.md, stage V3): H.264 / HEVC / AAC through Media Foundation
 // transforms (the system H.264 decoder, the HEVC decoder of the HEVC extension when installed, the AAC decoder).
-// Compiled when AIVERSE_VIDEO_WINDOWS is defined; CMake option AIVERSE_VIDEO_MEDIA_FOUNDATION, OFF until the
+// Compiled when NEMI_VIDEO_WINDOWS is defined; CMake option NEMI_VIDEO_MEDIA_FOUNDATION, OFF until the
 // backend has passed its device check.
 //
 // Video: samples go in as Annex B with the parameter sets in front of each keyframe; output is NV12, read with the
@@ -22,7 +22,7 @@
 
 #include <cstring>
 
-namespace aiverse::video {
+namespace nemi::video {
 namespace {
 
 template <class T> struct Com {
@@ -316,4 +316,4 @@ std::unique_ptr<AudioDecoder> windowsAudioDecoder(const Track& track) {
     return d;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

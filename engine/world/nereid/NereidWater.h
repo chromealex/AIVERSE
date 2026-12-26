@@ -1,16 +1,16 @@
-// AIVERSE NEREID -- shared deterministic water body definitions and sampling.
+// Nemi NEREID -- shared deterministic water body definitions and sampling.
 // The legacy unit waterNetwork/baked map cells stay authoritative for old maps;
 // this capability is opt-in and has no game-specific-module or renderer dependency.
 #pragma once
 #include "engine/core/Archive.h"
 #include <cstdint>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 enum class WaterKind : uint8_t { Ocean=0, Lake=1, River=2, Pool=3, Puddle=4 };
 enum class WaterFootprint : uint8_t { Infinite=0, Box=1, Disc=2 };
 
-// Y is up; X/Z are horizontal. All units use AIVERSE Fixed metres.
+// Y is up; X/Z are horizontal. All units use Nemi Fixed metres.
 // Body data is authoritative ECS state, not a GPU displacement field.
 struct WaterBodyComponent {
     WaterKind kind=WaterKind::Lake;
@@ -82,4 +82,4 @@ inline void io(Archive& a,WaterSample& s) {
 }
 inline void io(Archive& a,WaterContactComponent& c) {a(c.sample,c.sampledTick);}
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

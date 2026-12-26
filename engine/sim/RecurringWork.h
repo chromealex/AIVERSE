@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace aiverse::sim {
+namespace nemi::sim {
 // Recurring decision workloads (AI, schedules, background economy), not
 // integration of physics or mandatory lifecycle events. The owner retains
 // the only authoritative cursor; work is measured in visits, not wall time.

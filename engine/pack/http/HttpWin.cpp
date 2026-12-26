@@ -10,7 +10,7 @@
 #include "HttpRequest.h"
 #include "ThreadDownload.h"
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 namespace {
 std::wstring widen(const std::string& s) {
@@ -40,8 +40,8 @@ std::unique_ptr<Download> fetchHttp(const std::string& url, const std::string& d
         uint64_t have = 0;
         // 64-bit seek/tell: long is 32-bit on Windows, so ftell fails (-1) on a partial file of 2 GiB or more.
         if (std::FILE* f = std::fopen(destPath.c_str(), "rb")) { _fseeki64(f, 0, SEEK_END); const long long n = _ftelli64(f); have = n > 0 ? uint64_t(n) : 0; std::fclose(f); }
-        HINTERNET s = WinHttpOpen(L"AIVERSE/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-        if (!s) s = WinHttpOpen(L"AIVERSE/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        HINTERNET s = WinHttpOpen(L"Nemi/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!s) s = WinHttpOpen(L"Nemi/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         HINTERNET c = s ? WinHttpConnect(s, h.c_str(), port, 0) : nullptr;
         HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", p.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, tls ? WINHTTP_FLAG_SECURE : 0) : nullptr;
         auto closeAll = [&] { if (r) WinHttpCloseHandle(r); if (c) WinHttpCloseHandle(c); if (s) WinHttpCloseHandle(s); };
@@ -95,8 +95,8 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
         if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc)) { r.error = "bad URL " + call.url; done(std::move(r)); return; }
         std::wstring h(host, uc.dwHostNameLength), p(path, uc.dwUrlPathLength);
         if (uc.dwExtraInfoLength && uc.lpszExtraInfo) p += std::wstring(uc.lpszExtraInfo, uc.dwExtraInfoLength);
-        HINTERNET s = WinHttpOpen(L"AIVERSE/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-        if (!s) s = WinHttpOpen(L"AIVERSE/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        HINTERNET s = WinHttpOpen(L"Nemi/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!s) s = WinHttpOpen(L"Nemi/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         const int t = int(call.timeoutMs);
         if (s) WinHttpSetTimeouts(s, t, t, t, t);
         HINTERNET c = s ? WinHttpConnect(s, h.c_str(), uc.nPort, 0) : nullptr;
@@ -152,4 +152,4 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
 
 void setAndroidJavaVm(void*) {}
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

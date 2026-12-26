@@ -54,7 +54,7 @@
     "engine/compute/ComputeTwinCatalog.h",
     "engine/livepatch/SoundGenHost.h",
     "engine/livepatch/SoundGenPatch.h",
-    "skills/ui/aiverse-audio/SKILL.md",
+    "skills/ui/nemi-audio/SKILL.md",
     "tests/audio/fake_sound_provider.py",
     "tests/audio/sound_gen_core.cpp",
     "tests/audio/sound_gen_mcp.py",
@@ -96,15 +96,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-audio skill: 'Sound and music from a description' section (ops, modes, providers.json, MARKUP, headphones); skills audit passes.",
+      "note": "nemi-audio skill: 'Sound and music from a description' section (ops, modes, providers.json, MARKUP, headphones); skills audit passes.",
       "evidence": [
-        "skills/ui/aiverse-audio/SKILL.md",
+        "skills/ui/nemi-audio/SKILL.md",
         "docs/evidence/sound-generation-linux.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "audio_generate_providers/preview/sound/music/livepatch run end to end through aiversemcp in tests/audio/sound_gen_mcp.py (describe, synth and bake modes, fake process provider, refusals, LivePatch payload).",
+      "note": "audio_generate_providers/preview/sound/music/livepatch run end to end through nemimcp in tests/audio/sound_gen_mcp.py (describe, synth and bake modes, fake process provider, refusals, LivePatch payload).",
       "evidence": [
         "docs/evidence/sound-generation-linux.json",
         "tests/audio/sound_gen_mcp.py"
@@ -112,7 +112,7 @@
     },
     "studio": {
       "status": "pass",
-      "note": "Sound Generator panel (on-demand, dock-right, gameplay group, studio-native tool group): describe, takes with waveform and playback, stem player with intensity, save describe/bake/synth, copy MARKUP patch. Typecheck and dock tests pass; Chromium capture through aiversemcp. Native Studio GUI not run on Linux.",
+      "note": "Sound Generator panel (on-demand, dock-right, gameplay group, studio-native tool group): describe, takes with waveform and playback, stem player with intensity, save describe/bake/synth, copy MARKUP patch. Typecheck and dock tests pass; Chromium capture through nemimcp. Native Studio GUI not run on Linux.",
       "evidence": [
         "docs/evidence/sound-generation-studio-web.json",
         "docs/evidence/sound-generation/studio-effect.png",
@@ -197,7 +197,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-audio"
+      "nemi-audio"
     ],
     "mcp_tools": [
       "audio_generate_livepatch",

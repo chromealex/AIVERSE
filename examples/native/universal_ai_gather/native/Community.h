@@ -1,16 +1,16 @@
 #pragma once
 #include "GatherModule.h"
-#include <aiverselib/BehaviorOwnerEvents.h>
-#include <aiverselib/BehaviorOrganizationEcs.h>
-#include <aiverselib/BehaviorCultureEcs.h>
-#include <aiverselib/BehaviorLivingWorldEcs.h>
-#include <aiverselib/BehaviorIntelligenceEcs.h>
-#include <aiverselib/BehaviorEmergentStoryEcs.h>
-#include <aiverselib/world/SocietyEcs.h>
+#include <nemilib/BehaviorOwnerEvents.h>
+#include <nemilib/BehaviorOrganizationEcs.h>
+#include <nemilib/BehaviorCultureEcs.h>
+#include <nemilib/BehaviorLivingWorldEcs.h>
+#include <nemilib/BehaviorIntelligenceEcs.h>
+#include <nemilib/BehaviorEmergentStoryEcs.h>
+#include <nemilib/world/SocietyEcs.h>
 #include <array>
 
 namespace ai_gather_demo {
-namespace g=aiverse::game;
+namespace g=nemi::game;
 
 struct CommunityConfig {
     bool enabled{};

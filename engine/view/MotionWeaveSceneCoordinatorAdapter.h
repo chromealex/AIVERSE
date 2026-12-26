@@ -1,4 +1,4 @@
-// AIVERSE MotionWeave — structural-barrier adapter for the real
+// Nemi MotionWeave — structural-barrier adapter for the real
 // scene::SceneLoadCoordinator API (on feature/scene-runtime-multiworld).
 //
 // This is a template intentionally independent of peer branch headers:
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 class MotionWeaveSceneCoordinatorAdapter final {
 public:
@@ -282,4 +282,4 @@ private:
     Host& host_;
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

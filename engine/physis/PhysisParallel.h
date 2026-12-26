@@ -22,7 +22,7 @@
 #include <cstddef>
 #include <thread>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 // The calling thread is a lane. WorkerPool handles unavailable threads.
 inline unsigned cellWorkerCount(unsigned lanes) {
@@ -64,4 +64,4 @@ inline void forEachCellRange(std::size_t count, Fn&& fn) {
     e->parallelForRanges(count, grain, [&fn](std::size_t b, std::size_t end) { fn(b, end); });
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

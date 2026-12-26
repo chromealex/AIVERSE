@@ -6,10 +6,10 @@
 #include <vector>
 
 int main() {
-    aiverse::render::ResourceRetirementQueue<std::unique_ptr<int>> retired;
+    nemi::render::ResourceRetirementQueue<std::unique_ptr<int>> retired;
     retired.enqueue(std::make_unique<int>(11));
     retired.enqueue(std::make_unique<int>(22));
-    AIVERSE_TEST_CHECK(retired.pending()==2);
+    NEMI_TEST_CHECK(retired.pending()==2);
     bool idle=false;
     int fences=0;
     std::vector<int> destroyed;
@@ -19,23 +19,23 @@ int main() {
     };
 
     // Frame number, wall time and age of the queue do not release anything.
-    AIVERSE_TEST_CHECK(!retired.collect(fence,dispose));
-    AIVERSE_TEST_CHECK(retired.pending()==2 && destroyed.empty() && fences==1);
-    AIVERSE_TEST_CHECK(!retired.collect(fence,dispose));
-    AIVERSE_TEST_CHECK(destroyed.empty() && fences==2);
+    NEMI_TEST_CHECK(!retired.collect(fence,dispose));
+    NEMI_TEST_CHECK(retired.pending()==2 && destroyed.empty() && fences==1);
+    NEMI_TEST_CHECK(!retired.collect(fence,dispose));
+    NEMI_TEST_CHECK(destroyed.empty() && fences==2);
 
     idle=true;
-    AIVERSE_TEST_CHECK(retired.collect(fence,dispose));
-    AIVERSE_TEST_CHECK(retired.empty() && fences==3);
-    AIVERSE_TEST_CHECK((destroyed==std::vector<int>{11,22}));
-    AIVERSE_TEST_CHECK(retired.collect(fence,dispose));
-    AIVERSE_TEST_CHECK(fences==3); // no unnecessary GPU wait when nothing is pending
+    NEMI_TEST_CHECK(retired.collect(fence,dispose));
+    NEMI_TEST_CHECK(retired.empty() && fences==3);
+    NEMI_TEST_CHECK((destroyed==std::vector<int>{11,22}));
+    NEMI_TEST_CHECK(retired.collect(fence,dispose));
+    NEMI_TEST_CHECK(fences==3); // no unnecessary GPU wait when nothing is pending
 
     retired.enqueue(std::make_unique<int>(33));
     idle=false;
-    AIVERSE_TEST_CHECK(!retired.collect(fence,dispose));
-    AIVERSE_TEST_CHECK(destroyed.size()==2 && retired.pending()==1);
+    NEMI_TEST_CHECK(!retired.collect(fence,dispose));
+    NEMI_TEST_CHECK(destroyed.size()==2 && retired.pending()==1);
     idle=true;
-    AIVERSE_TEST_CHECK(retired.collect(fence,dispose));
-    AIVERSE_TEST_CHECK((destroyed==std::vector<int>{11,22,33}));
+    NEMI_TEST_CHECK(retired.collect(fence,dispose));
+    NEMI_TEST_CHECK((destroyed==std::vector<int>{11,22,33}));
 }

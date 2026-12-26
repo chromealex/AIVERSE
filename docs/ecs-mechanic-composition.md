@@ -1,4 +1,4 @@
-# AIVERSE — universal ECS mechanic composition
+# Nemi — universal ECS mechanic composition
 
 **Normative engineering specification (2026-11-18).** The engine is not a bundle
 of isolated RTS, FPS, RPG and racing implementations. A game is a configurable
@@ -7,7 +7,7 @@ a preset of systems, settings and presentation, never an eligibility gate for a
 mechanic.
 
 Read with `AGENTS.md` and
-`skills/workflow/aiverse-new-mechanic/SKILL.md`. This document overrides
+`skills/workflow/nemi-new-mechanic/SKILL.md`. This document overrides
 older instructions saying every new mechanic belongs in
 `modules/rts/Rts<Mechanic>.cpp` or requires `GameCore&`.
 
@@ -24,10 +24,10 @@ older instructions saying every new mechanic belongs in
 | Tests and docs | Proof of reuse | Two independent GameModules, combined-systems fixture, stable checksums, rollback, save/reload, editor/native consumer and performance |
 
 Component definitions and systems must live in a shared
-`engine/` or `libraries/include/aiverselib/` API (depending on ownership).
+`engine/` or `libraries/include/nemilib/` API (depending on ownership).
 Projects can register systems through public targets, without linking
-`aiverse_game` or `aiverse_actor` merely to call a common mechanic.
-`AIVERSE::libraries` and `AIVERSE::gameplay_native` are the existing
+`nemi_game` or `nemi_actor` merely to call a common mechanic.
+`NEMI::libraries` and `NEMI::gameplay_native` are the existing
 public CMake entry points. For a simple generic adapter, see
 `engine/mechanics/EcsMechanicSystems.h`.
 
@@ -73,7 +73,7 @@ Implemented cross-genre ECS flight adapter:
 `ProjectileFlightComponent`, a pluggable `BallisticFlightPolicy`, the
 `addProjectileFlightSystem` ECS system and canonical `ProjectileImpactEvent`
 records. Register it through the public
-`AIVERSE::lib_ecs_projectile_systems` catalog target. Test:
+`NEMI::lib_ecs_projectile_systems` catalog target. Test:
 `tests/ecs_projectile_composition_test.cpp` (one system in a shooter host
 and a strategy host with matching COW rollback checksums). **This is a flight
 stage; legacy RTS/FPS shooting/damage adapters are not yet migrated.**
@@ -95,7 +95,7 @@ Register stages in this exact order:
 
 ```cpp
 #include "engine/mechanics/EcsWeaponLaunchSystems.h"
-namespace lg = aiverse::lib::genre;
+namespace lg = nemi::lib::genre;
 
 // Create WeaponParametersComponent, WeaponStateComponent and
 // FireIntentComponent on ANY shooting Entity (unit, vehicle, player, turret).
@@ -103,14 +103,14 @@ namespace lg = aiverse::lib::genre;
 lg::addWeaponLaunchSystem(sim, "weapon-launch");
 lg::addProjectileSpawnSystem(sim, "projectile-spawn");
 lg::addProjectileFlightSystem(sim, "projectile-flight",
-    [&collision](aiverse::Simulation&) -> const aiverse::world::SpatialWorld& {
+    [&collision](nemi::Simulation&) -> const nemi::world::SpatialWorld& {
         return collision;
     },
-    [](aiverse::Simulation& s,const lg::ProjectileImpactEvent& hit) {
+    [](nemi::Simulation& s,const lg::ProjectileImpactEvent& hit) {
         lg::enqueueProjectileDamage(s,hit);
     });
 lg::addDamageResolutionSystem(sim, "apply-damage",
-    [](aiverse::Simulation& s,const lg::DamageApplied& applied) {
+    [](nemi::Simulation& s,const lg::DamageApplied& applied) {
         // Optional ordered score, audio, visual or gameplay event.
     });
 ```
@@ -122,7 +122,7 @@ impacts; the damage stage applies health changes with an optional policy.
 The engine does **not** inspect whether the projectile came from FPS, RTS,
 artillery, a turret, a spellcaster or a drone.
 
-Public target: `AIVERSE::lib_ecs_weapon_launch`. Full composition test:
+Public target: `NEMI::lib_ecs_weapon_launch`. Full composition test:
 `tests/ecs_cross_host_weapon_pipeline_test.cpp` (shooter + artillery,
 ammo, shot ID, health, COW and rollback). The low-level checks remain
 `ecs_projectile_composition_test` and `ecs_cross_host_projectile_test`.
@@ -138,12 +138,12 @@ those adapters and tests exist.
 ### NEXUS shared incoming damage
 
 Use the optional damage link in `engine/mechanics/EcsDamageSystems.h` with
-`AIVERSE::lib_ecs_impact_damage`. Keep one `DamageQueue` resource in the World.
+`NEMI::lib_ecs_impact_damage`. Keep one `DamageQueue` resource in the World.
 The two participants need live `HitPointsComponent` rows. For example, a guard
 can take 25% of incoming damage intended for a protected character.
 
 ```cpp
-namespace m = aiverse::lib::mechanics;
+namespace m = nemi::lib::mechanics;
 // During setup, with live protectedEntity and guard handles in world.
 world.add<m::NexusDamageLink>(protectedEntity, m::NexusDamageLink{guard, 2500});
 // In an ordered hit producer whose SystemAccess includes m::nexusDamageAccess().
@@ -209,7 +209,7 @@ After validating authority and assigning movement from Commands or AI, add
 a leader reference to the recipient at a structural barrier.
 
 ```cpp
-namespace m = aiverse::lib::mechanics;
+namespace m = nemi::lib::mechanics;
 world.add<m::NexusMotionLink>(guard, m::NexusMotionLink{leader});
 ```
 
@@ -232,13 +232,13 @@ the public Simulation save pipeline and the existing damage resolver.
 
 ### OATH commitments and effect ownership
 
-Use the tag-conditions package and `aiverselib/systems/Oath.h`. One optional
+Use the tag-conditions package and `nemilib/systems/Oath.h`. One optional
 OathState row holds up to four commitments on the bearer. For example, a hero
 can gain an arrow ward while remaining unarmed. The host resolves the tags
 and validates who may issue the command.
 
 ```cpp
-namespace o = aiverse::lib::systems;
+namespace o = nemi::lib::systems;
 // The host has already attached an OathState component on the hero.
 auto& state = world.get<o::OathState>(hero);
 o::OathRule rule{11, 7, 600, {heroTag, 0, 0}, weaponTag, weaponTag, arrowWard, 41};
@@ -272,13 +272,13 @@ See `tests/libraries/oath_tests.cpp` for the native example and edge cases.
 
 ### FORENSICS investigation records
 
-Use `aiverselib/world/SocietyForensics.h` from the existing World Processes
+Use `nemilib/world/SocietyForensics.h` from the existing World Processes
 owner. Attach a private `society::ForensicFile` component to a tracked item.
 The inventory owner validates a transfer. After IMPRINT samples the location
 at the same tick, the authoritative system appends its confirmed action.
 
 ```cpp
-namespace s = aiverse::society;
+namespace s = nemi::society;
 const bool recorded = s::recordCustody(world, item,
     {1, tick, previousHolder, thief, thief, cell, s::TransferKind::Theft});
 const bool claimed = s::recordClaim(world, item,
@@ -330,20 +330,20 @@ Native host registration, for either RTS-like or FPS-like gameplay:
 
 ```cpp
 #include "engine/mechanics/EcsDamageSystems.h"
-namespace lg = aiverse::lib::genre;
+namespace lg = nemi::lib::genre;
 
 // In setup(): create projectile and target entities with their components,
 // register the ColliderEntityIndex and DamageQueue world resources.
 lg::addProjectileFlightSystem(sim, "projectile-flight",
-    [&collision](aiverse::Simulation&) -> const aiverse::world::SpatialWorld& {
+    [&collision](nemi::Simulation&) -> const nemi::world::SpatialWorld& {
         return collision;
     },
-    [](aiverse::Simulation& s, const lg::ProjectileImpactEvent& hit) {
+    [](nemi::Simulation& s, const lg::ProjectileImpactEvent& hit) {
         lg::enqueueProjectileDamage(s, hit);
     });
 
 lg::addDamageResolutionSystem(sim, "apply-damage",
-    [](aiverse::Simulation& s, const lg::DamageApplied& damage) {
+    [](nemi::Simulation& s, const lg::DamageApplied& damage) {
         // Emit a deterministic gameplay event / score / effect command.
     });
 ```
@@ -353,8 +353,8 @@ despawn/presentation**. No genre checks, no floating-point gameplay arithmetic,
 no mutable cross-thread event emission. New requests enqueued by damage
 callbacks are processed at the next resolution barrier.
 
-The public native target is `AIVERSE::lib_ecs_impact_damage`, which depends
-on `AIVERSE::lib_ecs_projectile_systems`. Verify with
+The public native target is `NEMI::lib_ecs_impact_damage`, which depends
+on `NEMI::lib_ecs_projectile_systems`. Verify with
 `ecs_cross_host_projectile_test` (shooter/artillery hosts, identical damage,
 COW and replay) and `ecs_projectile_composition_test` (flight-only).
 
@@ -409,7 +409,7 @@ struct TurretWeapon {
     Entity target;
 };
 
-aiverse::lib::genre::addEcsMechanicSystem<TurretWeapon>(
+nemi::lib::genre::addEcsMechanicSystem<TurretWeapon>(
     sim, "weapon.recharge",
     [](Simulation& sim, Entity entity, TurretWeapon& weapon) {
         (void)entity;
@@ -425,7 +425,7 @@ host adapters; authoritative weapon launch and damage apply still need conversio
 ## Acceptance gate for every new or migrated feature
 
 1. Compile a public-header-only test/consumer, *without linking either
-   `aiverse_game` or `aiverse_actor`* for the pure mechanic.
+   `nemi_game` or `nemi_actor`* for the pure mechanic.
 2. Run the **same ECS system** in at least two distinct GameModules and on
    different component sets. Include a mixed scenario (e.g. vehicle + weapon,
    strategy unit + projectile, inventory + crafting).
@@ -504,7 +504,7 @@ need physics, while an FPS hitscan weapon may not simulate a flying entity.
 ## NEREID: shared water ECS primitives (experimental)
 
 Public headers: `"engine/world/nereid/NereidWaterSystems.h"` and
-`"engine/world/nereid/NereidWater.h"`; package: `AIVERSE::lib_nereid_water`.
+`"engine/world/nereid/NereidWater.h"`; package: `NEMI::lib_nereid_water`.
 `WaterBodyComponent` defines deterministic bodies, `WaterProbeComponent`
 supplies a query point, `WaterContactComponent` stores sampled water
 immersion/velocity; the host registers water persistence. The same pure
@@ -512,11 +512,11 @@ immersion/velocity; the host registers water persistence. The same pure
 Existing `waterNetwork` / RTS baked map tiles remain unchanged. Only stage 1
 fixed-point volume sampling has been implemented; rendering, polygon/spline
 shape, waves and physics are future tasks. Read `docs/nereid/HANDOFF.md` and
-`skills/gameplay/aiverse-nereid-water/SKILL.md`. Native test is unverified.
+`skills/gameplay/nemi-nereid-water/SKILL.md`. Native test is unverified.
 
 ### NEREID stage 2: composable water forces (experimental)
 
-`AIVERSE::lib_nereid_buoyancy` adds ECS buoyancy parameters, per-tick
+`NEMI::lib_nereid_buoyancy` adds ECS buoyancy parameters, per-tick
 velocity input and acceleration output. Deterministic
 `computeWaterForces` calculates buoyancy and flow-relative drag from
 NEREID's sampled contact. Integrate output through the host's canonical
@@ -550,7 +550,7 @@ establish Windows, Vulkan or OpenGL acceptance.
 
 ## AI planning stage (2026-12-04, in progress)
 
-`AIVERSE::lib_behavior` exposes deterministic side-effect-free GOAP, HTN and reactive BT policies. Existing FSM/utility API remains unchanged. The optional native `BehaviorEcs.h` adapter uses `AiPlanningInputComponent` (definition ID, facts, goal) and `AiPlanningIntentComponent` (tick, definition, first proposed action, outcome, cost). Register v1 persistence in setup and install the planning system after facts observation and before command validation. Definitions are immutable and must be bound to the project content identity. Intent dispatch, stale proposal rejection, real-world effects and facts updates belong to existing command/observation owners, not the planner. Never run action side effects inside speculative search.
+`NEMI::lib_behavior` exposes deterministic side-effect-free GOAP, HTN and reactive BT policies. Existing FSM/utility API remains unchanged. The optional native `BehaviorEcs.h` adapter uses `AiPlanningInputComponent` (definition ID, facts, goal) and `AiPlanningIntentComponent` (tick, definition, first proposed action, outcome, cost). Register v1 persistence in setup and install the planning system after facts observation and before command validation. Definitions are immutable and must be bound to the project content identity. Intent dispatch, stale proposal rejection, real-world effects and facts updates belong to existing command/observation owners, not the planner. Never run action side effects inside speculative search.
 
 The pure policy suite was compiled and executed on Linux with GCC, Clang and ASan/UBSan. The native `ecs_ai_planning_test` fixture is registered for two independent hosts, binary state restore and deep/COW rollback; it has not yet been compiled or run. BT/HTN ECS binding, blackboard, scheduling, authoring, performance and platform gates remain incomplete. See the [feature manifest](features/universal-ai.json).
 
@@ -580,7 +580,7 @@ The isolated `library_behavior_runtime` source passed GCC/Clang and ASan/UBSan o
 
 ## Universal AI authored data stage (2026-12-04, in progress)
 
-Behavior 0.7.0 adds strict versioned `BehaviorData.h` readers and canonical graph/model/dataset writers over the existing engine Json parser. GOAP/HTN/BT definitions, action/method IDs, tree topology, integer limits, conflicting masks and aggregate scheduler credits are checked before setup. Director and environment tuning have separate readers. Masks and sample IDs are exact decimal strings; ordinary bounded values must be integer literals. Authored definitions feed the same `addAiPlanningSystem`; no second graph owner or runtime schema. The offline desktop `aiverse_ai_tool` validates/canonicalizes files and trains a frozen model using the existing deterministic perceptron. It writes stdout only, accepts bounded input and does not modify live models or gameplay.
+Behavior 0.7.0 adds strict versioned `BehaviorData.h` readers and canonical graph/model/dataset writers over the existing engine Json parser. GOAP/HTN/BT definitions, action/method IDs, tree topology, integer limits, conflicting masks and aggregate scheduler credits are checked before setup. Director and environment tuning have separate readers. Masks and sample IDs are exact decimal strings; ordinary bounded values must be integer literals. Authored definitions feed the same `addAiPlanningSystem`; no second graph owner or runtime schema. The offline desktop `nemi_ai_tool` validates/canonicalizes files and trains a frozen model using the existing deterministic perceptron. It writes stdout only, accepts bounded input and does not modify live models or gameplay.
 
 Machine-readable schema fragments and five examples are under `docs/schemas/ai-authoring.schema.json` and `examples/libraries/behavior`. Optional Python schema preflight passed five positive and sixteen negative cases with seven exact blob matches. C++ reader/CLI CTests and the updated authored native runtime fixture are registered but NOT RUN. The schema is a structural preflight, not a substitute for C++ graph/semantic validation. Existing engine parser lexical grammar is unchanged. Studio/MCP, all-channel command admission and scheduling, real provider bindings and full acceptance remain incomplete.
 
@@ -629,7 +629,7 @@ BehaviorTreaty reads the actual diplomacy state/config and quotes symmetric bila
 Native Studio supplies a Workspace callback for existing AI graph replacement. It preserves graph lifetime and original-document guards and publishes graph bytes together with the existing Asset History checkpoint through the native coordinated document transaction. History entries are restricted to safe AI graph paths, validate both authored documents, and include retained file fingerprints. Graph creation and standalone headless saves retain the existing graph transaction and are not represented as reversible Asset History entries. Linked Studio MCP updates use the same publisher; graph asset history does not mutate live AI state. Source implementation only; tests deferred.
 
 ### Optional AI organization governance
-Use `BehaviorOrganizationEcs.h` on an existing AI blackboard entity. Register the persistent governance component in setup and author bounded offices with topological IDs, permission masks and occupants. Membership remains the existing blackboard reference. Governance is independent of transform Parent and game Ownership; succession uses group election policy, group plans remain recommendations, and existing Tasks/ReservationBook retain claims. Shared Organization credits admit autonomous appointment proposals through the common command stamp; explicit owner lifecycle edits handle vacancies, delegation and revocation. Live generation/chain checks deny absent members. See `skills/ai/aiverse-behavior/SKILL.md` and stage handoff. Source only, verification pending.
+Use `BehaviorOrganizationEcs.h` on an existing AI blackboard entity. Register the persistent governance component in setup and author bounded offices with topological IDs, permission masks and occupants. Membership remains the existing blackboard reference. Governance is independent of transform Parent and game Ownership; succession uses group election policy, group plans remain recommendations, and existing Tasks/ReservationBook retain claims. Shared Organization credits admit autonomous appointment proposals through the common command stamp; explicit owner lifecycle edits handle vacancies, delegation and revocation. Live generation/chain checks deny absent members. See `skills/ai/nemi-behavior/SKILL.md` and stage handoff. Source only, verification pending.
 
 ### LIQUA pressure flow
 
@@ -651,7 +651,7 @@ The first permanent seat anchors match scheduling independent of who issued a co
 
 ## Anatomical damage and dismemberment (`anatomy-damage`, 2026-12-05)
 
-`AIVERSE::lib_anatomy_damage` (`libraries/include/aiverselib/mechanics/anatomy/Anatomy.h` and optional `AnatomyEcs.h`) exposes deterministic data-driven body-zone hierarchies with layered tissue/armour mitigation, bone fractures, cross-cut severing with cascading subtree detachment, overkill gibbing, bounded active fragment budgets, limb capability loss and repair/reattachment. Register persistent `"anatomy.body"` v1 and `"anatomy.queue"` v1 via `AnatomyEcsSystem::registerPersistence(sim)`, install an immutable `AnatomyProfileRegistry`, and schedule `AnatomyEcsSystem::addSystem`. Existing health (`HitPointsComponent`), bleeding/infection (`WoundsDisease`), status timers, physics and presentation remain separate owners. Verified on Windows MSVC x64 (`library_anatomy_damage`, `library_anatomy_example`, and two-host `ecs_cross_genre_anatomy_test` covering humanoid FLESH + `WoundsDisease` and a repairable combat mech with v10 save/load and COW rollback). GCC/Clang/ASan/UBSan and the merged-tree Mac quick gate remain pending. See `skills/gameplay/aiverse-anatomy-damage/SKILL.md` and `docs/features/anatomy-damage.json`.
+`NEMI::lib_anatomy_damage` (`libraries/include/nemilib/mechanics/anatomy/Anatomy.h` and optional `AnatomyEcs.h`) exposes deterministic data-driven body-zone hierarchies with layered tissue/armour mitigation, bone fractures, cross-cut severing with cascading subtree detachment, overkill gibbing, bounded active fragment budgets, limb capability loss and repair/reattachment. Register persistent `"anatomy.body"` v1 and `"anatomy.queue"` v1 via `AnatomyEcsSystem::registerPersistence(sim)`, install an immutable `AnatomyProfileRegistry`, and schedule `AnatomyEcsSystem::addSystem`. Existing health (`HitPointsComponent`), bleeding/infection (`WoundsDisease`), status timers, physics and presentation remain separate owners. Verified on Windows MSVC x64 (`library_anatomy_damage`, `library_anatomy_example`, and two-host `ecs_cross_genre_anatomy_test` covering humanoid FLESH + `WoundsDisease` and a repairable combat mech with v10 save/load and COW rollback). GCC/Clang/ASan/UBSan and the merged-tree Mac quick gate remain pending. See `skills/gameplay/nemi-anatomy-damage/SKILL.md` and `docs/features/anatomy-damage.json`.
 
 ## TRANSMUTE · typed property exchange (5.1.0, partial)
 
@@ -674,7 +674,7 @@ accepted single-actor commands and writes the source clip. Playback reads
 entity liveness and writes only the double's cursor. Route proposals through
 normal validation in stable entity order. Never feed their output back into
 capture. For automatic playback include
-`<aiverselib/mechanics/portals-rewind/ChronosEcs.h>`. Setup registers
+`<nemilib/mechanics/portals-rewind/ChronosEcs.h>`. Setup registers
 `addChronosPlayback` before action consumers and `addChronosCleanup` after.
 Queue structural changes outside these callbacks. Capture accepted live actions
 with `captureChronosAction`. Call `spawnChronosDouble` only from a trusted barrier
@@ -690,7 +690,7 @@ and device components must also persist. Cross-host rollback remains pending.
 
 ### NEXUS · Box3D impulse
 
-Link `AIVERSE::physics`. The host calls `physics::applyNexusImpulse` once
+Link `NEMI::physics`. The host calls `physics::applyNexusImpulse` once
 before stepping, outside callbacks. For 2500 basis points a 16 N·s impact
 gives the target 12 N·s and the other body 4 N·s regardless of mass. Apply
 only in a shared Scene and frame. Supply an immutable live mapping from

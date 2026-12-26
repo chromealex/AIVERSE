@@ -1,18 +1,18 @@
 // Shadows of a host with its own shaders (SunVirtualShadows) on a real backend. See the fixture.
 #include "sun_virtual_shadows_fixture.h"
 #include <memory>
-#if defined(AIVERSE_SUN_VSM_TEST_VULKAN)
+#if defined(NEMI_SUN_VSM_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #elif defined(__EMSCRIPTEN__)
 #include <emscripten.h>
 #include <emscripten/html5.h>
-#elif !defined(AIVERSE_SUN_VSM_TEST_METAL)
+#elif !defined(NEMI_SUN_VSM_TEST_METAL)
 #include <EGL/egl.h>
 #endif
 
 namespace {
-using aiverse::render::test::SunVirtualShadowsFixture;
-std::unique_ptr<aiverse::gfx::Device> device;
+using nemi::render::test::SunVirtualShadowsFixture;
+std::unique_ptr<nemi::gfx::Device> device;
 std::unique_ptr<SunVirtualShadowsFixture> fixture;
 constexpr int pools[] = {1024, 256, 96};
 int pool = 0;
@@ -23,7 +23,7 @@ int advance() {
         if (!fixture) {
             if (!device->supportsPersistentDepthAtlas()) { std::puts("FAIL: no persistent depth atlas"); return -1; }
             fixture = std::make_unique<SunVirtualShadowsFixture>(*device);
-            AIVERSE_TEST_CHECK(fixture->init(pools[pool]));
+            NEMI_TEST_CHECK(fixture->init(pools[pool]));
         }
         if (fixture->step()) return 1;
         fixture->report(); fixture->release(); fixture.reset();
@@ -48,20 +48,20 @@ int main() {
     a.majorVersion = 2; a.antialias = false;
     const auto context = emscripten_webgl_create_context("#canvas", &a);
     if (context <= 0 || emscripten_webgl_make_context_current(context) != EMSCRIPTEN_RESULT_SUCCESS) { std::puts("FAIL: no WebGL2"); return 1; }
-    device = aiverse::gfx::createGLDevice(aiverse::gfx::Backend::GLES3);
+    device = nemi::gfx::createGLDevice(nemi::gfx::Backend::GLES3);
     if (!device) { std::puts("FAIL: no device"); return 1; }
     emscripten_set_main_loop([] { if (advance() <= 0) emscripten_cancel_main_loop(); }, 0, 0);
     return 0;
 }
 #else
-#if defined(AIVERSE_SUN_VSM_TEST_METAL) && defined(__APPLE__)
-#define main() aiverseMain(int,char**)   // PlatformMac.mm owns main()
+#if defined(NEMI_SUN_VSM_TEST_METAL) && defined(__APPLE__)
+#define main() nemiMain(int,char**)   // PlatformMac.mm owns main()
 #endif
 int main() {
-#if defined(AIVERSE_SUN_VSM_TEST_METAL)
-    device = aiverse::gfx::createMetalDevice(nullptr);
-#elif defined(AIVERSE_SUN_VSM_TEST_VULKAN)
-    std::string error; device = aiverse::gfx::createVulkanDevice({}, &error);
+#if defined(NEMI_SUN_VSM_TEST_METAL)
+    device = nemi::gfx::createMetalDevice(nullptr);
+#elif defined(NEMI_SUN_VSM_TEST_VULKAN)
+    std::string error; device = nemi::gfx::createVulkanDevice({}, &error);
     if (!device) { std::printf("SKIP Vulkan: %s\n", error.c_str()); return 77; }
 #else
     const EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -73,7 +73,7 @@ int main() {
     const EGLSurface surface = eglCreatePbufferSurface(display, config, size);
     const EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
     if (surface == EGL_NO_SURFACE || context == EGL_NO_CONTEXT || !eglMakeCurrent(display, surface, surface, context)) return 77;
-    device = aiverse::gfx::createGLDevice(aiverse::gfx::Backend::GLES3);
+    device = nemi::gfx::createGLDevice(nemi::gfx::Backend::GLES3);
 #endif
     if (!device) { std::puts("FAIL: no device"); return 1; }
     int state = 1;

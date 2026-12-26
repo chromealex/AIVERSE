@@ -6,7 +6,7 @@
 #include <deque>
 #include <limits>
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 
 // GPU-TWIN: exempt — reliable message validation and ECS event delivery.
 struct RpcMessage {
@@ -172,4 +172,4 @@ inline bool decodeRpc(const Bytes& data, RpcMessage& m) {
     catch (const JsonError&) { return false; }
     return true;
 }
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

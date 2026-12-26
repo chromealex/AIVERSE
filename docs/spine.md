@@ -35,5 +35,5 @@ Lua (UI scripts): `spine.create(name, opts)`, `spine.play(name, anim, loop[, tra
 `spine.add(name, anim, loop[, delay[, track]])`, `spine.skin(name, skin)`, `spine.animations(name)`,
 `spine.remove(name)`; Spine events arrive through `game.on("spine", fn)` as `{view, type, animation, name, int,
 float, string}`. Each view renders into its own render target every frame (skeleton framed by its first posed
-frame). Tests: `aiverse_tests spine_` (tests/tests_clientkit.inc).
+frame). Tests: `nemi_tests spine_` (tests/tests_clientkit.inc).
 

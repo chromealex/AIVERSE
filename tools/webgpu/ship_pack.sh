@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 # Ships a WGSL pack with a project's release web build (docs/webgpu.md, "Shipping the pack").
 #
-#   tools/webgpu/ship_pack.sh record $AIVERSEBUILD $PROJECT $TINT $GLSL_TOOL $WORK [aiversebuild args ...]
+#   tools/webgpu/ship_pack.sh record $NEMIBUILD $PROJECT $TINT $GLSL_TOOL $WORK [nemibuild args ...]
 #   tools/webgpu/ship_pack.sh verify $WEB_DIR $WORK
 #
 # record  Builds a recording copy of $PROJECT for the web with game.json graphics.web = "webgpu" (WebGPU backend,
 #         no pack yet), records its programs on desktop and phone profiles including the quality-governor ladder
 #         (record_pack.sh, MOBILE=1), and writes the pack to $PROJECT/webgpu/shaders.wgslpack. The project's own
-#         game.json is not changed: in auto mode aiversebuild then builds WebGPU by default and ships the pack
-#         next to index.html (tools/aiversebuild/WebGraphics.h). The extra arguments go to both aiversebuild runs
+#         game.json is not changed: in auto mode nemibuild then builds WebGPU by default and ships the pack
+#         next to index.html (tools/nemibuild/WebGraphics.h). The extra arguments go to both nemibuild runs
 #         of the caller, e.g. --portable-paths, so the recorded build matches the shipped one.
 # verify  Checks a shipped web build: the pack is there, the page opened as a player (no ?gfx=) settles on WebGPU
 #         on desktop and phone profiles, in the menu, in a match and down the quality ladder (any program missing
 #         from the pack would reload the page on WebGL2), and the same build without its pack falls back to WebGL2.
 #
 # Needs Node.js with Playwright (Chromium) and Python 3. $TINT: tools/webgpu/build_tint.sh. $GLSL_TOOL: host
-# target aiverse_glsl_webgpu_spv. QUERIES overrides the scenes (default: menu and '&map=0&spectate').
+# target nemi_glsl_webgpu_spv. QUERIES overrides the scenes (default: menu and '&map=0&spectate').
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # First Python 3 that runs (Windows: python3 is often missing or the Microsoft Store stub), as record_pack.sh.
@@ -27,14 +27,14 @@ else echo "ship_pack.sh: no working Python 3 (tried python3, python, py -3)" >&2
 fi
 read -r -a queries <<< "${QUERIES:-}"
 [ ${#queries[@]} -gt 0 ] || queries=('' '&map=0&spectate')
-# Same rung timing as record_pack.sh (checked by aiverse_tests lighting_quality_governor_pack_ladder there).
+# Same rung timing as record_pack.sh (checked by nemi_tests lighting_quality_governor_pack_ladder there).
 ladder='&adaptive-fake-ms=40' ladder_seconds=150
 
 cmd=${1:-}; shift || true
 case "$cmd" in
 record)
-    [ $# -ge 5 ] || { echo "usage: ship_pack.sh record AIVERSEBUILD PROJECT TINT GLSL_TOOL WORK [args]" >&2; exit 2; }
-    aiversebuild=$1 project=$2 tint=$3 tool=$4 work=$5; shift 5
+    [ $# -ge 5 ] || { echo "usage: ship_pack.sh record NEMIBUILD PROJECT TINT GLSL_TOOL WORK [args]" >&2; exit 2; }
+    nemibuild=$1 project=$2 tint=$3 tool=$4 work=$5; shift 5
     rm -rf "$work/project" "$work/record"
     mkdir -p "$work"
     cp -R "$project" "$work/project"
@@ -56,7 +56,7 @@ game['graphics'] = g
 with open(p, 'w', encoding='utf-8') as f:
     json.dump(game, f, indent=2, ensure_ascii=False)
 EOF
-    "$aiversebuild" --project "$work/project" --target web --out "$work/record" "$@"
+    "$nemibuild" --project "$work/project" --target web --out "$work/record" "$@"
     web=$work/record/web
     [ -f "$web/index.html" ] || { echo "ship_pack.sh: no web build in $web" >&2; exit 1; }
     MOBILE=1 bash "$here/record_pack.sh" "$web" "$work/corpus" "$tint" "$tool" "${queries[@]}"

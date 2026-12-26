@@ -31,7 +31,7 @@ this is not a claim that the first full invocation returned success.
 Final recheck selection:
 
 ```
-AIVERSE_LENS_METAL_VALIDATE=1 ctest --test-dir <BUILD_VOLUME>/debug --parallel 4   -R '^(animation_ragdoll_asset|animation_model_dependencies|ktx2_transcode|strata_lod_benchmark|lens_metal_frame|lens_sprite_gpu_faults|camera_model_snapshot|view_scene_packets|animation_graphs)$'   --output-on-failure --output-junit <BUILD_VOLUME>/final-rechecks.xml
+NEMI_LENS_METAL_VALIDATE=1 ctest --test-dir <BUILD_VOLUME>/debug --parallel 4   -R '^(animation_ragdoll_asset|animation_model_dependencies|ktx2_transcode|strata_lod_benchmark|lens_metal_frame|lens_sprite_gpu_faults|camera_model_snapshot|view_scene_packets|animation_graphs)$'   --output-on-failure --output-junit <BUILD_VOLUME>/final-rechecks.xml
 ```
 
 Evidence: `full-ctest.log/xml`, `final-rechecks.log/xml`,

@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 enum class BuildingActorRetirementReason : uint8_t {
     Destroyed, Disconnected, SceneTransfer
@@ -155,4 +155,4 @@ private:
     std::map<uint64_t,BuildingActorRetirement> pending_;
 };
 
-} // namespace aiverse::building
+} // namespace nemi::building

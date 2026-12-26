@@ -11,7 +11,7 @@
 #include <optional>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GeometryClipmapHeightStamp {
     uint64_t epoch = 0, revision = 0;
@@ -311,4 +311,4 @@ bool publishGeometryClipmapHeights(GeometryClipmapHeightPages& pages,
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

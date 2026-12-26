@@ -1,7 +1,7 @@
 #pragma once
 // Keep the admission predicate in sync with MacroTileComposition.h.
 // A skipped lane performs NO store, preserving the existing HDR target.
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 // WebGL has neither native compute backend. Keep non-null source interfaces.
 #if defined(__EMSCRIPTEN__)
 inline constexpr const char* kTileCompositeMetal="";
@@ -125,4 +125,4 @@ void main() {
 }
 )GLSL";
 #endif
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

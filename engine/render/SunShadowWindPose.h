@@ -8,7 +8,7 @@
 #include <atomic>
 #include <limits>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Unlike the ordinary approximate culling margin, include the quadratic
 // shortening term -axis*dot(d,d)/(2*length) from EACH of the four levels.
 // Axis, mask, flex and flutter are the existing packed UNORM inputs.
@@ -138,4 +138,4 @@ inline std::optional<SunVsmPackedWindSource> prepareSunVsmPackedWindSource(
     if(!out.current(dev,model))return {};
     return out;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

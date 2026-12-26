@@ -4,7 +4,7 @@
 #include "LumaWeaveHybridResolutionGovernor.h"
 #include <memory>
 #include <vector>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class HybridCoordinator {
  struct View {
   ViewResourceKey key;

@@ -1,7 +1,7 @@
 #include "UiSprites.h"
 #include "UiPaint.h"
 #include "UiControls.h"
-#include <aiverselib/app/Theme.h>
+#include <nemilib/app/Theme.h>
 #include "engine/core/Random.h"
 #include <random>
 #include <algorithm>
@@ -11,7 +11,7 @@
 #include <initializer_list>
 #include <numbers>
 
-namespace aiverse::art2d {
+namespace nemi::art2d {
 namespace {
 using branding::Color;
 using branding::Image;
@@ -965,4 +965,4 @@ void exportUiSprites(const UiSheet& sheet, const std::filesystem::path& director
         throw;
     }
 }
-} // namespace aiverse::art2d
+} // namespace nemi::art2d

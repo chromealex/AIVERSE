@@ -20,7 +20,7 @@
 #include <filesystem>
 #include <thread>
 
-namespace aiverse::video {
+namespace nemi::video {
 namespace {
 
 int xioctl(int fd, unsigned long req, void* arg) {
@@ -255,4 +255,4 @@ std::unique_ptr<CameraStream> v4l2CameraOpen(std::string_view localId, const Cam
     return cam;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

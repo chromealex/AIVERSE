@@ -1,6 +1,6 @@
 """tools/webgpu/ship_pack.sh: record a pack from a WebGPU copy of the project, ship it, verify the shipped build.
 
-Runs the script with stub `aiversebuild`, `node` and Python-for-packing, so no browser, Emscripten or Tint is
+Runs the script with stub `nemibuild`, `node` and Python-for-packing, so no browser, Emscripten or Tint is
 needed. Checks that the recording build is a copy with graphics.web = "webgpu" and the caller's arguments, that
 the project's own game.json is left alone, that the pack lands in <project>/webgpu/, and that verify fails on a
 stale pack (page reloads on WebGL2) or a missing pack. Exit 77 = skipped (no usable bash).
@@ -26,8 +26,8 @@ def stub(path, body):
 def setup(tmp):
     bin_dir = tmp / "bin"
     bin_dir.mkdir()
-    # aiversebuild --project P --target web --out O [args]: logs the project's graphics and its args.
-    stub(bin_dir / "aiversebuild", """
+    # nemibuild --project P --target web --out O [args]: logs the project's graphics and its args.
+    stub(bin_dir / "nemibuild", """
 while [ $# -gt 0 ]; do case "$1" in --project) p=$2; shift 2;; --out) o=$2; shift 2;; *) a="$a $1"; shift;; esac; done
 "$REALPY" -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["graphics"]))' "$p/game.json" >> "$LOGDIR/build.log"
 echo "args:$a" >> "$LOGDIR/build.log"
@@ -89,14 +89,14 @@ def main():
         tmp = Path(d)
         bin_dir, project = setup(tmp)
         original = (project / "game.json").read_text()
-        p = run(bash, tmp, ["record", "bin/aiversebuild", "game", "tint", "tool", "work", "--portable-paths"])
+        p = run(bash, tmp, ["record", "bin/nemibuild", "game", "tint", "tool", "work", "--portable-paths"])
         if p.returncode != 0:
             failures.append(f"record: exit {p.returncode}: {(p.stdout + p.stderr).strip()[-400:]}")
         build_log = (tmp / "build.log").read_text() if (tmp / "build.log").exists() else ""
         if '"web": "webgpu"' not in build_log or '"linux": "vulkan"' not in build_log:
             failures.append(f"record: recording copy lacks graphics.web=webgpu or desktop backends: {build_log!r}")
         if "--portable-paths" not in build_log:
-            failures.append("record: caller arguments not passed to aiversebuild")
+            failures.append("record: caller arguments not passed to nemibuild")
         if (project / "game.json").read_text() != original:
             failures.append("record: the project's own game.json changed")
         if (project / "webgpu" / "shaders.wgslpack").read_text().strip() != "PACK":

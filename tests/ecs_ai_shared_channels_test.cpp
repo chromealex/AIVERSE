@@ -1,16 +1,16 @@
 #include "tests/ecs_library_access_check.h"
-#include <aiverselib/BehaviorDecisionEcs.h>
-#include <aiverselib/BehaviorDiagnostics.h>
-#include <aiverselib/BehaviorAuthoredEcs.h>
-#include <aiverselib/BehaviorCaptureEcs.h>
-#include <aiverselib/BehaviorData.h>
+#include <nemilib/BehaviorDecisionEcs.h>
+#include <nemilib/BehaviorDiagnostics.h>
+#include <nemilib/BehaviorAuthoredEcs.h>
+#include <nemilib/BehaviorCaptureEcs.h>
+#include <nemilib/BehaviorData.h>
 #include "tests/AlwaysCheck.h"
 #include <array>
 #include <iostream>
 #include <memory>
 
-using namespace aiverse;
-using namespace aiverse::lib;
+using namespace nemi;
+using namespace nemi::lib;
 
 struct TestReceipt {
     std::uint64_t id{};
@@ -55,7 +55,7 @@ struct SharedAiHost final {
         try {installAiAuthoredRuntime(sim,authored_);}
         catch (const std::invalid_argument&) {refused=true;}
         const World& read=world;
-        AIVERSE_TEST_CHECK(refused && !read.resourceConst<AiSharedBudget>() &&
+        NEMI_TEST_CHECK(refused && !read.resourceConst<AiSharedBudget>() &&
             !read.resourceConst<AiPlanningSchedule>() && !read.resourceConst<AiTrainingCapture>());
         installAiAuthoredRuntime(sim,authored_,true);
         for (std::size_t i=0;i<actors.size();++i) {
@@ -109,20 +109,20 @@ struct SharedAiHost final {
             auto& w=current.world();const World& read=w;
             const auto tick=current.tick();
             const auto* budget=read.resourceConst<AiSharedBudget>();
-            AIVERSE_TEST_CHECK(budget && budget->grants.size()==1 &&
+            NEMI_TEST_CHECK(budget && budget->grants.size()==1 &&
                 budget->reservedCredits==9121 && budget->grants[0].value.used==aiLegacyChannels);
             const auto actor=Entity::fromPacked(budget->grants[0].value.entity);
             const auto other=agents[(tick+1)%2];
-            AIVERSE_TEST_CHECK(actor==agents[tick%2]);
+            NEMI_TEST_CHECK(actor==agents[tick%2]);
             const auto* eqs=currentAiEnvironment(current,actor);
-            AIVERSE_TEST_CHECK(eqs && eqs->best==77 && !currentAiEnvironment(current,other));
+            NEMI_TEST_CHECK(eqs && eqs->best==77 && !currentAiEnvironment(current,other));
             const auto* field=currentAiInfluence(current,actor);
-            if (actor==agents[0]) {AIVERSE_TEST_CHECK(field && field->value==100);}
-            else {AIVERSE_TEST_CHECK(!field);}
+            if (actor==agents[0]) {NEMI_TEST_CHECK(field && field->value==100);}
+            else {NEMI_TEST_CHECK(!field);}
             const auto* proposal=read.tryGetConst<AiNegotiationIntentComponent>(actor);
-            AIVERSE_TEST_CHECK(proposal && proposal->choice.offer==UINT64_MAX);
+            NEMI_TEST_CHECK(proposal && proposal->choice.offer==UINT64_MAX);
             const auto* input=read.tryGetConst<AiLearnedInputComponent>(actor);
-            AIVERSE_TEST_CHECK(input);
+            NEMI_TEST_CHECK(input);
             const auto features=input->features;
             unsigned committed=0;
             const auto commit=[&](Entity e,AiChannel channel,std::uint64_t action){
@@ -131,21 +131,21 @@ struct SharedAiHost final {
                 ++committed;return true;
             };
             using R=AiDispatchStatus;
-            AIVERSE_TEST_CHECK(dispatchAiDecision(current,other,AiChannel::Learned,commit)==R::Stale);
-            AIVERSE_TEST_CHECK(dispatchAiDecision(current,actor,AiChannel::Environment,commit)==R::Stale);
-            AIVERSE_TEST_CHECK(dispatchAiDecision(current,actor,AiChannel::Learned,commit)==R::Accepted);
+            NEMI_TEST_CHECK(dispatchAiDecision(current,other,AiChannel::Learned,commit)==R::Stale);
+            NEMI_TEST_CHECK(dispatchAiDecision(current,actor,AiChannel::Environment,commit)==R::Stale);
+            NEMI_TEST_CHECK(dispatchAiDecision(current,actor,AiChannel::Learned,commit)==R::Accepted);
             for (auto channel:{AiChannel::Planning,AiChannel::Director,AiChannel::Social,AiChannel::Negotiation})
-                AIVERSE_TEST_CHECK(dispatchAiDecision(current,actor,channel,commit)==R::Duplicate);
-            AIVERSE_TEST_CHECK(committed==1);
+                NEMI_TEST_CHECK(dispatchAiDecision(current,actor,channel,commit)==R::Duplicate);
+            NEMI_TEST_CHECK(committed==1);
             const AiTrainingSample sample{std::uint64_t(tick)+1,features,tick%2+1};
             const auto verify=[](const World& snapshot,Entity e,std::uint32_t at,const AiTrainingSample& row){
                 const auto* receipt=snapshot.tryGetConst<TestReceipt>(e);
                 return receipt && receipt->id==row.id && receipt->tick==at &&
                     receipt->action==row.demonstrated;
             };
-            AIVERSE_TEST_CHECK(recordCommittedAiSample(current,other,tick,sample,verify)==AiCaptureStatus::Refused);
-            AIVERSE_TEST_CHECK(recordCommittedAiSample(current,actor,tick,sample,verify)==AiCaptureStatus::Recorded);
-            AIVERSE_TEST_CHECK(recordCommittedAiSample(current,actor,tick,sample,verify)==AiCaptureStatus::Duplicate);
+            NEMI_TEST_CHECK(recordCommittedAiSample(current,other,tick,sample,verify)==AiCaptureStatus::Refused);
+            NEMI_TEST_CHECK(recordCommittedAiSample(current,actor,tick,sample,verify)==AiCaptureStatus::Recorded);
+            NEMI_TEST_CHECK(recordCommittedAiSample(current,actor,tick,sample,verify)==AiCaptureStatus::Duplicate);
         });
     }
     void applyCommand(Simulation&,const Command&) {}
@@ -157,40 +157,40 @@ static std::uint64_t exercise(const AiAuthoredPlanning& authored,bool cow) {
     Simulation sim(SimConfig{73,20,0,true},std::make_unique<SharedAiHost>(authored));
     sim.setup(Json::object(),Json::object());
     if (cow) sim.world().enableCowSnapshots(true);
-    aiverse::test::auditedLibraryStep(sim);aiverse::test::auditedLibraryStep(sim);
+    nemi::test::auditedLibraryStep(sim);nemi::test::auditedLibraryStep(sim);
     const auto& host=sim.module().as<SharedAiHost>();
     const auto beforeInspect=sim.checksum();
     const auto latest=inspectAiRuntime(sim,host.actors[1]);
-    AIVERSE_TEST_CHECK(latest.getBool("available") && latest.getInt("completedTick")==1);
-    AIVERSE_TEST_CHECK(latest["participant"].getInt("consumedMask")==aiLegacyChannels);
-    AIVERSE_TEST_CHECK(latest["participant"].getBool("revisionMatches"));
-    AIVERSE_TEST_CHECK(latest["sharedBudget"].getInt("reservedCredits")==9121);
-    AIVERSE_TEST_CHECK(latest["planningProposal"].getBool("lastCompletedTick") &&
+    NEMI_TEST_CHECK(latest.getBool("available") && latest.getInt("completedTick")==1);
+    NEMI_TEST_CHECK(latest["participant"].getInt("consumedMask")==aiLegacyChannels);
+    NEMI_TEST_CHECK(latest["participant"].getBool("revisionMatches"));
+    NEMI_TEST_CHECK(latest["sharedBudget"].getInt("reservedCredits")==9121);
+    NEMI_TEST_CHECK(latest["planningProposal"].getBool("lastCompletedTick") &&
         latest["planningProposal"].getInt("action")==1);
-    AIVERSE_TEST_CHECK(latest["negotiationProposal"].getStr("offer")=="18446744073709551615");
-    AIVERSE_TEST_CHECK(latest["dispatchAttempt"].getBool("consumed"));
+    NEMI_TEST_CHECK(latest["negotiationProposal"].getStr("offer")=="18446744073709551615");
+    NEMI_TEST_CHECK(latest["dispatchAttempt"].getBool("consumed"));
     const auto skipped=inspectAiRuntime(sim,host.actors[0]);
-    AIVERSE_TEST_CHECK(!skipped["participant"].has("consumedMask") &&
+    NEMI_TEST_CHECK(!skipped["participant"].has("consumedMask") &&
         !skipped["planningProposal"].getBool("lastCompletedTick"));
-    AIVERSE_TEST_CHECK(!inspectAiRuntime(sim,host.model).getBool("available"));
-    AIVERSE_TEST_CHECK(sim.checksum()==beforeInspect);
+    NEMI_TEST_CHECK(!inspectAiRuntime(sim,host.model).getBool("available"));
+    NEMI_TEST_CHECK(sim.checksum()==beforeInspect);
     SimSnapshot snap;sim.saveState(snap);
     const auto bytes=sim.serialize();const auto digest=sim.checksum();
-    AIVERSE_TEST_CHECK(!bytes.empty());
+    NEMI_TEST_CHECK(!bytes.empty());
     const auto finish=[&](){
-        aiverse::test::auditedLibraryStep(sim);aiverse::test::auditedLibraryStep(sim);
+        nemi::test::auditedLibraryStep(sim);nemi::test::auditedLibraryStep(sim);
         const auto* capture=sim.world().resourceConst<AiTrainingCapture>();
-        AIVERSE_TEST_CHECK(capture && capture->samples.size()==4);
+        NEMI_TEST_CHECK(capture && capture->samples.size()==4);
         const auto trained=trainAiImitation({1,{{1,{}},{2,{}}}},capture->samples,4,1);
-        AIVERSE_TEST_CHECK(trained.has_value());
+        NEMI_TEST_CHECK(trained.has_value());
         const auto dataset=writeAiDataset(capture->samples,*trained);
-        AIVERSE_TEST_CHECK(readAiDataset(dataset,*trained).size()==4);
+        NEMI_TEST_CHECK(readAiDataset(dataset,*trained).size()==4);
         return sim.checksum();
     };
     const auto expected=finish();
-    sim.loadState(snap);AIVERSE_TEST_CHECK(sim.checksum()==digest && finish()==expected);
-    std::string error;AIVERSE_TEST_CHECK(sim.deserialize(bytes,&error));
-    AIVERSE_TEST_CHECK(sim.checksum()==digest && finish()==expected);
+    sim.loadState(snap);NEMI_TEST_CHECK(sim.checksum()==digest && finish()==expected);
+    std::string error;NEMI_TEST_CHECK(sim.deserialize(bytes,&error));
+    NEMI_TEST_CHECK(sim.checksum()==digest && finish()==expected);
     return expected;
 }
 
@@ -209,7 +209,7 @@ struct SharedLodHost final {
                 p.sampleTick=current.tick();p.revision=std::uint64_t(current.tick())+1;
             }
             world::SimulationLodConfig c;c.enabled=true;
-            AIVERSE_TEST_CHECK(sampleAiDecisionLod(current,agents[1],c,100,2,current.tick()==4));
+            NEMI_TEST_CHECK(sampleAiDecisionLod(current,agents[1],c,100,2,current.tick()==4));
         });
         AiSharedBudgetConfig config;config.tickCredits=1;config.caps.fill(0);config.caps[0]=1;
         installAiSharedBudget(sim,"test.lod.budget",config);
@@ -217,13 +217,13 @@ struct SharedLodHost final {
         sim.addSystem("test.lod.check",[agents=actors](Simulation& current){
             const auto& w=static_cast<const World&>(current.world());
             const auto* b=w.resourceConst<AiSharedBudget>();
-            AIVERSE_TEST_CHECK(b && b->grants.size()==1 && b->reservedCredits==1);
+            NEMI_TEST_CHECK(b && b->grants.size()==1 && b->reservedCredits==1);
             const auto tick=current.tick();
             const auto expected=(tick==1 || tick==4)?agents[1]:agents[0];
-            AIVERSE_TEST_CHECK(b->grants[0].value.entity==expected.packed());
-            AIVERSE_TEST_CHECK(consumeAiChannel(current.world(),expected,tick,AiChannel::Planning,1));
+            NEMI_TEST_CHECK(b->grants[0].value.entity==expected.packed());
+            NEMI_TEST_CHECK(consumeAiChannel(current.world(),expected,tick,AiChannel::Planning,1));
             const auto* lod=w.tryGetConst<AiDecisionLodComponent>(agents[1]);
-            if (tick==1 || tick==4) AIVERSE_TEST_CHECK(lod && lod->cadence.lastGrantTick==tick);
+            if (tick==1 || tick==4) NEMI_TEST_CHECK(lod && lod->cadence.lastGrantTick==tick);
         });
     }
     void applyCommand(Simulation&,const Command&) {}
@@ -235,20 +235,20 @@ static std::uint64_t exerciseLod(bool cow) {
     Simulation sim(SimConfig{73,20,0,true},std::make_unique<SharedLodHost>());
     sim.setup(Json::object(),Json::object());
     if(cow) sim.world().enableCowSnapshots(true);
-    aiverse::test::auditedLibraryStep(sim);aiverse::test::auditedLibraryStep(sim);
+    nemi::test::auditedLibraryStep(sim);nemi::test::auditedLibraryStep(sim);
     const auto& host=sim.module().as<SharedLodHost>();
     const auto digest=sim.checksum();
     const auto projection=inspectAiRuntime(sim,host.actors[1]);
-    AIVERSE_TEST_CHECK(projection["decisionLod"].getInt("lastGrantTick")==1 &&
+    NEMI_TEST_CHECK(projection["decisionLod"].getInt("lastGrantTick")==1 &&
         projection["decisionLod"].getInt("period")==16 && sim.checksum()==digest);
     SimSnapshot snap;sim.saveState(snap);
     const auto bytes=sim.serialize();
-    AIVERSE_TEST_CHECK(!bytes.empty());
-    const auto finish=[&](){for(int i=0;i<4;++i)aiverse::test::auditedLibraryStep(sim);return sim.checksum();};
+    NEMI_TEST_CHECK(!bytes.empty());
+    const auto finish=[&](){for(int i=0;i<4;++i)nemi::test::auditedLibraryStep(sim);return sim.checksum();};
     const auto expected=finish();
-    sim.loadState(snap);AIVERSE_TEST_CHECK(sim.checksum()==digest && finish()==expected);
-    std::string error;AIVERSE_TEST_CHECK(sim.deserialize(bytes,&error));
-    AIVERSE_TEST_CHECK(sim.checksum()==digest && finish()==expected);
+    sim.loadState(snap);NEMI_TEST_CHECK(sim.checksum()==digest && finish()==expected);
+    std::string error;NEMI_TEST_CHECK(sim.deserialize(bytes,&error));
+    NEMI_TEST_CHECK(sim.checksum()==digest && finish()==expected);
     return expected;
 }
 
@@ -282,16 +282,16 @@ struct LivingBudgetHost final {
                 return {};
             };
             const auto choice=bindAiMotivationToPlanning(current,e,goals,32,resolve);
-            AIVERSE_TEST_CHECK(choice.valid&&choice.goal==2);
-            AIVERSE_TEST_CHECK(!chooseAiMotivationForGrant(current,e,goals,32).valid);
+            NEMI_TEST_CHECK(choice.valid&&choice.goal==2);
+            NEMI_TEST_CHECK(!chooseAiMotivationForGrant(current,e,goals,32).valid);
             AiGroupMember member;member.id=e.packed();member.leaderEligible=true;member.eligibleRoles=1;
             const std::array members{member};const std::array<AiGroupRole,1> roles{{{1,1}}};
             const auto allow=[](auto,auto,auto,auto,auto){return true;};
             const auto revision=w.get<AiGroupPlanComponent>(g).plan.revision;
-            AIVERSE_TEST_CHECK(updateAiGroupPlan(current,g,revision,1,4,members,roles,0,64,allow)==AiGroupStatus::Complete);
-            AIVERSE_TEST_CHECK(updateAiGroupPlan(current,g,revision+1,1,4,members,roles,0,64,allow)==AiGroupStatus::BudgetExceeded);
+            NEMI_TEST_CHECK(updateAiGroupPlan(current,g,revision,1,4,members,roles,0,64,allow)==AiGroupStatus::Complete);
+            NEMI_TEST_CHECK(updateAiGroupPlan(current,g,revision+1,1,4,members,roles,0,64,allow)==AiGroupStatus::BudgetExceeded);
             const auto plan=readAiGroupPlan(current,e);
-            AIVERSE_TEST_CHECK(plan&&plan->assignments.size()==1&&plan->assignments[0].member==e.packed());
+            NEMI_TEST_CHECK(plan&&plan->assignments.size()==1&&plan->assignments[0].member==e.packed());
         });
         w.add<AiBudgetParticipant>(actor,AiBudgetParticipant{aiChannelBit(AiChannel::Planning)|aiChannelBit(AiChannel::Motivation)});
         w.add<AiBudgetParticipant>(group,AiBudgetParticipant{aiChannelBit(AiChannel::Group)});
@@ -299,11 +299,11 @@ struct LivingBudgetHost final {
         w.add<AiPlanningIntentComponent>(actor);w.add<AiDispatchComponent>(actor);
         sim.addSystem("test.living.commit",[e=actor,g=group](Simulation& current){
             const auto& w=current.world();const auto tick=current.tick();
-            AIVERSE_TEST_CHECK(evaluatedAiChannel(w,e,tick,AiChannel::Motivation)&&evaluatedAiChannel(w,g,tick,AiChannel::Group));
-            const auto* b=w.resourceConst<AiSharedBudget>();AIVERSE_TEST_CHECK(b&&b->reservedCredits==320);
+            NEMI_TEST_CHECK(evaluatedAiChannel(w,e,tick,AiChannel::Motivation)&&evaluatedAiChannel(w,g,tick,AiChannel::Group));
+            const auto* b=w.resourceConst<AiSharedBudget>();NEMI_TEST_CHECK(b&&b->reservedCredits==320);
             unsigned called=0;
-            AIVERSE_TEST_CHECK(dispatchAiIntent(current,e,[&](Entity actor,std::uint32_t action){++called;return actor==e&&action==2;})==AiDispatchStatus::Accepted);
-            AIVERSE_TEST_CHECK(called==1);
+            NEMI_TEST_CHECK(dispatchAiIntent(current,e,[&](Entity actor,std::uint32_t action){++called;return actor==e&&action==2;})==AiDispatchStatus::Accepted);
+            NEMI_TEST_CHECK(called==1);
         });
     }
     void applyCommand(Simulation&,const Command&) {}
@@ -314,17 +314,17 @@ struct LivingBudgetHost final {
 static void exerciseLivingBudget(){
     Simulation sim(SimConfig{73,20,0,true},std::make_unique<LivingBudgetHost>());
     sim.setup(Json::object(),Json::object());sim.world().enableCowSnapshots(true);
-    aiverse::test::auditedLibraryStep(sim);const auto bytes=sim.serialize();const auto digest=sim.checksum();
-    AIVERSE_TEST_CHECK(!bytes.empty());aiverse::test::auditedLibraryStep(sim);const auto expected=sim.checksum();
-    std::string error;AIVERSE_TEST_CHECK(sim.deserialize(bytes,&error)&&sim.checksum()==digest);
-    aiverse::test::auditedLibraryStep(sim);AIVERSE_TEST_CHECK(sim.checksum()==expected);
+    nemi::test::auditedLibraryStep(sim);const auto bytes=sim.serialize();const auto digest=sim.checksum();
+    NEMI_TEST_CHECK(!bytes.empty());nemi::test::auditedLibraryStep(sim);const auto expected=sim.checksum();
+    std::string error;NEMI_TEST_CHECK(sim.deserialize(bytes,&error)&&sim.checksum()==digest);
+    nemi::test::auditedLibraryStep(sim);NEMI_TEST_CHECK(sim.checksum()==expected);
 }
 int main(int argc,char** argv){
-    AIVERSE_TEST_CHECK(argc==2);
+    NEMI_TEST_CHECK(argc==2);
     const auto authored=readAiPlanning(Json::parseFile(argv[1]));
-    AIVERSE_TEST_CHECK(authored.sharedBudget && authored.capture && authored.tickCredits==9121);
-    AIVERSE_TEST_CHECK(exercise(authored,false)==exercise(authored,true));
-    AIVERSE_TEST_CHECK(exerciseLod(false)==exerciseLod(true));
+    NEMI_TEST_CHECK(authored.sharedBudget && authored.capture && authored.tickCredits==9121);
+    NEMI_TEST_CHECK(exercise(authored,false)==exercise(authored,true));
+    NEMI_TEST_CHECK(exerciseLod(false)==exerciseLod(true));
     exerciseLivingBudget();
     std::cout<<"PASS shared AI channels, global credits, accepted receipts, binary restore and COW\n";
 }

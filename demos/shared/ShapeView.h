@@ -5,7 +5,7 @@
 #include <map>
 #include <tuple>
 
-namespace aiverse::demo {
+namespace nemi::demo {
 class ShapeView {
 public:
     void init(gfx::Device& dev, float plaza) {
@@ -104,4 +104,4 @@ private:
     render::Mesh plaza_;
     std::map<Key, render::Mesh> meshes_;
 };
-} // namespace aiverse::demo
+} // namespace nemi::demo

@@ -7,7 +7,7 @@
 #include <fstream>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace fs = std::filesystem;
 
@@ -195,4 +195,4 @@ void registerLightBakeOps(Workspace& ws) {
     registerLightBakeRuntimeOps(ws);
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

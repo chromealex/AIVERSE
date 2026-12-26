@@ -1,8 +1,8 @@
-// AIVERSE VOICE · standalone voice relay (party voice, voice outside a match, games that do not run the AIVERSE match
+// Nemi VOICE · standalone voice relay (party voice, voice outside a match, games that do not run the Nemi match
 // server) and its client side.
 //
 // Admission reuses match tickets (engine/net/MatchTicket.h) as voice tokens: whoever runs the party or lobby (the
-// game's online backend, `aiverse_battle ticket`, a game server) shares the relay's 32-byte key and issues a ticket
+// game's online backend, `nemi_battle ticket`, a game server) shares the relay's 32-byte key and issues a ticket
 // per player with issueVoiceTicket():
 //   claims.matchId  = the voice room (a party, a lobby, a squad): members of one room hear each other;
 //   claims.slot     = team inside the room (1..255; 0 is issued as 1: one team, the Team channel is the whole room);
@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 // Compatibility hash every voice ticket carries (wire version of the voice packets).
 uint64_t voiceCompatHash();
@@ -116,5 +116,5 @@ private:
     uint32_t localId_ = 0;
 };
 
-} // namespace aiverse::voice
+} // namespace nemi::voice
 #endif

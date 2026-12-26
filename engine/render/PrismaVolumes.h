@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class PrismaVolumeShape { Global, Sphere, Box };
 
@@ -169,4 +169,4 @@ public:
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

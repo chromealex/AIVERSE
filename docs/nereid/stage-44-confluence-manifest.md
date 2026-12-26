@@ -36,8 +36,8 @@ The mouth must be inside the X/Z footprint of **all** linked bodies. Each water 
 ## Architecture and code
 
 - **NEW** `engine/world/NereidConfluenceManifest.h`: `parseNereidConfluenceManifest(root,water.surfaces)` creates read-only `NereidConfluenceSource` with authoritative-looking Fixed flow configuration but **no fake ECS Entity IDs**. Water links are explicit stable presentation IDs.
-- `libraries/include/aiverselib/water/NereidConfluences.h`: separate `validWaterConfluenceFlowPolicy` (link-independent numeric policy) from `validWaterConfluence` (full Entity-link validator for authoritative ECS). Existing `nereid.confluence` v1 archive schema and native caller API unchanged.
-- `libraries/include/aiverselib/water/NereidConfluenceFlow.h`: shared pure `waterConfluenceMouthContribution` validates only flow policy. ECS `applyWaterConfluenceFlow` already checks the full Entity links first.
+- `libraries/include/nemilib/water/NereidConfluences.h`: separate `validWaterConfluenceFlowPolicy` (link-independent numeric policy) from `validWaterConfluence` (full Entity-link validator for authoritative ECS). Existing `nereid.confluence` v1 archive schema and native caller API unchanged.
+- `libraries/include/nemilib/water/NereidConfluenceFlow.h`: shared pure `waterConfluenceMouthContribution` validates only flow policy. ECS `applyWaterConfluenceFlow` already checks the full Entity links first.
 - `engine/world/NereidConfluenceScene.h`: read-only scene validation checks stable scene water links separately from the shared flow parameters. ECS-origin snapshots continue to carry true Entity refs; JSON-origin sources leave Entity link members null.
 - `engine/world/WorldScene.cpp`: parse static confluences once during WorldScene construction **after** the water manifest; register via existing `NereidConfluenceScene::setConfluences`. Current-driven rapid shading and ripple flow already use Stage 42 confluence -> cascade ordering, so no new GPU pass or ECS mutation.
 

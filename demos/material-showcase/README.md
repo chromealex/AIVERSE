@@ -21,7 +21,7 @@ Engine features in the frame:
 ## Run (macOS, Metal)
 
 Double-click `run.command`. On first run it makes a full checkout of the worktree, builds
-`aiverse_renderbench`
+`nemi_renderbench`
 (Release, arm64), generates `scene/` if missing (python3 with numpy and Pillow), renders the five
 cameras to `captures/camera-N.png` and then plays the camera tour in a window.
 `./run.command stills` or `./run.command tour` runs one part. Logs: `run.log`.
@@ -30,9 +30,9 @@ Manual run:
 
 ```sh
 python3 tools/renderbench/material_showcase.py demos/material-showcase/scene
-aiverse_renderbench --scene demos/material-showcase/scene/scene.json --profile full --camera 0 \
+nemi_renderbench --scene demos/material-showcase/scene/scene.json --profile full --camera 0 \
   --warmup 240 --samples 30 --output hero.json --capture hero.ppm
-aiverse_renderbench --scene demos/material-showcase/scene/scene.json --profile full \
+nemi_renderbench --scene demos/material-showcase/scene/scene.json --profile full \
   --tour demos/material-showcase/scene/tour.json --warmup 120 --samples 30 --output tour.json
 ```
 

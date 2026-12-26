@@ -6,7 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;using namespace aiverse::lib::strategy;
+using namespace nemi;using namespace nemi::lib::strategy;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 bool nativeAdmissionProbe();
 int main(int argc,char** argv){try{

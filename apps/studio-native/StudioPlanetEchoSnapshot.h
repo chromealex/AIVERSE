@@ -1,6 +1,6 @@
 // ECHO live observations only. Never rerun propagation or infer a physical sound path.
 #pragma once
-#include "aiverselib/world/EchoEcs.h"
+#include "nemilib/world/EchoEcs.h"
 #include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/game/Components.h"
 #include "engine/data/Json.h"
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline Json samplePlanetEcho(const World& ecs,const game::Surface& surface,
         uint32_t completedTick,size_t zoneLimit=256,size_t portalLimit=512,size_t receiverLimit=256,size_t emitterLimit=256){
     namespace wp=lib::worldprocess;
@@ -117,4 +117,4 @@ inline Json samplePlanetEcho(const World& ecs,const game::Surface& surface,
     out.set("zones",std::move(zones));out.set("portals",std::move(portals));out.set("emitters",std::move(emitters));out.set("receivers",std::move(receivers));
     return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

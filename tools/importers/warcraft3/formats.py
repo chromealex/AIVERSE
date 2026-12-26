@@ -82,7 +82,7 @@ def terrain(data):
         'format': 'warcraft3.w3e', 'version': version, 'mainTileset': tileset,
         'customTilesets': bool(custom), 'groundTilesets': ground, 'cliffTilesets': cliffs,
         'width': width, 'height': height, 'offsetX': off_x, 'offsetY': off_y,
-        'warcraftUnitsPerAiverseUnit': 128,
+        'warcraftUnitsPerNemiUnit': 128,
         'vertexSchema': ['heightWar3Units', 'waterHeightWar3Units', 'flagsClassic',
                          'groundTilesetIndex', 'variationRaw', 'cliffTilesetIndex',
                          'cliffLayer', 'waterWordRaw', 'flagsWordRaw'],

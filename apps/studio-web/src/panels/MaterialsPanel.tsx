@@ -290,8 +290,8 @@ export default function MaterialsPanel({documentEpoch,projectPath,previewMateria
      names.length===0?<p className="materials-empty">{connected && projectPath ? 'Choose New material to create the first material.' : 'No library materials.'}</p>:
      names.filter(n=>n.toLowerCase().includes(query.toLowerCase())).map(n=>
       <button key={n} type="button" aria-pressed={name===n} draggable={!connected}
-       onPointerDown={event=>dragMaterial(event,{source:'application/x-aiverse-material',value:n,select:()=>switchTo(n)})}
-       onDragStart={event=>{event.dataTransfer.setData('application/x-aiverse-material',n);event.dataTransfer.effectAllowed='copy'}}
+       onPointerDown={event=>dragMaterial(event,{source:'application/x-nemi-material',value:n,select:()=>switchTo(n)})}
+       onDragStart={event=>{event.dataTransfer.setData('application/x-nemi-material',n);event.dataTransfer.effectAllowed='copy'}}
        className={'materials-list-item'+(n===name?' active':'')} onClick={event=>{if(!connected||!event.detail)switchTo(n)}}>
        <span className="material-chip" style={{background:materialSwatchColor(library.library[n])}}/>
        <span title={n}>{n}</span>

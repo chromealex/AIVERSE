@@ -1,7 +1,7 @@
 #pragma once
 #include "ComputerPlayer.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // A single invocation borrows the seat component. Never keep this across
 // structural changes, a snapshot boundary or an asynchronous job.
@@ -45,4 +45,4 @@ struct ComputerPlayerSystem {
     bool noSpot(Simulation& sim, uint16_t type) const;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

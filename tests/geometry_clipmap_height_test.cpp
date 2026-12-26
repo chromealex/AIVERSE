@@ -4,8 +4,8 @@
 #include <iostream>
 #include <limits>
 
-using namespace aiverse::render;
-using namespace aiverse::terraweave;
+using namespace nemi::render;
+using namespace nemi::terraweave;
 
 namespace {
 void require(bool ok,const char* message) {
@@ -136,9 +136,9 @@ void testEarthworksAndRhiDescriptor() {
     require(earth.sampleHeightCm(-50,-50)==25,"negative adjacent interpolated edit");
     const auto desc=geometryClipmapHeightTextureDesc(s);
     require(desc.width==17 && desc.height==17 && desc.arrayLayers==3 &&
-            desc.dimension==aiverse::gfx::TextureDimension::Texture2DArray &&
-            desc.format==aiverse::gfx::PixelFormat::R32F && desc.mipLevels==1 &&
-            aiverse::gfx::validateTextureDesc(desc)==aiverse::gfx::TextureDescError::None,
+            desc.dimension==nemi::gfx::TextureDimension::Texture2DArray &&
+            desc.format==nemi::gfx::PixelFormat::R32F && desc.mipLevels==1 &&
+            nemi::gfx::validateTextureDesc(desc)==nemi::gfx::TextureDescError::None,
             "portable RHI texture layout");
 }
 }

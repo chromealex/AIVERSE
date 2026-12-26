@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct DecalVertex {float x=0,y=0,z=0;uint32_t rgba=0xffffffffu;};
 struct TelegraphColors {uint32_t ownBack=0x3366ff40u,ownFill=0x3366ffa0u,enemyBack=0xff333340u,enemyFill=0xff3333b0u;};
 namespace detail {

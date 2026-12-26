@@ -16,7 +16,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
-namespace aiverse::fx::shaders {
+namespace nemi::fx::shaders {
 
 inline const char* kParticleVS = R"(
 layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_fog; vec4 u_camPos; vec4 u_params;
@@ -61,7 +61,7 @@ layout(std140) uniform U0 { highp mat4 u_viewProj; highp vec4 u_fog; highp vec4 
 };
 void main() {
     vec4 c = texture(tex0, v_uv) * v_col;
-#if AIVERSE_HDR
+#if NEMI_HDR
     if (u_params.y > 0.5) c.rgb = rtsSrgbDecode(c.rgb / max(c.a, 0.0001)) * c.a;
     else c = rtsDisplay(c);
 #endif
@@ -79,7 +79,7 @@ out lowp vec4 o_color;
 void main() { lowp vec4 c = texture(tex0, v_uv) * v_col; o_color = vec4(mix(vec3(1.0), rtsDisplay(c).rgb, c.a), c.a); }
 )";
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 // WebGL has no Metal backend. Shared shader descriptors keep a non-null placeholder.
 inline constexpr const char* kParticleMSL = "";
 #else
@@ -113,7 +113,7 @@ vertex VOut vs_main(VIn in [[stage_in]], constant U0& u [[buffer(1)]]) {
 }
 fragment half4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], texture2d<half> tex0 [[texture(0)]], sampler s0 [[sampler(0)]]) {
     float4 c = float4(tex0.sample(s0, in.uv) * in.col);
-#if AIVERSE_HDR
+#if NEMI_HDR
     if (u.params.y > 0.5) c.rgb = rtsSrgbDecode(c.rgb / max(c.a, 0.0001)) * c.a;
     else c = rtsDisplay(c);
 #endif
@@ -123,7 +123,7 @@ fragment half4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], textu
 #endif
 
 // Same vertex stage, multiply fragment stage (see kParticleMulFS).
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 // WebGL has no Metal backend. Shared shader descriptors keep a non-null placeholder.
 inline constexpr const char* kParticleMulMSL = "";
 #else
@@ -151,4 +151,4 @@ fragment half4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], textu
 )";
 #endif
 
-} // namespace aiverse::fx::shaders
+} // namespace nemi::fx::shaders

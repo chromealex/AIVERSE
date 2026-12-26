@@ -10,7 +10,7 @@
 #include <cstring>
 #include <string>
 
-namespace tb = aiverse::world::terrain_brush;
+namespace tb = nemi::world::terrain_brush;
 namespace tl = terrain_brush_legacy;
 
 static uint64_t rng = 0x9e3779b97f4a7c15ull;
@@ -74,7 +74,7 @@ static void rectOnly() {
 }
 
 static void scatterRules() {
-    namespace ts = aiverse::world::terrain_scatter;
+    namespace ts = nemi::world::terrain_scatter;
     ts::Settings s;
     s.x = 50; s.z = 50; s.radius = 10; s.densityPer100 = 40; s.minSpacing = 1.5f; s.seed = 9;
     s.maxSlopeDeg = 30; s.minHeight = -1000; s.maxHeight = 1000; s.scaleMin = 0.8f; s.scaleMax = 1.2f; s.randomYaw = true;
@@ -102,7 +102,7 @@ static void scatterRules() {
 }
 
 static void patchParse() {
-    namespace lp = aiverse::livepatch;
+    namespace lp = nemi::livepatch;
     const std::string ok = R"({"strokes":[{"tool":"sculpt","op":"raise","points":[[3,4],[5,6]],"radius":2,"strength":0.5},
         {"tool":"paint","layer":2,"points":[[1,1]],"radius":3,"strength":0.8,"hardness":0.2}]})";
     std::string why;

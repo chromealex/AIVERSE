@@ -1,6 +1,6 @@
 #pragma once
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Portable GLSL/MSL fragment. The owner defines uvec2 (uint2 on Metal).
 // Source ordinals are unique, including invalid-key sentinels. Both runs
@@ -39,4 +39,4 @@ bool lessMorton(uvec2 a,uvec2 b){
 }
 )MORTON";
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

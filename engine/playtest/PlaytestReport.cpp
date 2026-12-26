@@ -7,7 +7,7 @@
 #include <set>
 #include "Playtest.h"
 
-namespace aiverse::playtest {
+namespace nemi::playtest {
 
 namespace {
 bool hasKind(const Json& run, const char* kind) {
@@ -294,4 +294,4 @@ figure img{display:block;width:100%;image-rendering:pixelated;background:#16191f
     return o;
 }
 
-} // namespace aiverse::playtest
+} // namespace nemi::playtest

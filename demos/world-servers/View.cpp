@@ -3,8 +3,8 @@
 #include "Town.h"
 #include "demos/shared/ShapeView.h"
 
-using namespace aiverse;
-using namespace aiverse::town;
+using namespace nemi;
+using namespace nemi::town;
 namespace {
 demo::Stage stage;
 demo::Meadow meadow;
@@ -101,4 +101,4 @@ void frame(gfx::Device&, double dt) {
 } // namespace
 DEMO_API void cancelInput() { stage.cancelInput(); }
 DEMO_API void control(int press, int widget, float value) { command(press, widget, value); }
-int aiverseMain(int argc, char** argv) { return demo::run(stage, "AIVERSE · One world, four servers", {init, frame, command}, argc, argv); }
+int nemiMain(int argc, char** argv) { return demo::run(stage, "Nemi · One world, four servers", {init, frame, command}, argc, argv); }

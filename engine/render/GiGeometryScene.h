@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GiGeometryPublishStats {
     bool published=false;
@@ -114,4 +114,4 @@ private:
     bool changed_=false,overflow_=false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

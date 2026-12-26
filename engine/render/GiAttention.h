@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GiAttentionSource {
     float3 position{};
@@ -45,4 +45,4 @@ inline std::function<float(float3)> makeGiAttentionWeight(const GiAttentionParam
     };
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -3,7 +3,7 @@
 #include "GpuMortonMaintenanceTypes.h"
 #include "GpuMortonBvhBuild.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 namespace gpu_morton_maintenance_detail {
 enum class Pass : uint32_t { Inverse,Clear,Mark,Leaves,Ancestors,Compress,Count };
 inline constexpr char kMath[]=R"S(
@@ -152,7 +152,7 @@ inline constexpr const char* kMslBindings[]={
 inline constexpr uint32_t kMasks[]={3,1,15,15,3,3};
 inline std::string source(Pass pass,bool metal){
     const auto n=uint32_t(pass);
-    std::string s=metal?AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+    std::string s=metal?NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4
@@ -294,4 +294,4 @@ public:
         owner_=nullptr;
     }
 };
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

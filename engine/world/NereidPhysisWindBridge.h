@@ -6,7 +6,7 @@
 #include "engine/world/WorldScene.h"
 #include "engine/world/NereidWindPresentation.h"
 
-namespace aiverse::world {
+namespace nemi::world {
 
 inline void applyNereidPhysisWindSample(
         WorldScene& scene,Vec3 worldWind,Real gust,
@@ -25,4 +25,4 @@ inline void clearNereidPhysisWind(WorldScene& scene) {
     scene.setNereidVisualWind({});
     scene.setNereidWindZones({});
 }
-} // namespace aiverse::world
+} // namespace nemi::world

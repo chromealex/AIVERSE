@@ -8,10 +8,10 @@
 #include <cstdlib>
 
 // Host tests do not link the platform runtime, matching animation_generic_retarget.
-namespace aiverse::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
+namespace nemi::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
 
-using namespace aiverse;
-using namespace aiverse::animation::director;
+using namespace nemi;
+using namespace nemi::animation::director;
 using render::float3;
 using render::quat;
 

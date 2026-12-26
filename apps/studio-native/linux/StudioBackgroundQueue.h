@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioBackgroundQueue {
 public:
     StudioBackgroundQueue() {

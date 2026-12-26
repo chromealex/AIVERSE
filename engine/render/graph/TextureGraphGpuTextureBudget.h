@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 inline constexpr size_t maxTextureRequestBytes=64u*1024u*1024u;
 inline constexpr size_t maxTextureSetImages=6;
 struct TextureRequestBudget {
@@ -23,4 +23,4 @@ inline constexpr TextureRequestBudget textureRequestBudget(size_t count,
     if(validationBytes>=totalLimit-textures)return {};
     return {textures,validationBytes,std::min(materializedLimit,totalLimit-textures-validationBytes)};
 }
-} // namespace aiverse::render::texture_graph::gpu
+} // namespace nemi::render::texture_graph::gpu

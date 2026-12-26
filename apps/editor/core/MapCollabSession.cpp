@@ -13,7 +13,7 @@
 #include <unistd.h>
 #endif
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 std::string primaryLanAddress() {
     // A connected UDP socket picks the outgoing interface without sending anything.
@@ -390,4 +390,4 @@ Json MapCollabSession::status() const {
     return s;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

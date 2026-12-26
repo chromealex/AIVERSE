@@ -1,10 +1,10 @@
 // Install EVOLVE's optional PHYSIS climate binding after actual PHYSIS
 // and EvolveRegion entities exist. No engine-level automatic copy of weather.
 #pragma once
-#include "aiverselib/world/EvolvePhysisBridge.h"
+#include "nemilib/world/EvolvePhysisBridge.h"
 #include <string>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 inline bool attachEvolveClimate(World& world,Entity producer,
                                 Entity region,Entity physisCell,
                                 evolve::ClimateLink authored,
@@ -32,4 +32,4 @@ inline bool attachEvolveClimate(World& world,Entity producer,
     world.add<evolve::Pressure>(producer,pressure);
     return true;
 }
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

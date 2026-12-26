@@ -21,9 +21,9 @@
 #include "engine/net/Conn.h"
 #include "engine/net/Crypto.h"
 
-namespace aiverse::net { class WsListener; }
+namespace nemi::net { class WsListener; }
 
-namespace aiverse::collab {
+namespace nemi::collab {
 
 constexpr uint16_t kDefaultPort = 47390;
 
@@ -104,4 +104,4 @@ private:
     size_t reconnects_ = 0;
 };
 
-} // namespace aiverse::collab
+} // namespace nemi::collab

@@ -16,7 +16,7 @@ import type { StudioCollabStatus, StudioCollabHistoryEntry } from '../types';
 
 type Emit = (event: string) => void;
 const defaultEmit: Emit = event => {
-  const receive = (globalThis as { __aiverseReceive?: (m: { event: string; payload: unknown }) => void }).__aiverseReceive;
+  const receive = (globalThis as { __nemiReceive?: (m: { event: string; payload: unknown }) => void }).__nemiReceive;
   receive?.({ event, payload: { source: 'collab-web' } });
 };
 
@@ -41,7 +41,7 @@ export class WebCollabSession {
   join(invite: string, name: string, address = ''): StudioCollabStatus {
     if (this.client) throw new Error('Already in a session; leave it first');
     const parsed = parseInvite(invite);
-    if (!parsed) throw new Error('This is not an AIVERSE collaboration invite');
+    if (!parsed) throw new Error('This is not a Nemi collaboration invite');
     const target = address.trim() || parsed.address;
     const problem = webAddressError(target);
     if (problem) throw new Error(problem);

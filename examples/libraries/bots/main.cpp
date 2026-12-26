@@ -1,17 +1,17 @@
 // Headless library consumer. This is also a recipe for a project-owned authoritative bot host.
-#include <aiverselib/bots/Commander.h>
+#include <nemilib/bots/Commander.h>
 #include "engine/game/GameCore.h"
 #include "engine/bots/Persistence.h"
-#include <aiverselib/bots/Waypoints.h>
-#include <aiverselib/bots/NavMeshData.h>
+#include <nemilib/bots/Waypoints.h>
+#include <nemilib/bots/NavMeshData.h>
 #include "engine/game/Script.h"
 #include "engine/game/Tiles.h"
 #include <fstream>
 #include <iostream>
 #include <filesystem>
-using namespace aiverse;using namespace aiverse::lib::bots;
+using namespace nemi;using namespace nemi::lib::bots;
 int main(int argc,char** argv){try{
-    if(argc<3||argc>4){std::cerr<<"Usage: aiverse_bot_match <project> <bots.json> [maxTicks]\n";return 2;}
+    if(argc<3||argc>4){std::cerr<<"Usage: nemi_bot_match <project> <bots.json> [maxTicks]\n";return 2;}
     const std::filesystem::path root=argv[1];auto spec=Json::parseFile(argv[2]);keys(spec,{"genre","settings","waypoints","navmesh"});
     auto genre=spec.getStr("genre");if(genre!="rts"&&genre!="fps")throw JsonError("bots.genre: expected rts or fps");
     auto manifest=Json::parseFile((root/"game.json").string());if(manifest.getStr("module","rts")!=genre)throw JsonError("bots.genre differs from project module");

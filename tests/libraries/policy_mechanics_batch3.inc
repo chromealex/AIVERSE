@@ -1,10 +1,10 @@
 // Batch 3 of policy_mechanics_tests.cpp: city-policy, transit-schedules, tactics-levels, diplomacy, turn-search, hero-match.
-#include <aiverselib/mechanics/CityPolicy.h>
-#include <aiverselib/mechanics/TransitSchedules.h>
-#include <aiverselib/mechanics/TacticsLevels.h>
-#include <aiverselib/mechanics/Diplomacy.h>
-#include <aiverselib/bots/TurnSearch.h>
-#include <aiverselib/mechanics/HeroMatch.h>
+#include <nemilib/mechanics/CityPolicy.h>
+#include <nemilib/mechanics/TransitSchedules.h>
+#include <nemilib/mechanics/TacticsLevels.h>
+#include <nemilib/mechanics/Diplomacy.h>
+#include <nemilib/bots/TurnSearch.h>
+#include <nemilib/mechanics/HeroMatch.h>
 #include "policy_mechanics_batch4.inc"
 
 inline void city(){
@@ -60,10 +60,10 @@ struct Nim {using State=std::pair<int,int>;using Action=int;                    
     std::vector<int> actions(const State& s)const{std::vector<int> a;for(int k=1;k<=3&&k<=s.first;++k)a.push_back(k);return a;}
     State apply(const State& s,const int& a)const{return {s.first-a,1-s.second};}
     int side(const State& s)const{return s.second;}
-    std::optional<int64_t> terminal(const State& s)const{if(s.first==0)return s.second==0?-aiverse::lib::bots::kSearchWin:aiverse::lib::bots::kSearchWin;return std::nullopt;}
+    std::optional<int64_t> terminal(const State& s)const{if(s.first==0)return s.second==0?-nemi::lib::bots::kSearchWin:nemi::lib::bots::kSearchWin;return std::nullopt;}
     int64_t evaluate(const State&)const{return 0;}};
 inline void turnSearch(){
-    using namespace aiverse::lib::bots;Nim nim;
+    using namespace nemi::lib::bots;Nim nim;
     auto r=alphaBeta(nim,{10,0},12,1000000);CHECK(r&&r->action==2&&r->score>0&&r->why.rootScores.size()==3&&!r->why.principal.empty());   // leave a multiple of 4
     auto r2=alphaBeta(nim,{7,0},12,1000000);CHECK(r2&&r2->action==3);
     auto cut=alphaBeta(nim,{30,0},20,50);CHECK(cut&&cut->why.exhausted);

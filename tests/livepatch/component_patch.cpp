@@ -8,8 +8,8 @@
 #include <iostream>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::livepatch;
+using namespace nemi;
+using namespace nemi::livepatch;
 
 namespace {
 int failures = 0;
@@ -22,11 +22,11 @@ struct Glow {
     Real power{Real::fromInt(1)};
     uint16_t hue = 30;
     std::vector<int32_t> marks;
-    friend void io(Archive& a, Glow& g) { using aiverse::io; io(a, g.on); io(a, g.power); io(a, g.hue); io(a, g.marks); }
+    friend void io(Archive& a, Glow& g) { using nemi::io; io(a, g.on); io(a, g.power); io(a, g.hue); io(a, g.marks); }
 };
 struct Drift {
     Real v{};
-    friend void io(Archive& a, Drift& d) { using aiverse::io; io(a, d.v); }
+    friend void io(Archive& a, Drift& d) { using nemi::io; io(a, d.v); }
 };
 
 // Module knows nothing of live edits: it only registers the persistent component and a validator, and reads Glow

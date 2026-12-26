@@ -3,11 +3,11 @@
 #include <stdexcept>
 #include <string_view>
 
-using aiverse::Json;
-using aiverse::game::GameCore;
+using nemi::Json;
+using nemi::game::GameCore;
 
 namespace {
-using namespace aiverse;
+using namespace nemi;
 static_assert(!std::is_polymorphic_v<game::HostSystems>);
 static_assert(!std::is_copy_constructible_v<game::HostSystems>);
 

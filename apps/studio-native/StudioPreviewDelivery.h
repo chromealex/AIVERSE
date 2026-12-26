@@ -4,7 +4,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Render-owner only. At most one unread output per live session; callers
 // cannot drain another owner's frames. No GPU reservations live here.
 template<class Output> class StudioPreviewDelivery {

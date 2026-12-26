@@ -6,7 +6,7 @@
 #include <map>
 #include <string>
 #include <vector>
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 struct SceneFunctionalSource {
     std::string identity,effect;
     uint32_t revision=0;
@@ -187,4 +187,4 @@ private:
     std::map<std::string,SceneFunctionalAsset> assets_;
     std::map<std::string,Entry> entries_;double clock_=0;
 };
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::vivid;
+using namespace nemi::vivid;
 namespace {
 void check(bool value, const char* reason) {
     if (!value) throw std::runtime_error(reason);

@@ -18,11 +18,11 @@
 #include "../../core/Hash.h"
 #include "../../sim/Replay.h"
 
-namespace aiverse {
+namespace nemi {
 class Simulation;
 }
 
-namespace aiverse::net::lockstep {
+namespace nemi::net::lockstep {
 
 struct DesyncReport {
     static constexpr uint32_t kMagic = 0x43535944;   // "DYSC"
@@ -80,4 +80,4 @@ std::string formatHashValue(const HashSections::Value& v);
 // Human-readable summary (first section first), at most `limit` lines of sections.
 std::string formatDesyncDiff(const DesyncDiff& d, size_t limit = 40);
 
-} // namespace aiverse::net::lockstep
+} // namespace nemi::net::lockstep

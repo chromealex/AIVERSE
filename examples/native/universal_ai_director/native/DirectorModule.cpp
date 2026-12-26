@@ -1,16 +1,16 @@
 #include "engine/game/NativeSystem.h"
 #include "DirectorModule.h"
-#include <aiverselib/BehaviorGameDirector.h>
-#include <aiverselib/BehaviorGameAlliance.h>
-#include <aiverselib/BehaviorData.h>
+#include <nemilib/BehaviorGameDirector.h>
+#include <nemilib/BehaviorGameAlliance.h>
+#include <nemilib/BehaviorData.h>
 #include <array>
 #include <tuple>
 #include <stdexcept>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::lib;
-namespace g=aiverse::game;
+using namespace nemi;
+using namespace nemi::lib;
+namespace g=nemi::game;
 using ai_director_lab::Progress;
 constexpr std::int64_t restEvent=8201,challengeEvent=8202;
 constexpr std::uint8_t participant=2,ally=3,enemy=4;
@@ -186,4 +186,4 @@ struct DirectorLab {
     }
 };
 }
-std::unique_ptr<aiverse::game::NativeModule> createAiDirectorLab(){return g::NativeSystem::installer<DirectorLab>();}
+std::unique_ptr<nemi::game::NativeModule> createAiDirectorLab(){return g::NativeSystem::installer<DirectorLab>();}

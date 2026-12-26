@@ -5,10 +5,10 @@
   Module['preRun'] = Module['preRun'] || [];
   if (typeof Module['preRun'] === 'function') Module['preRun'] = [Module['preRun']];
   Module['preRun'].push(function () {
-    ENV['AIVERSE_SEED'] = '1';
-    ENV['AIVERSE_PULSE_CAPTURE'] = capture;
-    ENV['AIVERSE_PULSE_THRESHOLD_MS'] = '0';
-    ENV['AIVERSE_PULSE_WEB_FRAMES'] = '16';
+    ENV['NEMI_SEED'] = '1';
+    ENV['NEMI_PULSE_CAPTURE'] = capture;
+    ENV['NEMI_PULSE_THRESHOLD_MS'] = '0';
+    ENV['NEMI_PULSE_WEB_FRAMES'] = '16';
     window['readPulseTestCapture'] = function () {
       const size = FS.stat(capture).size;
       if (size <= 0 || size > 16 * 1024 * 1024) throw new Error('Invalid PULSE capture size');

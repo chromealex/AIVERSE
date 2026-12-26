@@ -14,7 +14,7 @@
 #include <vector>
 #include "apps/editor/core/MapDoc.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 class MapCollabCodec {
 public:
@@ -37,4 +37,4 @@ int assignMissingEntityIds(MapDoc& map);
 std::string base64Encode(const uint8_t* data, size_t n);
 bool base64Decode(const std::string& text, std::vector<uint8_t>& out);
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

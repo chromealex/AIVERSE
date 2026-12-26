@@ -2,7 +2,7 @@
 #include "engine/mechanics/EcsTransmuteBody.h"
 #include "engine/sim/Simulation.h"
 
-namespace aiverse::lib::mechanics::transmute {
+namespace nemi::lib::mechanics::transmute {
 
 namespace detail {
 
@@ -163,4 +163,4 @@ bool installBodies(Simulation& sim, uint16_t type, Authorize authorize, SystemAc
     return true;
 }
 
-} // namespace aiverse::lib::mechanics::transmute
+} // namespace nemi::lib::mechanics::transmute

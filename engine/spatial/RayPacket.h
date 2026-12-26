@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Coherent ray packets over the integer SPATIUM Bvh (SPATIUM stage 44).
 //
@@ -255,4 +255,4 @@ void bvhRaysClosest(const lib::algorithms::Bvh<N,Id,W>& bvh,std::span<const Ray<
     }
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

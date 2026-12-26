@@ -6,8 +6,8 @@
 #include <iostream>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::game;
+using namespace nemi;
+using namespace nemi::game;
 
 struct PromptFixture final {
     std::string name() const { return "prompt"; }
@@ -19,16 +19,16 @@ struct PromptFixture final {
     void applyCommand(Simulation& s, const Command& cmd) {
         if (auto call = consumePrompt(s, cmd)) {
             const auto& pick = promptStore(s)->picks.back();
-            AIVERSE_TEST_CHECK(pick.player == cmd.player && pick.tick == s.tick());
-            AIVERSE_TEST_CHECK(!sideOf<SidePrompt>(static_cast<const World&>(s.world()), 1).prompt.open());
+            NEMI_TEST_CHECK(pick.player == cmd.player && pick.tick == s.tick());
+            NEMI_TEST_CHECK(!sideOf<SidePrompt>(static_cast<const World&>(s.world()), 1).prompt.open());
             if (pick.option) {
-                AIVERSE_TEST_CHECK(pick.player == 1 && pick.id == "first" && pick.option == 2);
-                AIVERSE_TEST_CHECK(std::string(call->function) == "on_prompt" && call->argument == "first:2");
+                NEMI_TEST_CHECK(pick.player == 1 && pick.id == "first" && pick.option == 2);
+                NEMI_TEST_CHECK(std::string(call->function) == "on_prompt" && call->argument == "first:2");
                 // Emulate synchronous Lua opening the next prompt.
-                AIVERSE_TEST_CHECK(showPrompt(s, 1, {"next", "", {}, {"ok"}}));
+                NEMI_TEST_CHECK(showPrompt(s, 1, {"next", "", {}, {"ok"}}));
             } else {
-                AIVERSE_TEST_CHECK(pick.id.empty());
-                AIVERSE_TEST_CHECK(std::string(call->function) == "on_interact" && call->argument.empty());
+                NEMI_TEST_CHECK(pick.id.empty());
+                NEMI_TEST_CHECK(std::string(call->function) == "on_interact" && call->argument.empty());
             }
         }
     }
@@ -50,7 +50,7 @@ void exercise(bool cow) {
         c.param = option;
         s.submit(c);
         s.step();
-        AIVERSE_TEST_CHECK(s.accessViolations().empty());
+        NEMI_TEST_CHECK(s.accessViolations().empty());
     };
     Command interact;
     interact.type = kCmdPrompt;
@@ -59,31 +59,31 @@ void exercise(bool cow) {
     s.submit(interact);
     send(1, kPromptInteract);
     const auto& picks = promptStore(s)->picks;
-    AIVERSE_TEST_CHECK(picks.size() == 2 && picks[0].player == 1 && picks[1].player == 2);
-    AIVERSE_TEST_CHECK(showPrompt(s, 1, {"first", "", {}, {"a", "b"}}));
+    NEMI_TEST_CHECK(picks.size() == 2 && picks[0].player == 1 && picks[1].player == 2);
+    NEMI_TEST_CHECK(showPrompt(s, 1, {"first", "", {}, {"a", "b"}}));
     send(2, 0);
     send(1, kPromptInteract);
     send(1, 2);
-    AIVERSE_TEST_CHECK(promptStore(s)->picks.empty() && promptOf(s, 1)->id == "first");
+    NEMI_TEST_CHECK(promptStore(s)->picks.empty() && promptOf(s, 1)->id == "first");
     SimSnapshot snap;
     s.saveState(snap);
     const auto bytes = s.serialize();
-    AIVERSE_TEST_CHECK(!bytes.empty());
+    NEMI_TEST_CHECK(!bytes.empty());
     send(1, 1);
     const auto expected = s.checksum();
-    AIVERSE_TEST_CHECK(promptOf(s, 1)->id == "next");
+    NEMI_TEST_CHECK(promptOf(s, 1)->id == "next");
     s.loadState(snap);
-    AIVERSE_TEST_CHECK(promptOf(s, 1)->id == "first");
+    NEMI_TEST_CHECK(promptOf(s, 1)->id == "first");
     send(1, 1);
-    AIVERSE_TEST_CHECK(s.checksum() == expected);
-    AIVERSE_TEST_CHECK(s.deserialize(bytes));
+    NEMI_TEST_CHECK(s.checksum() == expected);
+    NEMI_TEST_CHECK(s.deserialize(bytes));
     send(1, 1);
-    AIVERSE_TEST_CHECK(s.checksum() == expected);
+    NEMI_TEST_CHECK(s.checksum() == expected);
     const auto& d = s.discoveredAccess().at("commands");
-    AIVERSE_TEST_CHECK(d.declared && !d.structural && d.writes.size()==1 && d.resourceWrites.size()==1);
-    AIVERSE_TEST_CHECK(d.writes.front()==accessId<SidePrompt>() && d.resourceWrites.front()==accessId<PromptStore>());
-    AIVERSE_TEST_CHECK(d.resourceReads.size()==2);
-    for (auto id : d.resourceReads) AIVERSE_TEST_CHECK(SystemAccess::contains(s.commandAccess()->resourceReads, id));
+    NEMI_TEST_CHECK(d.declared && !d.structural && d.writes.size()==1 && d.resourceWrites.size()==1);
+    NEMI_TEST_CHECK(d.writes.front()==accessId<SidePrompt>() && d.resourceWrites.front()==accessId<PromptStore>());
+    NEMI_TEST_CHECK(d.resourceReads.size()==2);
+    for (auto id : d.resourceReads) NEMI_TEST_CHECK(SystemAccess::contains(s.commandAccess()->resourceReads, id));
 }
 }
 int main() {

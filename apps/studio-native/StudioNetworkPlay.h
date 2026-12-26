@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline void validateStudioServerAddress(std::string_view address) {
     if(address.empty() || address.size()>2048 || std::any_of(address.begin(),address.end(),[](unsigned char c){return c<=32 || c==127;}))
         throw std::runtime_error("Enter a server address without spaces.");
@@ -55,9 +55,9 @@ inline std::vector<std::string> studioNetworkArguments(const editor::Workspace& 
 }
 inline std::filesystem::path studioNetworkPlayer(const std::filesystem::path& installed) {
     if(std::filesystem::is_regular_file(installed))return installed;
-#ifdef AIVERSE_STUDIO_GAME_CLIENT
-    if(std::filesystem::is_regular_file(AIVERSE_STUDIO_GAME_CLIENT))return AIVERSE_STUDIO_GAME_CLIENT;
+#ifdef NEMI_STUDIO_GAME_CLIENT
+    if(std::filesystem::is_regular_file(NEMI_STUDIO_GAME_CLIENT))return NEMI_STUDIO_GAME_CLIENT;
 #endif
-    throw std::runtime_error("AiverseGame is missing. Install the game client alongside Studio.");
+    throw std::runtime_error("NemiGame is missing. Install the game client alongside Studio.");
 }
 }

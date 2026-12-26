@@ -119,7 +119,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac regional recovery repeat passed eight targeted suites, including lockstep MCP, rollback, numeric modes and network clock tests, plus three graphical profiles. Earlier evidence follows. After E4.2b and PR #627 the network assertions and COW regression passed. Earlier runs follow with their original scope. Mac regression tests passed 129 network assertions and 17 direct Lua follow-target checks. No external game was used. The linked Mac GameClient passed client_controls_frame and aiverse_hosted_view_tests. The 387a4d7c70 Mac run repeated 129 network assertions, the copy-on-write rollback comparison and 91 view-related assertions, including 17 Lua checks.",
+      "note": "Mac regional recovery repeat passed eight targeted suites, including lockstep MCP, rollback, numeric modes and network clock tests, plus three graphical profiles. Earlier evidence follows. After E4.2b and PR #627 the network assertions and COW regression passed. Earlier runs follow with their original scope. Mac regression tests passed 129 network assertions and 17 direct Lua follow-target checks. No external game was used. The linked Mac GameClient passed client_controls_frame and nemi_hosted_view_tests. The 387a4d7c70 Mac run repeated 129 network assertions, the copy-on-write rollback comparison and 91 view-related assertions, including 17 Lua checks.",
       "evidence": [
         "docs/evidence/recovery-fast-3234f5a6.json",
         "docs/agent-handoffs/graphical-online-510.md",

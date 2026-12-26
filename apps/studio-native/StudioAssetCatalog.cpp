@@ -2,7 +2,7 @@
 #include "apps/studio-native/StudioMaterialPublicationJournal.h"
 #include "apps/studio-native/StudioAssetCatalog.h"
 #include "apps/studio-native/StudioContentDirectory.h"
-#if defined(AIVERSE_WINSQLITE)
+#if defined(NEMI_WINSQLITE)
 #include <winsqlite/winsqlite3.h> // Windows' own SQLite (MSVC builds): no third-party DLL
 #else
 #include <sqlite3.h>
@@ -21,7 +21,7 @@
 #include <system_error>
 #include <string_view>
 namespace fs=std::filesystem;
-namespace aiverse::studio {
+namespace nemi::studio {
 namespace {
 void sqlCheck(int status,sqlite3* db,const char* context) {
     if(status!=SQLITE_OK && status!=SQLITE_DONE && status!=SQLITE_ROW)
@@ -332,9 +332,9 @@ std::optional<StudioAssetEntry> StudioAssetCatalog::byPath(const std::string& pa
     if(rc!=SQLITE_DONE)sqlCheck(rc,db_,"Asset path lookup");
     return std::nullopt;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio
 
-namespace aiverse::studio {
+namespace nemi::studio {
 namespace {
 bool option(const std::string& candidate,std::initializer_list<const char*> valid) {
     for(const char* allowed:valid)if(candidate==allowed)return true;
@@ -472,4 +472,4 @@ StudioAssetEntry StudioAssetCatalog::applyMetadataEdit(const editor::ProjectFile
         throw std::runtime_error(reason);
     }
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

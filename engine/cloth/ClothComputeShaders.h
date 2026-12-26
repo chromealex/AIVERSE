@@ -13,9 +13,9 @@
 //   6 renderOut  vec4  render positions (object tiles, columns per row)
 #include "engine/gfx/MetalShaderSource.h"
 #include <string>
-namespace aiverse::cloth {
+namespace nemi::cloth {
 
-inline constexpr const char* kClothComputeMetalPrelude = AIVERSE_MSL_SOURCE(R"GPU(#include <metal_stdlib>
+inline constexpr const char* kClothComputeMetalPrelude = NEMI_MSL_SOURCE(R"GPU(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4

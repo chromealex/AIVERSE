@@ -12,7 +12,7 @@
 #include <optional>
 #include <span>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr std::size_t kTelegraphMaxTargets=4096,kTelegraphMaxStatuses=16;
 inline constexpr uint32_t kTelegraphMaxTicks=36000;
 

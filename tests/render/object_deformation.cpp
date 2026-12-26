@@ -11,9 +11,9 @@
 #include <thread>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::game;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::game;
+using namespace nemi::render;
 void check(bool valid,const char* why){if(!valid)throw std::runtime_error(why);}
 
 void simulation(){
@@ -240,7 +240,7 @@ void raster(gfx::Device& dev){
             dev.beginFrame(width,height);dev.endFrame();std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         check(frames[n].size()==width*height*4,"Metal frame readback");
-        if(const auto* root=std::getenv("AIVERSE_DEFORM_CAPTURE"))
+        if(const auto* root=std::getenv("NEMI_DEFORM_CAPTURE"))
             check(cameraWritePngRgba8(std::string(root)+"/plate-"+std::to_string(n)+".png",width,height,frames[n]),"capture output");
     }
     check(dev.waitForResourceIdle(),"Metal idle");
@@ -293,7 +293,7 @@ void gpu(){
 }
 #endif
 }
-int aiverseMain(int argc,char** argv){
+int nemiMain(int argc,char** argv){
     (void)argc;(void)argv;
     try{
 #ifdef __APPLE__

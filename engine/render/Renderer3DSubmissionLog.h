@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class ModelSubmissionLog {
@@ -93,4 +93,4 @@ private:
     bool modelSubmissionMainEncoded_=false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -1,5 +1,5 @@
 #pragma once
-// ECS integration for AIVERSE building circulation. No game-module split:
+// ECS integration for Nemi building circulation. No game-module split:
 // callers choose their existing position/body component type (it needs a
 // mutable Vec3 .pos). This bridge never creates a second actor store.
 // Requires world-owner exclusive access; do not invoke from render threads.
@@ -16,7 +16,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 // Simple generic link component attached to an existing ECS Entity.
 // Component remains authoritative with the ECS world, not a copied actor.
 struct BuildingLiftPassenger {
@@ -225,4 +225,4 @@ public:
         return true;
     }
 };
-} // namespace aiverse::building
+} // namespace nemi::building

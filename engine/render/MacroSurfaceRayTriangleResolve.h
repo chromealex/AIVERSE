@@ -5,7 +5,7 @@
 #include "MacroSurfaceRayTriangleReplay.h"
 #include "MacroSurfaceRayPlanarResolve.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr uint32_t maxSurfaceRayTriangleResolveFaces=2;
 struct alignas(16) SurfaceRayTriangleResolveExtra {
     std::array<float4,3> firstNormals{}; // firstNormals[0].w = total faces
@@ -88,4 +88,4 @@ inline void appendSurfaceRayTriangleResolveFields(std::vector<std::string>& name
     for(const auto* name:{"triFirstN0","triFirstN1","triFirstN2","triOrigin","triU","triV","triN","triMetric",
             "triCorners0","triCorners1","triSecondN0","triSecondN1","triSecondN2"})names.emplace_back(name);
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -1,7 +1,7 @@
 // Shared production/fixture GLSL for the opt-in wake quadrature candidate.
 #pragma once
-#define AIVERSE_GLSL_NEREID_WAKE_BUDGET \
-    "#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_WAKE_BUDGET_DISABLED)\n" \
+#define NEMI_GLSL_NEREID_WAKE_BUDGET \
+    "#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_WAKE_BUDGET_DISABLED)\n" \
     "vec2 nereidWakeBudgetBlend(float footprint,int count){\n" \
     "    return vec2(count>4?smoothstep(0.4,0.8,footprint):0.0,\n" \
     "                count==16?smoothstep(0.8,1.2,footprint):0.0);\n" \

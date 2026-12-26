@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU kernel scaffolding shared with SPATIUM (engine/spatial/GpuComputeKernel.h).
 using spatial::GpuKernelBinding;
@@ -197,4 +197,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

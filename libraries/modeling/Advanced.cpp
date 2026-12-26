@@ -1,10 +1,10 @@
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <map>
 #include <set>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 using Key = std::array<int64_t, 3>;
 Key key(float3 p) {
@@ -189,4 +189,4 @@ void smoothSubdivision(Mesh &mesh, int levels) {
     modifier(mesh, Json::parse(R"({"kind":"normals"})"));
     modifier(mesh, Json::parse(R"({"kind":"uv","mode":"box"})"));
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

@@ -9,7 +9,7 @@
 // Float numeric mode (Q16 kernel vs double CPU): positions and angles within 1e-3, integer costs (1/256 units)
 // within 2 + 0.1%; table entries agree for at least 99% of slots, routes for at least 90% of the queries (a route
 // can take another tangent where two are within rounding).
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 inline void runCircles(gfx::Device& d) {
     if (!GpuCircleNavigation::supported(d) || !GpuGraphSearch::supported(d)) { std::cout << "NAV GPU circles SKIP\n"; return; }
@@ -21,7 +21,7 @@ inline void runCircles(gfx::Device& d) {
     auto coord = [&] { return fromQ16(int64_t(r.next() % (48u << 16))); };
     uint64_t slots = 0, segs = 0, arcs = 0;
     uint32_t routes = 0, unreached = 0, linkSteps = 0, scenes = 0;
-    ::aiverse::test::TwinTally tableTally, routeTally;
+    ::nemi::test::TwinTally tableTally, routeTally;
     auto costNear = [](uint32_t a, uint32_t b) { const int64_t e = std::llabs(int64_t(a) - int64_t(b)); return e <= 2 + int64_t(b) / 1000; };
     for (int sc = 0; sc < 8; ++sc) {
         std::vector<NavCircle> cs;
@@ -48,14 +48,14 @@ inline void runCircles(gfx::Device& d) {
             const std::string at = "scene " + std::to_string(sc) + " query " + std::to_string(q);
             if constexpr (!kDeterministicSimulation) {
                 for (uint32_t s = 0; s < cpu.nodeCount(); ++s) {
-                    tableTally.add(gt.valid[s] == cpu.valid[s] && gt.circle[s] == cpu.circle[s] && ::aiverse::test::vecNear(gt.pos[s], cpu.pos[s], 1e-3) &&
-                                   ::aiverse::test::realNear(gt.angle[s], cpu.angle[s], 1e-3) && gt.arcNext[s] == cpu.arcNext[s] && costNear(gt.arcCost[s], cpu.arcCost[s]));
+                    tableTally.add(gt.valid[s] == cpu.valid[s] && gt.circle[s] == cpu.circle[s] && ::nemi::test::vecNear(gt.pos[s], cpu.pos[s], 1e-3) &&
+                                   ::nemi::test::realNear(gt.angle[s], cpu.angle[s], 1e-3) && gt.arcNext[s] == cpu.arcNext[s] && costNear(gt.arcCost[s], cpu.arcCost[s]));
                     arcs += cpu.arcCost[s] != 0;
                 }
                 for (uint32_t s = 0; s < cpu.segCount(); ++s) { tableTally.add(costNear(gt.segCost[s], cpu.segCost[s])); segs += cpu.segCost[s] != 0; }
                 for (size_t k = 0; k < cpu.blockValid.size(); ++k)
-                    tableTally.add(gt.blockValid[k] == cpu.blockValid[k] && (!cpu.blockValid[k] || (::aiverse::test::realNear(gt.block[2 * k], cpu.block[2 * k], 1e-3) &&
-                                                                                                     ::aiverse::test::realNear(gt.block[2 * k + 1], cpu.block[2 * k + 1], 1e-3))));
+                    tableTally.add(gt.blockValid[k] == cpu.blockValid[k] && (!cpu.blockValid[k] || (::nemi::test::realNear(gt.block[2 * k], cpu.block[2 * k], 1e-3) &&
+                                                                                                     ::nemi::test::realNear(gt.block[2 * k + 1], cpu.block[2 * k + 1], 1e-3))));
                 slots += cpu.nodeCount();
                 const CircleRoute want = nav.findPath(a, b), got = nav.route(gt);
                 routeTally.add(got.reached == want.reached && costNear(got.cost, want.cost));
@@ -124,4 +124,4 @@ inline void runCircles(gfx::Device& d) {
               << " unreachable)\n";
 }
 
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

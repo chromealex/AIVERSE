@@ -4,7 +4,7 @@
 
 #import <GameController/GameController.h>
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 
 void pollGamepadBackend(GamepadState (&pads)[kMaxGamepads]) {
     @autoreleasepool {
@@ -34,4 +34,4 @@ void pollGamepadBackend(GamepadState (&pads)[kMaxGamepads]) {
     }
 }
 
-} // namespace aiverse::platform::detail
+} // namespace nemi::platform::detail

@@ -4,7 +4,7 @@
 #include "engine/core/Hash.h"
 #include "engine/mechanics/VehiclePersistence.h"
 
-namespace aiverse::vehicles {
+namespace nemi::vehicles {
 
 // ================================================================= hash and save
 
@@ -40,4 +40,4 @@ bool valid(const VehicleDrive& d) {
 
 void io(Archive& a, VehicleOccupant& o) { a(o.vehicle, o.type, o.position, o.yaw, o.speed, o.deck); }
 
-} // namespace aiverse::vehicles
+} // namespace nemi::vehicles

@@ -3,7 +3,7 @@
 #include <functional>
 #include <map>
 #include <stdexcept>
-namespace aiverse::editor::animation {
+namespace nemi::editor::animation {
 namespace {void fail(const std::string& s){throw std::runtime_error("animation document: "+s);}std::vector<std::string> ports(const Json& n){auto k=n.getStr("kind");if(k=="blend"||k=="additive")return {"a","b"};if(k=="rig"||k=="stack"||k=="native"||k=="twoBoneIK")return {"input"};return {};}}
 Json makeGraph(){return Json::parse(R"({"parameters":{},"nodes":[{"id":"bind","kind":"bind","position":[30,50]}],"output":"bind"})");}
 Json makeNode(const std::string& kind,const std::string& id,const std::string& input){

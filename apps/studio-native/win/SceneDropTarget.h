@@ -5,7 +5,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Scene-only OLE receiver. Asset identifiers are still resolved by StudioHost
 // against the current project. An Explorer path is never a placement request.
 class SceneDropTarget final : public IDropTarget {
@@ -82,4 +82,4 @@ private:
     bool accepted_=false, type_=false;
     std::wstring id_;
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

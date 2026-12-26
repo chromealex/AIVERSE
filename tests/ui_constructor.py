@@ -7,7 +7,7 @@ import tempfile
 
 
 def verify(cli):
-    helper = Path(__file__).resolve().parents[1] / "skills/ui/aiverse-ui-constructor/scripts/compare.py"
+    helper = Path(__file__).resolve().parents[1] / "skills/ui/nemi-ui-constructor/scripts/compare.py"
     with tempfile.TemporaryDirectory() as temp:
         review = Path(temp) / "style options"
 

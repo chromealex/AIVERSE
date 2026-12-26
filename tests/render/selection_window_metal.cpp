@@ -15,8 +15,8 @@
 #include <string_view>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 constexpr int width = 960, height = 640;
@@ -57,7 +57,7 @@ void skinMannequin(Model& model) {
         v.joints[0] = 0;
         v.weights[0] = 255;
     }
-    AIVERSE_TEST_CHECK(skin.joints.size() > 10);
+    NEMI_TEST_CHECK(skin.joints.size() > 10);
     model.finalize();
 }
 
@@ -72,7 +72,7 @@ void verify(const std::array<Pixels, 4>& frames) {
             changed[pose] = !std::equal(plain.begin() + i, plain.begin() + i + 3, selected.begin() + i);
             if (changed[pose]) {
                 // A cyan contour, never a cleared frame or an exposure change.
-                AIVERSE_TEST_CHECK(selected[i + 1] > selected[i] && selected[i + 2] > selected[i]);
+                NEMI_TEST_CHECK(selected[i + 1] > selected[i] && selected[i + 2] > selected[i]);
                 ++edges[pose];
             }
         }
@@ -80,12 +80,12 @@ void verify(const std::array<Pixels, 4>& frames) {
     }
     std::printf("Metal drawable %dx%d, skinned walk edge pixels %d / %d, moved %d\n",
                 width, height, edges[0], edges[1], moving);
-    for (int count : edges) AIVERSE_TEST_CHECK(count > 500 && count < width * height / 20);
-    AIVERSE_TEST_CHECK(moving > 500);
+    for (int count : edges) NEMI_TEST_CHECK(count > 500 && count < width * height / 20);
+    NEMI_TEST_CHECK(moving > 500);
 }
 } // namespace
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     const std::string prefix = argc == 3 && std::string(argv[1]) == "--capture" ? argv[2] : "";
     humanoid::HumanoidBones bones;
     auto model = humanoid::makeHumanoid(&bones);
@@ -93,7 +93,7 @@ int aiverseMain(int argc, char** argv) {
     skinMannequin(model);
     const auto walk = std::find_if(model.clips.begin(), model.clips.end(),
         [](const AnimClip& clip) { return clip.name == "Walk_IP"; });
-    AIVERSE_TEST_CHECK(walk != model.clips.end());
+    NEMI_TEST_CHECK(walk != model.clips.end());
 
     Renderer3D renderer;
     MotionProbe prisma;
@@ -114,9 +114,9 @@ int aiverseMain(int argc, char** argv) {
     platform::AppCallbacks callbacks;
     callbacks.init = [&](gfx::Device& dev) {
         device = &dev;
-        AIVERSE_TEST_CHECK(dev.info().backend == gfx::Backend::Metal);
-        AIVERSE_TEST_CHECK(renderer.init(dev) && prisma.init(dev));
-        AIVERSE_TEST_CHECK(uploadModel(dev, model));
+        NEMI_TEST_CHECK(dev.info().backend == gfx::Backend::Metal);
+        NEMI_TEST_CHECK(renderer.init(dev) && prisma.init(dev));
+        NEMI_TEST_CHECK(uploadModel(dev, model));
         renderer.setSceneSelectionOutline(true);
         renderer.setShadowQuality(ShadowQuality::Medium);
         renderer.setTraceEnabled(false);
@@ -127,7 +127,7 @@ int aiverseMain(int argc, char** argv) {
         prisma.setQuality(PrismaQuality::High);
         prisma.setSettings(settings);
         prisma.setFixedSamplingSeed(true); // identical display dither for both sides of each pair
-        AIVERSE_TEST_CHECK(prisma.active());
+        NEMI_TEST_CHECK(prisma.active());
         floor = MeshBuilder().box({0, -.05f, 0}, {12, .1f, 12}).upload(dev);
     };
     callbacks.frame = [&](gfx::Device& dev, double) {
@@ -145,8 +145,8 @@ int aiverseMain(int argc, char** argv) {
         camera.yaw = -1.f;
         renderer.setPresentationTime(0);
         renderer.beginScene(camera, width, height);
-        AIVERSE_TEST_CHECK(!renderer.modelViewProvenance(model).hasModel);
-        AIVERSE_TEST_CHECK(renderer.modelSubmissionProvenance(model).commands.empty());
+        NEMI_TEST_CHECK(!renderer.modelViewProvenance(model).hasModel);
+        NEMI_TEST_CHECK(renderer.modelSubmissionProvenance(model).commands.empty());
         renderer.trackModelSubmissions(&model);
         renderer.drawMesh(floor, mat4::identity(), {.07f, .1f, .16f, 1});
         ModelDraw draw;
@@ -157,17 +157,17 @@ int aiverseMain(int argc, char** argv) {
         if (index % 2) draw.outline = {.02f, .8f, 1, .01f};
         renderer.drawModel(draw);
         const auto staged = renderer.modelViewProvenance(model);
-        AIVERSE_TEST_CHECK(staged.hasModel && staged.frameSerial == dev.frameSerial());
-        AIVERSE_TEST_CHECK(!staged.primitives.empty());
-        AIVERSE_TEST_CHECK(renderer.modelSubmissionProvenance(model).commands.empty());
+        NEMI_TEST_CHECK(staged.hasModel && staged.frameSerial == dev.frameSerial());
+        NEMI_TEST_CHECK(!staged.primitives.empty());
+        NEMI_TEST_CHECK(renderer.modelSubmissionProvenance(model).commands.empty());
         renderer.render({}, &prisma);
         const auto encoded = renderer.modelSubmissionProvenance(model);
-        AIVERSE_TEST_CHECK(encoded.mainPassEncoded && !encoded.truncated);
-        AIVERSE_TEST_CHECK(encoded.frameSerial == staged.frameSerial && !encoded.commands.empty());
+        NEMI_TEST_CHECK(encoded.mainPassEncoded && !encoded.truncated);
+        NEMI_TEST_CHECK(encoded.frameSerial == staged.frameSerial && !encoded.commands.empty());
         for (const auto& command : encoded.commands) {
             const auto& p = command.source;
-            AIVERSE_TEST_CHECK(p.model == &model && p.skinning && p.visible);
-            AIVERSE_TEST_CHECK(std::any_of(staged.primitives.begin(), staged.primitives.end(),
+            NEMI_TEST_CHECK(p.model == &model && p.skinning && p.visible);
+            NEMI_TEST_CHECK(std::any_of(staged.primitives.begin(), staged.primitives.end(),
                 [&](const auto& q) {
                     return p.drawInvocation == q.drawInvocation && p.nodeIndex == q.nodeIndex &&
                            p.meshIndex == q.meshIndex && p.primitiveIndex == q.primitiveIndex &&
@@ -175,28 +175,28 @@ int aiverseMain(int argc, char** argv) {
                            p.translucent == q.translucent && p.maskedMaterial == q.maskedMaterial;
                 }));
         }
-        if (const char* enabled = std::getenv("AIVERSE_PERSISTENT_GPU_SCENE");
+        if (const char* enabled = std::getenv("NEMI_PERSISTENT_GPU_SCENE");
             enabled && std::string_view(enabled) == "1") {
-            AIVERSE_TEST_CHECK(renderer.persistentSceneStats().live == 1);
+            NEMI_TEST_CHECK(renderer.persistentSceneStats().live == 1);
         }
-        AIVERSE_TEST_CHECK(renderer.modelError().empty() && prisma.linearScene());
+        NEMI_TEST_CHECK(renderer.modelError().empty() && prisma.linearScene());
         prisma.camera = renderer.viewProj();
         prisma.velocity = {};
         if (ticks == 3) ++prisma.epoch;
         renderer.resolvePrisma();
         dev.endPass();
         const auto& stats = renderer.objectMotionStats();
-        AIVERSE_TEST_CHECK(stats.viewId == 17);
+        NEMI_TEST_CHECK(stats.viewId == 17);
         if (ticks == 1 || ticks == 3) {
-            AIVERSE_TEST_CHECK(stats.velocitySeedOnly && !stats.submitted && !prisma.velocity.texture.valid());
+            NEMI_TEST_CHECK(stats.velocitySeedOnly && !stats.submitted && !prisma.velocity.texture.valid());
         } else {
-            AIVERSE_TEST_CHECK(stats.submitted && stats.skinnedDraws > 0);
-            AIVERSE_TEST_CHECK(prisma.velocity.validFor(width, height, gfx::PixelFormat::RGBA16F));
+            NEMI_TEST_CHECK(stats.submitted && stats.skinnedDraws > 0);
+            NEMI_TEST_CHECK(prisma.velocity.validFor(width, height, gfx::PixelFormat::RGBA16F));
         }
         if (index == 2 && !motionRequested) {
             motionRequested = true;
-            AIVERSE_TEST_CHECK(dev.readTextureAsync(prisma.velocity.texture, {}, [&](gfx::TextureReadbackResult r) {
-                AIVERSE_TEST_CHECK(r.success() && r.format == gfx::PixelFormat::RGBA16F &&
+            NEMI_TEST_CHECK(dev.readTextureAsync(prisma.velocity.texture, {}, [&](gfx::TextureReadbackResult r) {
+                NEMI_TEST_CHECK(r.success() && r.format == gfx::PixelFormat::RGBA16F &&
                                    r.width == width && r.height == height && r.pixels.size() == width * height * 8);
                 size_t moving = 0;
                 for (size_t i = 0; i < r.pixels.size(); i += 8) {
@@ -205,11 +205,11 @@ int aiverseMain(int argc, char** argv) {
                         (r.pixels[i] || (r.pixels[i+1] & 127) || r.pixels[i+2] || (r.pixels[i+3] & 127))) ++moving;
                 }
                 std::printf("Metal moving skinned pixels %zu\n", moving);
-                AIVERSE_TEST_CHECK(moving > 500);
+                NEMI_TEST_CHECK(moving > 500);
                 if (!prefix.empty()) {
                     std::ofstream out(prefix + ".velocity", std::ios::binary);
                     out.write(reinterpret_cast<const char*>(r.pixels.data()), r.pixels.size());
-                    AIVERSE_TEST_CHECK(out.good());
+                    NEMI_TEST_CHECK(out.good());
                 }
                 motionReceived = true;
             }));
@@ -217,9 +217,9 @@ int aiverseMain(int argc, char** argv) {
         if (!pending && ticks >= 4) {
             pending = true;
             dev.captureNextFrame([&](int w, int h, Pixels pixels) {
-                AIVERSE_TEST_CHECK(w == width && h == height && pixels.size() == size_t(w * h * 4));
+                NEMI_TEST_CHECK(w == width && h == height && pixels.size() == size_t(w * h * 4));
                 if (!prefix.empty())
-                    AIVERSE_TEST_CHECK(cameraWritePngRgba8(prefix + std::to_string(index) + ".png", w, h, pixels));
+                    NEMI_TEST_CHECK(cameraWritePngRgba8(prefix + std::to_string(index) + ".png", w, h, pixels));
                 frames[index++] = std::move(pixels);
                 pending = false;
             });
@@ -227,10 +227,10 @@ int aiverseMain(int argc, char** argv) {
     };
     callbacks.shutdown = [&] {
         // AppKit terminates from the event loop. Verify before returning from shutdown.
-        AIVERSE_TEST_CHECK(index == frames.size());
+        NEMI_TEST_CHECK(index == frames.size());
         verify(frames);
-        AIVERSE_TEST_CHECK(motionRequested && motionReceived);
-        AIVERSE_TEST_CHECK(device && device->waitForResourceIdle());
+        NEMI_TEST_CHECK(motionRequested && motionReceived);
+        NEMI_TEST_CHECK(device && device->waitForResourceIdle());
         renderer.shutdown();
         prisma.shutdown();
         releaseModel(*device, model);

@@ -1,7 +1,7 @@
 #pragma once
 #include "../gfx/Gfx.h"
 #include <cstdint>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Caller owns textures and pipelines, and invokes outside a render pass.
 // Separate source/destination levels avoid read/write aliasing.
 struct alignas(16) DepthUniforms { uint32_t reversedZ{}, pad[3]{}; };

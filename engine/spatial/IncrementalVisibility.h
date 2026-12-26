@@ -5,7 +5,7 @@
 #include <iterator>
 #include <vector>
 
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 
 // Moving-camera visibility over a Bvh (SPATIUM stage 40g). Keeps the sorted
 // visible ID set of the last region. While the caller-supplied tree revision
@@ -57,4 +57,4 @@ public:
     }
 };
 
-} // namespace aiverse::lib::algorithms
+} // namespace nemi::lib::algorithms

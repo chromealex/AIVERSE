@@ -16,7 +16,7 @@ have rights to use:
 ```bash
 python3 tools/importers/warcraft3/import.py \
   --source "/path/to/MyMap.w3x" \
-  --out "/path/to/AIVERSE-project"
+  --out "/path/to/Nemi-project"
 ```
 
 Reforged also supports a folder named `MyMap.w3x` or `MyMap.w3m` containing
@@ -25,7 +25,7 @@ Folder import uses standard Python 3.8+ and needs no StormLib.
 
 For an actual binary MPQ archive, install the MIT-licensed
 [StormLib](https://github.com/ladislav-zezula/StormLib) as a **shared**
-library. On macOS, point `AIVERSE_STORMLIB` to `libstorm.dylib`; on Linux
+library. On macOS, point `NEMI_STORMLIB` to `libstorm.dylib`; on Linux
 use `libstorm.so`; on Windows use `StormLib.dll`. This library is not
 vendored or downloaded by Nemi Engine.
 
@@ -151,7 +151,7 @@ brew install stormlib
 
 python3 tools/importers/warcraft3/cli.py \
   --source "/path/to/MyMap.w3x" \
-  --project "/path/to/AIVERSE-project" \
+  --project "/path/to/Nemi-project" \
   --game-data "/path/to/user-owned/extracted-Warcraft3"
 ```
 
@@ -261,8 +261,8 @@ fixture project and run the headless runner on it:
 
 ```bash
 python3 tests/tools/test_warcraft3_native_world.py --make-project "$BUILD_ROOT/w3-native"
-aiverse_headless --project "$BUILD_ROOT/w3-native/game" --map maps/warcraft3_Rect.json --max-seconds 0
-aiverse_game_water_nereid_test "$BUILD_ROOT/w3-native/game/maps/warcraft3_Rect.json" 1
+nemi_headless --project "$BUILD_ROOT/w3-native/game" --map maps/warcraft3_Rect.json --max-seconds 0
+nemi_game_water_nereid_test "$BUILD_ROOT/w3-native/game/maps/warcraft3_Rect.json" 1
 ```
 
 With CMake tests configured, the same suite is registered as

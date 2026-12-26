@@ -12,8 +12,8 @@
 #include <limits>
 #include <stdexcept>
 #include <vector>
-using namespace aiverse;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::vivid;
 namespace {
 void req(bool v,const char* err){if(!v)throw std::runtime_error(err);}
 void check() {

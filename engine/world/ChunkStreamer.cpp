@@ -4,7 +4,7 @@
 #include <limits>
 #include <cstdlib>
 
-namespace aiverse::world {
+namespace nemi::world {
 bool ChunkStreamer::add(Cell cell,size_t bytes) {
     if(!bytes || catalog_.size()>=100000)return false;
     return catalog_.emplace(cell,Entry{bytes}).second;
@@ -33,7 +33,7 @@ StreamStatus ChunkStreamer::update(std::span<const StreamObserver> observers,std
         for(size_t a=0;a<3;++a){
             first[a]=std::max(lo,center[a]-radius);last[a]=std::min(hi,center[a]+radius);
         }
-        aiverse::spatial::visitCellRangeLastAxisFirst(first,last,[&](const auto& p){
+        nemi::spatial::visitCellRangeLastAxisFirst(first,last,[&](const auto& p){
             Cell cell{int32_t(p[0]),int32_t(p[1]),int32_t(p[2])};
             if(!catalog_.contains(cell))return;
             const int distance=1+int(std::max({std::abs(p[0]-center[0]),std::abs(p[1]-center[1]),std::abs(p[2]-center[2])}));

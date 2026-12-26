@@ -137,11 +137,11 @@ def run(args):
     route_digest = save_route(route, reference)
     runs = []
     env = survey.environment(report, 1800)
-    env["AIVERSE_PULSE_ROUTE"] = str(route)
+    env["NEMI_PULSE_ROUTE"] = str(route)
     for i, variant in enumerate("ABBA", 1):
         command = survey.launch(clients[variant], project, report, args.replay)
         capture = out / f"{i}-{variant}.jsonl"
-        env["AIVERSE_PULSE_CAPTURE"] = str(capture)
+        env["NEMI_PULSE_CAPTURE"] = str(capture)
         child = subprocess.run(command, env=env, cwd=out, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=args.timeout)
         if child.returncode:

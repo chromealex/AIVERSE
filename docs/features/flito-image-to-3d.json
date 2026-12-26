@@ -8,7 +8,7 @@
     "docs/asset-licenses.md",
     "tests/asset_license_audit.cpp",
     "tests/asset_license_import.py",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "CMakeLists.txt",
     "docs/evidence/studio-vertex-import-510-build.png",
     "docs/evidence/studio-vertex-import-510.json",
@@ -182,7 +182,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [
       "asset_license_check",

@@ -1,11 +1,11 @@
-// AIVERSE XR · OpenXR input (roadmap xr-ar, stage X2).
+// Nemi XR · OpenXR input (roadmap xr-ar, stage X2).
 //
 // Owns the OpenXR action set, suggests bindings for every profile in OpenXrBindings.h, locates grip/aim poses
 // and XR_EXT_hand_tracking joints, and fills an InputFlow XrFrame. The host (OpenXrStereo or another session
 // owner) creates it after xrCreateSession, forwards session state changes, calls sync() once per frame after
 // xrWaitFrame and hands the result to XrInput::submit(). Losing focus reports false once so the host calls
 // XrInput::focusLost(). Graphics-API independent: only core OpenXR and optional input extensions are used.
-// Poses are already in AIVERSE's convention (right-handed, +Y up, −Z forward, metres): no conversion.
+// Poses are already in Nemi's convention (right-handed, +Y up, −Z forward, metres): no conversion.
 //
 // GPU-TWIN: exempt — per-frame runtime queries (≤ 2 controllers, 2 × 26 joints); no computation to batch.
 #pragma once
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 class OpenXrInput {
 public:
@@ -71,4 +71,4 @@ private:
     bool focused_ = false, profilesDirty_ = true;
 };
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

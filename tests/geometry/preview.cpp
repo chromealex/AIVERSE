@@ -1,11 +1,11 @@
-// Real-backend visual regression scene. Run with AIVERSE_SCREENSHOT and AIVERSE_EXIT_AFTER_FRAMES.
+// Real-backend visual regression scene. Run with NEMI_SCREENSHOT and NEMI_EXIT_AFTER_FRAMES.
 #include "engine/render/GeometryScene.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/platform/Platform.h"
 #include <cstdio>
 #include <cstdlib>
-using namespace aiverse;
-int aiverseMain(int argc,char** argv){
+using namespace nemi;
+int nemiMain(int argc,char** argv){
     const bool enabled=argc<2||std::string(argv[1])!="off";
     const std::string mode=argc>2?argv[2]:"hlod";
     render::Model wall,target;
@@ -14,7 +14,7 @@ int aiverseMain(int argc,char** argv){
         for(int y=0;y<n;++y)for(int x=0;x<n;++x){uint32_t a=uint32_t(y*(n+1)+x),b=a+1,c=a+uint32_t(n+1),d=c+1;m.indices.insert(m.indices.end(),{a,b,c,b,d,c});}
         render::Primitive p;p.indexCount=uint32_t(m.indices.size());p.vertexCount=uint32_t(m.vertices.size());m.meshes[0].primitives.push_back(p);m.finalize();return m;};
     render::Renderer3D renderer;render::GeometryScene scene;gfx::Device* device=nullptr;
-    platform::AppConfig config;config.title="AIVERSE Geometry Verification";config.width=960;config.height=640;
+    platform::AppConfig config;config.title="Nemi Geometry Verification";config.width=960;config.height=640;
     platform::AppCallbacks cb;
     cb.init=[&](gfx::Device& dev){device=&dev;renderer.init(dev);renderer.setShadowQuality(render::ShadowQuality::Medium);
         if(mode!="hlod") {wall=makeGrid((mode=="clusters"||mode=="lod")?64:1,mode=="clusters"?60.f:10.f);target=makeGrid(1,1);

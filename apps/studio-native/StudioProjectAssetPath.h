@@ -10,7 +10,7 @@
 #include <string>
 #include <system_error>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline bool studioProjectAssetNameOk(const std::string& name){
     namespace fs=std::filesystem;
     if(name.empty()||name.size()>512||name.find('\\')!=std::string::npos||

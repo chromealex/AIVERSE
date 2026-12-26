@@ -10,7 +10,7 @@
 // Project setting: game.json "multiplayer": {"mode": "lockstep" | "authoritative"} (absent = no network play).
 // "lockstep" requires an explicit "simulation": {"numericMode": "deterministic"}: the project default is float,
 // and a float build refuses lockstep at runtime (LockstepMode.h). "authoritative" (engine/net/authority) runs in
-// either mode. CMake: link AIVERSE::lockstep. Guide: docs/lockstep.md; skill: skills/network/aiverse-lockstep.
+// either mode. CMake: link NEMI::lockstep. Guide: docs/lockstep.md; skill: skills/network/nemi-lockstep.
 #pragma once
 #include <string>
 #include "../LockstepMode.h"

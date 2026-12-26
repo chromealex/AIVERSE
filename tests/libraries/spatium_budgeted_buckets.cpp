@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 using Bins=BudgetedPointBuckets<2>;
 using Point=Bins::Point;
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM budgeted bucket parity failure\n";std::exit(1);}}
@@ -107,8 +107,8 @@ int main(){
     three.forEachCandidate({0,0,0},[&](size_t id){out.push_back(id);});
     check(out==std::vector<size_t>({0,1}));
     // Both existing exact grid policies still use the shared range.
-    aiverse::lib::algorithms::SpatialGrid2D<> grid(1);
-    aiverse::lib::algorithms::OrderedSpatialGrid<2> ordered(1);
+    nemi::lib::algorithms::SpatialGrid2D<> grid(1);
+    nemi::lib::algorithms::OrderedSpatialGrid<2> ordered(1);
     grid.upsert(1,{{low,low},{high,high}});
     ordered.upsert(1,{{low,low},{high,high}});
     std::vector<uint64_t> a,b;

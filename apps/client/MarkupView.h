@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::client {
+namespace nemi::client {
 struct MarkupView {
     static constexpr float MaxZoom=8.f;
     float zoom=1.f;
@@ -44,4 +44,4 @@ private:
         if(!zoomed()){zoom=1.f;cx=cy=.5f;}
     }
 };
-} // namespace aiverse::client
+} // namespace nemi::client

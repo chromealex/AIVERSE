@@ -1,6 +1,6 @@
 // Standalone ECS query benchmark (no production ECS changes).
-// c++ -std=c++20 -O3 -DNDEBUG -I. tests/ecs_architecture_bench.cpp -o /tmp/aiverse-ecs-bench
-// /tmp/aiverse-ecs-bench [entity_count]
+// c++ -std=c++20 -O3 -DNDEBUG -I. tests/ecs_architecture_bench.cpp -o /tmp/nemi-ecs-bench
+// /tmp/nemi-ecs-bench [entity_count]
 #include "engine/core/ECS.h"
 #include <algorithm>
 #include <chrono>
@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 using Clock=std::chrono::steady_clock;
 struct Position { int64_t x=0,y=0,z=0; };
 struct Velocity { int64_t x=1,y=2,z=3; };

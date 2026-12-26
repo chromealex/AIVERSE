@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AIVERSE Agent Bridge MCP adapter. Install the pinned optional host SDK."""
+"""Nemi Agent Bridge MCP adapter. Install the pinned optional host SDK."""
 import argparse
 import asyncio
 import json
@@ -42,7 +42,7 @@ def build_server(store, *, local_token=None, public_url=None, issuer=None, token
     if public_url:
         if local_token or not issuer:
             raise ValueError("remote requires configured issuer and no stdio credential")
-        server = MCPServer("AIVERSE Agent Bridge", token_verifier=ScopedTokenVerifier(),
+        server = MCPServer("Nemi Agent Bridge", token_verifier=ScopedTokenVerifier(),
                            auth=AuthSettings(issuer_url=AnyHttpUrl(issuer),
                                              resource_server_url=AnyHttpUrl(public_url),
                                              validate_token_resource=True))
@@ -50,7 +50,7 @@ def build_server(store, *, local_token=None, public_url=None, issuer=None, token
         if not local_token:
             raise ValueError("stdio requires a scoped credential")
         store.identity(local_token)
-        server = MCPServer("AIVERSE Agent Bridge")
+        server = MCPServer("Nemi Agent Bridge")
 
     def credential():
         if token_file:
@@ -114,7 +114,7 @@ def build_server(store, *, local_token=None, public_url=None, issuer=None, token
 
     @server.tool()
     def livepatch_upload_module(module_id: str, wasm_base64: str) -> dict:
-        """Web Debug builds (AIVERSE_NATIVE_HOT_RELOAD on Emscripten): upload a project module rebuilt as a WebAssembly side module (<build>/livepatch-modules/<id>.wasm, same emsdk as the running build, <= 8 MiB). Returns its sha256 and the Logic proposal to queue: target code:<id>, payload {"code":"<sha256>"}. The device fetches exactly that hash, checks it and loads it on the pause; packets never carry code."""
+        """Web Debug builds (NEMI_NATIVE_HOT_RELOAD on Emscripten): upload a project module rebuilt as a WebAssembly side module (<build>/livepatch-modules/<id>.wasm, same emsdk as the running build, <= 8 MiB). Returns its sha256 and the Logic proposal to queue: target code:<id>, payload {"code":"<sha256>"}. The device fetches exactly that hash, checks it and loads it on the pause; packets never carry code."""
         return store.upload_module(credential(),module_id,wasm_base64)
 
     @server.tool()
@@ -130,7 +130,7 @@ def build_server(store, *, local_token=None, public_url=None, issuer=None, token
     @server.tool()
     def livepatch_mark_project_patch(patch_id: str, status: str, commit_sha: str = "", build: str = "",
                                      parity: dict | None = None) -> dict:
-        """Mark a project patch applied (commit SHA), carried_over (same commit, next build and its tests passed, build id) or refused. For an accepted lua:<id> twin edit, carried_over also needs `parity`: the LUA TWIN PARITY JSON that aiverse_headless --lua-twin-parity printed for that build (ok, >=300 ticks, the module twinned)."""
+        """Mark a project patch applied (commit SHA), carried_over (same commit, next build and its tests passed, build id) or refused. For an accepted lua:<id> twin edit, carried_over also needs `parity`: the LUA TWIN PARITY JSON that nemi_headless --lua-twin-parity printed for that build (ok, >=300 ticks, the module twinned)."""
         return store.mark_project_patch(credential(),patch_id,status,commit_sha,build,parity)
 
     @server.tool()
@@ -200,7 +200,7 @@ def main():
     serve.add_argument("--public-url", help="Externally configured HTTPS MCP endpoint")
     serve.add_argument("--issuer", help="Configured HTTPS authorization issuer; no OAuth flow supplied")
     serve.add_argument("--port", type=int, default=8765)
-    serve.add_argument("--token-file", help="stdio: read the agent credential from this private file instead of AIVERSE_BRIDGE_TOKEN")
+    serve.add_argument("--token-file", help="stdio: read the agent credential from this private file instead of NEMI_BRIDGE_TOKEN")
     args = parser.parse_args()
     # Restrict newly created DB and journals to the local operator on POSIX.
     os.umask(0o077)
@@ -212,7 +212,7 @@ def main():
     elif args.action == "purge-expired":
         print(json.dumps({"purged":store.purge_expired()}))
     elif args.action == "import-bundle":
-        token=os.environ.get("AIVERSE_BRIDGE_TOKEN")
+        token=os.environ.get("NEMI_BRIDGE_TOKEN")
         store.identity(token)
         root=Path(args.bundle)
         def read(name,limit):
@@ -227,7 +227,7 @@ def main():
         print(json.dumps(store.submit_feedback(token,args.feedback_id,args.epoch,args.serial,
                                                args.tick,args.revision,task,original,marked)))
     elif args.transport == "stdio":
-        token = os.environ.get("AIVERSE_BRIDGE_TOKEN")
+        token = os.environ.get("NEMI_BRIDGE_TOKEN")
         if args.token_file:
             # Written by run_bridge.py with owner-only permissions; keeps the credential out of MCP client configs.
             with open(args.token_file, encoding="ascii") as f:

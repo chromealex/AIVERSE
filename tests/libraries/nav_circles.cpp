@@ -8,8 +8,8 @@
 #include <cstdlib>
 #include <numbers>
 
-using namespace aiverse;
-using namespace aiverse::nav;
+using namespace nemi;
+using namespace nemi::nav;
 
 static int failures = 0;
 #define CHECK(cond) do{if(!(cond)){++failures;std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#cond);if(failures>30)std::exit(1);}}while(0)

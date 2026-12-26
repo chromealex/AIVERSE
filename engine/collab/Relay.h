@@ -1,5 +1,5 @@
 // COLLAB over the internet (docs/collab.md, C8): a room relay the game developer runs on any machine with a public
-// address (their own VPS, a home server with a forwarded port). Nothing is hosted by AIVERSE.
+// address (their own VPS, a home server with a forwarded port). Nothing is hosted by Nemi.
 //
 // The hosting Studio keeps one WebSocket to the relay and registers a room; each participant dials the relay and
 // names the room. The relay only forwards bytes: every frame is already sealed end to end with the invite key
@@ -23,9 +23,9 @@
 #include "engine/collab/Link.h"
 #include "engine/net/Conn.h"
 
-namespace aiverse::net { class WsListener; }
+namespace nemi::net { class WsListener; }
 
-namespace aiverse::collab {
+namespace nemi::collab {
 
 constexpr uint16_t kDefaultRelayPort = 47391;
 
@@ -110,4 +110,4 @@ private:
 // Participant side: a connection to the relay that has already asked for `room`; use as ParticipantLink::Connect.
 std::unique_ptr<net::Conn> connectViaRelay(const std::string& address, const ParticipantLink::Connect& dial = {});
 
-} // namespace aiverse::collab
+} // namespace nemi::collab

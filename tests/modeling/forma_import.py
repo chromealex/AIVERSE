@@ -35,8 +35,8 @@ def workspace(project, *calls):
 class ImportTest(unittest.TestCase):
     def test_publish(self):
         doc = forma.FormaScene(FIXTURE).document()
-        if os.getenv("AIVERSE_FORMA"):
-            doc = forma.evaluate(ROOT / "examples/modeling/stand.forma", os.environ["AIVERSE_FORMA"])
+        if os.getenv("NEMI_FORMA"):
+            doc = forma.evaluate(ROOT / "examples/modeling/stand.forma", os.environ["NEMI_FORMA"])
             print("Evaluated stand.forma using the external CLI")
         with tempfile.TemporaryDirectory(prefix="forma game ") as tmp:
             project = Path(tmp)
@@ -59,13 +59,13 @@ class ImportTest(unittest.TestCase):
             steel = next(m for m in saved["document"]["materials"] if m["id"] == "steel")
             self.assertAlmostEqual(steel["metallic"], 0.8)
             self.assertAlmostEqual(steel["roughness"], 0.3)
-            if os.getenv("AIVERSE_FORMA"):
+            if os.getenv("NEMI_FORMA"):
                 script = project / "edited stand.forma"
                 script.write_text((ROOT / "examples/modeling/stand.forma").read_text().replace("240", "300"))
-                doc = forma.evaluate(script, os.environ["AIVERSE_FORMA"])
+                doc = forma.evaluate(script, os.environ["NEMI_FORMA"])
                 script.write_text("base = box(")
                 with self.assertRaises(ValueError):
-                    forma.evaluate(script, os.environ["AIVERSE_FORMA"])
+                    forma.evaluate(script, os.environ["NEMI_FORMA"])
                 self.assertEqual(asset.read_bytes(), original)
             else:
                 doc["nodes"][0]["translation"] = [0, 1, 0]

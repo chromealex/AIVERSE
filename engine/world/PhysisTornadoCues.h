@@ -12,7 +12,7 @@
 #include <map>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 // Funnel = dust funnel, FireFunnel = flames/glow/embers/smoke of a fire whirl,
 // Spray = waterspout column + base cascade + ring on the water, Ember = one
@@ -459,4 +459,4 @@ inline int addPhysisTornadoSounds(Json& bank) {
     return added + 1;
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

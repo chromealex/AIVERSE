@@ -6,7 +6,7 @@
 #include <set>
 #include <span>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetSurfaceSlotKey {
     int face=0,x=0,z=0,size=0,level=0;
     auto operator<=>(const CavePlanetSurfaceSlotKey&)const=default;
@@ -177,4 +177,4 @@ inline CavePlanetCutPlan planCavePlanetCut(const CavePlanetFrame& frame,
         throw std::invalid_argument("Caverns planetary cut changed exterior or produced unmatched seams");
     return out;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

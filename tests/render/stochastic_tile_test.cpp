@@ -13,7 +13,7 @@
 #include <cstdio>
 #include <string>
 
-using namespace aiverse;
+using namespace nemi;
 namespace {
 int failures=0;
 void check(bool ok,const char* what){std::printf("%s: %s\n",ok?"OK":"FAILED",what);if(!ok)++failures;}
@@ -137,7 +137,7 @@ int main(){
     std::printf("max luminance step over 1e-4 tile: %.4f\n",jump);
     check(jump<.02,"stochastic blend is continuous (no lattice seams)");
     // Same arithmetic and wiring in every shader consumer.
-    const std::string glsl=AIVERSE_STOCHASTIC_TILE_GLSL,msl=AIVERSE_STOCHASTIC_TILE_MSL;
+    const std::string glsl=NEMI_STOCHASTIC_TILE_GLSL,msl=NEMI_STOCHASTIC_TILE_MSL;
     for(const char* token:{"1.75*uv.x-uv.y","2.0*uv.y","smoothstep(0.03125,0.125,footprint)","w*=w;","/1.75,0.5*float(site.y)",
                            "0x9e3779b9u","/32768.0","7*patchCell.x-4*patchCell.y"})
         check(glsl.find(token)!=std::string::npos&&msl.find(token)!=std::string::npos,token);

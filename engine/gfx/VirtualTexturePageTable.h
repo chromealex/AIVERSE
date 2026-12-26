@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 class VirtualTexturePageTable {
 public:
@@ -275,4 +275,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

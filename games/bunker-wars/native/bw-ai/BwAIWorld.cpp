@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <map>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 Real len2(Vec3 a, Vec3 b) { return (a - b).xz().length(); }
@@ -439,13 +439,13 @@ std::string fill(std::string s, int player) {
 Real BwAI::Ctx::kothScore(uint8_t player) {
     GameState& gs = m.state(sim);
     const uint8_t team = world().players[player].team;
-    if (aiverse::game::modesRules(sim.world()).koh && team < gs.modes.kohScore.size()) return gs.modes.kohScore[team];
+    if (nemi::game::modesRules(sim.world()).koh && team < gs.modes.kohScore.size()) return gs.modes.kohScore[team];
     auto it = game::triggerState(sim.world()).vars.find(fill(cfg.kothScoreVar, player));
     if (it != game::triggerState(sim.world()).vars.end()) return it->second;
     return team < gs.score.size() ? gs.score[team] : Real{};
 }
 Real BwAI::Ctx::kothMax() {   // MapHeader.kingOfTheHillFFAScore
-    if (aiverse::game::modesRules(sim.world()).koh) return aiverse::game::modesRules(sim.world()).kohScore;
+    if (nemi::game::modesRules(sim.world()).koh) return nemi::game::modesRules(sim.world()).kohScore;
     auto it = game::triggerState(sim.world()).vars.find(cfg.kothMaxVar);
     return it != game::triggerState(sim.world()).vars.end() ? it->second : Real::fromInt(300);
 }
@@ -506,4 +506,4 @@ bool BwAI::Ctx::cast(int ability, Vec3 point, Entity target) {
     return true;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

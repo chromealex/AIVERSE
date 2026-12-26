@@ -1,4 +1,4 @@
-// AIVERSE XR stage X2b: controller haptics through the shared haptics system — the bridge lists both XR
+// Nemi XR stage X2b: controller haptics through the shared haptics system — the bridge lists both XR
 // controllers as gamepads in free slots next to a real pad, sends mixed motor levels to the hands as pulses
 // (amplitude, motor -> frequency), stops them, respects player settings, and restores the platform backend.
 #include "engine/xr/XrHaptics.h"
@@ -8,9 +8,9 @@
 #include <iostream>
 #include <vector>
 
-namespace hp = aiverse::platform::haptics;
-namespace ax = aiverse::xr;
-using Hand = aiverse::lib::gameplay::enhanced::XrHand;
+namespace hp = nemi::platform::haptics;
+namespace ax = nemi::xr;
+using Hand = nemi::lib::gameplay::enhanced::XrHand;
 #define CHECK(x) do { if (!(x)) { std::cerr << "XR haptics failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 static bool near(float a, float b, float eps = 1e-3f) { return std::fabs(a - b) <= eps; }
 

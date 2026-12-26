@@ -93,7 +93,7 @@ class Desktop:
             fn = getattr(u, name)
             fn.restype, fn.argtypes = result, args
         assert u.SetThreadDpiAwarenessContext(-4)
-        self.root = next(h for h in self.windows(None, 'AiverseStudioWindow') if self.ours(h))
+        self.root = next(h for h in self.windows(None, 'NemiStudioWindow') if self.ours(h))
         u.ShowWindow(self.root, 3)  # Keep both panels inside the CI desktop.
         if not require_focus:  # Widget-only scenarios need panel space, never desktop input.
             return
@@ -217,7 +217,7 @@ class Desktop:
         u = self.api
 
         def surface():
-            for child in self.windows(self.root, 'AiverseStudioSurface'):
+            for child in self.windows(self.root, 'NemiStudioSurface'):
                 for layer in self.windows(child, 'STATIC'):
                     style = u.GetWindowLongW(layer, -20)
                     width, height = self.size(child)

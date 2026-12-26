@@ -2,9 +2,9 @@
 #include "compute_gpu_common.h"
 #include "engine/game/gen/GpuGen.h"
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace gen {
-using namespace aiverse::gen;
+using namespace nemi::gen;
 struct Pt { int64_t x, y, z; };
 inline std::vector<Pt> points(uint64_t seed, size_t count) {
     Rng r(seed);
@@ -69,7 +69,7 @@ inline void runDistance(gfx::Device& d, GpuGenDistance& gpu, int w, int h, int c
 } // namespace gen
 
 inline void runGen(gfx::Device& d) {
-    using namespace aiverse::gen;
+    using namespace nemi::gen;
     if (!GpuGenNoise::supported(d) || !GpuGenDistance::supported(d)) { std::cout << "COMPUTE GPU map generation SKIP\n"; return; }
     GpuGenNoise noise; require(noise.initialize(d), "compile map generator noise kernel", d);
     size_t total = 0;
@@ -101,4 +101,4 @@ inline void runGen(gfx::Device& d) {
     dist.shutdown(d);
     std::cout << "COMPUTE GPU map generation PASS (" << total << " noise points)\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

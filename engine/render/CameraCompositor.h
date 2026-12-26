@@ -1,4 +1,4 @@
-// AIVERSE LENS screen compositor: split-screen, overlays and picture-in-picture.
+// Nemi LENS screen compositor: split-screen, overlays and picture-in-picture.
 // All sources are previously finished offscreen color targets. One screen pass,
 // one clear, ordered sub-viewport rasterization. No game-module/editor dependencies.
 #pragma once
@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct CameraCompositeLayer {
     gfx::TextureHandle color{};
     gfx::Rect viewport{};
@@ -60,7 +60,7 @@ in vec2 uv;out vec4 outColor;
 void main(){vec2 p=vec2(uv.x,params.x>.5?1.-uv.y:uv.y);
 vec4 color=texture(tex0,p);outColor=vec4(color.rgb,color.a*params.y);}
 )";
-        shader.msl=AIVERSE_MSL_SOURCE(R"(
+        shader.msl=NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct In{float2 pos [[attribute(0)]];};
@@ -116,4 +116,4 @@ float4 color=source.sample(smp,p);return float4(color.rgb,color.a*params.y);
         vb_={};shader_={};pipe_={};device_=nullptr;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

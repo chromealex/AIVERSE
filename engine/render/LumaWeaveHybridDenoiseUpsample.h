@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridAtrous.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridUpsampleGuide {float normalDepth[4];uint32_t identity[4];};
 struct alignas(16) HybridUpsampleParams {uint32_t counts[4];float settings[4];};
 static_assert(sizeof(HybridUpsampleGuide)==32);
@@ -45,7 +45,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridDenoiseUpsampleBody+"}";
 }
 inline std::string hybridDenoiseUpsampleMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3

@@ -9,7 +9,7 @@
 #include <cstring>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using render::float4;
 
@@ -889,4 +889,4 @@ Json overlayTemplates() {
     return Json::parse(kText);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

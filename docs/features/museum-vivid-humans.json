@@ -35,7 +35,7 @@
     "engine/render/Model.h",
     "engine/render/ModelShaders.h",
     "engine/render/Renderer3DModels.cpp",
-    "skills/editor/aiverse-human-creator/SKILL.md",
+    "skills/editor/nemi-human-creator/SKILL.md",
     "tests/animation/bvh_walk_cycle.cpp",
     "tests/vivid/human_appearance.cpp",
     "tests/vivid/human_figure.cpp",
@@ -82,14 +82,14 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-human-creator documents the native host path (applyHumanCreatorEdit, buildPreview, figure, idle face).",
+      "note": "nemi-human-creator documents the native host path (applyHumanCreatorEdit, buildPreview, figure, idle face).",
       "evidence": [
-        "skills/editor/aiverse-human-creator/SKILL.md"
+        "skills/editor/nemi-human-creator/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "human_edit now calls the shared vivid::applyHumanCreatorEdit (same transaction); no new MCP tool. Built aiversemcp audit NOT run.",
+      "note": "human_edit now calls the shared vivid::applyHumanCreatorEdit (same transaction); no new MCP tool. Built nemimcp audit NOT run.",
       "evidence": [
         "apps/editor/core/HumanCreatorOps.cpp"
       ]
@@ -130,7 +130,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "renderbench links aiverse_vivid_human when the target exists; no new third-party code.",
+      "note": "renderbench links nemi_vivid_human when the target exists; no new third-party code.",
       "evidence": [
         "CMakeLists.txt"
       ]
@@ -180,7 +180,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-human-creator"
+      "nemi-human-creator"
     ],
     "mcp_tools": [
       "human_edit"

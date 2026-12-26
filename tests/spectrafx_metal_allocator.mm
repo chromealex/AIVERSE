@@ -16,8 +16,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::spectra;
+using namespace nemi;
+using namespace nemi::spectra;
 namespace {
 constexpr int side=128;
 void require(bool ok,const char* label){
@@ -315,7 +315,7 @@ void packedSdfAtlas(gfx::Device& d){
     std::puts("PASS packed SDF atlas offsets, contacts and fence quarantine");
 }
 void denseVolume(gfx::Device& d){
-    namespace vol=aiverse::spectra::volume;
+    namespace vol=nemi::spectra::volume;
     require(vol::supportsGpuVolume(d),"dense GPU volume capability");
     auto budget=d.acquireGpuAllocationBudget();
     require(bool(budget),"volume canonical budget");
@@ -384,7 +384,7 @@ void denseVolume(gfx::Device& d){
     std::puts("PASS dense GPU volume parity, SDF mask, impulse, lifecycle and budget");
 }
 void volumeHdr(gfx::Device& d){
-    namespace vol=aiverse::spectra::volume;
+    namespace vol=nemi::spectra::volume;
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP volume HDR storage capability");return;}
     auto budget=d.acquireGpuAllocationBudget();
     require(bool(budget),"volume HDR canonical budget");
@@ -474,7 +474,7 @@ void volumetricParticleScene(gfx::Device& d){
     require(d.waitIdle()&&d.waitForSubmittedGpuWork(),"volumetric scene GPU completion");
     world.clear();
     // Follow the same ECS identity across two cells without resetting the gas.
-    namespace vol=aiverse::spectra::volume;
+    namespace vol=nemi::spectra::volume;
     vol::Asset trail;trail.attachment="trail";
     trail.simulation.dimension=8;trail.simulation.cellSize=1;
     trail.simulation.origin={-2.5f,-2.5f,-2.5f};trail.simulation.pressureIterations=0;
@@ -548,7 +548,7 @@ HdrCoverage coverage(const gfx::TextureReadbackResult& image){
     return c;
 }
 void functionalGasHybrid(gfx::Device& d){
-    namespace vol=aiverse::spectra::volume;namespace fn=aiverse::spectra::functional;
+    namespace vol=nemi::spectra::volume;namespace fn=nemi::spectra::functional;
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP functional hybrid HDR capability");return;}
     // Exactly the fx_graph_edit sequence: newFunctional fire, then addVolume smoke.
     fn::SceneFunctionalAsset fire;std::string error;std::vector<std::string> errors;
@@ -633,7 +633,7 @@ void functionalGasHybrid(gfx::Device& d){
 // Runtime failures are attributed to the authored effect and cleared by the
 // next successful draw, so hosts (Studio Console/inspector/MCP) can show them.
 void sceneEffectErrors(gfx::Device& d){
-    namespace vol=aiverse::spectra::volume;
+    namespace vol=nemi::spectra::volume;
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP scene effect errors HDR capability");return;}
     Json graph=Json::parse(R"({"version":2,"nodes":[],"links":[],"outputs":[]})");
     std::string error;std::vector<std::string> errors;vol::PresentationGraph compiled;
@@ -671,7 +671,7 @@ void sceneEffectErrors(gfx::Device& d){
     std::puts("PASS scene volume errors attributed per effect and cleared on success");
 }
 void sceneVolumeLifecycle(gfx::Device& d){
-    namespace vol=aiverse::spectra::volume;
+    namespace vol=nemi::spectra::volume;
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP scene volume HDR capability");return;}
     auto budget=d.acquireGpuAllocationBudget();require(bool(budget),"scene volume ledger");
     require(d.waitIdle()&&d.waitForSubmittedGpuWork(),"scene volume initial idle");
@@ -734,11 +734,11 @@ void memory(gfx::Device& d){
     std::printf("PASS shared budget peak=%zu denied=%llu\n",budget->stats().peak,(unsigned long long)budget->stats().denied);
 }
 }
-int aiverseMain(int argc,char** argv){
+int nemiMain(int argc,char** argv){
     @autoreleasepool {
         auto metal=MTLCreateSystemDefaultDevice();
         if(!metal){std::puts("SKIP no Metal device");return 77;}
-        setenv("AIVERSE_METAL_LATE_DRAWABLE","1",1);
+        setenv("NEMI_METAL_LATE_DRAWABLE","1",1);
         CAMetalLayer* layer=[CAMetalLayer layer];layer.device=metal;
         layer.frame=CGRectMake(0,0,side,side);layer.drawableSize=CGSizeMake(side,side);
         auto d=gfx::createMetalDevice((__bridge void*)layer);

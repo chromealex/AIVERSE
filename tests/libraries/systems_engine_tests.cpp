@@ -1,14 +1,14 @@
 #include "engine/mechanics/WeaponCadence.h"
 #include "engine/mechanics/MultiTargetSelection.h"
 #include "engine/sim/PresentationEventQueue.h"
-#include <aiverselib/systems/EngineMechanics.h>
-#include <aiverselib/systems/Configured.h>
-#include <aiverselib/systems/Persistence.h>
+#include <nemilib/systems/EngineMechanics.h>
+#include <nemilib/systems/Configured.h>
+#include <nemilib/systems/Persistence.h>
 #include <array>
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse;using namespace aiverse::lib::systems;
+using namespace nemi;using namespace nemi::lib::systems;
 #define CHECK(x) do{if(!(x)){std::cerr<<"failed "<<__LINE__<<": "<<#x<<'\n';std::exit(1);}}while(false)
 static void checkWeaponCadence(uint32_t tickRate, const char* seconds) {
     Json rules = Json::parse(R"({"victory":"noUnits","types":{
@@ -93,7 +93,7 @@ int main(){
         }
     }
     {
-        using namespace aiverse::lib::mechanics;
+        using namespace nemi::lib::mechanics;
         NearestWeaponTargets nearest(2);
         nearest.consider(Entity{4,1},Real::fromInt(2));
         nearest.consider(Entity{8,1},Real::fromInt(1));
@@ -141,7 +141,7 @@ int main(){
         }
     }
     {
-        using namespace aiverse::lib::mechanics;
+        using namespace nemi::lib::mechanics;
         AttackTimingState phase;
         const Entity target{4,1};
         beginAttackWindup(phase,target,Real::fromRatio(1,4));
@@ -155,7 +155,7 @@ int main(){
         CHECK(advanceAttackPhase(phase,Real::fromRatio(3,8)));
     }
     {
-        using namespace aiverse::lib::mechanics;
+        using namespace nemi::lib::mechanics;
         Simulation timed(SimConfig{31,8,0,true},std::make_unique<game::GameCore>());
         timed.setup(Json::parse(R"({"victory":"noUnits","types":{"shooter":{"health":{"max":100},"weapons":[{"range":8,"damage":10,"cooldown":0.125,"preciseCooldown":false,"windup":0.25,"backswing":0.375}]},"target":{"health":{"max":100}}}})"),Json::parse(R"({"size":[8,8],"players":[{"name":"A","team":1},{"name":"B","team":2}],"terrain":{"rows":["........","........","........","........","........","........","........","........"]},"entities":[{"type":"shooter","owner":1,"pos":[2,2]},{"type":"target","owner":2,"pos":[4,2]}]})"));
         Entity shooter,target;
@@ -185,7 +185,7 @@ int main(){
         }
     }
     {
-        using namespace aiverse::lib::mechanics;
+        using namespace nemi::lib::mechanics;
         // Integer-ratio test values are exactly representable in 16.16.
         const Real elapsed=Real::fromRatio(1,8), period=Real::fromRatio(3,16);
         Real remaining{};uint32_t count=0;
@@ -322,7 +322,7 @@ int main(){
     for(int i=0;i<30;++i)second.push_back(*rollSimLoot(sim,rows,{3},b));CHECK(first==second&&a.misses==b.misses);
     auto command=interactionCommand(BuiltinInteraction::UseItem,1,unit,unit,{},2);CHECK(command&&command->type==game::kCmdUseItem&&command->param==2);CHECK(!interactionCommand(BuiltinInteraction::Smart,0,unit));
     CHECK(!statuses(module,sim,kNullEntity));CHECK(!effectiveStats(module,sim,kNullEntity,stats));
-    auto config=aiverse::lib::gameplay::readGameplaySettings(Json::parse(R"({"schemaVersion":1,"loot":{"guaranteeAfter":3},"perception":{"capacity":8,"lifetimeTicks":10}})"));
+    auto config=nemi::lib::gameplay::readGameplaySettings(Json::parse(R"({"schemaVersion":1,"loot":{"guaranteeAfter":3},"perception":{"capacity":8,"lifetimeTicks":10}})"));
     CHECK(config.value&&lootConfig(*config.value).guaranteeAfter==3&&memoryConfig(*config.value).capacity==8);
     game::NativeState state;ReservationBook book;CHECK(reserve(book,{{1,10}},1,1,{{1,3}})==ReserveResult::Ok);CHECK(storeReservations(state,"reservations",book));CHECK(loadReservations(state,"reservations")->tickets==book.tickets);
     CHECK(storeSequence(state,"sequence",{1,2,3,true,SequencePhase::Running}));CHECK(loadSequence(state,"sequence")->stage==1);

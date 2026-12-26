@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 struct WaterPresentationEvent {
     Entity source=kNullEntity;
@@ -49,4 +49,4 @@ inline std::vector<WaterPresentationEvent> snapshotWaterInteractionEvents(
     return result;
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

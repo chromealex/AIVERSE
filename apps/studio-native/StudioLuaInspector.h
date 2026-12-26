@@ -15,7 +15,7 @@ extern "C" {
 #include "lualib.h"
 }
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioLuaInspector {
     using DocEntity = editor::DocEntity;
     std::string message_;
@@ -526,4 +526,4 @@ public:
         return extra;
     }
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

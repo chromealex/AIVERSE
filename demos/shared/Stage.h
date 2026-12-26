@@ -23,7 +23,7 @@
 #define DEMO_API extern "C"
 #endif
 
-namespace aiverse::demo {
+namespace nemi::demo {
 namespace flow = lib::gameplay::inputflow;
 using render::float3;
 using render::float4;
@@ -354,4 +354,4 @@ inline int run(Stage& stage, const char* title, Hooks hooks, int argc, char** ar
     };
     return platform::run(cfg, cb);
 }
-} // namespace aiverse::demo
+} // namespace nemi::demo

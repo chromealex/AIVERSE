@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 using renderer3d_detail::DrawUniforms;
 using renderer3d_detail::FrameUniforms;
@@ -274,7 +274,7 @@ void Renderer3D::drawSunVsmGroundRock(const Mesh& mesh){
 }
 
 static float shadowTapOverride() {
-    static const float tapsOverride = [] { const char* e = std::getenv("AIVERSE_SHADOW_TAPS"); return e ? float(std::atof(e)) : 0.0f; }();
+    static const float tapsOverride = [] { const char* e = std::getenv("NEMI_SHADOW_TAPS"); return e ? float(std::atof(e)) : 0.0f; }();
     return tapsOverride;
 }
 
@@ -365,7 +365,7 @@ void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
         f.sunFar[2] = std::clamp(lighting.shadowSoftness, texel * 1.5f, texel * 3.0f) / std::max(extent, 1.0f);
         f.sunFar[3] = texel * 1.5f;
     }
-    static const bool noSample = [] { const char* e = std::getenv("AIVERSE_SHADOW_SAMPLE"); return e && *e == '0'; }();
+    static const bool noSample = [] { const char* e = std::getenv("NEMI_SHADOW_SAMPLE"); return e && *e == '0'; }();
     if (noSample) f.quality[1] = 0.0f;   // testing: the shadow pass runs, the lit shaders do not read it
     bool extended=false;
     if(!forShadow&&!snapshot&&virtualShadows_.sunVsmColourResourcesCurrent(*this)){
@@ -500,4 +500,4 @@ void SunShadowMapPass::shutdown(Renderer3D& r) {
     shadowSize_=0;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -1,6 +1,6 @@
 #pragma once
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 // NativeActivity ends this process after the game loop. Never let static
 // destructors reclaim GPU owners without a successful final barrier.
 template<class Device, class Shutdown>

@@ -3,7 +3,7 @@
 // Compile regression: the real Editor declares a separate editor::net namespace.
 // The PHYSIS EditorLink must resolve its connection and crypto types against
 // the engine transport namespace, independent of this shadow declaration.
-namespace aiverse::editor::net { struct PhysisNamespaceCollisionFixture {}; }
+namespace nemi::editor::net { struct PhysisNamespaceCollisionFixture {}; }
 #include "apps/studio-native/StudioPhysisRemoteFields.h"
 #include "engine/net/Conn.h"
 #include <algorithm>
@@ -14,9 +14,9 @@ namespace aiverse::editor::net { struct PhysisNamespaceCollisionFixture {}; }
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::physis;
-using namespace aiverse::physis::remote;
+using namespace nemi;
+using namespace nemi::physis;
+using namespace nemi::physis::remote;
 namespace {
 int fails=0;
 #define CHECK(x) do {if(!(x)){std::printf("PHYSIS REMOTE FAIL %s:%d: %s\n",__FILE__,__LINE__,#x);++fails;}}while(0)
@@ -264,7 +264,7 @@ void denied() {
 }
 
 void editorBridge() {
-    using aiverse::editor::physis_remote::EditorLink;
+    using nemi::editor::physis_remote::EditorLink;
     auto sim=make();
     ServerGateway server;
     EditorLink link;

@@ -10,7 +10,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 struct CaveCollisionPrepared {
     uint64_t revision=0;
@@ -75,4 +75,4 @@ private:
     uint64_t activeRevision_=0,stagedRevision_=0;
 };
 
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct ProceduralImagePin final {};
 using GraphImagePin=std::shared_ptr<const ProceduralImagePin>;
 using GraphMaterialPins=std::shared_ptr<const std::array<GraphImagePin,6>>;
@@ -53,4 +53,4 @@ struct GraphImageSlotRetirement {
         return epoch!=0&&epoch==currentEpoch&&poolDrained&&retiredPin.expired();
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

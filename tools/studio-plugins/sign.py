@@ -11,7 +11,7 @@ A signature covers id, version, target, archive sha256 and size, so it stays val
 regenerated: keep signatures.json in each plugin's folder of the catalog repository and run `apply` right after the
 index is generated (CI). A signature whose build no longer matches (new archive, other size) is not copied.
 
-The private key comes from KEY_FILE for keygen/public and from the AIVERSE_SIGNING_KEY environment variable (base64)
+The private key comes from KEY_FILE for keygen/public and from the NEMI_SIGNING_KEY environment variable (base64)
 or --key KEY_FILE for builds. Put the author's public key under its "keys" in verified-authors.json. Never commit or
 upload a private key.
 """
@@ -25,7 +25,7 @@ import sys
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "pkg"))
-import aiverse_signing as signing  # noqa: E402
+import nemi_signing as signing  # noqa: E402
 import manager  # noqa: E402
 
 
@@ -39,9 +39,9 @@ def read_key(path):
 def key_from(args):
     if args.key:
         return read_key(args.key)
-    seed = signing.unb64(os.environ.get("AIVERSE_SIGNING_KEY", ""), 32)
+    seed = signing.unb64(os.environ.get("NEMI_SIGNING_KEY", ""), 32)
     if seed is None:
-        raise SystemExit("Set AIVERSE_SIGNING_KEY or pass --key KEY_FILE")
+        raise SystemExit("Set NEMI_SIGNING_KEY or pass --key KEY_FILE")
     return seed
 
 

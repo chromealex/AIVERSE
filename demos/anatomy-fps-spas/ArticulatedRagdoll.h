@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct DetachedRagdollPartSnapshot {
     int64_t zoneId = 0;
@@ -396,4 +396,4 @@ private:
     float hydraulicTimer_ = 0.0f;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

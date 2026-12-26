@@ -4,7 +4,7 @@
 
 // NAV GPU twin of the navigation-mesh funnel core: corners must equal
 // funnelCorners (NavMesh.h) bit for bit on winding corridors.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 using spatial::test45::Buffers;
 using spatial::test45::Rng;
 using spatial::test45::require;
@@ -53,4 +53,4 @@ inline void runFunnel(gfx::Device& d){
     fn.shutdown(d);
     std::cout<<"NAV GPU funnel parity PASS ("<<Q<<" corridors, "<<cornersTotal<<" corners bit-identical)\n";
 }
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

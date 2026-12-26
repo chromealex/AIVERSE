@@ -5,11 +5,11 @@
 // Keep the source/BRDF ownership and Shader Graph texture-slot guards outside.
 #pragma once
 
-namespace aiverse::render {
+namespace nemi::render {
 
 constexpr bool giDynamicColorPassAllowed(bool hdrScene,
                                          bool computeWritableProbeAtlas) {
     return hdrScene || !computeWritableProbeAtlas;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

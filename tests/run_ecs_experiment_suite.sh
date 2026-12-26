@@ -19,7 +19,7 @@ if [[ "$TSAN" == 1 && -n "$SAN" ]]; then
     echo "Use --tsan and --sanitize in separate runs" >&2
     exit 2
 fi
-BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aiverse-ecs-tests.XXXXXX")"
+BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/nemi-ecs-tests.XXXXXX")"
 trap 'rm -rf "$BUILD_DIR"' EXIT
 COMMON=(-std=c++20 -O2 -pthread -I. -Wall -Wextra)
 if [[ -n "$SAN" ]]; then
@@ -36,7 +36,7 @@ compile_run() {
     "$BUILD_DIR/$name"
 }
 compile_run ecs-experiments tests/ecs_experiments_test.cpp
-# Public AIVERSE::libraries headers; unrelated shooter/strategy hosts must
+# Public NEMI::libraries headers; unrelated shooter/strategy hosts must
 # compile without linking the genre modules.
 compile_run ecs-cross-genre -Ilibraries/include tests/ecs_cross_host_mechanics_test.cpp \
     engine/sim/Simulation.cpp engine/core/Fixed.cpp \
@@ -89,7 +89,7 @@ for nereid in water buoyancy geometry query_index native_pipeline; do
 done
 # CPU presentation manifests call worldInteger/worldVector from WorldAssets.cpp;
 # the translation unit also references Sha256 from verifiedReader, so compile
-# both sources in this standalone runner (CMake tests link aiverse_world).
+# both sources in this standalone runner (CMake tests link nemi_world).
 NEREID_WORLD_MANIFEST=(
     engine/world/WorldAssets.cpp engine/pack/Sha256.cpp
 )

@@ -1,15 +1,15 @@
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include "apps/editor/core/ModelingOps.h"
 #include "engine/render/AnimationGraph.h"
 #include "engine/render/AnimationRig.h"
 #include <iostream>
 #include <filesystem>
 #include <cmath>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 int checks = 0;
 void check(bool b, const char *s) {
     ++checks;
@@ -170,7 +170,7 @@ int main() {
         check(duplicate["nodes"].size() == doc["nodes"].size() + 5, "duplicate preserves rigid subtree");
         build(duplicate);
         namespace fs = std::filesystem;
-        auto root = fs::temp_directory_path() / "aiverse-modeling-test";
+        auto root = fs::temp_directory_path() / "nemi-modeling-test";
         fs::remove_all(root);
         fs::create_directories(root);
         editor::Workspace ws;

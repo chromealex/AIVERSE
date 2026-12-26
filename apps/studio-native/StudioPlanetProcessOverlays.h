@@ -4,9 +4,9 @@
 #include "apps/studio-native/StudioPlanetPreview.h"
 #include "apps/editor/PhysisAuthoring.h"
 #include "engine/spatial/Surface.h"
-#include "libraries/include/aiverselib/world/EvolveSurfaceRegions.h"
+#include "libraries/include/nemilib/world/EvolveSurfaceRegions.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct PlanetProcessOverlayLine {
     render::float3 a{},b{};
     uint32_t color=0;
@@ -125,4 +125,4 @@ inline PlanetProcessOverlays buildPlanetProcessOverlays(
     }catch(const std::exception&){out.invalidPhysis=true;}
     return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

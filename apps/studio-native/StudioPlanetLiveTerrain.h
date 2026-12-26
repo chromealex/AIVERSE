@@ -9,7 +9,7 @@
 #include <tuple>
 #include <algorithm>
 #include <cmath>
-namespace aiverse::studio {
+namespace nemi::studio {
 inline Json sampleStudioPlanetTerrain(const game::Surface& surface,uint32_t tick,
         const std::string& bodyId,size_t maxBytes,const std::optional<StudioForestCameraFocus>& camera={},const Json* previousGrid=nullptr){
     Json out=Json::object();out.set("active",Json::fromBool(false));
@@ -160,4 +160,4 @@ inline Json studioLiveTerrainFaceSignature(const Json& grid,int face){
     for(const auto& patch:grid["patches"].items())if(patch.getInt("face",-1)==face)patches.push(patch);
     sig.set("corners",std::move(corners));sig.set("patches",std::move(patches));return sig;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

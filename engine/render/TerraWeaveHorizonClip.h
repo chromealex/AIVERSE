@@ -16,7 +16,7 @@
 #include <vector>
 #include <utility>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct HorizonClipPoint { double x=0,z=0; };
 struct HorizonClipTriangle {
@@ -404,4 +404,4 @@ inline void populateHorizonNearSeamSamples(
     }
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

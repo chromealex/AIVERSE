@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::tracksdemo {
+namespace nemi::tracksdemo {
 using namespace ground;
 namespace {
 constexpr float kTick = 1.f / 60, kGravity = 9.81f, kStride = .62f;
@@ -92,4 +92,4 @@ void Beds::update(double seconds) {
     while (left_ >= double(kTick)) { tick(); left_ -= double(kTick); }
 }
 
-} // namespace aiverse::tracksdemo
+} // namespace nemi::tracksdemo

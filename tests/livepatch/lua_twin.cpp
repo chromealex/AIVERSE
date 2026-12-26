@@ -16,10 +16,10 @@
 #include <sstream>
 #include <string>
 
-std::unique_ptr<aiverse::game::NativeModule> createPulseModule();
-std::unique_ptr<aiverse::game::NativeModule> createPulseModuleV2();
+std::unique_ptr<nemi::game::NativeModule> createPulseModule();
+std::unique_ptr<nemi::game::NativeModule> createPulseModuleV2();
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 int failures = 0;
@@ -37,8 +37,8 @@ const game::NativeModules& native(Simulation& sim) { return sim.module().as<game
 }
 
 int main() {
-    const std::string base = std::string(AIVERSE_TEMPLATES_DIR) + "/mushrooms/";
-    const std::string twins = std::string(AIVERSE_LUA_TWIN_DIR) + "/";
+    const std::string base = std::string(NEMI_TEMPLATES_DIR) + "/mushrooms/";
+    const std::string twins = std::string(NEMI_LUA_TWIN_DIR) + "/";
     Json rules, map;
     try {
         rules = readComposedJson(base + "rules.json", fileReader());
@@ -80,7 +80,7 @@ int main() {
     check(pulse(*lua) == pulse(*cpp) && pulse(*cpp) > 0, "pulse counted by both");
     check(native(*lua).luaTwinErrors("pulse") == 0, "no twin runtime errors");
 
-    // 1b. The shared parity runner (aiverse_headless --lua-twin-parity) on the same module, and its divergence report.
+    // 1b. The shared parity runner (nemi_headless --lua-twin-parity) on the same module, and its divergence report.
     {
         const auto make1 = [&] { return make(v1); };
         const auto r = livepatch::runLuaTwinParity(make1, {{"pulse", twin}}, 300);
@@ -95,7 +95,7 @@ int main() {
         check(!refusedRun.ok() && refusedRun.refused.size() == 1, "runner: refused twin reported");
         const auto erroring = livepatch::runLuaTwinParity(make1, {{"pulse", "function tick(s) error('x') end"}}, 10);
         check(!erroring.ok() && erroring.errors.count("pulse"), "runner: twin runtime errors fail the parity");
-        const auto dir = std::filesystem::temp_directory_path() / ("aiverse_lua_twin_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        const auto dir = std::filesystem::temp_directory_path() / ("nemi_lua_twin_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(dir / "native" / "pulse");
         std::ofstream(dir / "native" / "pulse" / "pulse.twin.lua", std::ios::binary) << twin;
         std::ofstream(dir / "native" / "pulse" / "notes.lua") << "-- not a twin";

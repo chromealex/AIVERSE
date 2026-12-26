@@ -2,7 +2,7 @@
 #include <cstring>
 #include <set>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 const char* kB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -231,4 +231,4 @@ int assignMissingEntityIds(MapDoc& map) {
     return missing;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

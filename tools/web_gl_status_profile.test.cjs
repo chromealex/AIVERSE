@@ -22,7 +22,7 @@ scope.console.log("[loading] map assets ready");
 gl.getError();
 scope.console.log("[loading] first map frame");
 gl.getError();
-const p=scope.__aiverseGLStatusProfile;
+const p=scope.__nemiGLStatusProfile;
 const ready=p.milestones["map assets ready"],frame=p.milestones["first map frame"];
 assert.equal(ready.queries.getError.calls,1);
 assert.equal(frame.queries.getError.calls,2);

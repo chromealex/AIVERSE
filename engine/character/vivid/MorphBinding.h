@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct MorphRoute {
     Channel channel = Channel::JawOpen;
@@ -47,4 +47,4 @@ private:
 // names and nodes without morph data are skipped. Feed to compile().
 std::vector<MorphRoute> namedMorphRoutes(const render::Model& model);
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

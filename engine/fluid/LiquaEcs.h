@@ -12,7 +12,7 @@
 //   LiquaLook         how a volume looks (preset per material slot, splat radius). Presentation only: integers,
 //                     never read by the solver; saved so a loaded game draws the same.
 //
-// Install once during Simulation setup: aiverse::fluid::install(sim) (LiquaInstall.h).
+// Install once during Simulation setup: nemi::fluid::install(sim) (LiquaInstall.h).
 #include "Liqua.h"
 #include "LiquaFlip.h"
 #include "engine/core/Archive.h"
@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 struct LiquaVolume {
     LiquaSolver solver;           // parameters, SDF, particles (persistent); scratch buffers are rebuilt per step
@@ -244,4 +244,4 @@ inline void ioLiquaLookV1(Archive& a, LiquaLook& l) {
 }
 inline void io(Archive& a, LiquaBodyLink& b) { a(b.volume, b.shape, b.halfExtents, b.impulse, b.angularImpulse); }
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

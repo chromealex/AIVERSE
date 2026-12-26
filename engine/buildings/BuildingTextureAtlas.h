@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 struct BuildingAtlas {
     StyledMesh mesh;
     std::array<BuildingSurfacePixels,4> maps;
@@ -155,4 +155,4 @@ inline BuildingAtlas buildUniqueBuildingAtlas(const StyledMesh& source){
     }
     return result;
 }
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

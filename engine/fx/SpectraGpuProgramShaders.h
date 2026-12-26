@@ -4,8 +4,8 @@
 // per-dispatch params; errors are counted on GPU. No gameplay ECS access.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::spectra::gpu_program {
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+namespace nemi::spectra::gpu_program {
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kMetalVmKernel = "";
 #else
 inline constexpr const char* kMetalVmKernel = R"MSL(
@@ -178,4 +178,4 @@ kernel void cs_main(uint tid [[thread_position_in_grid]],
 }
 )MSL";
 #endif
-} // namespace aiverse::spectra::gpu_program
+} // namespace nemi::spectra::gpu_program

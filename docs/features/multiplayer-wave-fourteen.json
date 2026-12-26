@@ -15,7 +15,7 @@
     "docs/agents/feature-policy.json",
     "docs/online-backend.md",
     "engine/actor/CMakeLists.txt",
-    "skills/world/aiverse-persistent-world/SKILL.md",
+    "skills/world/nemi-persistent-world/SKILL.md",
     "tests/world/world_persistence_mcp_test.py"
   ],
   "traits": {
@@ -51,7 +51,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-persistent-world describes templates and operations.",
+      "note": "nemi-persistent-world describes templates and operations.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-fourteen.md",
         "docs/evidence/multiplayer-wave-fourteen-81031cff58.json"
@@ -173,7 +173,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-persistent-world"
+      "nemi-persistent-world"
     ],
     "mcp_tools": [
       "world_save_pool_start",

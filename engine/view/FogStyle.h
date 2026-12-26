@@ -14,7 +14,7 @@
 #include <chrono>
 #include <cstring>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 struct VisibilityLook;
 
@@ -51,11 +51,11 @@ inline double fogStyleClock() {
 FogStyleGpu packFogStyle(const VisibilityLook& look, double time, bool lowTier);
 
 // GLSL ES 3.00 / GLSL 4.x body (a string literal macro, so shader sources can concatenate it). Include before main().
-//   vec4 aiverseFogCover(float v, vec2 p, vec2 frag, bool canGrade, vec4 s[7]) -> rgb colour, a opacity (display)
-//   float aiverseFogSample(sampler2D field, vec2 uv) -> smooth (cubic) field value; plain texture() for hard cells
-//   vec3 aiverseFogGrade(vec3 c, float v, vec4 s[7]) -> ground colour graded where explored (call before cover)
+//   vec4 nemiFogCover(float v, vec2 p, vec2 frag, bool canGrade, vec4 s[7]) -> rgb colour, a opacity (display)
+//   float nemiFogSample(sampler2D field, vec2 uv) -> smooth (cubic) field value; plain texture() for hard cells
+//   vec3 nemiFogGrade(vec3 c, float v, vec4 s[7]) -> ground colour graded where explored (call before cover)
 // p: world position on the ground in cells (flat: xz, planets: uv * face cells), frag: gl_FragCoord.xy.
-#define AIVERSE_FOG_STYLE_GLSL R"(
+#define NEMI_FOG_STYLE_GLSL R"(
 highp float afHash(highp vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float afNoise(highp vec2 p) {
     highp vec2 i = floor(p), f = fract(p);
@@ -69,7 +69,7 @@ float afAlpha(float v, float aUnexplored, float aExplored) {
 }
 // Smooth field lookup: cubic B-spline over the per-cell field from 4 bilinear taps. One bilinear tap
 // leaves the cell grid visible as stairs along the sight edge; this keeps the edge round at any zoom.
-float aiverseFogSample(mediump sampler2D t, highp vec2 uv) {
+float nemiFogSample(mediump sampler2D t, highp vec2 uv) {
     highp vec2 sz = vec2(textureSize(t, 0));
     highp vec2 st = uv * sz - 0.5;
     highp vec2 i = floor(st);
@@ -81,7 +81,7 @@ float aiverseFogSample(mediump sampler2D t, highp vec2 uv) {
     return a.y * (a.x * texture(t, c0).r + (1.0 - a.x) * texture(t, vec2(c1.x, c0.y)).r)
          + (1.0 - a.y) * (a.x * texture(t, vec2(c0.x, c1.y)).r + (1.0 - a.x) * texture(t, c1).r);
 }
-vec3 aiverseFogGrade(vec3 c, float v, vec4 s0, vec4 s1, vec4 s2, vec4 s3, vec4 s4, vec4 s5, vec4 s6) {
+vec3 nemiFogGrade(vec3 c, float v, vec4 s0, vec4 s1, vec4 s2, vec4 s3, vec4 s4, vec4 s5, vec4 s6) {
     float mem = clamp(1.0 - abs(v - 0.5) * 2.0, 0.0, 1.0);                 // 1 on explored, 0 unexplored / in sight
     if (v < 0.5) mem = max(mem, 1.0 - v * 2.0);                            // never seen ground under the cover: graded too
     float k = mem * s4.x;
@@ -89,7 +89,7 @@ vec3 aiverseFogGrade(vec3 c, float v, vec4 s0, vec4 s1, vec4 s2, vec4 s3, vec4 s
     vec3 g = mix(c, vec3(l) * s5.rgb, k);
     return g * (1.0 - mem * s4.y);
 }
-vec4 aiverseFogCover(float v, highp vec2 p, vec2 frag, bool canGrade, vec4 s0, vec4 s1, vec4 s2, vec4 s3, vec4 s4, vec4 s5, vec4 s6) {
+vec4 nemiFogCover(float v, highp vec2 p, vec2 frag, bool canGrade, vec4 s0, vec4 s1, vec4 s2, vec4 s3, vec4 s4, vec4 s5, vec4 s6) {
     int pat = int(s3.x + 0.5);
     float sc = max(s3.y, 0.05);
     highp float t = s3.w;
@@ -152,10 +152,10 @@ vec4 aiverseFogCover(float v, highp vec2 p, vec2 frag, bool canGrade, vec4 s0, v
     return vec4(col, a);
 }
 )"
-inline constexpr const char* kFogStyleGLSL = AIVERSE_FOG_STYLE_GLSL;
+inline constexpr const char* kFogStyleGLSL = NEMI_FOG_STYLE_GLSL;
 
 // Metal (MSL 2) body: the same functions with float4 arguments.
-#define AIVERSE_FOG_STYLE_MSL R"(
+#define NEMI_FOG_STYLE_MSL R"(
 static float afHash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
 static float afNoise(float2 p) {
     float2 i = floor(p), f = fract(p);
@@ -166,7 +166,7 @@ static float afFbm(float2 p) { return afNoise(p) * 0.5 + afNoise(p * 2.03 + 7.1)
 static float afAlpha(float v, float aUnexplored, float aExplored) {
     return v < 0.5 ? mix(aUnexplored, aExplored, v * 2.0) : mix(aExplored, 0.0, (v - 0.5) * 2.0);
 }
-static float aiverseFogSample(texture2d<float> t, sampler sm, float2 uv) {
+static float nemiFogSample(texture2d<float> t, sampler sm, float2 uv) {
     float2 sz = float2(t.get_width(), t.get_height());
     float2 st = uv * sz - 0.5;
     float2 i = floor(st);
@@ -178,7 +178,7 @@ static float aiverseFogSample(texture2d<float> t, sampler sm, float2 uv) {
     return a.y * (a.x * t.sample(sm, c0).r + (1.0 - a.x) * t.sample(sm, float2(c1.x, c0.y)).r)
          + (1.0 - a.y) * (a.x * t.sample(sm, float2(c0.x, c1.y)).r + (1.0 - a.x) * t.sample(sm, c1).r);
 }
-static float3 aiverseFogGrade(float3 c, float v, float4 s0, float4 s1, float4 s2, float4 s3, float4 s4, float4 s5, float4 s6) {
+static float3 nemiFogGrade(float3 c, float v, float4 s0, float4 s1, float4 s2, float4 s3, float4 s4, float4 s5, float4 s6) {
     float mem = clamp(1.0 - abs(v - 0.5) * 2.0, 0.0, 1.0);
     if (v < 0.5) mem = max(mem, 1.0 - v * 2.0);
     float k = mem * s4.x;
@@ -186,7 +186,7 @@ static float3 aiverseFogGrade(float3 c, float v, float4 s0, float4 s1, float4 s2
     float3 g = mix(c, float3(l) * s5.rgb, k);
     return g * (1.0 - mem * s4.y);
 }
-static float4 aiverseFogCover(float v, float2 p, float2 frag, bool canGrade, float4 s0, float4 s1, float4 s2, float4 s3, float4 s4, float4 s5, float4 s6) {
+static float4 nemiFogCover(float v, float2 p, float2 frag, bool canGrade, float4 s0, float4 s1, float4 s2, float4 s3, float4 s4, float4 s5, float4 s6) {
     int pat = int(s3.x + 0.5);
     float sc = max(s3.y, 0.05);
     float t = s3.w;
@@ -246,6 +246,6 @@ static float4 aiverseFogCover(float v, float2 p, float2 frag, bool canGrade, flo
     return float4(col, a);
 }
 )"
-inline constexpr const char* kFogStyleMSL = AIVERSE_FOG_STYLE_MSL;
+inline constexpr const char* kFogStyleMSL = NEMI_FOG_STYLE_MSL;
 
-} // namespace aiverse::view
+} // namespace nemi::view

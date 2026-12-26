@@ -2,7 +2,7 @@
 #include "engine/core/FixedMath.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 void Surface::build() {
     auto t = std::make_shared<SphereTables>();
@@ -235,4 +235,4 @@ Vec3 Surface::bodyPosition(int body, Real seconds) const {
     return c + Vec3{fxCosTurns(turns) * b.orbitRadius, Real{}, fxSinTurns(turns) * b.orbitRadius};
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

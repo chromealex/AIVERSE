@@ -1,6 +1,6 @@
 #pragma once
 #include <box3d/math_functions.h>
-namespace aiverse::physics {
+namespace nemi::physics {
 // p and q hold the six world-space vertices at the ends of one motion segment.
 inline float meshSweep(const b3Vec3* p,const b3Vec3* q,float skin,b3Vec3& axis){
 #define V b3Vec3
@@ -42,7 +42,7 @@ inline float meshSweep(const b3Vec3* p,const b3Vec3* q,float skin,b3Vec3& axis){
 }
 }
 
-namespace aiverse::physics {
+namespace nemi::physics {
 inline b3Vec3 meshImpactImpulse(b3Vec3 relative,b3Vec3 normal,b3Vec3 ra,b3Vec3 rb,
                                 float invMass,float invA,float invB,float bounce,float friction){
 #define V b3Vec3

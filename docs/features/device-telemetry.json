@@ -38,7 +38,7 @@
     "engine/services/Telemetry.h",
     "engine/services/TelemetryReport.h",
     "skills/catalog.json",
-    "skills/core/aiverse-device-telemetry/SKILL.md",
+    "skills/core/nemi-device-telemetry/SKILL.md",
     "tests/services/DeviceTelemetry.cpp",
     "tests/telemetry_server_test.py",
     "tools/skills/catalog.py",
@@ -54,7 +54,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Session, vitals, crash capture, client host, reference server, Studio reader/window and MCP op implemented; real AiverseGame runs on Linux sent interval and crash reports to the reference server.",
+      "note": "Session, vitals, crash capture, client host, reference server, Studio reader/window and MCP op implemented; real NemiGame runs on Linux sent interval and crash reports to the reference server.",
       "evidence": [
         "docs/evidence/device-telemetry-native-linux.json",
         "docs/evidence/device-telemetry-server.json",
@@ -77,14 +77,14 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/core/aiverse-device-telemetry/SKILL.md registered in skills/catalog.json (catalog.py check OK).",
+      "note": "skills/core/nemi-device-telemetry/SKILL.md registered in skills/catalog.json (catalog.py check OK).",
       "evidence": [
         "docs/evidence/device-telemetry-native-linux.json"
       ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "studio_device_telemetry registered with StudioPlayTools (aiverse_editor_core); live aiversemcp audit not run on Linux (Studio needs WebKitGTK). Host logic covered by aiverse_studio_telemetry_test.",
+      "note": "studio_device_telemetry registered with StudioPlayTools (nemi_editor_core); live nemimcp audit not run on Linux (Studio needs WebKitGTK). Host logic covered by nemi_studio_telemetry_test.",
       "evidence": []
     },
     "studio": {
@@ -182,7 +182,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-device-telemetry"
+      "nemi-device-telemetry"
     ],
     "mcp_tools": [
       "studio_device_telemetry"

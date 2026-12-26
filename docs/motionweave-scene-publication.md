@@ -13,8 +13,8 @@ The canonical `SceneLoadCoordinator` lives in peer branch `feature/scene-runtime
 ```cpp
 #include "engine/view/MotionWeaveScenePublication.h"
 
-aiverse::view::MotionWeaveScenePublication visuals;
-using Publication=aiverse::view::MotionWeaveScenePublication;
+nemi::view::MotionWeaveScenePublication visuals;
+using Publication=nemi::view::MotionWeaveScenePublication;
 Publication::Object object;
 object.objectKey="42"; // from SceneObjectAsset::id, NOT Entity::index
 object.layout=authoredAttachmentLayout; // pointer-free data

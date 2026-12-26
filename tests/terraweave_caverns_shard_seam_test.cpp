@@ -2,7 +2,7 @@
 #include "engine/world/TerraWeaveCavernsSeamAudit.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 int main(){
     CaveShardRegistry registry({2,8});
     const CaveShardKey negative{-1,-1,-1};

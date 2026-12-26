@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 
 // GPU-TWIN: exempt — bounded asset declarations and reliable playback control I/O.
 inline bool validPrefabId(const std::string& id) {
@@ -135,4 +135,4 @@ struct ReplicaPlayback {
     }
 };
 
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

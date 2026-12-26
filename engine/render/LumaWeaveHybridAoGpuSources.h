@@ -4,7 +4,7 @@
 #include "Model.h"
 #include "Math3D.h"
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // The page resolver certifies the actual texture/filter/coverage policy.
 // Match the ordinary model shader's UV transform and base/vertex alpha.
 // Nonlinear/procedural coverage remains unsupported and must fail closed.

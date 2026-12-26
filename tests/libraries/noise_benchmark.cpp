@@ -1,5 +1,5 @@
 // Standalone native benchmark; no engine or third-party dependencies.
-#include "aiverselib/algorithms/NoiseBatch.h"
+#include "nemilib/algorithms/NoiseBatch.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-using namespace aiverse::lib::algorithms;
+using namespace nemi::lib::algorithms;
 using Clock=std::chrono::steady_clock;
 constexpr std::array backends{NoiseBatchBackend::Scalar,NoiseBatchBackend::Auto,
     NoiseBatchBackend::SSE2,NoiseBatchBackend::AVX2,NoiseBatchBackend::NEON};

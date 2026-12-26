@@ -1,4 +1,4 @@
-// AIVERSE View — generic surface-height composition and normal sampling.
+// Nemi View — generic surface-height composition and normal sampling.
 // Games provide their own base terrain and overlay functions; this
 // library knows no map rules, road classes, physics or gameplay entities.
 #pragma once
@@ -8,7 +8,7 @@
 #include <optional>
 #include <utility>
 
-namespace aiverse::view {
+namespace nemi::view {
 struct SurfaceSample {
     float height=0.f;
     render::float3 normal{0,1,0};
@@ -43,4 +43,4 @@ std::optional<SurfaceSample> sampleSurface(float x,float z,
         left-right,2.f*normalStep,near-far};
     return SurfaceSample{center,render::normalize(gradient)};
 }
-} // namespace aiverse::view
+} // namespace nemi::view

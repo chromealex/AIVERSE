@@ -15,22 +15,22 @@
 
 **Changes:** explicitly set `seaOptions.lod=WaterSurfaceLod::Far` before the four-vertex assertion. Added a separate regression case for `Medium`: CPU mesh must contain more than four vertices while retaining the expected -1 local X/Z and double-precision snapped key. No water mesh generation, ECS, RHI, shader, gameplay or resident-cache algorithms changed. Changed only `tests/ecs_nereid_renderer_contract_test.cpp`, this handoff and the NEREID documentation pointers.
 
-**Verification actually performed:** inspected GitHub source of the test, `NereidSurfaceResident::prepare`, the shared water mesh LOD defaults, quad generation and `splitMesh`; guarded source edit and commit to connected GitHub. **NOT RUN:** native C++ compile, CTest rerun, Metal/GLSL shaders, GPU capture, performance or FPS/RTS/PHYSIS regressions. **Next:** pull the branch, rebuild `aiverse_ecs_nereid_renderer_contract_test`, execute targeted CTest, then full suite and investigate any subsequent failures. PR remains Draft.
+**Verification actually performed:** inspected GitHub source of the test, `NereidSurfaceResident::prepare`, the shared water mesh LOD defaults, quad generation and `splitMesh`; guarded source edit and commit to connected GitHub. **NOT RUN:** native C++ compile, CTest rerun, Metal/GLSL shaders, GPU capture, performance or FPS/RTS/PHYSIS regressions. **Next:** pull the branch, rebuild `nemi_ecs_nereid_renderer_contract_test`, execute targeted CTest, then full suite and investigate any subsequent failures. PR remains Draft.
 
 
 ## Exact changes
 
 - `tests/ecs_nereid_renderer_contract_test.cpp`: Far-lod 4-vertex assertion + Medium-lod detailed/basis assertion
-- `docs/nereid/HANDOFF.md`, `docs/nereid/ARCHITECTURE.md`, `skills/gameplay/aiverse-nereid-water/SKILL.md`: stage handoff, test contract, unverified state
+- `docs/nereid/HANDOFF.md`, `docs/nereid/ARCHITECTURE.md`, `skills/gameplay/nemi-nereid-water/SKILL.md`: stage handoff, test contract, unverified state
 - `docs/nereid/stage-48-ocean-lod-fixture.md`: this standalone handoff
 
 ## Re-run on Mac
 
 ```bash
-cd ~/Projects/AIVERSE
+cd ~/Projects/Nemi
 git switch feature/nereid-water-core
 git pull --ff-only origin feature/nereid-water-core
-cmake --build build/nereid-test --target aiverse_ecs_nereid_renderer_contract_test --parallel 4
+cmake --build build/nereid-test --target nemi_ecs_nereid_renderer_contract_test --parallel 4
 ctest --test-dir build/nereid-test --output-on-failure -R '^ecs_nereid_renderer_contract_test$'
 ```
 

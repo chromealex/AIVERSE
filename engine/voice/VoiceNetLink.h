@@ -1,10 +1,10 @@
-// AIVERSE VOICE · VoiceLink over the engine's NetClient (lobby/match server with ServerConfig::voice on).
+// Nemi VOICE · VoiceLink over the engine's NetClient (lobby/match server with ServerConfig::voice on).
 // Header-only so engine/voice does not depend on engine/net; include it where both are linked.
 #pragma once
 #include "VoiceChat.h"
 #include "engine/net/NetClient.h"
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 inline VoiceLink voiceLinkFor(net::NetClient& client) {
     VoiceLink l;
@@ -27,4 +27,4 @@ inline VoiceLink voiceLinkFor(net::NetClient& client) {
     return l;
 }
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

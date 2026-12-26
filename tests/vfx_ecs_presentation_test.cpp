@@ -1,6 +1,6 @@
 // Same VFX presenter consumes data-only ECS components in unrelated game styles.
-#include <aiverselib/mechanics/SpectraFX.h>
-#include <aiverselib/mechanics/SpectraSourceMirror.h>
+#include <nemilib/mechanics/SpectraFX.h>
+#include <nemilib/mechanics/SpectraSourceMirror.h>
 #include "engine/fx/SpectraScenePoolEmission.h"
 #include "engine/view/SpectraSocketPose.h"
 #include <algorithm>
@@ -10,8 +10,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-namespace lg = aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg = nemi::lib::mechanics;
 static void check(bool ok,const char* why) {
     if (!ok) throw std::runtime_error(why);
 }

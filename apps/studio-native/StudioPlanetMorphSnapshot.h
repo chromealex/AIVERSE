@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline Json samplePlanetMorph(const World& ecs,const game::Surface& surface,
         uint32_t completedTick,bool gravityInstalled,size_t nodeLimit=256,size_t springLimit=512){
     namespace wp=lib::worldprocess;
@@ -149,4 +149,4 @@ inline Json samplePlanetMorph(const World& ecs,const game::Surface& surface,
     out.set("nodes",std::move(nodes));out.set("springs",std::move(springs));
     return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

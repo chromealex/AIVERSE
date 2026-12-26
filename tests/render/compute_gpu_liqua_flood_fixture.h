@@ -2,9 +2,9 @@
 #include "compute_gpu_common.h"
 #include "engine/fluid/GpuLiquaFlood.h"
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 template<class S> inline void runLiquaFlood(gfx::Device& d) {
-    using namespace aiverse::fluid;
+    using namespace nemi::fluid;
     const BasicVec3<S> lo{-S::fromInt(2), S{}, S::fromInt(1)};
     const BasicVec3<S> hi{S{}, S::fromRatio(1,2), S::fromInt(2)};
     std::vector<uint32_t> packed, expected;
@@ -28,4 +28,4 @@ template<class S> inline void runLiquaFlood(gfx::Device& d) {
     std::cout << "LIQUA flood " << (compute::kGpuRealDeterministic<S> ? "fixed" : "float")
               << " " << n << " exact masks\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

@@ -14,7 +14,7 @@
     "tests/render/strata_android_orbit.cpp",
     "tests/render/strata_android_orbit.py",
     "tests/render/strata_android_orbit.cmake",
-    "skills/visuals/aiverse-strata/SKILL.md",
+    "skills/visuals/nemi-strata/SKILL.md",
     "docs/agent-handoffs/strata-mesh-page-codec.md",
     "docs/agent-handoffs/strata-vertex-pages-initial.md",
     "docs/agents/feature-policy.json",
@@ -80,7 +80,7 @@
       "status": "pass",
       "note": "STRATA authoring skill updated. Catalog check validated 342 skills.",
       "evidence": [
-        "skills/visuals/aiverse-strata/SKILL.md"
+        "skills/visuals/nemi-strata/SKILL.md"
       ]
     },
     "mcp": {
@@ -204,7 +204,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-strata"
+      "nemi-strata"
     ],
     "mcp_tools": [
       "geometry_instances_list",

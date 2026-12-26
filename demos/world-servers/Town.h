@@ -6,7 +6,7 @@
 #include <map>
 #include <optional>
 
-namespace aiverse::town {
+namespace nemi::town {
 using namespace net::shard;
 inline constexpr int kServers = 4, kReach = 3, kRegion = 8, kPeople = 110;
 inline constexpr double kTick = .05, kRest = 3; // seconds: one tick, and until a stopped server starts again
@@ -41,4 +41,4 @@ private:
     int crossings_ = 0, coins_ = 0;
     bool same_ = true;
 };
-} // namespace aiverse::town
+} // namespace nemi::town

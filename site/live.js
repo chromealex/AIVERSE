@@ -1,4 +1,4 @@
-// AIVERSE live lists: the pages are baked at publish time (first paint, search engines, offline
+// Nemi live lists: the pages are baked at publish time (first paint, search engines, offline
 // fallback). Here the browser reads docs/devlog/live/*.json from main and, when they changed since
 // the publish, re-renders the upcoming releases, the roadmap and the devlog. Markup mirrors
 // tools/site/render.py (roadmap_lines, roadmap_page, releases_page); tests/site_live_parity.py keeps

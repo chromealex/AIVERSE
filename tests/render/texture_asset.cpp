@@ -7,7 +7,7 @@
 #include <vector>
 #include <cmath>
 
-using namespace aiverse;
+using namespace nemi;
 namespace {
 void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
 class TestDevice final : public gfx::Device {

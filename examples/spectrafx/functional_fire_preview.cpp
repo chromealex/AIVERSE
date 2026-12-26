@@ -6,8 +6,8 @@
 #include <vector>
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::spectra::functional;
-using V=aiverse::render::float3;
+using namespace nemi::spectra::functional;
+using V=nemi::render::float3;
 int main(int argc,char** argv){
     const float t=argc>1?std::atof(argv[1]):2.1f;
     const float yaw=argc>2?std::atof(argv[2]):.3f;
@@ -24,7 +24,7 @@ int main(int argc,char** argv){
     Field field;if(!field.compile(preset))return 3;
     // Argument 9: zero uses uniform midpoint integration, 1..16 weights hot intervals.
     const float hotWeight=argc>9?std::atof(argv[9]):0;
-    if(hotWeight!=0&&!aiverse::spectra::volume::between(hotWeight,1,16))return 2;
+    if(hotWeight!=0&&!nemi::spectra::volume::between(hotWeight,1,16))return 2;
     const bool bins=argc>10&&std::atoi(argv[10])==1;
     if(bins&&(hotWeight<1||hotWeight>8||hotWeight!=std::floor(hotWeight)))return 2;
     GpuProgram program;
@@ -42,11 +42,11 @@ int main(int argc,char** argv){
     // Argument 11: manual=0, auto desktop=1, auto mobile cap=2, continuous mobile=3. Arg 12: zoom-out.
     const int qualityMode=argc>11?std::atoi(argv[11]):0;
     const float zoom=argc>12?std::atof(argv[12]):1;
-    if(qualityMode<0||qualityMode>3||!aiverse::spectra::volume::between(zoom,.25f,16))return 2;
+    if(qualityMode<0||qualityMode>3||!nemi::spectra::volume::between(zoom,.25f,16))return 2;
     float level=3;unsigned budget=unsigned(steps);
     if(qualityMode){
         if(!compileGpuProgram(preset,t,3,program))return 3;
-        aiverse::render::mat4 vp;
+        nemi::render::mat4 vp;
         vp.at(0,0)=2*cs/(1.95f*zoom);vp.at(0,2)=-2*sn/(1.95f*zoom);
         vp.at(1,1)=2/(2.42f*zoom);vp.at(1,3)=-2*1.11f/(2.42f*zoom);
         const float pixels=projectedVolumePixels(program.lo,program.hi,vp,w,h);
@@ -58,7 +58,7 @@ int main(int argc,char** argv){
     }
     // Optional argument 13 forces a fractional level for controlled A/B captures.
     if(argc>13)level=std::atof(argv[13]);
-    if(!aiverse::spectra::volume::between(level,0,3))return 2;
+    if(!nemi::spectra::volume::between(level,0,3))return 2;
     // Optional argument 14 caps shadow samples for controller trace captures.
     if(argc>14){const int cap=std::atoi(argv[14]);if(cap<0||cap>16)return 2;light.shadowSteps=std::min(light.shadowSteps,unsigned(cap));}
     if(argc>13||argc>14)std::cerr<<"effective detail="<<level<<" steps="<<budget<<" shadows="<<light.shadowSteps<<"\n";
@@ -75,7 +75,7 @@ int main(int argc,char** argv){
     for(int py=0;py<h;++py)for(int px=0;px<w;++px){
         const float x=(px+.5f-w*.5f)/float(w)*1.95f*zoom,y=1.11f+(.5f-(py+.5f)/float(h))*2.42f*zoom;
         const V eye{x*cs-1.1f*sn,y,-1.1f*cs-x*sn};
-        aiverse::spectra::volume::RayResult ray;
+        nemi::spectra::volume::RayResult ray;
         bool ok=false;
         if(hotWeight>0){RayPlan plan;ok=(bins?planRayBins(program,eye,dir,0,2.2f,budget,unsigned(hotWeight),plan):planRay(program,eye,dir,0,2.2f,budget,hotWeight,plan))&&marchPlannedContinuous(field,plan,eye,dir,t,level,3.8f,ray,light,filtered);}
         else ok=field.marchContinuous(eye,dir,0,2.2f,t,level,budget,3.8f,ray,light,filtered);

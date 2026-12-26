@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfTraceSurfacePipeline.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfLightingEvidence {
  float distanceNormal[4];
  uint32_t validity[4]; // visibility known, occluded, normal valid, bracket valid
@@ -30,7 +30,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+sdfLightingResolveBody+"}";
 }
 inline std::string sdfLightingResolveMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4

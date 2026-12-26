@@ -28,7 +28,7 @@ apps/
   headless/  матчи ботов и проверка реплеев без графики
   modelview/ просмотр моделей, клипов, материалов и всех типов игры
 tools/mcp/      MCP-сервер для работы AI-агентов с редактором
-tools/aiversebuild/  сборщик: exe / app / проект Xcode / проект Gradle / web
+tools/nemibuild/  сборщик: exe / app / проект Xcode / проект Gradle / web
 templates/
   skirmish/  «Iron and Gold» — пример в духе Warcraft/Red Alert
   mushrooms/ «Mushroom Clash» — пример в духе Mushroom Wars
@@ -41,32 +41,32 @@ platform/    шаблоны упаковки (Info.plist, Gradle-проект, H
 ```bash
 ./studio_mac.command
 cmake --build build/mac -j 8
-open build/mac/AiverseGame.app                                # игра
-./build/mac/aiverse_tests
+open build/mac/NemiGame.app                                # игра
+./build/mac/nemi_tests
 ```
 
-Другую игру в редакторе: `./studio_mac.command ~/.aiverse/packages/templates/mushrooms`.
-Чтобы игра запускалась с другим набором данных, задайте `-DAIVERSE_CONTENT_DIR=~/.aiverse/packages/templates/mushrooms`.
+Другую игру в редакторе: `./studio_mac.command ~/.nemi/packages/templates/mushrooms`.
+Чтобы игра запускалась с другим набором данных, задайте `-DNEMI_CONTENT_DIR=~/.nemi/packages/templates/mushrooms`.
 
 ### Несколько редакторов одновременно
 
 Каждый процесс редактора может открыть свой проект через `--project <папка>`.
 Без `--listen` первый экземпляр занимает MCP-порт `47321`, а при занятом порте
 ОС автоматически выделяет свободный. Фактический порт показан в строке состояния;
-окно **Agent** добавляет его в конфигурацию подключения (`aiversemcp --port <порт>`).
+окно **Agent** добавляет его в конфигурацию подключения (`nemimcp --port <порт>`).
 Автоматически выделенный порт может измениться после перезапуска редактора.
 `--listen <порт>` закрепляет точный порт (при конфликте MCP не запускается),
 `--listen 0` отключает MCP. Существующие MCP-клиенты сами между окнами не переключаются.
 
-## Сборка под платформы — aiversebuild
+## Сборка под платформы — nemibuild
 
 ```bash
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target macos     # Builds/macos/<Name>.app (подписан ad-hoc)
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target ios       # Builds/ios/xcode/AIVERSE.xcodeproj + сборка для симулятора
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target android   # Builds/android/<Name>-release.apk, если есть SDK/NDK и gradle
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target web       # Builds/web (нужен emsdk)
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target windows   # .exe через mingw-w64 (brew install mingw-w64) или исходники + build.bat
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target all
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target macos     # Builds/macos/<Name>.app (подписан ad-hoc)
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target ios       # Builds/ios/xcode/NEMI.xcodeproj + сборка для симулятора
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target android   # Builds/android/<Name>-release.apk, если есть SDK/NDK и gradle
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target web       # Builds/web (нужен emsdk)
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target windows   # .exe через mingw-w64 (brew install mingw-w64) или исходники + build.bat
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target all
 ```
 
 Результат кладётся в `<проект>/Builds/<платформа>/` — там только готовые сборки и отчёт о размере.
@@ -83,11 +83,11 @@ Gradle-проект для Android Studio кладётся в `Builds/android/<N
 
 ### Инструменты сборки: проверка и автоустановка
 
-Перед сборкой `aiversebuild` проверяет, что нужно платформе, и ищет это не только в `PATH` (редактор,
+Перед сборкой `nemibuild` проверяет, что нужно платформе, и ищет это не только в `PATH` (редактор,
 запущенный из Finder, видит лишь `/usr/bin:/bin:/usr/sbin:/sbin`): Homebrew (`/opt/homebrew/bin`,
 `/usr/local/bin`), `~/.local/bin`, `~/Library/Python/*/bin`, `~/emsdk`, `$EMSDK`, `ANDROID_HOME` /
 `ANDROID_SDK_ROOT`, `~/Library/Android/sdk`, `~/Android/Sdk`, `%LOCALAPPDATA%\Android\Sdk`, `JAVA_HOME`,
-`/usr/libexec/java_home`, Visual Studio (vswhere) и свою папку `~/.aiverse/toolchains`. Найденные папки
+`/usr/libexec/java_home`, Visual Studio (vswhere) и свою папку `~/.nemi/toolchains`. Найденные папки
 добавляются в `PATH` дочерних процессов.
 
 | Платформа | Нужно | Ставится автоматически |
@@ -100,20 +100,20 @@ Gradle-проект для Android Studio кладётся в `Builds/android/<N
 | linux | компилятор C++, CMake | CMake |
 
 ```bash
-aiversebuild --check-toolchain web            # что есть, чего нет (--json — для редактора и MCP)
-aiversebuild --install-toolchain web          # поставить недостающее (или один id: emsdk, cmake, jdk, android-ndk, gradle, ...)
-aiversebuild --project ... --target web --install-missing   # поставить и сразу собрать
+nemibuild --check-toolchain web            # что есть, чего нет (--json — для редактора и MCP)
+nemibuild --install-toolchain web          # поставить недостающее (или один id: emsdk, cmake, jdk, android-ndk, gradle, ...)
+nemibuild --project ... --target web --install-missing   # поставить и сразу собрать
 ```
 
 Без `--install-missing` нехватка инструментов останавливает сборку с кодом выхода 3 и строкой
-`AIVERSE_MISSING_TOOLCHAIN web: emsdk` (её распознаёт редактор). В редакторе окно **Сборка** показывает для
+`NEMI_MISSING_TOOLCHAIN web: emsdk` (её распознаёт редактор). В редакторе окно **Сборка** показывает для
 выбранной платформы, что найдено (пути, версии) и чего не хватает, с кнопкой **Установить автоматически**
 и галочкой «Устанавливать недостающее автоматически»; ход установки — в **Консоли** (текст можно выделять и
 копировать, «Открыть папку логов» — `<движок>/logs`). Агенты делают то же через MCP: `toolchain_check`,
 `toolchain_install`, `build_start {"installMissing": true}`.
 
-Всё ставится в `~/.aiverse/toolchains` (Windows: `%USERPROFILE%\.aiverse\toolchains`; другая папка —
-переменная `AIVERSE_TOOLCHAINS_DIR`) без `sudo` и изменений в системе: `emsdk/`, `py/` (venv с cmake и ninja),
+Всё ставится в `~/.nemi/toolchains` (Windows: `%USERPROFILE%\.nemi\toolchains`; другая папка —
+переменная `NEMI_TOOLCHAINS_DIR`) без `sudo` и изменений в системе: `emsdk/`, `py/` (venv с cmake и ninja),
 `cmake/`, `ninja/`, `jdk-17/`, `android-sdk/`, `gradle-8.10.2/`. Повторный запуск безопасен (готовое
 пропускается). Удалить всё установленное — удалить эту папку. Исключения: Command Line Tools ставит
 установщик Apple, а если найден Android SDK пользователя, недостающие пакеты `sdkmanager` ставит в него.
@@ -127,10 +127,10 @@ aiversebuild --project ... --target web --install-missing   # поставить
 пак поверх (патч, DLC). Каждая сборка печатает отчёт о размере и пишет его в `dist/<платформа>/size-report.txt`.
 
 ```bash
-aiversebuild ... --no-pack          # класть папки как есть (отладка)
-aiversebuild ... --pack-level 9     # уровень zstd (по умолчанию 19 для Release, 3 для Debug)
+nemibuild ... --no-pack          # класть папки как есть (отладка)
+nemibuild ... --pack-level 9     # уровень zstd (по умолчанию 19 для Release, 3 для Debug)
 
-assetpipe pack -o content.rpak ~/.aiverse/packages/templates/skirmish engine/assets=engine   # собрать пак вручную
+assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # собрать пак вручную
 assetpipe list content.rpak       # файлы, размеры, сжатие
 assetpipe verify content.rpak     # распаковать всё и проверить хеши
 assetpipe extract content.rpak out/
@@ -145,7 +145,7 @@ assetpipe diff old.rpak new.rpak  # что изменилось между ве�
 
 По желанию сборку можно разбить: в приложение попадает только базовый пак с тем, что нужно для запуска,
 остальное — в части (`content.001.rpkc`, …) заданного размера, которые игра докачивает из любого источника.
-Всё решает автор игры, в `game.json` (общие настройки и отдельно для каждой платформы) или флагами `aiversebuild`:
+Всё решает автор игры, в `game.json` (общие настройки и отдельно для каждой платформы) или флагами `nemibuild`:
 
 ```json
 "packaging": {
@@ -163,7 +163,7 @@ assetpipe diff old.rpak new.rpak  # что изменилось между ве�
 ```
 
 ```bash
-aiversebuild --project templates/x --target web --split --chunk-size 4MB --base-size 15MB   # флаги важнее game.json
+nemibuild --project templates/x --target web --split --chunk-size 4MB --base-size 15MB   # флаги важнее game.json
 ```
 
 Части кладутся рядом со сборкой (`dist/<платформа>/chunks/`) — их выкладывают по адресу из `sources`
@@ -194,7 +194,7 @@ assetpipe unpackers new tools/unpackers myformat    # заготовка нов�
 assetpipe unpackers check                           # проверить все плагины
 ```
 
-У всех команд есть `--json` — так их вызывает MCP-сервер. В `game.json` можно перечислить `"imports"`, и `aiversebuild`
+У всех команд есть `--json` — так их вызывает MCP-сервер. В `game.json` можно перечислить `"imports"`, и `nemibuild`
 сам распакует их в пак при сборке (`"optional": true` — если файла нет на этой машине, сборка идёт без него).
 Пак с импортированным сторонним контентом помечается флагом «external»: такие сборки только для личного
 использования, их нельзя коммитить и распространять.
@@ -204,8 +204,8 @@ assetpipe unpackers check                           # проверить все 
 Импортёр превращает вашу копию старой игры в папку игры для движка. Сейчас есть Dune II и Total Annihilation:
 
 ```bash
-python3 tools/importers/dune2/import.py --source "~/Downloads/Dune II" --out ~/AiverseGames/dune2
-aiversebuild --project ~/AiverseGames/dune2 --target macos
+python3 tools/importers/dune2/import.py --source "~/Downloads/Dune II" --out ~/NemiGames/dune2
+nemibuild --project ~/NemiGames/dune2 --target macos
 ```
 
 Получается 2D-игра в формате движка (`docs/game-format.md`, «2D games»): камера сверху, 66 миссий кампании
@@ -221,7 +221,7 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
 `hpi`: шифр заголовка, чанки LZ77 и zlib) или уже распакованная папка:
 
 ```bash
-python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/AiverseGames/ta
+python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/NemiGames/ta
 ```
 
 Юниты (`units/*.fbi`) становятся типами: стоимость, время строительства и сила строителя, здоровье, скорость,
@@ -235,12 +235,12 @@ python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/AiverseGa
 скрипты юнитов (`.cob`; анимация — `procedural`), звуки, миссии кампании, металл из тайлов (залежи — из объектов
 металла). Папка помечена `"external": true`.
 
-## Файл проекта .aiverse
+## Файл проекта .nemi
 
 Проект — папка где угодно на диске (`game.json`, `rules.json`, `maps/`, ...). В её корне лежит
-файл проекта **`<Название>.aiverse`** — его открывают двойным кликом, как `.uproject` в Unity/Unreal
-или `project.godot`. `game.json` остаётся манифестом игры (его читают клиент, aiversebuild, паки);
-`.aiverse` только помечает папку как проект и хранит сведения редактора:
+файл проекта **`<Название>.nemi`** — его открывают двойным кликом, как `.uproject` в Unity/Unreal
+или `project.godot`. `game.json` остаётся манифестом игры (его читают клиент, nemibuild, паки);
+`.nemi` только помечает папку как проект и хранит сведения редактора:
 
 ```json
 {"format": 1, "name": "Моя стратегия", "engine": "0.2.0", "manifest": "game.json", "created": "2026-10-28"}
@@ -249,21 +249,21 @@ python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/AiverseGa
 - Создаётся вместе с проектом (хаб «Новый проект», MCP `create_project`); у старого проекта без
   него — при первом открытии в редакторе. У шаблонов в `templates/*/` он уже есть (и в новый проект
   не копируется: тот получает свой).
-- Везде, где редактор принимает путь проекта, подходит и `.aiverse`, и папка: `AiverseStudio.exe --project "Моя стратегия.aiverse"`, `--project`, «Открыть…» в хабе (показывает `.aiverse` и папки проектов),
-  недавние, MCP `open_game`, `aiversebuild --project x.aiverse`. В сборку `.aiverse` не попадает.
+- Везде, где редактор принимает путь проекта, подходит и `.nemi`, и папка: `NemiStudio.exe --project "Моя стратегия.nemi"`, `--project`, «Открыть…» в хабе (показывает `.nemi` и папки проектов),
+  недавние, MCP `open_game`, `nemibuild --project x.nemi`. В сборку `.nemi` не попадает.
 - Старые проекты сохраняют свой `<Название>.rtsproj`: он открывается везде так же,
-  перезаписывается на месте и не переименовывается; если в папке есть оба файла, главный — `.aiverse`.
+  перезаписывается на месте и не переименовывается; если в папке есть оба файла, главный — `.nemi`.
 - **HTML5 Studio**
-  - **HTML Studio на macOS:** в Finder выберите AiverseStudioHTML5.app через «Открыть в приложении»
-    для файлов `.aiverse` и `.rtsproj`. Из терминала можно вызвать `open -a AiverseStudioHTML5 x.aiverse`.
+  - **HTML Studio на macOS:** в Finder выберите NemiStudioHTML5.app через «Открыть в приложении»
+    для файлов `.nemi` и `.rtsproj`. Из терминала можно вызвать `open -a NemiStudioHTML5 x.nemi`.
     Если Studio уже открыта, другой проект запускается в отдельном экземпляре. Текущий проект и его правки остаются доступны.
-  - Windows (PowerShell): `.\AiverseStudio.exe --project "My Game.aiverse"`.
+  - Windows (PowerShell): `.\NemiStudio.exe --project "My Game.nemi"`.
 
 
 ## Сделать игру (мастер)
 
 Кнопка **«Сделать игру»** в окне проектов (и **Проект → Сделать игру…**): дайте папку или ссылку с артом, музыкой и
-текстами, опишите идею (или ничего — мастер выберет сам) и получите готовый проект `.aiverse`: игру на подходящем
+текстами, опишите идею (или ничего — мастер выберет сам) и получите готовый проект `.nemi`: игру на подходящем
 шаблоне, пошаговое обучение (хард) и подсказки в бою (софт), уровни со звёздами и наградами, мету (меню, улучшения,
 магазин, награда дня, профиль, настройки), рекламу и покупки по желанию, языки, иконку и заставку из арта. Мастер сам
 проходит обучение ботом и проверяет уровни; что назначено и что проверить — в `WIZARD.md` проекта. Агентам — MCP
@@ -305,12 +305,12 @@ python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/AiverseGa
 ```
 
 ```bash
-./build/mac/aiverse_i18n extract --project ~/.aiverse/packages/templates/skirmish --lang de --write   # заготовка lang/de.json, новые строки помечены // TODO
-./build/mac/aiverse_i18n check   --project ~/.aiverse/packages/templates/skirmish                     # плейсхолдеры, формы мн. числа, непереведённое
+./build/mac/nemi_i18n extract --project ~/.nemi/packages/templates/skirmish --lang de --write   # заготовка lang/de.json, новые строки помечены // TODO
+./build/mac/nemi_i18n check   --project ~/.nemi/packages/templates/skirmish                     # плейсхолдеры, формы мн. числа, непереведённое
 ```
 
 Язык выбирается так: выбор игрока в меню (запоминается) → язык системы → исходный язык игры.
-Для проверки: `--lang ru`, `AIVERSE_LANG=ru`, псевдоязык `--lang qps` (все строки искажены и длиннее —
+Для проверки: `--lang ru`, `NEMI_LANG=ru`, псевдоязык `--lang qps` (все строки искажены и длиннее —
 сразу видно непереведённое и то, что не влезает). Формы множественного числа — по CLDR
 («1 секунду / 2 секунды / 5 секунд»). Подробнее: `engine/i18n/README.md`.
 
@@ -335,7 +335,7 @@ python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/AiverseGa
 - Тексты в документах пишутся ключами `@menu.play`: перевод берётся из `engine/assets/lang` (и `lang/`
   игры) при загрузке документа, смена языка в меню перезагружает документы.
 - Экранная клавиатура (`engine/ui/UiKeyboard.*`): своя, на RmlUi, открывается при фокусе в поле
-  ввода на сенсорных устройствах (на ПК — `AIVERSE_OSK=1`). Раскладки (en, ru, символы; Shift, Caps по
+  ввода на сенсорных устройствах (на ПК — `NEMI_OSK=1`). Раскладки (en, ru, символы; Shift, Caps по
   двойному нажатию, смена языка) — в `keyboard.json`, вид — `keyboard.rml` / `keyboard.rcss`; игра
   заменяет любой из файлов в своей `ui/`. Если курсор внизу экрана, клавиатура встаёт сверху.
 - Сетевая игра (`lobby.rml`, `apps/client/Lobby.cpp`): адрес сервера и имя, быстрая игра по очередям
@@ -368,10 +368,10 @@ Linux ARM64 (GCC), macOS ARM64 (AppleClang) — одинаковые контр�
   лагающий игрок не останавливает остальных. Клиент не ждёт подтверждения: играет вперёд со своими
   командами, а при расхождении восстанавливает снимок и пересчитывает (снимок ~10 мкс).
   `rollbackWindow: 0` — классический lockstep для слабых устройств.
-- **Сервер `aiverse_server`** не нужен контент игры: комнаты (слоты, боты, зрители, готовность, проверка
+- **Сервер `nemi_server`** не нужен контент игры: комнаты (слоты, боты, зрители, готовность, проверка
   версии данных), автоматический матчмейкинг по очередям из `server.json` (рейтинг Elo с расширением
   окна, общая карта, баланс команд, добор ботами), сверка контрольных сумм (рассинхрон), реплеи
-  (`aiverse_headless --replay` их проигрывает), переподключение, зрители с задержкой.
+  (`nemi_headless --replay` их проигрывает), переподключение, зрители с задержкой.
 - **Выход = сдача.** Ушедший игрок (или не вернувшийся за `reconnectGraceSec`) сдаётся командой в общем
   потоке ввода: исход решает симуляция у всех одинаково, и это видно в реплее. Рейтинг при этом списывается.
 - **Вердикт сервера.** Если исход никто не подтвердил (все ушли, результаты расходятся), сервер в фоновом
@@ -388,11 +388,11 @@ Linux ARM64 (GCC), macOS ARM64 (AppleClang) — одинаковые контр�
   лежат в `engine/assets/lang/*.json` под `net.*`. Названия очередей в `server.json` — тоже ключи (`"@net.queue.1v1"`).
 
 ```bash
-./build/mac/aiverse_server --config apps/server/server.json            # UDP 27015, WebSocket 27016
-./build/mac/aiverse_netbot --server 127.0.0.1 --project ~/.aiverse/packages/templates/mushrooms --queue 1v1   # бот в очередь
-./build/mac/aiverse_netbot --server ws://127.0.0.1:27016 --project ~/.aiverse/packages/templates/mushrooms --queue 1v1
-./build/mac/aiverse_net_tests                                          # сетевые тесты
-docker build -f apps/server/Dockerfile -t aiverse-server .             # сервер в контейнере
+./build/mac/nemi_server --config apps/server/server.json            # UDP 27015, WebSocket 27016
+./build/mac/nemi_netbot --server 127.0.0.1 --project ~/.nemi/packages/templates/mushrooms --queue 1v1   # бот в очередь
+./build/mac/nemi_netbot --server ws://127.0.0.1:27016 --project ~/.nemi/packages/templates/mushrooms --queue 1v1
+./build/mac/nemi_net_tests                                          # сетевые тесты
+docker build -f apps/server/Dockerfile -t nemi-server .             # сервер в контейнере
 ```
 
 Для `wss://` (страница игры по HTTPS) поставьте перед сервером TLS-прокси (nginx, Caddy).
@@ -433,14 +433,14 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # сер�
 | события (cues) | `attack hit miss died spawned trainStarted ready buildPlaced buildDone gathered captured lost playerDefeated victory defeat notEnough notEnoughSupply noRoom researched levelUp ability readyToPlace sold regionClaimed wave lowPower upgraded message underAttack baseUnderAttack select move attackOrder buildOrder click error` |
 | поиск звука | тип → оружие/способность по id → `events` |
 | музыка | плейлисты `menu`, `match`, `battle`, `victory`, `defeat` (и `match.<карта>`); кроссфейд, интро + бесшовные петли, слои по интенсивности боя, переходы по долям/тактам, стингеры, приглушение под голос |
-| сжатие при сборке | `aiversebuild` перекодирует звук под платформу: ADPCM для эффектов, Vorbis для музыки, понижение частоты, моно; профили `desktop`/`mobile`/`web` в `audio.json` → `build`; `--audio off` — без перекодирования |
+| сжатие при сборке | `nemibuild` перекодирует звук под платформу: ADPCM для эффектов, Vorbis для музыки, понижение частоты, моно; профили `desktop`/`mobile`/`web` в `audio.json` → `build`; `--audio off` — без перекодирования |
 
 Звуки боя слышны только там, где нет тумана войны; «нас атакуют» — с паузой, и только если камера
 смотрит в другое место. Громкость (общая и музыка) — в меню паузы, хранится в `userDataDir/audio.cfg`.
 На телефоне при сворачивании звук ставится на паузу.
 
-Отладка без звуковой карты: `AIVERSE_AUDIO=null` (настоящий аудиопоток без железа), `AIVERSE_AUDIO=off`,
-`AIVERSE_AUDIO_CAPTURE=/tmp/mix.wav` — записать всё, что прозвучало, в WAV.
+Отладка без звуковой карты: `NEMI_AUDIO=null` (настоящий аудиопоток без железа), `NEMI_AUDIO=off`,
+`NEMI_AUDIO_CAPTURE=/tmp/mix.wav` — записать всё, что прозвучало, в WAV.
 
 ## Модели, материалы, анимация
 
@@ -458,7 +458,7 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # сер�
   винты), колёса по пройденному пути, наведение башни на цель, отдача, наклон в повороте,
   падение и погружение при смерти и т.д.; срабатывает по состояниям и событиям боя.
 - **Уровни качества** материалов (`low` / `medium` / `high`) выбираются по GPU, как тени;
-  `AIVERSE_MATERIALS=low|medium|high` — переопределение для проверки.
+  `NEMI_MATERIALS=low|medium|high` — переопределение для проверки.
 - **Толпы**: клипы запекаются в текстуру, одинаковые юниты рисуются инстансингом (300 анимированных
   юнитов — 61 draw call вместо 1801); LOD моделей по дистанции, анимация вне экрана и вдали
   обновляется реже.
@@ -481,19 +481,19 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # сер�
   `material_*` / `texture_generate` для агентов.
 
 Сломанная модель не ломает игру: тип рисуется фигурой, причина пишется в консоль редактора.
-Просмотр: `aiverse_modelview модель.glb@Walk` или `aiverse_modelview --game ~/.aiverse/packages/templates/showcase` (все типы игры
+Просмотр: `nemi_modelview модель.glb@Walk` или `nemi_modelview --game ~/.nemi/packages/templates/showcase` (все типы игры
 так, как их рисует игра); в редакторе — окно **Models** (клипы, узлы, материалы, портрет,
-перезагрузка при сохранении файла модели). Пример — `~/.aiverse/packages/templates/showcase`, полный формат — `docs/models.md`.
+перезагрузка при сохранении файла модели). Пример — `~/.nemi/packages/templates/showcase`, полный формат — `docs/models.md`.
 
 ## Освещение
 
 Динамический свет рассчитан на старые Android (Mali-T, Adreno 3xx/4xx): все источники рисуются в
 маленькую световую карту над видимой землёй, шейдер берёт свет одной выборкой текстуры, сколько бы
 источников ни было. Уровни: `off`, `low` (карта 128², обновление через кадр), `medium` (256²),
-`high` (+ 8 источников попиксельно с бликом). Выбирается по GPU, как тени; вручную: `AIVERSE_LIGHTS=…`.
+`high` (+ 8 источников попиксельно с бликом). Выбирается по GPU, как тени; вручную: `NEMI_LIGHTS=…`.
 Если во время матча кадры стабильно не успевают, клиент сам понижает свет и тени по ступеням
 (сначала самое дорогое и наименее заметное) и после тяжёлого боя возвращает одну ступень; ручной
-выбор теней в меню это отключает (`AIVERSE_ADAPTIVE=off`). В ступени входит и уровень материалов (после верхних уровней теней и света, до низких), а кадр медленнее 30 fps (длиннее 36,7 мс, 10 % на дрожание экрана) считается не успевшим даже на устройстве, которое никогда не было быстрее: телефон с 15–25 fps с первого кадра тоже понижает уровни; ограничение экрана в 30 fps не трогается. Ручной выбор материалов в меню тоже отключает адаптацию.
+выбор теней в меню это отключает (`NEMI_ADAPTIVE=off`). В ступени входит и уровень материалов (после верхних уровней теней и света, до низких), а кадр медленнее 30 fps (длиннее 36,7 мс, 10 % на дрожание экрана) считается не успевшим даже на устройстве, которое никогда не было быстрее: телефон с 15–25 fps с первого кадра тоже понижает уровни; ограничение экрана в 30 fps не трогается. Ручной выбор материалов в меню тоже отключает адаптацию.
 
 - **Свет типов и боя** — `view.light` (костры, кузницы, светящиеся грибы), вспышки выстрелов,
   попаданий, взрывов, свет снарядов (`attackLight`, `projectileLight`, `hitLight`, `deathLight`),
@@ -510,8 +510,8 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # сер�
   список источников. Для агентов: `light_add`, `light_update`, `light_delete`, `light_list`,
   `lighting_set`, `view_lighting`.
 
-Формат полей — в шапке `engine/view/game/GameLights.h`. Тестовые переменные: `AIVERSE_TIME_OF_DAY`,
-`AIVERSE_NIGHT`, `AIVERSE_CLOUDS`, `AIVERSE_STORM`.
+Формат полей — в шапке `engine/view/game/GameLights.h`. Тестовые переменные: `NEMI_TIME_OF_DAY`,
+`NEMI_NIGHT`, `NEMI_CLOUDS`, `NEMI_STORM`.
 
 ## Проверка механик через MCP
 
@@ -539,7 +539,7 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # сер�
 FXAA, зерно, аберрация, резкость, пикселизация, постеризация, заливка и кинорамка, плюс готовые
 наборы (кино, сочный, нуар, ретро, миниатюра, закат, зима, ночное видение). У каждого эффекта
 `minQuality`. Уровень выбирается по GPU: слабые Android получают «низкое», телефоны «среднее», ПК
-«высокое»; `AIVERSE_POSTFX` переопределяет уровень. Без эффектов постобработка ничего не стоит. Лёгкие
+«высокое»; `NEMI_POSTFX` переопределяет уровень. Без эффектов постобработка ничего не стоит. Лёгкие
 эффекты собраны в один проход, тяжёлые (bloom, FXAA, лучи) добавляют свои.
 
 Редактор: окно **Постэффекты** (предпросмотр уровней, таблица стоимости кадра по классам устройств).
@@ -549,7 +549,7 @@ MCP: `postfx_catalog/get/add/set/remove/preset/enable/estimate/lut_neutral`, `vi
 ## Проверено / не проверено
 
 - ✅ Linux: клиент, редактор, тесты; Windows .exe (кросс-сборка MinGW, запуск под Wine).
-- ✅ macOS: сборка, тесты, запуск игры на Metal; aiversebuild → .app и проект iOS (+ сборка для симулятора).
+- ✅ macOS: сборка, тесты, запуск игры на Metal; nemibuild → .app и проект iOS (+ сборка для симулятора).
 - ✅ Web: собирается (Emscripten 3.1.50), матч запускается в headless Chromium (WebGL2/SwiftShader).
 - ⏳ Android: проект Gradle генерируется; APK и запуск в эмуляторе — в CI (job `android`), локально не собирался.
 - ⏳ Windows на реальном железе и iOS на устройстве — не запускались (в CI: MSVC-сборка и сборка iOS для симулятора).
@@ -561,10 +561,10 @@ MCP: `postfx_catalog/get/add/set/remove/preset/enable/estimate/lut_neutral`, `vi
 | Job | Что делает |
 |---|---|
 | `linux` | gcc и clang (x64) + gcc (ARM64), предупреждения = ошибки, тесты, матчи ботов, скриншоты под Xvfb |
-| `windows-msvc` | Visual Studio 2022, тесты, матчи, `aiversebuild --target windows` |
+| `windows-msvc` | Visual Studio 2022, тесты, матчи, `nemibuild --target windows` |
 | `windows-mingw` | кросс-сборка MinGW-w64, тесты и матчи под Wine |
-| `macos` | universal-сборка Xcode, тесты, матчи, `aiversebuild` → .app и проект iOS со сборкой для симулятора |
-| `android` | `.so` через NDK, APK через `aiversebuild`, в эмуляторе: запуск → касание → фон → возврат → «назад» → повторный запуск, проверка logcat на падения |
+| `macos` | universal-сборка Xcode, тесты, матчи, `nemibuild` → .app и проект iOS со сборкой для симулятора |
+| `android` | `.so` через NDK, APK через `nemibuild`, в эмуляторе: запуск → касание → фон → возврат → «назад» → повторный запуск, проверка logcat на падения |
 | `web` | Emscripten, запуск матча в headless Chromium, проверка консоли и кадра |
 | `determinism` | сравнивает контрольные суммы матчей (обе игры × 3 сида) со всех платформ — должны совпасть побитово |
 
@@ -576,7 +576,7 @@ MCP: `postfx_catalog/get/add/set/remove/preset/enable/estimate/lut_neutral`, `vi
 # Windows .exe с Linux/macOS
 cmake -S . -B build/mingw -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=platform/cmake/mingw-w64.cmake
 # матчи ботов на всех играх → файл контрольных сумм (сравнить между машинами через diff)
-.github/scripts/headless-checksums.sh build/linux-release/aiverse_headless sums.txt
+.github/scripts/headless-checksums.sh build/linux-release/nemi_headless sums.txt
 # смоук-тест web-сборки
 node platform/web/smoke.mjs build/web
 ```
@@ -604,21 +604,21 @@ UI (`UiLayer`) вызывает это сам при фокусе на `<input t
 
 Любой SDK платформы подключается плагином на её родном языке — Java (Android), Objective-C (iOS/macOS),
 JavaScript (web) или C++ — через один асинхронный мост `engine/platform/Plugins.h`. Игра пользуется
-общими API `aiverse::store` (покупки) и `aiverse::ads` (реклама) из `engine/services`, а провайдер выбирается
+общими API `nemi::store` (покупки) и `nemi::ads` (реклама) из `engine/services`, а провайдер выбирается
 по платформе в `game.json`. Готовые плагины в `plugins/`: **App Store**, **Google Play**, **RuStore**,
 **Яндекс Игры** (web: покупки и реклама), **Steam** (покупки через Inventory Service и DLC, Windows/
 Linux/macOS), **Yandex Mobile Ads**, **AdMob**, **AppLovin MAX**, **ironSource (Unity LevelPlay)**. В билд попадают только выбранные игрой плагины (`"plugins"` в
 game.json или `--plugins`): чужих SDK, зависимостей, записей манифеста и ключей Info.plist в нём нет,
 CI это проверяет. Для отладки на десктопе есть заглушки магазина и рекламы (`mock-store`, `mock-ads`;
-`AIVERSE_MOCK_STORE`, `AIVERSE_MOCK_ADS`): весь сценарий покупки проходит без телефона, а в релизные сборки
-заглушки не компилируются. aiversebuild сам вписывает плагины в Gradle/манифест, Info.plist/Podfile и
+`NEMI_MOCK_STORE`, `NEMI_MOCK_ADS`): весь сценарий покупки проходит без телефона, а в релизные сборки
+заглушки не компилируются. nemibuild сам вписывает плагины в Gradle/манифест, Info.plist/Podfile и
 HTML; для Google Play и RuStore собирайте отдельно: `--plugins googleplay,admob` и
 `--plugins rustore,yandex-ads`. Подробно — `docs/plugins.md`.
 
 ### Релизы
 
 `.github/workflows/game-release.yml` выпускает игру: скопируйте его в репозиторий игры, там тег `v1.2.3` (или ручной
-запуск с выбором папки игры) собирает все платформы через `aiversebuild` и публикует GitHub Release (в репозитории
+запуск с выбором папки игры) собирает все платформы через `nemibuild` и публикует GitHub Release (в репозитории
 движка он запускается только вручную; тег движка запускает `release.yml`, который выпускает движок для Windows,
 macOS universal и Linux и пример игры для Android, симулятора iOS и веба):
 
@@ -633,32 +633,32 @@ macOS universal и Linux и пример игры для Android, симулят
 
 Без секретов релиз всё равно выходит: APK подписан отладочным ключом, .app — ad-hoc, Windows без подписи.
 
-### Готовые сборки движка (ветка `builds`) и aiversemcp без компилятора
+### Готовые сборки движка (ветка `builds`) и nemimcp без компилятора
 
 Готовые редактор и инструменты публикуются в ветке
-**`builds`**: `<platform>/AIVERSE-<version>-<commit>-<platform>.zip` (сейчас `windows` x86_64 и `macos`
-universal arm64 + x86_64 с 4.1.0; `linux` x86_64 — когда интегратор опубликует). Внутри — папка `AIVERSE/` с исходниками движка на
-этом коммите (шаблоны `templates/`, `engine/assets`, `docs/` — их читает MCP-сервер) и `AIVERSE/bin/` с
+**`builds`**: `<platform>/Nemi-<version>-<commit>-<platform>.zip` (сейчас `windows` x86_64 и `macos`
+universal arm64 + x86_64 с 4.1.0; `linux` x86_64 — когда интегратор опубликует). Внутри — папка `Nemi/` с исходниками движка на
+этом коммите (шаблоны `templates/`, `engine/assets`, `docs/` — их читает MCP-сервер) и `Nemi/bin/` с
 программами. Собирает `tools/release/package_engine.py`, публикует `tools/release/publish_builds.py`
-; Linux-пакет может быть без редактора — только `aiversemcp` и `aiverse_headless`.
+; Linux-пакет может быть без редактора — только `nemimcp` и `nemi_headless`.
 
-MCP-сервер из распакованной папки (матчи ботов и `balance_*` идут внутри aiversemcp, отдельный
-`aiverse_headless` ему не нужен; редактор — по желанию, без него `--no-editor`):
+MCP-сервер из распакованной папки (матчи ботов и `balance_*` идут внутри nemimcp, отдельный
+`nemi_headless` ему не нужен; редактор — по желанию, без него `--no-editor`):
 
 ```bash
 # ARCHIVE — путь к скачанному архиву Nemi Engine из index.json.
-unzip "$ARCHIVE" -d ~/aiverse      # unzip сохраняет флаг исполняемого файла
-~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
+unzip "$ARCHIVE" -d ~/nemi      # unzip сохраняет флаг исполняемого файла
+~/nemi/Nemi/bin/nemimcp --no-editor --engine ~/nemi/Nemi
 ```
 
-`--engine` можно не указывать в сборках с коммита, где aiversemcp ищет движок рядом с собой
+`--engine` можно не указывать в сборках с коммита, где nemimcp ищет движок рядом с собой
 (`engine/platform/EngineDir.h`, как редактор); в опубликованных раньше он обязателен. Распаковщики, которые
 не восстанавливают права (Python `zipfile`), — `chmod +x` для файлов из `bin/`. На macOS скачанный
-браузером файл может получить карантин: `xattr -dr com.apple.quarantine ~/aiverse/AIVERSE`.
+браузером файл может получить карантин: `xattr -dr com.apple.quarantine ~/nemi/Nemi`.
 
 Программы, которые скачивают движок сами, читают **`index.json`** в корне ветки
 (`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`), а не README. Ниже — пример исторической записи Nemi Engine;
-в новых сборках пути содержат `AIVERSE`, ключ `rtsmcp` сохраняется:
+в новых сборках пути содержат `Nemi`, ключ `rtsmcp` сохраняется:
 
 ```json
 {
@@ -675,10 +675,10 @@ unzip "$ARCHIVE" -d ~/aiverse      # unzip сохраняет флаг испо�
       "url": "https://raw.githubusercontent.com/chromealex/AIVERSE/builds/macos/AIVERSE-0.2.0-77126fa9-macos.zip",
       "size": 43055202,
       "sha256": "c08044fd5a13648016f4d0f2184edb6054d338a814c2b2de2caab09b4cf4513d",
-      "root": "AIVERSE",
-      "rtsmcp": "AIVERSE/bin/rtsmcp",
-      "editor": "AIVERSE/bin/RTSEditor.app",
-      "headless": "AIVERSE/bin/rts_headless"
+      "root": "Nemi",
+      "rtsmcp": "Nemi/bin/rtsmcp",
+      "editor": "Nemi/bin/RTSEditor.app",
+      "headless": "Nemi/bin/rts_headless"
     }
   ]
 }
@@ -686,18 +686,18 @@ unzip "$ARCHIVE" -d ~/aiverse      # unzip сохраняет флаг испо�
 
 - `packages` — от новых к старым; первая запись с нужными `platform` + `arch` — самая свежая сборка.
 - `platform`: `windows` | `macos` | `linux`; `arch`: `x86_64` | `arm64` | `universal` (macOS fat) | `null`
-  (не распознан) — определяется по заголовку `aiversemcp` внутри zip.
+  (не распознан) — определяется по заголовку `nemimcp` внутри zip.
 - `rtsmcp`, `editor`, `headless` — пути внутри архива или `null`, если программы в пакете нет; `--engine` —
   папка `root`. `editor` на macOS — бандл `.app`.
 - `url` указывает на ветку, которая перезаписывается при каждой публикации (хранятся 5 версий на
   платформу): старые записи исчезают, поэтому скачивайте по свежему `index.json` и сверяйте `sha256`.
 - Новые поля могут добавляться; несовместимое изменение формата увеличит `schema`.
 
-Проверка: `python3 tools/release/test_release.py [build/linux-release/aiversemcp]` (CTest `release_tools`) —
-формат `index.json`, а с путём к aiversemcp — упаковка Linux-пакета, распаковка во временную папку и MCP-вызовы
+Проверка: `python3 tools/release/test_release.py [build/linux-release/nemimcp]` (CTest `release_tools`) —
+формат `index.json`, а с путём к nemimcp — упаковка Linux-пакета, распаковка во временную папку и MCP-вызовы
 из неё без `--engine` (`tools/list`, `create_project`, `map_generate`, `map_validate`, `map_ascii`).
 
-Режим скриншота (`AIVERSE_SCREENSHOT`, `AIVERSE_EXIT_AFTER_FRAMES`) шагает ровно по 1/60 с на кадр, поэтому
+Режим скриншота (`NEMI_SCREENSHOT`, `NEMI_EXIT_AFTER_FRAMES`) шагает ровно по 1/60 с на кадр, поэтому
 кадр N одинаков на любой машине.
 
 ## Дальше
@@ -708,14 +708,14 @@ RVO для больших армий, улучшения ИИ, скриптин�
 ## Модули игры на C++
 
 Помимо Lua, проект может содержать `native/CMakeLists.txt` и C++20-модули.
-Они подключаются через `aiverse_native_module(...)` при сборке и включаются массивом
+Они подключаются через `nemi_native_module(...)` при сборке и включаются массивом
 `nativeModules` в `rules.json`. Поддержаны тики, команды, rollback и сохранение
 состояния; Lua и C++ работают вместе. После изменения C++ нужна пересборка игры
 и редактора. [API, пример и инструкция сборки](../native-modules.md).
 
 ## Переиспользуемая мета-библиотека C++
 
-`aiverse::meta` — настраиваемые магазин/офферы/крафт, валюты и предметы, задания и пассы,
+`nemi::meta` — настраиваемые магазин/офферы/крафт, валюты и предметы, задания и пассы,
 ежедневные награды, энергия, почта, рейтинги, чаты и сегменты. Доступна native-коду
 проекта без Lua/GPU; определения — JSON, алгоритмы не нужно генерировать заново.
 Старт: `python3 tools/meta/scaffold.py --preset mobile --out <project>`.
@@ -724,7 +724,7 @@ RVO для больших армий, улучшения ИИ, скриптин�
 рейтингов подключается реальный backend. Готовый облачный сервис в пакет не входит.
 
 Пресет `full --with-ui` добавляет друзей/кланы, коллекцию экземпляров, экипировку,
-слияние, подписки и турнирные лиги. `aiverse::meta::Service` выполняет операции атомарно;
+слияние, подписки и турнирные лиги. `nemi::meta::Service` выполняет операции атомарно;
 `tools/meta/server.py` — локальный HTTP/SQLite-хост с проверкой сессий. В комплекте
 браузерные экраны меты и каталог коротких рецептов для агентов.
 [Сборка, запуск и ограничения](../meta-service.md).
@@ -739,13 +739,13 @@ UI-экраны и внешние SDK этим пресетом не устан�
 
 ### Опциональная 3D-физика
 
-Box3D подключается флагом `AIVERSE_ENABLE_PHYSICS=ON`; обычным RTS-проектам он не нужен.
-Отдельный пример `aiverse_physics_demo` показывает тела, столкновения, маятник и
+Box3D подключается флагом `NEMI_ENABLE_PHYSICS=ON`; обычным RTS-проектам он не нужен.
+Отдельный пример `nemi_physics_demo` показывает тела, столкновения, маятник и
 сохранение состояния. [Сборка, API и ограничения интеграции](../physics.md).
 
 ### Визуальная ткань XPBD
 
-Опциональный модуль `AIVERSE_ENABLE_CLOTH=ON`: собственный XPBD-решатель ткани
+Опциональный модуль `NEMI_ENABLE_CLOTH=ON`: собственный XPBD-решатель ткани
 на CPU или Metal compute, общие батчи, временной LOD, автоматический сон и отрисовка плотных сеток
 одним instanced draw. На GPU позиции остаются в видеопамяти; неподдерживаемые
 backend’ы используют CPU. Пример поддерживает сравнение GPU с CPU-эталоном и проверку сна/пробуждения.

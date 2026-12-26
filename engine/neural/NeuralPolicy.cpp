@@ -10,7 +10,7 @@
 #include <cstring>
 #include <fstream>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 // ---- runtime ---------------------------------------------------------------------------------------------------
 
@@ -145,4 +145,4 @@ std::shared_ptr<NeuralPolicyRuntime> installNeuralPolicy(Simulation& sim, Neural
     return runtime;
 }
 
-} // namespace aiverse::neural
+} // namespace nemi::neural

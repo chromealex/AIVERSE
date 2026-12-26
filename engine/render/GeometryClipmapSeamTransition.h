@@ -5,7 +5,7 @@
 #include "engine/render/GeometryClipmapCoverage.h"
 #include <limits>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GeometryClipmapTransitionSettings {
     bool enabled=false;
     float morphCells=0.f; // masked spatial morph, pinned at all tile boundaries
@@ -198,4 +198,4 @@ float maskedVertexHeight(const GeometryClipmapPlan& p,uint32_t level,
     return vertexMorphHeight(p,level,v,span,morphCells,read).metres;
 }
 } // namespace clipmap_transition_detail
-} // namespace aiverse::render
+} // namespace nemi::render

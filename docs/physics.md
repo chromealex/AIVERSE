@@ -9,15 +9,15 @@ ORCA и сохранения остаются прежними. По умолч�
 
 ```sh
 cmake -S . -B build/.temp/physics -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_PHYSICS_DEMO=ON
-cmake --build build/.temp/physics --target aiverse_physics_demo aiverse_physics_tests -j8
+  -DNEMI_ENABLE_PHYSICS=ON -DNEMI_BUILD_PHYSICS_DEMO=ON
+cmake --build build/.temp/physics --target nemi_physics_demo nemi_physics_tests -j8
 ctest --test-dir build/.temp/physics -R '^physics_runtime$' --output-on-failure
-build/.temp/physics/aiverse_physics_demo
+build/.temp/physics/nemi_physics_demo
 ```
 
 На macOS для нативной Apple Silicon сборки добавьте
 `-DCMAKE_OSX_ARCHITECTURES=arm64`; для Xcode используйте `--config Release`.
-Пример рассчитан на запуск из исходного дерева, использует обычный RHI AIVERSE
+Пример рассчитан на запуск из исходного дерева, использует обычный RHI Nemi
 и читает `examples/physics/scene.json`. В нём есть стопка ящиков, наклонная
 платформа, шар, капсула и маятник на distance joint. Кнопки позволяют поставить
 симуляцию на паузу, подбросить шар, сбросить сцену, сохранить/восстановить состояние;
@@ -26,13 +26,13 @@ build/.temp/physics/aiverse_physics_demo
 ## Подключение к C++ модулю игры
 
 ```cmake
-target_link_libraries(my_game_module PRIVATE AIVERSE::physics)
+target_link_libraries(my_game_module PRIVATE NEMI::physics)
 ```
 
 ```cpp
 #include "engine/physics/World.h"
 // JSON загружает приложение через platform::readContentFile.
-aiverse::physics::World physics(sceneJson, 1);
+nemi::physics::World physics(sceneJson, 1);
 physics.step();                         // ровно один физический такт
 physics.impulse("ball", {0, 3000, 0});  // импульс, Н·с
 const auto* ball = physics.find("ball");
@@ -61,7 +61,7 @@ Fixed lockstep. Автоматической синхронизации с RTS E
 
 ```cpp
 const auto entity = scene.bodyEntity(0);
-if (const auto* c = scene.ecs().tryGetConst<aiverse::physics::Collider>(entity)) {
+if (const auto* c = scene.ecs().tryGetConst<nemi::physics::Collider>(entity)) {
     const auto body = b3Shape_GetBody(c->shape);
     const auto position = b3Body_GetPosition(body);
     // position относится к текущему такту физики.
@@ -122,7 +122,7 @@ raycast, overlap, события контактов/датчиков, допол
 
 ```cpp
 #include "engine/physics/Scene.h"
-using namespace aiverse::physics;
+using namespace nemi::physics;
 auto scene = Scene::fromJson(json);          // тот же формат, что выше; ошибки — JsonError с текстом
 auto copy = Scene::staticCopy(json);         // клиент: только static-тела, для коллизий предсказания
 BodyDesc d; d.shape = ShapeKind::Box; d.size = {1, 1, 1}; d.position = {0, 5, 0};
@@ -268,7 +268,7 @@ scene->step();
 § Prediction against bodies). Ограничения: будущее чужих тел и игроков клиент не знает, в толпе у куч
 коррекции остаются; детерминизм между машинами не обещается: это float-физика сервера.
 
-**Тесты** (`aiverse_physics_scene_tests`, CTest `physics_scene`): handles (создание, удаление,
+**Тесты** (`nemi_physics_scene_tests`, CTest `physics_scene`): handles (создание, удаление,
 без повторов на 1800 телах, лимит, отказ на плохих описаниях), падение и сон, запросы и фильтры,
 контакты и датчики (в том числе прокси персонажа), JSON и тексты ошибок, ходьба / бег / поворот /
 торможение, прыжок и потолок, ступеньки 0.1 / 0.3 / 0.5 м и высокий `stepHeight`, склоны 30° /
@@ -277,7 +277,7 @@ scene->step();
 платформа (радиус и yaw), события end датчика при удалении посетителя и самого датчика, совпадение полной
 сцены и статической копии (1500 тактов, расхождение 0), упаковка ввода и fuzz.
 
-**Замер** (`aiverse_physics_scene_tests examples/physics/scene.json --bench`): 500 dynamic-тел
+**Замер** (`nemi_physics_scene_tests examples/physics/scene.json --bench`): 500 dynamic-тел
 (ящики и шары в куче) + 64 персонажа с прокси, бродящих сквозь кучу и прыгающих, 1 worker,
 600 тактов 60 Гц / 4 подшага. Linux aarch64 VM (4 ядра), g++ 11.4, Release:
 персонажи **0.44–0.51 мс**, `step()` **0.40 мс**, всего **0.84–0.90 мс на такт**.
@@ -302,7 +302,7 @@ snapshot, столкновения с землёй, импульс, удержа
 ошибочных сцен и повреждённых состояний. Эти тесты не доказывают lockstep между
 разными процессорами и компиляторами.
 
-Для замера защиты запустите `aiverse_physics_scene_tests <scene.json> --bench-guard`.
+Для замера защиты запустите `nemi_physics_scene_tests <scene.json> --bench-guard`.
 Варианты `hold` и `continue` используют один поток, 1 000 динамических сфер,
 сетку из 2 048 треугольников и один разрешённый удар на каждом такте.
 После четырёх тактов прогрева выводятся медиана и p95 времени 24 шагов.

@@ -10,8 +10,8 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 
 static void require(bool ok,const char* message) {
     if(!ok)throw std::runtime_error(message);
@@ -128,7 +128,7 @@ public:
 template<class Style> uint64_t exercise(bool cow) {
     Simulation sim(SimConfig{73,20,0,true},std::make_unique<Host<Style>>());
     sim.setup(Json::object(),Json::object());
-    aiverse::runtime_test::traceAccess(sim);
+    nemi::runtime_test::traceAccess(sim);
     if(cow)sim.world().enableCowSnapshots(true);
     SimSnapshot before;
     sim.saveState(before);
@@ -165,7 +165,7 @@ template<class Style> uint64_t exercise(bool cow) {
     const auto expected=run();
     sim.loadState(before);
     require(run()==expected,"hitscan snapshot/rollback mismatch");
-    aiverse::runtime_test::checkAccess(sim, {"hitscan.resolve", "hitscan.damage"});
+    nemi::runtime_test::checkAccess(sim, {"hitscan.resolve", "hitscan.damage"});
     return expected;
 }
 

@@ -1,6 +1,6 @@
 # Native TerraWeave + NEREID composition example
 
-This opt-in example shows a *real, genre-neutral C++ integration seam* for a native AIVERSE `GameModule`. It does **not** change default RTS/FPS modules or create a second water solver. NEREID remains canonical for water velocity, bank contact and sediment; TerraWeave owns soil heightfield, root strength, plant ages/lighting and grass coverage.
+This opt-in example shows a *real, genre-neutral C++ integration seam* for a native Nemi `GameModule`. It does **not** change default RTS/FPS modules or create a second water solver. NEREID remains canonical for water velocity, bank contact and sediment; TerraWeave owns soil heightfield, root strength, plant ages/lighting and grass coverage.
 
 Source: [Integration.h](Integration.h).
 
@@ -8,7 +8,7 @@ Source: [Integration.h](Integration.h).
 
 ```cpp
 #include "examples/world/terraweave_native/Integration.h"
-using namespace aiverse;
+using namespace nemi;
 
 terraweave::TerraWeaveEcsAuthorityConfig cfg;
 cfg.generator.seed=1234;
@@ -708,7 +708,7 @@ A valid existing NEREID inlet/outlet topology is required: no
 cross-water-body movement is inferred from proximity alone.
 
 A new CPU fixture is available as
-`aiverse_terraweave_micro_nutrient_test` /
+`nemi_terraweave_micro_nutrient_test` /
 CTest `terraweave_micro_nutrient`. **Its source and CMake target
 were committed, but have NOT been built or executed in this authoring
 environment**. See [Stage70 agent handoff](../../../docs/terrain/stage-70-sparse-micro-nutrients-handoff.md)
@@ -718,7 +718,7 @@ for exact commits, testing commands and integration gates.
 Register the World Processes suite with `evolve=true` after the project's PHYSIS producer and before `terraweave_native::registerSystems`. Supply authored `rootedForestSpecies` and set its final `enableEvolveForestClimate` argument to true. The composition checks that exactly one `evolve.succession` exists and no forest ecology stage is already registered. The existing NEREID/terrain stages run before the single forest stage. Author EvolveRegion and EvolveArea on the same map entity. Use existing World persistence; do not add a separate checkpoint or call advanceEcology manually. This is a composition recipe, not a standalone executable demo. Source-only; not compiled or runtime verified.
 ## Planetary Caverns: native host frame
 
-Include `engine/view/game/caverns/TerraWeaveCavernsPlanetRuntimeFrame.h` in a native host already owning a GameView, a Box3D Scene and a SpatialWorld in Surface simulation-anchor coordinates. Link the existing game view/models/world and optional `AIVERSE::physics` targets. Register `registerPlanetCaveMap` during simulation setup if the host does not already load this ECS resource.
+Include `engine/view/game/caverns/TerraWeaveCavernsPlanetRuntimeFrame.h` in a native host already owning a GameView, a Box3D Scene and a SpatialWorld in Surface simulation-anchor coordinates. Link the existing game view/models/world and optional `NEMI::physics` targets. Register `registerPlanetCaveMap` during simulation setup if the host does not already load this ECS resource.
 
 Construct one `CavePlanetRuntimeFrame` for the world, supplying the actual device, view, physics scene, spatial world, globally reserved `CaveColliderLeasePool`, immutable Surface and `CavePlanetRuntimeHooks`. The hooks must connect to the game's existing coverage registry, cell allocator, reader exclusion and navigation/GI transaction. Do not supply unconditional success callbacks.
 
@@ -792,7 +792,7 @@ Use `CavePlanetNativeHost::dispatchMotor` from the existing motor system with th
 
 ## Stage58c — optional native chamber executable
 
-Enable `AIVERSE_ENABLE_PHYSICS=ON` and `AIVERSE_BUILD_CAVERNS_PLANET_DEMO=ON` on desktop, build `aiverse_caverns_planet_demo`. The bounded sealed-chamber example composes actual Surface, Simulation, PHYSIS/NEREID, Box3D, SpatialWorld, exterior registry, PlanetRenderer and CPU GI, uses a scripted native flight route and the single host tick/dispatch. It uses a fixed planet view frame and one local leaf patch, not whole-planet streaming. `--frames N` requests a bounded arrival smoke run; failure returns nonzero. Open-mouth crossing, swimming, dynamic frame, restore and broader coverage remain separate. Source only; not built or run.
+Enable `NEMI_ENABLE_PHYSICS=ON` and `NEMI_BUILD_CAVERNS_PLANET_DEMO=ON` on desktop, build `nemi_caverns_planet_demo`. The bounded sealed-chamber example composes actual Surface, Simulation, PHYSIS/NEREID, Box3D, SpatialWorld, exterior registry, PlanetRenderer and CPU GI, uses a scripted native flight route and the single host tick/dispatch. It uses a fixed planet view frame and one local leaf patch, not whole-planet streaming. `--frames N` requests a bounded arrival smoke run; failure returns nonzero. Open-mouth crossing, swimming, dynamic frame, restore and broader coverage remain separate. Source only; not built or run.
 
 
 ## Stage58d1 — portal and swim demo scenarios
@@ -812,4 +812,4 @@ The optional native demo accepts `--portal` for authored shaft entry → chamber
 
 ## Stage59a — acceptance
 
-With desktop physics/tests enabled, `-DAIVERSE_BUILD_CAVERNS_PLANET_DEMO=ON -DAIVERSE_CAVERNS_PLANET_DEMO_SMOKE=ON` registers six native scenario tests. Run via `run-tests.sh --build-dir ... --filter caverns` with a live display (Xvfb on Linux). Each requires actual arrival and complete teardown, plus entry/exit, rebase and restore/replay markers where applicable. `--fixed-step` advances at most one intended tick per frame independent of rendering speed, with actual native movement and coverage gates. Mac: `bash tools/caverns-stage59-mac.sh` from the chosen checkout. No runtime result claimed until the tests actually run.
+With desktop physics/tests enabled, `-DNEMI_BUILD_CAVERNS_PLANET_DEMO=ON -DNEMI_CAVERNS_PLANET_DEMO_SMOKE=ON` registers six native scenario tests. Run via `run-tests.sh --build-dir ... --filter caverns` with a live display (Xvfb on Linux). Each requires actual arrival and complete teardown, plus entry/exit, rebase and restore/replay markers where applicable. `--fixed-step` advances at most one intended tick per frame independent of rendering speed, with actual native movement and coverage gates. Mac: `bash tools/caverns-stage59-mac.sh` from the chosen checkout. No runtime result claimed until the tests actually run.

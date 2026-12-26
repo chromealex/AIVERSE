@@ -5,7 +5,7 @@
 #include <cmath>
 #include <set>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 void VideoSystem::release(Instance& in, const Host& host) {
     if (host.audio && in.voice != audio::kNoVoice) host.audio->stop(in.voice, 0.05f);
@@ -61,7 +61,7 @@ void VideoSystem::update(World& world, int64_t dtUs, const Host& host) {
         // Settings that may change live.
         if (src.loop != in.applied.loop) in.player.setLoop(src.loop);
         if (src.ratePermille != in.applied.ratePermille) in.player.setRate(src.ratePermille);
-        // Only a mixer that actually renders can be the clock (AIVERSE_AUDIO=off / no device: game time drives).
+        // Only a mixer that actually renders can be the clock (NEMI_AUDIO=off / no device: game time drives).
         const bool soundOn = host.audio && host.audio->running() && in.clip && !src.muted && src.ratePermille == 1000;
 
         // Seek request.
@@ -142,4 +142,4 @@ void VideoSystem::update(World& world, int64_t dtUs, const Host& host) {
     }
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

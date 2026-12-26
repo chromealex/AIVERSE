@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 // An opt-in horizontal detail layer. Only the local neighbourhood of a
 // fixed world lattice is drawn. Moving the eye never translates a tile.
 struct DetailGrid {

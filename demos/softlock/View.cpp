@@ -3,8 +3,8 @@
 #include "Vault.h"
 #include "demos/shared/ShapeView.h"
 
-using namespace aiverse;
-using namespace aiverse::softlockdemo;
+using namespace nemi;
+using namespace nemi::softlockdemo;
 namespace {
 demo::Stage stage;
 demo::Meadow ground;
@@ -135,4 +135,4 @@ void frame(gfx::Device&, double dt) {
 } // namespace
 DEMO_API void cancelInput() { stage.cancelInput(); }
 DEMO_API void control(int device, int widget, float value) { command(device, widget, value); }
-int aiverseMain(int argc, char** argv) { return demo::run(stage, "AIVERSE · Softlock check", {init, frame, command}, argc, argv); }
+int nemiMain(int argc, char** argv) { return demo::run(stage, "Nemi · Softlock check", {init, frame, command}, argc, argv); }

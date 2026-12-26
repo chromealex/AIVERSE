@@ -35,7 +35,7 @@
     "engine/view/game/GameAcoustics.cpp",
     "engine/view/game/GameAcoustics.h",
     "engine/view/game/GameAudio.cpp",
-    "skills/world/aiverse-sound-propagation/SKILL.md",
+    "skills/world/nemi-sound-propagation/SKILL.md",
     "tests/audio/game_acoustics.cpp",
     "tests/audio/sound_propagation.cpp",
     "tests/audio/sound_rooms_demo.cpp",
@@ -76,7 +76,7 @@
       "status": "pass",
       "note": "Routing, steps and traps.",
       "evidence": [
-        "skills/world/aiverse-sound-propagation/SKILL.md"
+        "skills/world/nemi-sound-propagation/SKILL.md"
       ]
     },
     "mcp": {
@@ -186,7 +186,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-sound-propagation"
+      "nemi-sound-propagation"
     ],
     "mcp_tools": [
       "audio_sound_paths",

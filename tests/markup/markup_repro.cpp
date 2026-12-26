@@ -9,7 +9,7 @@
 #include <iostream>
 #include <memory>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 int failures=0;

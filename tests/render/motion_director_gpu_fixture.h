@@ -13,9 +13,9 @@
 #include <cstdlib>
 #include <numbers>
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace motion_director {
-using namespace aiverse::animation::director;
+using namespace nemi::animation::director;
 using render::float3;
 using render::quat;
 
@@ -139,4 +139,4 @@ inline int runMotionDirectorGpu(gfx::Device& d) {
     return 0;
 }
 
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

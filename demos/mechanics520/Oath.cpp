@@ -1,12 +1,12 @@
 #include "Lab.h"
-#include "aiverselib/systems/OathInventory.h"
+#include "nemilib/systems/OathInventory.h"
 #include <cmath>
 
 namespace lab {
 namespace arrow_ward {
-using namespace aiverse::lib::systems;
-namespace m=aiverse::lib::mechanics;
-namespace gp=aiverse::lib::gameplay;
+using namespace nemi::lib::systems;
+namespace m=nemi::lib::mechanics;
+namespace gp=nemi::lib::gameplay;
 struct ArcherRange {
     Entity hero{},archer{};
     uint64_t request=0;

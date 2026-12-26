@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // Generated obstacle tag separates authoritative auto obstacles from hand
 // authored NEREID debris/bridge obstructions. Stable sourceKey links a
@@ -94,4 +94,4 @@ inline FlowObstructionPublishResult publishNereidFlowObstructions(
     return result;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

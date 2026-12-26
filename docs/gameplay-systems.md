@@ -19,8 +19,8 @@ only; presentation can read copied snapshots and reports.
 
 ## Native linking and state
 
-Pure policies link `AIVERSE::libraries`. EngineMechanics and Persistence include engine APIs and
-use `AIVERSE::gameplay_native` in a normal native game target. No edit to engine source is required
+Pure policies link `NEMI::libraries`. EngineMechanics and Persistence include engine APIs and
+use `NEMI::gameplay_native` in a normal native game target. No edit to engine source is required
 for a project to include these headers; the source exporter includes `libraries/`.
 
 `systems/Persistence.h` stores reservation books, sequence cursors, pity counters and perception
@@ -102,7 +102,7 @@ ranges. Curves represent arbitrary authored progression tables; existing hero XP
 owned by those systems.
 
 ```sh
-build/.temp/app-tests/aiverse_app_tools curve examples/libraries/app/curve.json
+build/.temp/app-tests/nemi_app_tools curve examples/libraries/app/curve.json
 ```
 
 The CLI calls the same C++ evaluator and returns exact sampled values. It is not a balance optimizer.
@@ -140,22 +140,22 @@ The existing rules schema remains authoritative for built-in stats/statuses/abil
 ## Verification
 
 Run catalog.py check, generate_gameplay.py --check, tests/libraries/run.py, gameplay_tools.py,
-app_tools.py and native_consumer.py. Root `aiverse_systems_engine_tests` links the real engine and tests
+app_tools.py and native_consumer.py. Root `nemi_systems_engine_tests` links the real engine and tests
 stat modifiers through an active status, expiry, serialized restoration, seeded loot reproducibility,
-command construction, persistence validation and settings adapters. `aiverse_systems_tests` covers pure
+command construction, persistence validation and settings adapters. `nemi_systems_tests` covers pure
 policy failures and edge cases. Native examples must pass external and relocated-export builds and
 headless restore checks. Windows, mobile and web platform builds remain unverified. This change
 adds no rendered UI and does not resolve the earlier showcase GUI environment limitation.
 
 ## Tiered protective gear (gear-tiers 0.1.0)
 
-`engine/toolkit/Gear.h` (`AIVERSE::lib_gear_tiers`): a catalog of pieces (slot, tier,
+`engine/toolkit/Gear.h` (`NEMI::lib_gear_tiers`): a catalog of pieces (slot, tier,
 durability, absorbed share and wear in milli, covered hit-zone bits, carry capacity) and one `GearLoadout` per
 actor. `absorbHit` lets each covering piece in slot order take its share of the remaining damage, capped by its
 durability, wears it and removes broken pieces; `equipGear` returns the replaced piece for the loot owner;
 `betterGear` orders pieces (tier, then remaining share); `gearCapacity` sums capacity. Integer math, bounded,
 `io` / `gearHash` for saves and checksums. FPS wiring: `actor.gear` (docs/fps.md § Gear). Recipe:
-`skills/gameplay/aiverse-gear-tiers/SKILL.md`; tests: `tests/libraries/gear_tests.cpp`.
+`skills/gameplay/nemi-gear-tiers/SKILL.md`; tests: `tests/libraries/gear_tests.cpp`.
 
 ## GLYPH · learning a command by observation
 
@@ -167,7 +167,7 @@ labels after reading the learner's entries. Changing the interface locale
 leaves both the command and save data unchanged.
 
 ```cpp
-using namespace aiverse::lib::systems;
+using namespace nemi::lib::systems;
 constexpr uint32_t unlock=1, knock=2, gate=4, chest=8;
 constexpr GlyphVocabulary words{7,{unlock,knock,gate,chest}};
 world.add<GlyphBook>(learner,GlyphBook{7,player});

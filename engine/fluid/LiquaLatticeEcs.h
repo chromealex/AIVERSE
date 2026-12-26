@@ -3,7 +3,7 @@
 #include "engine/sim/Simulation.h"
 #include <functional>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 // Shape bounds are checked before allocating any populations. No scratch storage in saves.
 inline void ioLatticeV1(Archive& ar, LiquaLattice& grid) {
@@ -63,4 +63,4 @@ inline void installLattice(Simulation& sim, LatticeRunner runner = {}) {
         });
 }
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

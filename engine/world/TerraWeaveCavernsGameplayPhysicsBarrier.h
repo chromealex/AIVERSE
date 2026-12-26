@@ -11,7 +11,7 @@
 #include <span>
 #include <set>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 enum class CavePhysicsCommitPhase:uint8_t {
     Idle,Preflight,Installing,Retiring,Complete,RecoveryRequired
 };
@@ -154,4 +154,4 @@ private:
     }
     CavePhysicsCommitStatus status_{};
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

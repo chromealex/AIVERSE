@@ -37,8 +37,8 @@ No claim of watching every frame or accepting temporal antialiasing is made.
 | Eyes | FAIL visual | Gray iris/eye-shell artifacts remain; not resolved by lash alpha |
 | Studio UI, real-time pacing, orbit, other rigs | NOT RUN | Native offline diagnostics only |
 
-Executed builds: aiverse_studio, aiverse_vivid_creator,
-aiverse_studio_human_appearance_session_tests, aiverse_studio_facial_gpu_tests.
+Executed builds: nemi_studio, nemi_vivid_creator,
+nemi_studio_human_appearance_session_tests, nemi_studio_facial_gpu_tests.
 Final build log `../build-motion-phase-fix.log`, all targets PASS.
 Initial build PASS, first test run FAIL1/2: seek after play cancels Animator fade.
 Replaced that with optional default-zero Play.startTime, preserving outgoing track.

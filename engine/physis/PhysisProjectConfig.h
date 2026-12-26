@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 inline std::optional<InstallOptions> optionsFromMap(const Json& map) {
     const Json& config = map["physis"];
@@ -268,4 +268,4 @@ inline bool installTrackedFromMap(Simulation& sim, const Json& map) {
     return true;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

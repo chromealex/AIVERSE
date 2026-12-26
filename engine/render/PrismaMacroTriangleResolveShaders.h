@@ -4,7 +4,7 @@
 #include "PrismaMacroPlanarResolveShaders.h"
 #include "MacroSurfaceRayTriangleResolve.h"
 
-namespace aiverse::render::prisma {
+namespace nemi::render::prisma {
 inline const char* kMacroTriangleResolveHelpers=R"(
 struct SrTriangleFace { SrPlanarChart chart; vec3 n0,n1,n2; };
 PF_FN SrTriangleFace srTriangleFace(SrPlanarChart chart,vec3 n0,vec3 n1,vec3 n2){
@@ -134,4 +134,4 @@ inline std::string macroTriangleReceiverResolveBody(){
     if(!replaceMacroReceiverAnchor(body,old,replacement))return {};
     return body;
 }
-} // namespace aiverse::render::prisma
+} // namespace nemi::render::prisma

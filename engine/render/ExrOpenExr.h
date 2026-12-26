@@ -1,4 +1,4 @@
-// Optional full OpenEXR 3.x library reader for native AIVERSE textures.
+// Optional full OpenEXR 3.x library reader for native Nemi textures.
 // Supports common lossless/lossy scanline compressions (ZIP/ZIPS/PIZ/B44/
 // PXR24/DWAA etc. according to the installed OpenEXR library), and
 // first-level tiled RGBA when supported by OpenEXR's scanline facade.
@@ -18,20 +18,20 @@
 #include <string_view>
 #include <vector>
 
-#if defined(AIVERSE_TEXTURE_WITH_OPENEXR)
+#if defined(NEMI_TEXTURE_WITH_OPENEXR)
 #include <OpenEXR/ImfIO.h>
 #include <OpenEXR/ImfRgbaFile.h>
 #include <Imath/ImathBox.h>
 #endif
 
-namespace aiverse::render {
+namespace nemi::render {
 
-#if defined(AIVERSE_TEXTURE_WITH_OPENEXR)
+#if defined(NEMI_TEXTURE_WITH_OPENEXR)
 namespace exr_library_detail {
 class SpanInputStream final : public OPENEXR_IMF_NAMESPACE::IStream {
 public:
     explicit SpanInputStream(std::string_view bytes)
-        : OPENEXR_IMF_NAMESPACE::IStream("AIVERSE memory EXR"),
+        : OPENEXR_IMF_NAMESPACE::IStream("Nemi memory EXR"),
           bytes_(bytes) {}
     bool read(char out[],int count) override {
         if(count<0 || size_t(count)>bytes_.size()-position_)
@@ -60,7 +60,7 @@ inline bool parseOpenExrWithLibrary(std::string_view encoded,
         error="EXR: invalid container length or 512MiB encoded budget";
         return false;
     }
-#if defined(AIVERSE_TEXTURE_WITH_OPENEXR)
+#if defined(NEMI_TEXTURE_WITH_OPENEXR)
     try {
         exr_library_detail::SpanInputStream stream(encoded);
         OPENEXR_IMF_NAMESPACE::RgbaInputFile file(stream);
@@ -133,4 +133,4 @@ inline gfx::TextureHandle loadOpenExrWithLibrary(
     return uploadRadianceHdr(device,image,error);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

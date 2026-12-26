@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-using namespace aiverse;
+using namespace nemi;
 using gfx::GpuKind;
 using gfx::GpuPreference;
 
@@ -60,7 +60,7 @@ static void setEnv(const char* n, const char* v) {
 }
 
 static void overrides() {
-    setEnv("AIVERSE_GPU", nullptr);
+    setEnv("NEMI_GPU", nullptr);
     platform::AppConfig cfg;
     CHECK(platform::resolveGpuPreference(cfg) == GpuPreference::HighPerformance);
     platform::applyGpuSettings(cfg, Json::parse(R"({"gpu":"system"})"), "linux");
@@ -69,17 +69,17 @@ static void overrides() {
     args.gpu = "high-performance";   // --gpu came first and wins over game.json
     platform::applyGpuSettings(args, Json::parse(R"({"gpu":"low-power"})"), "linux");
     CHECK(platform::resolveGpuPreference(args) == GpuPreference::HighPerformance);
-    setEnv("AIVERSE_GPU", "low-power");
+    setEnv("NEMI_GPU", "low-power");
     CHECK(platform::resolveGpuPreference(args) == GpuPreference::LowPower);
-    setEnv("AIVERSE_GPU", "turbo");   // unknown: as if unset
+    setEnv("NEMI_GPU", "turbo");   // unknown: as if unset
     CHECK(platform::resolveGpuPreference(args) == GpuPreference::HighPerformance);
-    setEnv("AIVERSE_GPU", nullptr);
+    setEnv("NEMI_GPU", nullptr);
 }
 
 #if defined(__linux__)
 static void offload() {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / ("aiverse_gpu_preference_" + std::to_string(::getpid()));
+    const fs::path root = fs::temp_directory_path() / ("nemi_gpu_preference_" + std::to_string(::getpid()));
     int trees = 0;
     auto tree = [&](const std::vector<platform::LinuxGpu>& gpus) {
         const fs::path base = root / std::to_string(trees++), drm = base / "drm";

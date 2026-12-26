@@ -12,9 +12,9 @@
 #include "../../engine/core/ECS.h"
 #include "../../engine/data/Json.h"
 
-namespace aiverse { class Simulation; class Archive; }
+namespace nemi { class Simulation; class Archive; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct Rules;
 
@@ -52,10 +52,10 @@ void registerAIController(AIControllerKind kind);             // replaces a kind
 const AIControllerKind* findAIController(const std::string& name);
 std::vector<std::string> aiControllerNames();                  // builtin, scripted, then registered kinds
 // A game's native module registers its controllers at static initialization:
-//   namespace { const aiverse::game::AIControllerRegistrar registrar{makeKind()}; }
+//   namespace { const nemi::game::AIControllerRegistrar registrar{makeKind()}; }
 // The engine core never names a controller kind.
 struct AIControllerRegistrar {
     explicit AIControllerRegistrar(AIControllerKind kind) { registerAIController(std::move(kind)); }
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -10,12 +10,12 @@
 #include <string>
 
 // Headless native consumer: the rendering runtime normally supplies this hook.
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&, std::string&) { return false; }
 }
 
-using namespace aiverse;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::vivid;
 
 namespace {
 void require(bool condition, const char* message) {

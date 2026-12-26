@@ -3,7 +3,7 @@
 #pragma once
 #include "ProjectHistory.h"
 #include <map>
-namespace aiverse::editor {
+namespace nemi::editor {
 using ProjectHistoryBaseline=std::map<std::string,std::string>;
 std::string encodeProjectHistory(const std::filesystem::path& project,const ProjectHistory& history);
 ProjectHistory decodeProjectHistory(const std::filesystem::path& project,const std::string& bytes,

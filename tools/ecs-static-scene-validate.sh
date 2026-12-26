@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AIVERSE Static/Shared + SceneRuntime one-shot native verification.
+# Nemi Static/Shared + SceneRuntime one-shot native verification.
 # Usage:
 #   bash tools/ecs-static-scene-validate.sh [build-dir] [smoke|extended|all] [jobs] [rss-entities]
 # 'all' configures once, builds ALL native targets, runs the COMPLETE
@@ -29,7 +29,7 @@ mkdir -p "$build_dir/verification"
 log="$build_dir/verification/ecs-static-scene-${mode}.log"
 rsslog="$build_dir/verification/ecs-static-scene-rss.jsonl"
 
-echo "AIVERSE scene and immutable configs validation"
+echo "Nemi scene and immutable configs validation"
 echo "Branch: $(git branch --show-current)"
 echo "HEAD: $(git rev-parse HEAD)"
 echo "Mode: $mode, jobs: $jobs"
@@ -70,7 +70,7 @@ fi
 targets=()
 regex='^('
 for name in "${tests[@]}"; do
-    targets+=("aiverse_${name}")
+    targets+=("nemi_${name}")
     regex+="${name}|"
 done
 regex="${regex%|})$"
@@ -81,9 +81,9 @@ regex="${regex%|})$"
     echo "Branch: $(git branch --show-current)"
     echo "UTC: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
     cmake -S . -B "$build_dir" \
-        -DAIVERSE_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release || exit $?
+        -DNEMI_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release || exit $?
     if [[ "$mode" == "all" ]]; then
-        echo "Building ALL native targets (full AIVERSE validation)"
+        echo "Building ALL native targets (full Nemi validation)"
         cmake --build "$build_dir" --parallel "$jobs" || exit $?
         echo "Running COMPLETE registered CTest suite (serial for test isolation)"
         ctest --test-dir "$build_dir" --output-on-failure || exit $?
@@ -97,7 +97,7 @@ regex="${regex%|})$"
 if [[ "$mode" == "all" ]]; then
     # Important: three modes are separate OS processes so their RSS
     # measurements do not inherit allocations or fragmentation.
-    bench="$build_dir/aiverse_ecs_shared_static_rss_bench"
+    bench="$build_dir/nemi_ecs_shared_static_rss_bench"
     if [[ ! -x "$bench" ]]; then
         echo "RSS bench executable missing: $bench" >&2
         exit 1

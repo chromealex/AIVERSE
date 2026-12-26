@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse {
+namespace nemi {
 
 struct SectionReader {
     std::string path;
@@ -37,4 +37,4 @@ struct SectionReader {
     SectionReader at(const char* list, size_t i) const { return {path + "." + list + "[" + std::to_string(i) + "]"}; }
 };
 
-} // namespace aiverse
+} // namespace nemi

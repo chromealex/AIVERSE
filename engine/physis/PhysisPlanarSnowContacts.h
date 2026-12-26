@@ -2,7 +2,7 @@
 #include "Physis.h"
 #include "PhysisSnowContactIntegration.h"
 
-namespace aiverse::physis {
+namespace nemi::physis {
 inline uint64_t planarSnowContactArea(const State& state)noexcept{
     if(state.settings.cellSizeMeters<=0)return 0;
     const auto cm=uint64_t(state.settings.cellSizeMeters)*100;
@@ -114,4 +114,4 @@ inline void installPlanarSnowContacts(Simulation& sim,SnowContactConfig config={
             throw std::logic_error("PHYSIS planar snow contact batch rejected");
     });
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

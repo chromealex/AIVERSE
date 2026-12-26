@@ -44,7 +44,7 @@
     "engine/fluid/LiquaFlood.h",
     "engine/fluid/LiquaFloodScene.h",
     "engine/game/GameCore.cpp",
-    "skills/world/aiverse-liqua/SKILL.md",
+    "skills/world/nemi-liqua/SKILL.md",
     "tests/fluid/liqua_data_test.cpp",
     "tests/fluid/liqua_gamecore_test.cpp",
     "tests/fluid/liqua_gpu_runner_test.py",
@@ -94,7 +94,7 @@
       "status": "pass",
       "note": "The existing LIQUA skill covers native setup, map binding, inspection and the volume ledger.",
       "evidence": [
-        "skills/world/aiverse-liqua/SKILL.md"
+        "skills/world/nemi-liqua/SKILL.md"
       ]
     },
     "mcp": {
@@ -228,7 +228,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-liqua"
+      "nemi-liqua"
     ],
     "mcp_tools": [
       "liqua_set",

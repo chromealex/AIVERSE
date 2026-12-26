@@ -16,7 +16,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 namespace {
 using Microsoft::WRL::ComPtr;
 bool checked(HRESULT result,const char* operation,std::string& error) {
@@ -165,7 +165,7 @@ public:
     ~Target9() override {if(active)device->EndScene();}
     bool init(HWND window,std::string& error) {
         if(!window) {
-            owned.window=CreateWindowExW(0,L"STATIC",L"AIVERSE D3D9 offscreen",WS_POPUP,0,0,1,1,
+            owned.window=CreateWindowExW(0,L"STATIC",L"Nemi D3D9 offscreen",WS_POPUP,0,0,1,1,
                                          nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
             if(!owned.window){error="cannot create the Direct3D 9 focus window";return false;}
             window=owned.window;

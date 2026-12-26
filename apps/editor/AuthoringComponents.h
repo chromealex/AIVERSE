@@ -6,7 +6,7 @@
 #include "engine/render/SceneHierarchyRender.h"
 #include <cmath>
 #include <array>
-namespace aiverse::editor {
+namespace nemi::editor {
 inline bool authoredEntity(const DocEntity& e){return e.extra["components"]["Transform"].isObject();}
 inline std::string authoredModelAsset(const DocEntity& e){return e.extra["components"]["StaticModel"].getStr("asset");}
 // Transform JSON: {"y":n, "rotation":[x,y,z] degrees (Euler, applied Z then X then Y,
@@ -94,4 +94,4 @@ inline DocEntity editAuthoredPlacement(const DocEntity& source,const std::string
     }
     (void)authoredLocalTransform(result);return result;
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -24,7 +24,7 @@
     "docs/zh-CN/overview.md",
     "engine/render/QualityGovernor.cpp",
     "engine/render/QualityGovernor.h",
-    "skills/visuals/aiverse-lighting/SKILL.md",
+    "skills/visuals/nemi-lighting/SKILL.md",
     "tests/tests.cpp"
   ],
   "traits": {
@@ -36,7 +36,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "QualityGovernor: absolute slow bound from a minimum frame rate (setMinFps, default 30 fps -> 36.7 ms with 10 % jitter, kept across reset, 0 = off, env AIVERSE_ADAPTIVE_MIN_FPS) next to the relative one; optional material tier in the ladder (reset(shadows, lights, materials)); exact-reverse step up; step-gain diagnostics. Client applies the material tier, syncs the pause menu, locks on a manual material choice, PRISMA follows net steps.",
+      "note": "QualityGovernor: absolute slow bound from a minimum frame rate (setMinFps, default 30 fps -> 36.7 ms with 10 % jitter, kept across reset, 0 = off, env NEMI_ADAPTIVE_MIN_FPS) next to the relative one; optional material tier in the ladder (reset(shadows, lights, materials)); exact-reverse step up; step-gain diagnostics. Client applies the material tier, syncs the pause menu, locks on a manual material choice, PRISMA follows net steps.",
       "evidence": [
         "docs/agent-handoffs/quality-governor-absolute-materials-initial.md",
         "docs/agent-handoffs/quality-governor-absolute-materials-stage2.md"
@@ -60,7 +60,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/visuals/aiverse-lighting/SKILL.md section 'Adaptive quality tiers in the client'.",
+      "note": "skills/visuals/nemi-lighting/SKILL.md section 'Adaptive quality tiers in the client'.",
       "evidence": [
         "docs/agent-handoffs/quality-governor-absolute-materials-initial.md",
         "docs/agent-handoffs/quality-governor-absolute-materials-stage2.md"
@@ -98,7 +98,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Platform-neutral C++ with no GPU calls. aiverse_tests and aiverse_client built and the governor tests passed on macOS (owner's Mac). No Android/iOS device run.",
+      "note": "Platform-neutral C++ with no GPU calls. nemi_tests and nemi_client built and the governor tests passed on macOS (owner's Mac). No Android/iOS device run.",
       "evidence": []
     },
     "dependencies": {
@@ -121,7 +121,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "On the owner's Mac, tested HEAD 079d5e56f (branch merged with main): lighting_quality_governor and lighting_quality_governor_absolute_materials passed (35 checks, 0 failed), aiverse_client built, the full aiverse_tests ctest passed (1/1). No evidence report file (tools/agents/evidence.py) recorded, so the status stays not_run for the gate.",
+      "note": "On the owner's Mac, tested HEAD 079d5e56f (branch merged with main): lighting_quality_governor and lighting_quality_governor_absolute_materials passed (35 checks, 0 failed), nemi_client built, the full nemi_tests ctest passed (1/1). No evidence report file (tools/agents/evidence.py) recorded, so the status stays not_run for the gate.",
       "evidence": []
     },
     "handoff": {
@@ -148,7 +148,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lighting"
+      "nemi-lighting"
     ],
     "mcp_tools": [],
     "studio_panels": [],

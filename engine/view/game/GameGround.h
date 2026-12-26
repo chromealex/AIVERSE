@@ -4,8 +4,8 @@
 #include "engine/render/GroundSurface.h"
 #include <vector>
 
-namespace aiverse { class World; }
-namespace aiverse::game {
+namespace nemi { class World; }
+namespace nemi::game {
 
 struct GroundSceneFrame {
     struct Field { ground::GroundField field; render::float3 corner; uint32_t entity = 0; };
@@ -28,4 +28,4 @@ private:
     gfx::Device* device_ = nullptr;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

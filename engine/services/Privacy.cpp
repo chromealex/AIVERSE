@@ -7,7 +7,7 @@
 
 #include <vector>
 
-namespace aiverse::privacy {
+namespace nemi::privacy {
 namespace {
 namespace json = plugins::json;
 
@@ -113,4 +113,4 @@ void reset() {
     S() = State{};
 }
 
-} // namespace aiverse::privacy
+} // namespace nemi::privacy

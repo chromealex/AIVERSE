@@ -12,7 +12,7 @@
 #include <string_view>
 #include <utility>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 enum class FieldKind : unsigned char {
     Number, Integer, Boolean, String, Choice, Vector3, Color
@@ -273,4 +273,4 @@ inline bool removeTypedField(Json& node, std::string_view key, std::string& erro
     error.clear();
     return true;
 }
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

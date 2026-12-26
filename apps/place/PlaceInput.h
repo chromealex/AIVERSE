@@ -2,7 +2,7 @@
 #include "engine/platform/EnhancedInputAdapter.h"
 #include <stdexcept>
 
-namespace aiverse::place {
+namespace nemi::place {
 namespace placeFlow = lib::gameplay::inputflow;
 
 // Per-window presentation input. Only resolved controls reach the simulation.

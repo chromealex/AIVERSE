@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline bool studioMacroField(std::string_view key) noexcept {
     for(auto allowed:{"mode","tileMetres","maxDetail","maxDisplacementMetres","density","heightTexture",
             "grain.seed","grain.cellMetres","grain.minDiameter","grain.maxDiameter","grain.maxHeight","grain.minAspect","grain.layoutVersion","grain.microShadowStrength",
@@ -105,4 +105,4 @@ inline Json studioMacroLibraryForBrowser(Json library){
     }
     return library;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

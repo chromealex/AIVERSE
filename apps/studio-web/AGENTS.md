@@ -5,7 +5,7 @@ asynchronous one-shot readback of the dedicated native FX drawable,
 NOT a browser-generated screenshot. The existing `gfx::Device`
 `captureNextFrame` is scheduled on the native render owner and
 completed via an immutable shared callback state guarded by a mutex.
-`studio.spectraPreview` and authenticated `aiversemcp`
+`studio.spectraPreview` and authenticated `nemimcp`
 `fx_graph_preview` share new actions
 `{"action":"capture","maxSide":512}` and
 `{"action":"captureStatus"}`. Capture status includes
@@ -32,7 +32,7 @@ Both map Scene and FX are framed on the **same render-owner thread**
 using separate swapchains and can be displayed simultaneously.
 `studio.viewportRect {id:"fx"}` places ONLY the FX surface. The
 browser never draws fake particles or receives GPU handles.
-`studio.spectraPreview` and `aiversemcp fx_graph_preview` remain
+`studio.spectraPreview` and `nemimcp fx_graph_preview` remain
 the shared playback/camera/parameter control surface, but target
 `fxPreview_` rather than the authored Scene. No native map brush,
 selection, asset drop, keyboard deletion or ECS mutation is permitted
@@ -59,7 +59,7 @@ Do not render fake particle DOM/canvas frames or create another WebGL/
 Metal device in React. Graph and Scene share a native surface with FX
 priority and reflow after it closes. Browser code never edits the
 game map from VFX.
-`fx_graph_preview` is a shared Workspace op listed by `aiversemcp`
+`fx_graph_preview` is a shared Workspace op listed by `nemimcp`
 and delegates to the same `StudioHost::runSpectraPreview` as
 `studio.spectraPreview`. Standalone MCP returns a clear unavailable
 error; all asset authoring tools remain usable.
@@ -88,12 +88,12 @@ source controls and tests live in `SpectraDataInterfacesPanel.tsx`,
 not yet confirmed PASS.** Handoff:
 `docs/agent-handoffs/spectrafx-studio-stage9-first-use-2026-11-23.md`.
 
-# AIVERSE Studio Web — AI authoring rules
+# Nemi Studio Web — AI authoring rules
 
 ## 2026-11-23 — SpectraFX Studio Stages 15–17 (features only; tests postponed)
 
 Added production-native preview-authoring controls to the independent
-FX viewport and existing `aiversemcp` `fx_graph_preview` tool:
+FX viewport and existing `nemimcp` `fx_graph_preview` tool:
 
 - **Stage 15**: `playback {speed:0.25|0.5|1|2|4,loop:boolean}`
   uses whole fixed 1/60s simulation ticks, bounded quarter-tick
@@ -132,7 +132,7 @@ existing native render thread. Stage 14 extends
 `StudioViewportLayoutTests.cpp` to verify two simultaneous independent
 rectangles, DPR, FX hide/resize without mutating Scene geometry.
 The focused macOS CI includes
-`aiverse_studio_viewport_layout_tests` and CTest
+`nemi_studio_viewport_layout_tests` and CTest
 `studio_viewport_layout` in addition to native Metal, codec and
 Workspace/MCP tests. `SpectraDockViewport.tsx` no longer dispatches
 the obsolete shared-surface reflow event when FX closes, preventing
@@ -158,7 +158,7 @@ first-party warnings; `StudioHost.cpp` includes this wrapper.
 `studio_image_codecs` is a real PNG/JPEG regression target compiled
 with `-Werror=unused-function`, `-Werror=missing-field-initializers`
 and `-Werror=deprecated-declarations`. CI also fixes Studio's
-`AIVERSE_BUILD_TOOLS=ON` prerequisite.
+`NEMI_BUILD_TOOLS=ON` prerequisite.
 
 **Mac exact-HEAD build and codec CTest still pending**.
 Small Clang/GCC language contract checks passed in a Linux sandbox;
@@ -271,7 +271,7 @@ This is the **editor**, not an in-game interface. Everything shared across windo
 - Handoff doc added: architecture/API, exact files, tests actually run, limitations, commit, next task.
 
 ## Sample agent task
-"Create a new AIVERSE Studio panel for [feature] using React + TypeScript, the shared src/ui StudioPanel, StudioSection, StudioButton, StudioField, and semantic --au-* tokens with Lucide icons. Keep backend state in C++, expose only typed bridge operations, add empty/loading/errors, run npm typecheck/build, and add handoff markdown."
+"Create a new Nemi Studio panel for [feature] using React + TypeScript, the shared src/ui StudioPanel, StudioSection, StudioButton, StudioField, and semantic --au-* tokens with Lucide icons. Keep backend state in C++, expose only typed bridge operations, add empty/loading/errors, run npm typecheck/build, and add handoff markdown."
 
 ## Scaffold new HTML5 Studio panels
 To generate and register a new dockable screen with no changes to App.tsx:

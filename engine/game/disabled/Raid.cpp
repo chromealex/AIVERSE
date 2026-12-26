@@ -5,7 +5,7 @@
 #include "../ScriptInternal.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 [[noreturn]] void missingRaid(){
     throw std::runtime_error("Raid rules require the raid module; add raid (or auto) to packaging.engineModules");
@@ -57,4 +57,4 @@ void openRaidApi(Vm& vm){
     lua_setglobal(L,"raid");
 }
 }
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 enum class ArborCrown : uint8_t { Round, Umbrella, Whorled, Bush, Palm };
 
@@ -395,4 +395,4 @@ inline ArborGrowth growArbor(const ArborGrowthForm& form, uint64_t seed) {
     return out;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

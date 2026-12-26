@@ -6,8 +6,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 
 static void require(bool valid,const char* msg) {
     if(!valid)throw std::runtime_error(msg);

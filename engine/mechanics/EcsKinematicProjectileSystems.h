@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 enum class KinematicMotionMode : uint8_t {
     TimedEndpoint, // travel completes after a fixed number of simulation ticks
@@ -117,4 +117,4 @@ void addKinematicProjectileSystem(Simulation& sim,std::string name,
             for(Entity entity:expired)world.destroyLater(entity);
         });
 }
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

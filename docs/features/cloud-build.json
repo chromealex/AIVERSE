@@ -19,10 +19,10 @@
     "apps/studio-web/src/panels/cloudBuildLogic.ts",
     "apps/studio-web/tests/cloudBuild.test.mjs",
     "docs/cloud-build.md",
-    "platform/cloud-build/aiverse-build.yml",
+    "platform/cloud-build/nemi-build.yml",
     "skills/catalog.json",
-    "skills/workflow/aiverse-cloud-build/SKILL.md",
-    "skills/workflow/aiverse-release-build/SKILL.md",
+    "skills/workflow/nemi-cloud-build/SKILL.md",
+    "skills/workflow/nemi-release-build/SKILL.md",
     "tools/cloudbuild/cloud_build.py",
     "tools/cloudbuild/test_cloud_build.py",
     "tools/skills/catalog.py",
@@ -46,7 +46,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "No AIVERSE servers: builds run in the game developer's own GitHub Actions or runner; editor core calls the Python tool over gh like other toolchain ops; secrets never on command lines.",
+      "note": "No Nemi servers: builds run in the game developer's own GitHub Actions or runner; editor core calls the Python tool over gh like other toolchain ops; secrets never on command lines.",
       "evidence": [
         "docs/cloud-build.md",
         "apps/editor/core/CloudBuildOps.cpp",
@@ -62,15 +62,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/workflow/aiverse-cloud-build/SKILL.md in skills/catalog.json.",
+      "note": "skills/workflow/nemi-cloud-build/SKILL.md in skills/catalog.json.",
       "evidence": [
-        "skills/workflow/aiverse-cloud-build/SKILL.md",
+        "skills/workflow/nemi-cloud-build/SKILL.md",
         "skills/catalog.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "13 cloud_build_* ops in the built aiversemcp tools/list: audit FEATURE cloud-build registration \"registered\", missing []. The audit run exits 1 only because of another feature (motion_director ops are off by default, AIVERSE_MOTION_DIRECTOR).",
+      "note": "13 cloud_build_* ops in the built nemimcp tools/list: audit FEATURE cloud-build registration \"registered\", missing []. The audit run exits 1 only because of another feature (motion_director ops are off by default, NEMI_MOTION_DIRECTOR).",
       "evidence": [
         "docs/evidence/cloud-build-mcp-registry-2.json"
       ]
@@ -94,7 +94,7 @@
       "status": "pass",
       "note": "Stub workflow committed in the game repo; platform choice in Studio localStorage; signing as GitHub secrets.",
       "evidence": [
-        "platform/cloud-build/aiverse-build.yml",
+        "platform/cloud-build/nemi-build.yml",
         "apps/studio-web/src/panels/BuildCloud.tsx"
       ]
     },
@@ -178,7 +178,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-cloud-build"
+      "nemi-cloud-build"
     ],
     "mcp_tools": [
       "cloud_build_android_keystore",

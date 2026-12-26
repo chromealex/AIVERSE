@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 #include <utility>
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 // All components belong in an independent presentation World.
 // The model must outlive its graph and all instances.
 struct AnimationAssetComponent {
@@ -387,4 +387,4 @@ inline void stepAnimationPresentation(World& world,float dt) {
     evaluateAnimationPresentationRange(world,prepared,dt,0,
         prepared.players?prepared.players->size():0);
 }
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

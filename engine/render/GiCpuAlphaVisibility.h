@@ -11,7 +11,7 @@
 #include <optional>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 // One sidecar per original triangle. UVs must already include the actual
 // submitted material transform. An opaque triangle has no image index.
 struct GiCpuAlphaTriangle {
@@ -232,4 +232,4 @@ private:
     size_t reliefBytes_=0,reliefCount_=0;
     float reliefPadding_=0;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

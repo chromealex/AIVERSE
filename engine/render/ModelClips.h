@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 // "Hips/Spine" matches the node whose ancestor chain ends with those names (exact name without '/').
 int findNodePath(const Model& m, const std::string& path);
 // Applies "<path>.clips.json" when it exists. Returns false when there is none.
@@ -27,4 +27,4 @@ bool applyClipSidecar(Model& m, const std::string& path, const FileReader& read,
 void applyClipSidecar(Model& m, const std::string& dir, const std::string& sidecarText, const FileReader& read, std::vector<std::string>* warnings);
 // Clip `src` restricted to [start, end] seconds, keys shifted to 0 (boundary keys interpolated).
 AnimClip sliceClip(const AnimClip& src, float start, float end);
-} // namespace aiverse::render
+} // namespace nemi::render

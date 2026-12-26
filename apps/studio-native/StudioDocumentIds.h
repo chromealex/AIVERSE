@@ -2,7 +2,7 @@
 #include "apps/editor/DocumentEntityIdentity.h"
 #include <cstdint>
 #include <string>
-namespace aiverse::studio {
+namespace nemi::studio {
 inline std::string studioDocumentId(editor::DocumentEntityRef ref) { return editor::documentEntityId(ref); }
 // Canonical Studio identity: authored map entities use their stable map id
 // ("entity:@<id>"), lights use their entity component id ("light:<id>"),

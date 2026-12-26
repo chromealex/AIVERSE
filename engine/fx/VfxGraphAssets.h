@@ -1,4 +1,4 @@
-// AIVERSE SpectraFX: versioned visual effect graph assets and CPU hot reload.
+// Nemi SpectraFX: versioned visual effect graph assets and CPU hot reload.
 // No game assumptions; exposed parameters are instance variants of a graph.
 // Owns metadata only: ParticleSystem owns compiled runtime effects/handles.
 #pragma once
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 struct SpectraGraphLoadResult {
     int effect = -1;
@@ -152,4 +152,4 @@ private:
 using VfxGraphLoadResult = SpectraGraphLoadResult;
 using VfxGraphAssets = SpectraGraphAssets;
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

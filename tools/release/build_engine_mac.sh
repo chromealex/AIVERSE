@@ -7,7 +7,7 @@
 # and on Intel Macs. The architectures are always passed explicitly: a cmake that runs under Rosetta
 # (an x86_64 Homebrew install) would otherwise configure an x86_64-only build, which is what the 4.0.0
 # package was. tools/release/package_engine.py refuses binaries without the requested slices and any
-# binary that still holds a local path (the build uses AIVERSE_PORTABLE_PATHS).
+# binary that still holds a local path (the build uses NEMI_PORTABLE_PATHS).
 #
 # Build tree: --build-dir, else build/release-macos-<arch> in the checkout on CI (the own runner keeps
 # its workspace on the build volume), else $BUILD_ROOT/release-macos-<arch> on the build volume
@@ -42,7 +42,7 @@ if [[ -z "$BUILD_DIR" ]]; then
     else
         # shellcheck source=../env/build_volume.sh
         source tools/env/build_volume.sh
-        VOLUME="$(aiverse_build_volume)" || { echo "no build volume: set BUILD_VOLUME (docs/agents/contracts/build-testing.md)" >&2; exit 1; }
+        VOLUME="$(nemi_build_volume)" || { echo "no build volume: set BUILD_VOLUME (docs/agents/contracts/build-testing.md)" >&2; exit 1; }
         [[ -d "$VOLUME" && -w "$VOLUME" ]] || { echo "the build volume is not mounted or not writable" >&2; exit 1; }
         BUILD_DIR="${BUILD_ROOT:-$VOLUME/AIVERSE-builds}/release-macos-$ARCH"
     fi
@@ -69,18 +69,18 @@ echo "== Configure ($ARCH, $GENERATOR)"
 cmake -S . -B "$BUILD_DIR" -G "$GENERATOR" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_OSX_ARCHITECTURES="$OSX_ARCHS" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
     -DCMAKE_IGNORE_PREFIX_PATH="/usr/local;/opt/homebrew" \
-    -DAIVERSE_PORTABLE_PATHS=ON -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF \
-    -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_FETCH_TEMPLATES=OFF
+    -DNEMI_PORTABLE_PATHS=ON -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_EDITOR=OFF \
+    -DNEMI_BUILD_STUDIO_HTML5=ON -DNEMI_BUILD_TOOLS=ON -DNEMI_FETCH_TEMPLATES=OFF
 
 echo "== Build"
 JOBS="${CMAKE_BUILD_PARALLEL_LEVEL:-$(sysctl -n hw.ncpu)}"
 cmake --build "$BUILD_DIR" --config Release --parallel "$JOBS" \
-    --target aiverse_studio aiversemcp aiversebuild aiverse_headless aiverse_client assetpipe
+    --target nemi_studio nemimcp nemibuild nemi_headless nemi_client assetpipe
 
 # Ad-hoc signature over each finished bundle (the build copies files into them after the linker signed the
-# executables). A Developer ID identity can be given in AIVERSE_CODESIGN_IDENTITY.
-IDENTITY="${AIVERSE_CODESIGN_IDENTITY:--}"
-for app in "$BUILD_DIR/apps/studio-native/AiverseStudioHTML5.app" "$BUILD_DIR/AiverseGame.app"; do
+# executables). A Developer ID identity can be given in NEMI_CODESIGN_IDENTITY.
+IDENTITY="${NEMI_CODESIGN_IDENTITY:--}"
+for app in "$BUILD_DIR/apps/studio-native/NemiStudioHTML5.app" "$BUILD_DIR/NemiGame.app"; do
     [[ -d "$app" ]] || continue
     if [[ "$IDENTITY" == - ]]; then
         codesign --force --deep --sign - "$app"

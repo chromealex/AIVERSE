@@ -23,7 +23,7 @@
 #include "Math3D.h"
 #include "engine/gameplay/Camera.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 constexpr float kCameraDeg = 3.14159265358979f / 180.0f;
 
@@ -322,4 +322,4 @@ struct CameraLook {
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

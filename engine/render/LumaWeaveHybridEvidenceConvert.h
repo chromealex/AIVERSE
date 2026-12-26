@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridNativeAoFrame.h"
 inline constexpr char unusedHybridEvidenceConvertMarker[]="";
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridEvidenceConvertParams{uint32_t counts[4];float settings[4];};
 inline constexpr char hybridEvidenceConvertBody[]=R"S(
  if(i>=counts.x)return;
@@ -28,7 +28,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridEvidenceConvertBody+"}";
 }
 inline std::string hybridEvidenceConvertMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define uvec4 uint4

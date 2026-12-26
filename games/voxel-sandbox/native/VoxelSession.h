@@ -7,7 +7,7 @@
 #include "engine/net/Conn.h"
 #include <engine/net/voxel/VoxelReplication.h>
 #include <deque>
-namespace aiverse::voxelgame {
+namespace nemi::voxelgame {
 constexpr uint32_t kProtocol=1;
 uint64_t contentId(const Json& rules,const Json& map);
 struct RemotePlayer{uint8_t slot=0;Vec3 pos{};Real yaw{},pitch{};int32_t health=0;BlockId holding=0;};

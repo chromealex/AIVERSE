@@ -13,8 +13,8 @@
 #include <thread>
 #include <chrono>
 #include "StudioSceneLabelsTests.h"
-using namespace aiverse;
-int aiverseMain(int argc,char** argv) { @autoreleasepool {
+using namespace nemi;
+int nemiMain(int argc,char** argv) { @autoreleasepool {
     try {
         if(argc!=2 && argc!=3)throw std::runtime_error("capture directory required");
         std::filesystem::create_directories(argv[1]);
@@ -66,8 +66,8 @@ int aiverseMain(int argc,char** argv) { @autoreleasepool {
             std::cout<<"[hybrid-ao-metal-pipeline] "<<passed<<"/"<<(passed+failed)<<" compiled\n";
             if(failed)throw std::runtime_error("Hybrid AO Metal pipeline preflight failed");
         }
-        aiverse::tests::verifyMetalAoComposite(*device);
-        if(device->info().rayTracingHardware) aiverse::tests::verifyMetalNativeAo(*device);
+        nemi::tests::verifyMetalAoComposite(*device);
+        if(device->info().rayTracingHardware) nemi::tests::verifyMetalNativeAo(*device);
         else std::cout<<"[hybrid-ao-native-metal] unavailable: no hardware RT\n";
         studio::StudioScene scene(std::move(device));
         editor::MapDoc doc;doc.reset(8,8);

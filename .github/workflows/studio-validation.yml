@@ -1,4 +1,4 @@
-name: AIVERSE Studio validation
+name: Nemi Studio validation
 on:
   workflow_dispatch:
   pull_request:
@@ -40,9 +40,9 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y libx11-dev libegl-dev libgles-dev libvulkan-dev libwebkit2gtk-4.1-dev libsqlite3-dev mesa-vulkan-drivers xvfb xauth
       - name: Configure HTML5 Studio and tests
-        run: cmake -S . -B build/studio-ci -DCMAKE_BUILD_TYPE=Debug -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_STUDIO_HTML5=ON
+        run: cmake -S . -B build/studio-ci -DCMAKE_BUILD_TYPE=Debug -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_STUDIO_HTML5=ON
       - name: Build Studio
-        run: cmake --build build/studio-ci --config Debug --target aiverse_studio --parallel 2
+        run: cmake --build build/studio-ci --config Debug --target nemi_studio --parallel 2
       - name: Packaged plugin tools and linked Studio migration
         if: runner.os == 'Windows' || runner.os == 'Linux'
         shell: bash
@@ -61,10 +61,10 @@ jobs:
             python=python3
           fi
           "$python" -B tests/studio_plugins/bundle_tools.py --resources "$out"
-          driver=( "$python" -B tests/studio_plugins/project_compatibility.py --packaged --mcp "$out/aiversemcp$suffix" )
+          driver=( "$python" -B tests/studio_plugins/project_compatibility.py --packaged --mcp "$out/nemimcp$suffix" )
           "${driver[@]}"
           if [[ "$RUNNER_OS" == Linux ]]; then driver=( xvfb-run -a "${driver[@]}" ); fi
-          "${driver[@]}" --studio "$out/AiverseStudio$suffix"
+          "${driver[@]}" --studio "$out/NemiStudio$suffix"
       - name: Build test suite and its dependencies
         run: cmake --build build/studio-ci --config Debug --parallel 2
       - name: Run tests on Linux

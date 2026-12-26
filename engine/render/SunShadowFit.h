@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // GPU-TWIN: exempt — per-view configuration of the existing GPU shadow pass.
 // SIMD: exempt — eight corners of one host-selected inspection subject.

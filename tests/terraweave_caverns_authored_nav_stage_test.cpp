@@ -2,7 +2,7 @@
 #include <cassert>
 #include <iostream>
 #include <memory>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 static std::shared_ptr<const CaveVolumeSnapshot> snapshot(
     uint64_t revision,bool fill) {
     auto s=std::make_shared<CaveVolumeSnapshot>();

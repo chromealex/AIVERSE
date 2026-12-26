@@ -3,7 +3,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 
 // Verlet neighbour lists for point sets (crowds, boids, particles on CPU).
 // build() stores, for every point, all others within radius+skin; update()
@@ -87,4 +87,4 @@ private:
     Stats stats_{};
 };
 
-} // namespace aiverse::lib::algorithms
+} // namespace nemi::lib::algorithms

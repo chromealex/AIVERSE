@@ -10,7 +10,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct AutomaticShorelineRevision {
     uint32_t version=1;
@@ -77,4 +77,4 @@ inline void addAutomaticNereidShorelineRefreshSystem(
         });
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

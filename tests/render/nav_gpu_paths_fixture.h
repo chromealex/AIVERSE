@@ -4,7 +4,7 @@
 
 // NAV GPU twins of the grid searches: every result must equal the
 // CPU reference bit for bit (costs, expansions, paths, planner labels).
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 using spatial::test45::Buffers;
 using spatial::test45::Rng;
 using spatial::test45::require;
@@ -197,4 +197,4 @@ inline void runPathQueryTwins(gfx::Device& d){
     runPlanners(d,gq);
     gq.shutdown(d);
 }
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

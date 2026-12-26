@@ -3,7 +3,7 @@
   "id": "content-pack-skip-wgslpack",
   "owner": "build",
   "changed_paths": [
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tests/build/content_pack_wgslpack_test.py",
     "CMakeLists.txt",
     "docs/agents/feature-policy.json",
@@ -18,7 +18,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "aiversebuild contentPack ignores the root webgpu/shaders.wgslpack (aiverse::build::kWebGpuPackPath); placeContent removes it from the loose --no-pack copy, as it already does for unused engine folders.",
+      "note": "nemibuild contentPack ignores the root webgpu/shaders.wgslpack (nemi::build::kWebGpuPackPath); placeContent removes it from the loose --no-pack copy, as it already does for unused engine folders.",
       "evidence": [
         "docs/agent-handoffs/content-pack-skip-wgslpack-initial.md"
       ]
@@ -94,7 +94,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "CTest aiversebuild_content_skips_wgslpack (tests/build/content_pack_wgslpack_test.py): packs a tiny game with aiversebuild --estimate --target web; fails on main (the pack holds webgpu/shaders.wgslpack), passes on this branch. The --no-pack copy is checked in source only.",
+      "note": "CTest nemibuild_content_skips_wgslpack (tests/build/content_pack_wgslpack_test.py): packs a tiny game with nemibuild --estimate --target web; fails on main (the pack holds webgpu/shaders.wgslpack), passes on this branch. The --no-pack copy is checked in source only.",
       "evidence": [
         "docs/agent-handoffs/content-pack-skip-wgslpack-initial.md"
       ]
@@ -108,7 +108,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "docs/webgpu.md (W7, project setting) states that aiversebuild leaves the pack out of content.rpak and the --no-pack content folder.",
+      "note": "docs/webgpu.md (W7, project setting) states that nemibuild leaves the pack out of content.rpak and the --no-pack content folder.",
       "evidence": [
         "docs/webgpu.md",
         "docs/agent-handoffs/content-pack-skip-wgslpack-initial.md"

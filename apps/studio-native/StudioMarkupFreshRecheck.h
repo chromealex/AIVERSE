@@ -8,7 +8,7 @@
 #include <utility>
 #include <cmath>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioMarkupFreshRecheck {
 public:
     using View=std::uintptr_t;
@@ -75,4 +75,4 @@ private:
         return intent_&&view&&focused&&captureView_==view&&intent_->project==project&&intent_->surface==surface&&lease_==lease;
     }
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

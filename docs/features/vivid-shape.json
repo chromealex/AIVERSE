@@ -127,7 +127,7 @@
     "engine/character/vivid/HumanFaceShape.cpp",
     "engine/character/vivid/HumanFaceShape.h",
     "engine/character/vivid/HumanMaterials.cpp",
-    "skills/editor/aiverse-human-creator/SKILL.md",
+    "skills/editor/nemi-human-creator/SKILL.md",
     "tests/vivid/human_appearance.cpp",
     "tests/vivid/human_face_shape.cpp",
     "tests/vivid/portrait_mcp.py"
@@ -172,7 +172,7 @@
       "status": "pass",
       "note": "Creator workflow and model GUID example.",
       "evidence": [
-        "skills/editor/aiverse-human-creator/SKILL.md",
+        "skills/editor/nemi-human-creator/SKILL.md",
         "docs/evidence/vivid-shape-mac.log.txt"
       ]
     },
@@ -338,7 +338,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-human-creator"
+      "nemi-human-creator"
     ],
     "mcp_tools": [
       "human_look_schema",

@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveDdgiVolume.h"
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct DdgiUpdateBatch {uint32_t first{},probes{},raysPerProbe{};};
 class DdgiUpdateCursor {
  uint32_t cursor_{};

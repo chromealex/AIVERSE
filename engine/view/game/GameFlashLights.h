@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <deque>
 
-namespace aiverse::game {
+namespace nemi::game {
 struct FlashLight {
     render::float3 pos, color;
     float radius, intensity, born, life, halo;
@@ -63,4 +63,4 @@ private:
     World world_;
     std::deque<Entity> order_; // insertion order only, oldest first
 };
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <limits>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -1071,4 +1071,4 @@ static void tickCasts(Simulation& sim, GameCore& m, EncounterCasts& casts) {
     retireFinishedCasts(casts);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

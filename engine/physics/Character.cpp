@@ -3,7 +3,7 @@
 #include <cfloat>
 #include <cmath>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 namespace {
 constexpr float kSkin = 0.04f;        // ground probe reach below the capsule
 constexpr float kMaxCoord = 100000;

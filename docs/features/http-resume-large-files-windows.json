@@ -74,7 +74,7 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Mac AppleClang, Windows MSVC and Linux x64 GCC passed aiverse_remote_tests. Windows and Linux logs give suite totals only. The Windows-specific observation is from the original handoff.",
+      "note": "Mac AppleClang, Windows MSVC and Linux x64 GCC passed nemi_remote_tests. Windows and Linux logs give suite totals only. The Windows-specific observation is from the original handoff.",
       "evidence": [
         "docs/agent-handoffs/http-resume-large-files-windows-initial.md",
         "docs/evidence/host-builds-619.json",
@@ -100,7 +100,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "aiverse_remote_tests passed 112 checks on Mac, including chunk_download_resumes_a_partial_file_over_2gib with no skip messages. The initial handoff records the Windows regression before and after the fix.",
+      "note": "nemi_remote_tests passed 112 checks on Mac, including chunk_download_resumes_a_partial_file_over_2gib with no skip messages. The initial handoff records the Windows regression before and after the fix.",
       "evidence": [
         "docs/agent-handoffs/http-resume-large-files-windows-initial.md",
         "docs/evidence/host-builds-619.json",

@@ -2,7 +2,7 @@
 #include "LumaWeaveDdgiMetadata.h"
 #include "LumaWeaveDdgiCascades.h"
 #include "LumaWeaveDdgiSampleDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class DdgiVolumeRuntime {
  gfx::Device* device_{};
  DdgiVolume volume_;

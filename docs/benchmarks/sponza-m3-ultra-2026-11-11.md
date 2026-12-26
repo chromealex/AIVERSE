@@ -1,4 +1,4 @@
-# Intel Sponza: AIVERSE baseline on Apple M3 Ultra
+# Intel Sponza: Nemi baseline on Apple M3 Ultra
 
 Date: 2026-11-11. Renderer source: `1e4b30f4` (builds on the linear HDR commit
 `a2011562`). Release build, 1280×720, three authored cameras.

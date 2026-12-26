@@ -6,7 +6,7 @@
 #include "UnifiedEntitySection.h"
 #include <set>
 
-namespace aiverse::actor {
+namespace nemi::actor {
 // Portable ECS projection of materialized region actors. The normal native
 // save/network serializers remain unchanged. This is not a full match save:
 // host configuration, additional gameplay resources and runtime publication require explicit policies.

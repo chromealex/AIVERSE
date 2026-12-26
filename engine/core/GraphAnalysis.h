@@ -1,6 +1,6 @@
 #pragma once
 #include "Graphs.h"
-namespace aiverse::lib {
+namespace nemi::lib {
 struct SignedEdge {size_t from,to;int64_t cost;};
 inline constexpr int64_t kSignedInfinity=std::numeric_limits<int64_t>::max();
 struct SignedPaths {std::vector<int64_t> distance;std::vector<size_t> parent;bool negativeCycle=false;};

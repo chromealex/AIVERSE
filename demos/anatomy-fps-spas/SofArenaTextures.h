@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct SofArenaTextures final {
     static uint32_t hash2d(int x, int y, uint32_t seed) noexcept {
@@ -262,4 +262,4 @@ struct SofArenaTextures final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

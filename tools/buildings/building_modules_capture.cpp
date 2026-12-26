@@ -5,7 +5,7 @@
 // (BuildingDualLeafOwner::leafBounds at the committed permille) with the
 // headless Renderer3D path (CPU gfx device by default). Nothing is posed by hand.
 //
-// usage: aiverse_building_modules_capture <engine-root> <out-dir> [backend]
+// usage: nemi_building_modules_capture <engine-root> <out-dir> [backend]
 #include "engine/buildings/BuildingModuleRuntime.h"
 #include "engine/buildings/RuntimeBuildingModel.h"
 #include "engine/render/CameraPng.h"
@@ -17,9 +17,9 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::building;
-using namespace aiverse::lib::systems;
+using namespace nemi;
+using namespace nemi::building;
+using namespace nemi::lib::systems;
 namespace fs=std::filesystem;
 
 static std::string readText(const fs::path& path){

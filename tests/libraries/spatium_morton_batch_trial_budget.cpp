@@ -1,6 +1,6 @@
 #include "engine/spatial/MortonBatchTrialBudget.h"
 #include <cstdlib>
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     MortonBatchTrialBudget budget;

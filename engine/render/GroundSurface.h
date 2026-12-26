@@ -5,7 +5,7 @@
 #include "engine/world/ground/SoftBody.h"
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Cells [x0, x1] x [z0, z1] of the field, vertices in the middle of the cells, sides down to the hard floor at the edge of the field.
 inline void groundTile(const ground::GroundField& f, int tx, int tz, MeshBuilder& out) {
@@ -94,4 +94,4 @@ private:
     size_t next_ = 0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

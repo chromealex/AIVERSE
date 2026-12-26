@@ -3,7 +3,7 @@
 #include "engine/compute/GpuReal.h"
 #include "engine/spatial/GpuComputeKernel.h"
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 template<class S> inline std::vector<uint32_t> flipPack(const BasicLiquaSolver<S>& solver) {
     std::vector<uint32_t> words;
@@ -237,4 +237,4 @@ public:
         return kernel_.encode(d,2,{b.src,b.grid,b.p0,b.dst},&p,sizeof p,uint32_t(solver.size()));
     }
 };
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

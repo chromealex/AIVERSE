@@ -11,7 +11,7 @@
 //
 // Shooting, the aim script, the gun on screen and the debris-on-car rule are demo logic, not engine code.
 //
-// usage: aiverse_shatter_building_demo [--layout L.json] [--export E.json] OUT_DIR [frames=450] [width=960] [height=540]
+// usage: nemi_shatter_building_demo [--layout L.json] [--export E.json] OUT_DIR [frames=450] [width=960] [height=540]
 // Width or height 0 runs the simulation without drawing (smoke test); it fails if the building did not collapse.
 // --layout places the building and the car to match another scene (tools/renderbench/shatter_street.py writes one):
 //   {"building": {"x0","x1","z0","z1","plinth","groundTop","floorHeight","floors","wall"},
@@ -26,8 +26,8 @@
 #include "engine/render/HeadlessModelFrame.h"
 #include "engine/render/Model.h"
 #include "engine/sim/Simulation.h"
-#include <aiverselib/modeling/Generators.h>
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Generators.h>
+#include <nemilib/modeling/Modeling.h>
 #include "engine/data/Json.h"
 #include <fstream>
 #include <cmath>
@@ -39,9 +39,9 @@
 #include <set>
 #include <string>
 
-using namespace aiverse;
-namespace ds = aiverse::destruction;
-namespace md = aiverse::modeling;
+using namespace nemi;
+namespace ds = nemi::destruction;
+namespace md = nemi::modeling;
 using V = ds::ShardVec;
 
 namespace {
@@ -325,9 +325,9 @@ void finishTower(Built& b, bool shared) {
         b.asset.bonds.push_back({int(i), int(j), std::max<std::int64_t>(1, std::llround(area * base + load * factor))});
     }
     for (std::size_t i = 0; i < n; ++i) R[i].load = solved.load[i];
-    // Debug: AIVERSE_SHATTER_ANALYZE=<region id>[,id...] removes those regions and replays the load rule statically
+    // Debug: NEMI_SHATTER_ANALYZE=<region id>[,id...] removes those regions and replays the load rule statically
     // (what loadStage would sever, round by round) and prints what falls.
-    if (const char* kill = std::getenv("AIVERSE_SHATTER_ANALYZE"); kill && shared) {
+    if (const char* kill = std::getenv("NEMI_SHATTER_ANALYZE"); kill && shared) {
         std::vector<bool> gone(n, false);
         for (std::string rest = kill; !rest.empty();) {
             const auto cut = rest.find(',');
@@ -839,7 +839,7 @@ int main(int argc, char** argv) {
         argv = keep.data();
     }
     if (argc < 2) {
-        std::fprintf(stderr, "usage: aiverse_shatter_building_demo [--layout L.json] [--export E.json] OUT_DIR [frames] [width] [height]\n");
+        std::fprintf(stderr, "usage: nemi_shatter_building_demo [--layout L.json] [--export E.json] OUT_DIR [frames] [width] [height]\n");
         return 2;
     }
     if (!layoutPath.empty()) {

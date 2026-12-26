@@ -2,9 +2,9 @@
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::livepatch;
-using namespace aiverse::studio;
-using aiverse::markup::FrameKey;
+using namespace nemi::livepatch;
+using namespace nemi::studio;
+using nemi::markup::FrameKey;
 static unsigned count=0;
 static void check(bool result) {
     if(!result){std::cerr<<"Object transaction check "<<count+1<<" failed\n";std::abort();}

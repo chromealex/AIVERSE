@@ -11,9 +11,9 @@
 #include <vector>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 namespace buildingTopologyDetail {
-using namespace aiverse::lib::systems;
+using namespace nemi::lib::systems;
 inline Json point(float x,float y,float z){
     Json out=Json::array();
     for(float v:{x,y,z}){
@@ -176,4 +176,4 @@ inline Json studioBuildingRoute(const lib::systems::BuildingStructureGraph& grap
     result.set("steps",std::move(steps));
     return result;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

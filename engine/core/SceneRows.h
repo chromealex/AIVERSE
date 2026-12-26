@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace aiverse::view {
+namespace nemi::view {
 // A source identity lives on the same presentation entity as its data.
 // Bucket heads are only handles into that World. Hash chains compare all
 // 64 bits, including simultaneous generations and anonymous preview IDs.
@@ -251,4 +251,4 @@ public:
 
 template<class T> using OrderedSceneRows = SceneRows<T, true>;
 template<class T, class Slot> using SceneSlotRows = SceneRows<T, true, std::pair<uint64_t, Slot>>;
-} // namespace aiverse::view
+} // namespace nemi::view

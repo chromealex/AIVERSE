@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 // Retain only a fingerprint. Apply rebuilds the exact native plan and the
 // document journal rechecks the before bytes again during publication.
@@ -80,4 +80,4 @@ public:
     }
 };
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

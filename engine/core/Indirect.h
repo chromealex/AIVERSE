@@ -10,7 +10,7 @@
 #include <memory>
 #include <utility>
 
-namespace aiverse {
+namespace nemi {
 
 template <class T>
 class Indirect {
@@ -35,4 +35,4 @@ private:
     std::unique_ptr<T> p_;
 };
 
-}  // namespace aiverse
+}  // namespace nemi

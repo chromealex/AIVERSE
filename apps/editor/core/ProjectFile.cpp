@@ -8,13 +8,13 @@
 #include "Projects.h"
 #include "engine/data/Json.h"
 
-#ifndef AIVERSE_ENGINE_VERSION
-#define AIVERSE_ENGINE_VERSION "0.0.0"
+#ifndef NEMI_ENGINE_VERSION
+#define NEMI_ENGINE_VERSION "0.0.0"
 #endif
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 std::string lower(std::string s) {
@@ -35,7 +35,7 @@ std::string today() {
 }
 } // namespace
 
-std::string engineVersion() { return AIVERSE_ENGINE_VERSION; }
+std::string engineVersion() { return NEMI_ENGINE_VERSION; }
 
 bool isLegacyProjectFilePath(const std::string& path) { return lower(fs::path(path).extension().string()) == kLegacyProjectExt; }
 bool isProjectFilePath(const std::string& path) {
@@ -112,7 +112,7 @@ std::string resolveProjectDir(const std::string& path, std::string* err) {
             std::string e;
             if (!readProjectFile(p.string(), pf, &e)) return fail(e);
             manifest = pf.manifest;
-        } else if (lower(p.filename().string()) != "game.json") return fail("not a project file (.aiverse / .rtsproj), folder or game.json: " + p.string());
+        } else if (lower(p.filename().string()) != "game.json") return fail("not a project file (.nemi / .rtsproj), folder or game.json: " + p.string());
         dir = p.parent_path();
     } else return fail("not found: " + p.string());
     if (!fs::exists(dir / manifest, ec)) return fail("no " + manifest + " in " + dir.string());
@@ -128,7 +128,7 @@ std::string ensureProjectFile(const std::string& dir, bool* created) {
     ProjectFile pf;
     pf.name = name;
     // an existing project that only lacked the file: its content is not migrated yet, so it stays at the legacy
-    // format until `aiversebuild --migrate` / project_migrate (build/project-migrate-5)
+    // format until `nemibuild --migrate` / project_migrate (build/project-migrate-5)
     pf.format = kLegacyProjectFormat;
     const std::string path = (fs::path(dir) / projectFileName(name)).string();
     if (!writeProjectFile(path, pf, nullptr)) return {};
@@ -136,4 +136,4 @@ std::string ensureProjectFile(const std::string& dir, bool* created) {
     return path;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

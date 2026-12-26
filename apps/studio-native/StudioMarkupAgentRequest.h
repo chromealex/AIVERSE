@@ -8,7 +8,7 @@
 #include <string_view>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline constexpr std::size_t kMarkupAgentPromptMaxBytes=20000;
 inline bool markupAgentRecordId(std::string_view id) noexcept {
     return id.size()==64&&id.find_first_not_of("0123456789abcdef")==std::string_view::npos;
@@ -60,4 +60,4 @@ private:
     std::optional<Review> review_;
     std::uint64_t serial_=0;
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

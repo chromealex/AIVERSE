@@ -8,7 +8,7 @@
 #include <map>
 #include <memory>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -146,4 +146,4 @@ void GameView::buildShapes(gfx::Device& dev) {
     projectile_ = pb.upload(dev);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

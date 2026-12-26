@@ -1,7 +1,7 @@
 # Working copies for several agents
 
 `tools/agents/workcopy.py` keeps the copies of parallel agents few and small. Recipe:
-[aiverse-work-copies](../../skills/workflow/aiverse-work-copies/SKILL.md).
+[nemi-work-copies](../../skills/workflow/nemi-work-copies/SKILL.md).
 
 ## What is shared and what is not
 
@@ -12,7 +12,7 @@
 | Finished copies | `release` marks a copy free, `take` gives it to the next task with its build tree |
 | Compiled objects | One ccache for all copies; `env` makes paths relative so that equal sources hit |
 | npm downloads | One npm cache |
-| Template packages | `~/.aiverse/packages`; parallel configures take turns (`tools/env/file_lock.py`) |
+| Template packages | `~/.nemi/packages`; parallel configures take turns (`tools/env/file_lock.py`) |
 | Heavy builds, devices, ports | `slot NAME -- command` |
 | Sources, build trees, CMake caches | Never shared |
 
@@ -33,7 +33,7 @@ or `full`; gates and releases run on a full copy.
 | `env` | Exports for ccache and npm |
 | `slot NAME [--count N] [--timeout S] -- CMD` | Run while holding a slot |
 
-Put options before `--`. The owner comes from `--owner` or `AIVERSE_COPY_OWNER`.
+Put options before `--`. The owner comes from `--owner` or `NEMI_COPY_OWNER`.
 
 Copies go to `$BUILD_ROOT/worktrees`, caches to `$BUILD_ROOT/shared`; `$BUILD_ROOT` defaults to `AIVERSE-builds` on the
 build volume (`tools/env/build_volume.py`). On a Mac there is no fallback to the internal disk. On Linux without a

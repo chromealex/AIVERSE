@@ -46,10 +46,10 @@ void expect(bool ok,const char* what) {
     if(!ok){std::fprintf(stderr,"FAIL [spectrafx-cpu-gpu] %s\n",what);++failures;}
     else std::printf("PASS [spectrafx-cpu-gpu] %s\n",what);
 }
-using aiverse::render::float3;
-using aiverse::render::float4;
-namespace fx=aiverse::fx;
-namespace gfx=aiverse::gfx;
+using nemi::render::float3;
+using nemi::render::float4;
+namespace fx=nemi::fx;
+namespace gfx=nemi::gfx;
 
 using spectra_parity::makeSeeds;
 using spectra_parity::environment;
@@ -71,7 +71,7 @@ double median(std::vector<double> v) {
     return v[v.size()/2];
 }
 bool capture(const char* suffix,const std::vector<uint8_t>& rgba) {
-    const char* prefix=std::getenv("AIVERSE_SPECTRAFX_PARITY_CAPTURE");
+    const char* prefix=std::getenv("NEMI_SPECTRAFX_PARITY_CAPTURE");
     if(!prefix||!*prefix) return true;
     const std::string path=std::string(prefix)+"-"+suffix+".ppm";
     std::FILE* f=std::fopen(path.c_str(),"wb");
@@ -84,7 +84,7 @@ bool capture(const char* suffix,const std::vector<uint8_t>& rgba) {
 }
 } // namespace
 
-int aiverseMain(int,char**) {
+int nemiMain(int,char**) {
     @autoreleasepool {
         id<MTLDevice> metal=MTLCreateSystemDefaultDevice();
         if(!metal){std::puts("SKIP [spectrafx-cpu-gpu] no Metal device");return 77;}
@@ -129,7 +129,7 @@ int aiverseMain(int,char**) {
             std::printf("[spectrafx-cpu-gpu] status gpu='%s' cpu='%s'\n",
                         onGpu.status().c_str(),onCpu.status().c_str());
             Target ta=target(*device),tb=target(*device);
-            const auto vp=aiverse::render::mat4::ortho(-8,8,-8,8,-10,10,
+            const auto vp=nemi::render::mat4::ortho(-8,8,-8,8,-10,10,
                                                      device->info().clipDepthZeroToOne);
             bool countsMatch=true;
             uint32_t peak=0;
@@ -190,7 +190,7 @@ int aiverseMain(int,char**) {
         // 3. Perf: particles per millisecond, CPU twin vs GPU.
         // ---------------------------------------------------------------
         {
-            const int reps=[]{const char* r=std::getenv("AIVERSE_SPECTRAFX_PARITY_REPS");
+            const int reps=[]{const char* r=std::getenv("NEMI_SPECTRAFX_PARITY_REPS");
                               return r?std::max(1,std::atoi(r)):3;}();
             for(uint32_t n:{4096u,16384u,65536u}) {
                 auto seeds=makeSeeds(n);

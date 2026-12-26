@@ -2,7 +2,7 @@
 #include "ConvexHull3.h"
 #include "GpuComputeKernel.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of quickhull3 for batches of small point sets (SPATIUM stage 45:
 // collision hulls of many props, decomposition parts). One thread per point
@@ -84,4 +84,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

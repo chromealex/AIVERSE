@@ -1,11 +1,11 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveDdgiGBufferQueries.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Inputs are linear HDR, same extent: baseColor/metallic, diffuse energy
 // fraction (excluding metallic), exact existing diffuse indirect lobe.
 inline std::string ddgiReceiverMaterialsSource(bool metal){
- return std::string(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 #define V4 float4

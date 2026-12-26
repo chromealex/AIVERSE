@@ -11,7 +11,7 @@
 #include <utility>
 #include <stdexcept>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 using CaveSelfBody=std::function<physics::BodyHandle(Entity)>;
 struct CaveMovementPhysicsSettings {
     bool checkBox3D=false;
@@ -67,4 +67,4 @@ inline CaveMovementCollision makeCaveMovementPhysics(
         return true;
     };
 }
-} // namespace aiverse::nav
+} // namespace nemi::nav

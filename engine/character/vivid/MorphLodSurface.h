@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct LodSurfaceSample {
     std::uint32_t triangle=0; // triangle offset / 3 in source index array
     render::float3 bary{1,0,0};
@@ -308,4 +308,4 @@ public:
         return SparseMorphLibrary::compile(mapping.size(),std::move(authored));
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

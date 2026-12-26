@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct HorizonWindUploadPolicy {
     // Shared per-update bandwidth across active and outgoing HLOD regions.
@@ -24,4 +24,4 @@ inline void validateHorizonWindUploadPolicy(
         throw std::invalid_argument("TerraWeave Horizon wind upload policy");
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

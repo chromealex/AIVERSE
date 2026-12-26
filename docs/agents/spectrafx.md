@@ -5,7 +5,7 @@ asynchronous one-shot readback of the dedicated native FX drawable,
 NOT a browser-generated screenshot. The existing `gfx::Device`
 `captureNextFrame` is scheduled on the native render owner and
 completed via an immutable shared callback state guarded by a mutex.
-`studio.spectraPreview` and authenticated `aiversemcp`
+`studio.spectraPreview` and authenticated `nemimcp`
 `fx_graph_preview` share new actions
 `{"action":"capture","maxSide":512}` and
 `{"action":"captureStatus"}`. Capture status includes
@@ -24,7 +24,7 @@ Handoff:
 ## 2026-11-23 — SpectraFX Studio Stages 15–17 (features only; tests postponed)
 
 Added production-native preview-authoring controls to the independent
-FX viewport and existing `aiversemcp` `fx_graph_preview` tool:
+FX viewport and existing `nemimcp` `fx_graph_preview` tool:
 
 - **Stage 15**: `playback {speed:0.25|0.5|1|2|4,loop:boolean}`
   uses whole fixed 1/60s simulation ticks, bounded quarter-tick
@@ -62,7 +62,7 @@ existing native render thread. Stage 14 extends
 `StudioViewportLayoutTests.cpp` to verify two simultaneous independent
 rectangles, DPR, FX hide/resize without mutating Scene geometry.
 The focused macOS CI includes
-`aiverse_studio_viewport_layout_tests` and CTest
+`nemi_studio_viewport_layout_tests` and CTest
 `studio_viewport_layout` in addition to native Metal, codec and
 Workspace/MCP tests. `SpectraDockViewport.tsx` no longer dispatches
 the obsolete shared-surface reflow event when FX closes, preventing
@@ -82,7 +82,7 @@ Both map Scene and FX are framed on the **same render-owner thread**
 using separate swapchains and can be displayed simultaneously.
 `studio.viewportRect {id:"fx"}` places ONLY the FX surface. The
 browser never draws fake particles or receives GPU handles.
-`studio.spectraPreview` and `aiversemcp fx_graph_preview` remain
+`studio.spectraPreview` and `nemimcp fx_graph_preview` remain
 the shared playback/camera/parameter control surface, but target
 `fxPreview_` rather than the authored Scene. No native map brush,
 selection, asset drop, keyboard deletion or ECS mutation is permitted
@@ -152,7 +152,7 @@ first-party warnings; `StudioHost.cpp` includes this wrapper.
 `studio_image_codecs` is a real PNG/JPEG regression target compiled
 with `-Werror=unused-function`, `-Werror=missing-field-initializers`
 and `-Werror=deprecated-declarations`. CI also fixes Studio's
-`AIVERSE_BUILD_TOOLS=ON` prerequisite.
+`NEMI_BUILD_TOOLS=ON` prerequisite.
 
 **Mac exact-HEAD build and codec CTest still pending**.
 Small Clang/GCC language contract checks passed in a Linux sandbox;
@@ -298,10 +298,10 @@ GPU fences, ECS ownership and PRISMA/LENS boundaries.
 Moved verbatim from AGENTS.md on 2026-11-21 (AGENTS.md keeps the cross-cutting rules; this file is
 mandatory reading before working in this area). Newest entries are at the end.
 
-## AIVERSE SpectraFX (universal VFX, in progress)
+## Nemi SpectraFX (universal VFX, in progress)
 
 **Required handoff:** [docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md](../../docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md).
-**Official AI skill:** [skills/visuals/aiverse-spectrafx/SKILL.md](../../skills/visuals/aiverse-spectrafx/SKILL.md).
+**Official AI skill:** [skills/visuals/nemi-spectrafx/SKILL.md](../../skills/visuals/nemi-spectrafx/SKILL.md).
 **System documentation:** [docs/spectrafx.md](../../docs/spectrafx.md).
 
 **Effects in data + one CPU/GPU path (2026-11-22):** [docs/spectrafx-entity-effects.md](../../docs/spectrafx-entity-effects.md).
@@ -314,7 +314,7 @@ with `SpectraFxComputeShaders.h`); `spectrafx_cpu_gpu_parity` must stay green.
 **Latest implementation handoff (Stage 44, actual standalone tests RUN):**
 [docs/agent-handoffs/spectrafx-stage-44-offline-diagnostics-tested-2026-11-19.md](../../docs/agent-handoffs/spectrafx-stage-44-offline-diagnostics-tested-2026-11-19.md).
 New `tests/vfx_spfx_diagnostics_test.cpp` and
-`aiverse_vfx_spfx_diagnostics_test` (CTest:
+`nemi_vfx_spfx_diagnostics_test` (CTest:
 `vfx_spfx_diagnostics`, label `SpectraFX`) cover
 raw SPFX V2 checkpoint CRC, bad magic/version/size,
 redacted/opted-in JSON, fixed 3-entry ZIP STORE
@@ -332,7 +332,7 @@ A separate Linux/macOS workflow is now available:
 and `.github/workflows/spectrafx-validation.yml`
 builds the new focused test target.
 
-**NOT VERIFIED:** full AIVERSE/CMake project
+**NOT VERIFIED:** full Nemi/CMake project
 compilation, editor/Metal/Objective-C++ shaders,
 GPU checkpoint readback and recovery, live device
 testing or CPU/GPU parity. GitHub Actions checks
@@ -430,7 +430,7 @@ particle properties without ever opening a graphics Device.
 This is NOT a portable savegame or GPU state importer.
 
 The native presentation layer now exports
-`GpuPoolCaptureHost` through `<aiverselib/mechanics/SpectraFX.h>`.
+`GpuPoolCaptureHost` through `<nemilib/mechanics/SpectraFX.h>`.
 It holds ONE capture request, submits async readback ONLY after
 pool.step and before the render pass, and polls on the Device
 owner thread at the next beginFrame before any new particle
@@ -525,7 +525,7 @@ do NOT survive. Explicitly reconstruct ECS attachments from the
 committed World.
 
 Native games may use new `GpuEcsPoseInterpolator` from
-`<aiverselib/mechanics/SpectraFX.h>` to store only two renderer-side
+`<nemilib/mechanics/SpectraFX.h>` to store only two renderer-side
 committed pose snapshots and interpolate adjacent ticks of the SAME
 `Entity::packed()` generation. Do not place float render poses,
 GPU tokens or physical particle handles in authoritative ECS.
@@ -617,13 +617,13 @@ pending GPU kills and device lifetime when editing neighboring modules.
 
 
 **Required handoff:** [docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md](../../docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md).
-**Official AI skill:** [skills/visuals/aiverse-spectrafx/SKILL.md](../../skills/visuals/aiverse-spectrafx/SKILL.md).
+**Official AI skill:** [skills/visuals/nemi-spectrafx/SKILL.md](../../skills/visuals/nemi-spectrafx/SKILL.md).
 **System documentation:** [docs/spectrafx.md](../../docs/spectrafx.md).
-The previous `aiverse-niagara-vfx` skill is a legacy discovery alias.
+The previous `nemi-niagara-vfx` skill is a legacy discovery alias.
 
-The public SpectraFX headers are `engine/fx/SpectraFX.h` and `libraries/include/aiverselib/mechanics/SpectraFX.h`; native targets link `AIVERSE::spectrafx`. New cross-genre opt-in VFX layers are `engine/fx/VfxGraph.h` (graph -> existing CPU effect compiler),
+The public SpectraFX headers are `engine/fx/SpectraFX.h` and `libraries/include/nemilib/mechanics/SpectraFX.h`; native targets link `NEMI::spectrafx`. New cross-genre opt-in VFX layers are `engine/fx/VfxGraph.h` (graph -> existing CPU effect compiler),
 `engine/fx/VfxGraphAssets.h` (versioned assets, parameter variants and hot reload) and
-`libraries/include/aiverselib/mechanics/EcsVfxPresentation.h` (read-only ECS renderer bridge,
+`libraries/include/nemilib/mechanics/EcsVfxPresentation.h` (read-only ECS renderer bridge,
 tick-event bindings). Never put renderer handles, float particles or graphics timing into
 authoritative gameplay ECS, never duplicate an FPS-only/RTS-only VFX engine, and do not remove
 legacy `GameFx` before production parity tests. The basic graph-v1 ImGui canvas is in
@@ -639,7 +639,7 @@ tests and record exact SHA, verification status and next work.
 and `tests/vfx_gpu_backend_test.cpp`. Public native API:
 `spectra::ComputeParticles`, `ComputeEmitterDesc`,
 `ComputePreference` and `chooseComputeBackend`, available through
-`engine/fx/SpectraFX.h`, linked by `AIVERSE::spectrafx`.
+`engine/fx/SpectraFX.h`, linked by `NEMI::spectrafx`.
 Only a simple additive soft-billboard emitter uses Metal compute;
 Vulkan/GL/GLES/WebGL fall back to the existing CPU `fx::ParticleSystem`.
 `step()` must execute before a render pass and `draw()` inside it.
@@ -747,8 +747,8 @@ adapter (source committed; tests NOT VERIFIED):**
 `engine/fx/SpectraCueScheduler.{h,cpp}` adds the bounded
 `spectra::CueScheduler` over the **existing**
 `spectra::BatchWorld`, not another ParticleSystem. Native ECS
-projects use `libraries/include/aiverselib/mechanics/SpectraCueEcsAdapter.h`
-through `<aiverselib/mechanics/SpectraFX.h>`; it reads the
+projects use `libraries/include/nemilib/mechanics/SpectraCueEcsAdapter.h`
+through `<nemilib/mechanics/SpectraFX.h>`; it reads the
 **existing** `SpectraSourceComponent`, resolves positions from
 a caller-provided genre-agnostic callback and converts committed
 `SimEvent` values to presentation cues. The scheduler never
@@ -1006,7 +1006,7 @@ with implementation SHAs, exact limitations and next step.
 `engine/fx/SpectraGpuPoolWorld.{h,cpp}` introduces
 `spectra::GpuPoolWorld`, exported from
 `engine/fx/SpectraFX.h`, linked through
-`AIVERSE::spectrafx`. It deduplicates by the
+`NEMI::spectrafx`. It deduplicates by the
 **complete serialized effect definition** plus effective
 GPU program/material/indirect policy, capacity and
 quality, then shares one `ComputeParticles` and
@@ -1047,7 +1047,7 @@ TESTS DEFERRED):** `engine/fx/SpectraGpuCueBridge.{h,cpp}`
 builds a genre-neutral presentation cue scheduler above the **existing**
 `GpuPoolWorld`, rather than a new CPU/GPU particle simulation.
 Native ECS projects include `SpectraGpuCueEcsAdapter.h` via
-`<aiverselib/mechanics/SpectraFX.h>` to convert committed
+`<nemilib/mechanics/SpectraFX.h>` to convert committed
 `SimEvent` positions read-only. Each tick is consumed only once;
 bounded queue/tick/frame budgets and a pool-level budget apply.
 `resetForRollback()` resets the WHOLE pool before clearing tick
@@ -1122,7 +1122,7 @@ Existing SubEmitterModule on=collision with one unconditional safe child name an
 
 ## Stage 142 — static mesh SDF baking (source; QA deferred)
 
-`engine/bake/MeshDistanceGrid.h` adds reusable offline bounded indexed-triangle distance baking, double precision closest-triangle distance and nonzero solid-angle winding sign. Exact seam weld and closed directed-edge checks reject open/inconsistent/nonmanifold edges and degenerate faces; no self-intersection or nonmanifold-vertex certification. Auto cubic bounds pad one cell around largest extent, 4..16 nodes per axis, max 8192 triangles and 16 Mi sample-triangle pairs. `engine/fx/SpectraSdfBaker.h` reuses existing model bind-pose mesh extraction, accepts affine transform, produces current staticSdf JSON. Native `aiverse_sdf_bake MODEL DIMENSION OUT.json` tool; paste output into CollisionModule staticSdf. No new GPU ABI, runtime mesh scanning, high-resolution texture atlas or Studio/MCP baking button. Regression source only, no build/tests run.
+`engine/bake/MeshDistanceGrid.h` adds reusable offline bounded indexed-triangle distance baking, double precision closest-triangle distance and nonzero solid-angle winding sign. Exact seam weld and closed directed-edge checks reject open/inconsistent/nonmanifold edges and degenerate faces; no self-intersection or nonmanifold-vertex certification. Auto cubic bounds pad one cell around largest extent, 4..16 nodes per axis, max 8192 triangles and 16 Mi sample-triangle pairs. `engine/fx/SpectraSdfBaker.h` reuses existing model bind-pose mesh extraction, accepts affine transform, produces current staticSdf JSON. Native `nemi_sdf_bake MODEL DIMENSION OUT.json` tool; paste output into CollisionModule staticSdf. No new GPU ABI, runtime mesh scanning, high-resolution texture atlas or Studio/MCP baking button. Regression source only, no build/tests run.
 
 ## Stage 143 — Studio/MCP in-memory SDF baking (source; QA deferred)
 
@@ -1205,7 +1205,7 @@ bake still calls the CPU path. Details: docs/compute-gpu.md "Offline mesh SDF ba
 
 ## 4.1.0 — single-body evolution twin and live entity effects (2026-12-12)
 
-The evolution kernel (`SpectraFxComputeShaders.h`) is now ONE body (`AIVERSE_SPFX_EVOLUTION_BODY`) with Metal, Vulkan
+The evolution kernel (`SpectraFxComputeShaders.h`) is now ONE body (`NEMI_SPFX_EVOLUTION_BODY`) with Metal, Vulkan
 and new GLES 3.1 preludes; the Metal and Vulkan strings keep their names and bindings. `SpectraFxGpuEvolution` runs
 it on GLES through a storage buffer copied into the position texture; `chooseSpectraFxBackend` admits GLES only with
 an explicit GPU preference (like Vulkan); `SpectraFxHybridPlayback` does not share a program on GLES. Catalog row

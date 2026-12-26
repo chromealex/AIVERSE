@@ -15,9 +15,9 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::render::strata;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::render::strata;
 
 namespace {
 struct Case {
@@ -215,8 +215,8 @@ struct Fixture {
 };
 } // namespace
 
-int aiverseMain(int,char**){
-    if(setenv("AIVERSE_METAL_CPU_MDI","1",1)!=0)return 2;
+int nemiMain(int,char**){
+    if(setenv("NEMI_METAL_CPU_MDI","1",1)!=0)return 2;
     Fixture f;
     platform::AppConfig cfg;
     cfg.title="STRATA Metal temporal LOD GPU/CPU parity";

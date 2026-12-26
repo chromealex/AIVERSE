@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Results in the handoff; the owner's Mac gate has not run. aiverse_tests unpacker_extract_refuses_paths_outside_the_output writes packs with '..' entries (and a drive-absolute entry on Windows), extracts them and checks that extract fails and writes nothing; a clean pack still extracts.",
+      "note": "Results in the handoff; the owner's Mac gate has not run. nemi_tests unpacker_extract_refuses_paths_outside_the_output writes packs with '..' entries (and a drive-absolute entry on Windows), extracts them and checks that extract fails and writes nothing; a clean pack still extracts.",
       "evidence": [
         "docs/agent-handoffs/unpack-path-traversal-initial.md"
       ]

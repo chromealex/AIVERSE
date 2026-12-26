@@ -4,7 +4,7 @@
 #include <memory>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 bool composeFaceAfterMotionWeave(
     const motionweave::AnimationPoseComponent& source,
@@ -32,4 +32,4 @@ bool composeFaceAfterMotionWeave(
     return true;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

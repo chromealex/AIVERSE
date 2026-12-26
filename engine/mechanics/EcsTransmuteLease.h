@@ -2,7 +2,7 @@
 #include "engine/mechanics/EcsTransmute.h"
 #include "engine/core/Archive.h"
 
-namespace aiverse::lib::mechanics::transmute {
+namespace nemi::lib::mechanics::transmute {
 
 template<class Property>
 Result leaseExchange(World& world, Transfer command, uint32_t tick, uint32_t duration) {
@@ -121,4 +121,4 @@ void io(Archive& a, Lease<Property>& value) {
     if (!a.writing()) value = item;
 }
 
-} // namespace aiverse::lib::mechanics::transmute
+} // namespace nemi::lib::mechanics::transmute

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace detail;
 
@@ -832,4 +832,4 @@ void ioRaid(Simulation& sim, Archive& a) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

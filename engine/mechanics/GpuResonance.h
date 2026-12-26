@@ -4,7 +4,7 @@
 #include "engine/spatial/GpuComputeKernel.h"
 #include <array>
 
-namespace aiverse::lib::mechanics::resonance {
+namespace nemi::lib::mechanics::resonance {
 
 namespace detail {
 inline std::string source(bool metal, bool exact) {
@@ -81,4 +81,4 @@ private:
         return kernel_.encode(d, 0, {samples, levels}, params.data(), sizeof params, count);
     }
 };
-} // namespace aiverse::lib::mechanics::resonance
+} // namespace nemi::lib::mechanics::resonance

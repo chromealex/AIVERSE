@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace aiverse::render::web_shader {
+namespace nemi::render::web_shader {
 
 constexpr bool keepComment(std::string_view comment, std::string_view anchor) {
     return comment==anchor;
@@ -103,27 +103,27 @@ template<std::size_t StorageLength,std::size_t SourceLength>
 consteval auto compact(const char (&shaderText)[SourceLength]) {
     return compact<StorageLength>(shaderText,std::string_view());
 }
-} // namespace aiverse::render::web_shader
+} // namespace nemi::render::web_shader
 
 // Exact-size storage: the original literal is only a constant-evaluation
 // input, not a second runtime copy. Native builds retain the original text.
 // Opt out for byte-identical shader diagnostics or A/B size measurements.
-#if defined(__EMSCRIPTEN__) && !defined(AIVERSE_WEB_KEEP_SHADER_COMMENTS)
-#define AIVERSE_WEB_SHADER_SOURCE(name, ...) \
-    inline constexpr auto name##WebStorage = ::aiverse::render::web_shader::compact< \
-        ::aiverse::render::web_shader::compactSize(__VA_ARGS__)>(__VA_ARGS__); \
+#if defined(__EMSCRIPTEN__) && !defined(NEMI_WEB_KEEP_SHADER_COMMENTS)
+#define NEMI_WEB_SHADER_SOURCE(name, ...) \
+    inline constexpr auto name##WebStorage = ::nemi::render::web_shader::compact< \
+        ::nemi::render::web_shader::compactSize(__VA_ARGS__)>(__VA_ARGS__); \
     inline constexpr const char* name = name##WebStorage.data()
-#define AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(name, ...) AIVERSE_WEB_SHADER_SOURCE(name, __VA_ARGS__)
+#define NEMI_WEB_CONSTEXPR_SHADER_SOURCE(name, ...) NEMI_WEB_SHADER_SOURCE(name, __VA_ARGS__)
 // Only use after auditing every source-injection consumer of the literal.
-#define AIVERSE_WEB_ANCHORED_SHADER_SOURCE(name, marker, ...) \
-    inline constexpr auto name##WebStorage = ::aiverse::render::web_shader::compact< \
-        ::aiverse::render::web_shader::compactSize(__VA_ARGS__, marker)>(__VA_ARGS__, marker); \
+#define NEMI_WEB_ANCHORED_SHADER_SOURCE(name, marker, ...) \
+    inline constexpr auto name##WebStorage = ::nemi::render::web_shader::compact< \
+        ::nemi::render::web_shader::compactSize(__VA_ARGS__, marker)>(__VA_ARGS__, marker); \
     inline constexpr const char* name = name##WebStorage.data()
-#define AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(name, marker, ...) \
-    AIVERSE_WEB_ANCHORED_SHADER_SOURCE(name, marker, __VA_ARGS__)
+#define NEMI_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(name, marker, ...) \
+    NEMI_WEB_ANCHORED_SHADER_SOURCE(name, marker, __VA_ARGS__)
 #else
-#define AIVERSE_WEB_SHADER_SOURCE(name, ...) inline const char* name = __VA_ARGS__
-#define AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(name, ...) inline constexpr const char* name = __VA_ARGS__
-#define AIVERSE_WEB_ANCHORED_SHADER_SOURCE(name, marker, ...) inline const char* name = __VA_ARGS__
-#define AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(name, marker, ...) inline constexpr const char* name = __VA_ARGS__
+#define NEMI_WEB_SHADER_SOURCE(name, ...) inline const char* name = __VA_ARGS__
+#define NEMI_WEB_CONSTEXPR_SHADER_SOURCE(name, ...) inline constexpr const char* name = __VA_ARGS__
+#define NEMI_WEB_ANCHORED_SHADER_SOURCE(name, marker, ...) inline const char* name = __VA_ARGS__
+#define NEMI_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(name, marker, ...) inline constexpr const char* name = __VA_ARGS__
 #endif

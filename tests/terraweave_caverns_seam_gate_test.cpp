@@ -1,7 +1,7 @@
 #include "engine/world/TerraWeaveCavernsSeamGate.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 static CaveCertifiedChunk sample(ChunkKey3 key,bool high,bool split,uint64_t revision=1){
     CaveCertifiedChunk c;c.mesh.key=key;c.sourceRevision=5;c.renderRevision=revision;
     c.resolution=high?4:2;c.spacingCm=high?100:200;

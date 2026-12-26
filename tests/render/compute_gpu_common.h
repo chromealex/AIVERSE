@@ -10,7 +10,7 @@
 // Shared helpers for the compute GPU twin fixtures (integer noise, grid fields,
 // texture encoding, map generation, ...). Every fixture compares the GPU
 // result with the unchanged CPU reference.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 inline void require(bool ok,const std::string& why,const gfx::Device& d){
     if(!ok)throw std::runtime_error(why+": "+d.lastError());
 }
@@ -46,4 +46,4 @@ template<class F> void submit(gfx::Device& d,F&& encode){
     require(ok,"encode",d);
     require(d.waitForSubmittedGpuWork()&&d.gpuHealthy(),"GPU completion",d);
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

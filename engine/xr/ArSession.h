@@ -1,4 +1,4 @@
-// AIVERSE XR · phone AR core (roadmap xr-ar, stage X7).
+// Nemi XR · phone AR core (roadmap xr-ar, stage X7).
 //
 // One AR model for every platform, filled by a backend:
 //  * ArBackend — ARCore (Android), ARKit (iOS), WebXR immersive-ar (web) in X8/X9, and ArRecording here:
@@ -10,7 +10,7 @@
 //  * ArSceneSync — mirrors planes and anchors into ECS as entities (Transform + ArPlane / ArAnchor components) and
 //    moves entities attached to an anchor (ArAttached) with it. AR state is device-local presentation: it lives in
 //    the client's scene world, never in the authoritative simulation; games send their own commands from it.
-// Coordinates: AIVERSE right-handed, +Y up, metres; the AR world origin is where tracking started. A plane's pose
+// Coordinates: Nemi right-handed, +Y up, metres; the AR world origin is where tracking started. A plane's pose
 // puts its local +Y along the plane normal; its polygon lies in the local XZ plane.
 //
 // GPU-TWIN: exempt — tens of planes with ≤ 64-vertex convex outlines, updated a few times per second; control code.
@@ -34,7 +34,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 using lib::gameplay::enhanced::XrPose;
 using lib::gameplay::enhanced::XrQuat;
@@ -155,7 +155,7 @@ private:
 // Platform IO is statically linked. The SDK state never enters the World.
 // SIMD: exempt — frame selection, SDK IO and anchor bookkeeping.
 struct ArNativeState;
-#if defined(AIVERSE_ARKIT) || defined(AIVERSE_ARCORE)
+#if defined(NEMI_ARKIT) || defined(NEMI_ARCORE)
 bool startNativeAr(ArNativeState&, const ArSessionConfig&, std::string&);
 void stopNativeAr(ArNativeState&);
 bool pollNativeAr(ArNativeState&, double, ArFrame&);
@@ -185,7 +185,7 @@ inline std::unique_ptr<ArBackend> recordedAr(const std::string& text, bool loop 
 }
 
 inline bool pollAr(ArBackend& source, double time, ArFrame& out) {
-#if defined(AIVERSE_ARKIT) || defined(AIVERSE_ARCORE)
+#if defined(NEMI_ARKIT) || defined(NEMI_ARCORE)
     if (source.native) return pollNativeAr(*source.native, time, out);
 #endif
     if (source.recording) {
@@ -263,7 +263,7 @@ public:
     bool start(const ArSessionConfig& config = {}) {
         if (!backend_ || running_) return running_;
         config_ = config;
-#if defined(AIVERSE_ARKIT) || defined(AIVERSE_ARCORE)
+#if defined(NEMI_ARKIT) || defined(NEMI_ARCORE)
         if (backend_->native)
             return running_ = startNativeAr(*backend_->native, config, backend_->startError);
 #endif
@@ -271,7 +271,7 @@ public:
         return running_;
     }
     void stop() {
-#if defined(AIVERSE_ARKIT) || defined(AIVERSE_ARCORE)
+#if defined(NEMI_ARKIT) || defined(NEMI_ARCORE)
         if (running_ && backend_->native) stopNativeAr(*backend_->native);
 #endif
         running_ = false;
@@ -340,7 +340,7 @@ public:
     std::uint64_t createAnchor(const XrPose& pose, std::uint64_t plane = 0) {
         if (!running_ || !pose.valid) return 0;
         std::uint64_t id;
-#if defined(AIVERSE_ARKIT) || defined(AIVERSE_ARCORE)
+#if defined(NEMI_ARKIT) || defined(NEMI_ARCORE)
         if (backend_->native) id = createNativeAnchor(*backend_->native, pose, plane);
         else
 #endif
@@ -355,7 +355,7 @@ public:
     std::uint64_t createAnchor(const ArHit& hit) { return createAnchor(hit.pose, hit.plane); }
     void destroyAnchor(std::uint64_t id) {
         if (!anchors_.erase(id) || !backend_) return;
-#if defined(AIVERSE_ARKIT) || defined(AIVERSE_ARCORE)
+#if defined(NEMI_ARKIT) || defined(NEMI_ARCORE)
         if (backend_->native) destroyNativeAnchor(*backend_->native, id);
 #endif
         backend_->anchors.erase(id);
@@ -374,7 +374,7 @@ public:
     ArBackend* backend() const { return backend_.get(); }
     // The camera picture of the last frame (see ArCameraImage); false without one.
     bool cameraImage(ArCameraImage& out) {
-#if defined(AIVERSE_ARKIT) || defined(AIVERSE_ARCORE)
+#if defined(NEMI_ARKIT) || defined(NEMI_ARCORE)
         if (running_ && backend_->native) return nativeArImages(*backend_->native, &out, nullptr);
 #endif
         (void)out;
@@ -383,7 +383,7 @@ public:
     // The real-world depth of the last frame (see ArDepthImage); false without one.
     bool depthImage(ArDepthImage& out) {
         if (!running_ || !config_.depth) return false;
-#if defined(AIVERSE_ARKIT) || defined(AIVERSE_ARCORE)
+#if defined(NEMI_ARKIT) || defined(NEMI_ARCORE)
         if (backend_->native) return nativeArImages(*backend_->native, nullptr, &out);
 #endif
         if (!backend_->depth || !backend_->depth->valid()) return false;
@@ -619,4 +619,4 @@ private:
     std::map<std::uint64_t, Entity> planes_, anchors_;
 };
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

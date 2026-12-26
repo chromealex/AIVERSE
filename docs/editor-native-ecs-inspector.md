@@ -8,7 +8,7 @@ The editor Inspector reads components from the **actual ECS World**, not from ma
 
 ## Preferred integration: loaded NativeModule hook
 
-AIVERSE native modules are **statically compiled** into the project-specific
+Nemi native modules are **statically compiled** into the project-specific
 editor (see `docs/native-modules.md`). There is no dynamic DLL/dylib loading
 or hot reload. The editor therefore reads native component data through the
 `NativeModule` instance already loaded into the current Simulation.
@@ -18,24 +18,24 @@ components, Json& schemas)` method in a project's module. Example
 (the project must declare its actual `VehiclePhysics` type):
 
 ```cpp
-void MyNativeModule::inspectComponents(aiverse::World& world,
-                                       aiverse::Entity entity,
-                                       aiverse::Json& components,
-                                       aiverse::Json& schemas) {
+void MyNativeModule::inspectComponents(nemi::World& world,
+                                       nemi::Entity entity,
+                                       nemi::Json& components,
+                                       nemi::Json& schemas) {
     const auto* vehicle = world.tryGet<VehiclePhysics>(entity);
     if (!vehicle) return; // no component: no Inspector card
 
-    aiverse::Json values = aiverse::Json::object();
-    values.set("speed", aiverse::Json::number(vehicle->speed.toDouble(), 3));
+    nemi::Json values = nemi::Json::object();
+    values.set("speed", nemi::Json::number(vehicle->speed.toDouble(), 3));
     components.set("VehiclePhysics", values);
 
-    aiverse::Json fields = aiverse::Json::object();
-    aiverse::Json speed = aiverse::Json::object();
-    speed.set("title", aiverse::Json::string("Speed"));
-    speed.set("kind", aiverse::Json::string("number"));
+    nemi::Json fields = nemi::Json::object();
+    nemi::Json speed = nemi::Json::object();
+    speed.set("title", nemi::Json::string("Speed"));
+    speed.set("kind", nemi::Json::string("number"));
     fields.set("speed", speed);
-    aiverse::Json schema = aiverse::Json::object();
-    schema.set("title", aiverse::Json::string("Vehicle Physics"));
+    nemi::Json schema = nemi::Json::object();
+    schema.set("title", nemi::Json::string("Vehicle Physics"));
     schema.set("fields", fields);
     schemas.set("VehiclePhysics", schema);
 }
@@ -68,8 +68,8 @@ A native C++ module **linked into the editor process** can register an inspector
 #include "apps/editor/core/WorldInspect.h"
 
 void registerVehicleInspector() {
-    using namespace aiverse;
-    using namespace aiverse::editor;
+    using namespace nemi;
+    using namespace nemi::editor;
 
     registerWorldInspectorExtension({
         "VehiclePhysics",
@@ -91,7 +91,7 @@ void registerVehicleInspector() {
 }
 ```
 
-`VehiclePhysics` above is **an example component type**, not an AIVERSE built-in. Its declaration and actual numeric conversions must be supplied by the project; do not copy this example into the engine as an imaginary component. For Fixed fields use the correct `toDouble()` conversion instead of a raw cast.
+`VehiclePhysics` above is **an example component type**, not a Nemi built-in. Its declaration and actual numeric conversions must be supplied by the project; do not copy this example into the engine as an imaginary component. For Fixed fields use the correct `toDouble()` conversion instead of a raw cast.
 
 **Registration contract**
 
@@ -112,7 +112,7 @@ The built-in RTS `Transform` stores `Vec3 pos`, `Vec3 prevPos`, and `Fixed yaw`,
 
 ## Verification checklist
 
-1. Build AiverseEditor on macOS with the extension registered in-process.
+1. Build NemiEditor on macOS with the extension registered in-process.
 2. Confirm an entity with the native ECS pool shows exactly one correctly titled component card and its real fields.
 3. Confirm an entity without that pool shows **no** card, and built-in component cards remain unchanged.
 4. Confirm duplicate IDs are rejected and unregister/re-register works when no inspector reads are in flight.
@@ -136,7 +136,7 @@ configuration domains** through one hook:
 
 ```cpp
 // During native module initialization (one-time):
-aiverse::scene::PrefabStaticInspectorRegistry inspectors;
+nemi::scene::PrefabStaticInspectorRegistry inspectors;
 inspectors.add<WeaponConfig>(
     weaponCatalog, "StaticWeapon", "Weapon config",
     [](const WeaponConfig& value) {
@@ -184,7 +184,7 @@ Studio Runtime has a separate temporary debug path for owner-approved Unit HP an
 
 ## Local Studio play tools
 
-Connect aiversemcp to the authenticated loopback agent link of the Studio running the project. All seven tools require the absolute path of the open project in `expectedProject`. A headless server advertises their schemas and reports that a connected Studio is required.
+Connect nemimcp to the authenticated loopback agent link of the Studio running the project. All seven tools require the absolute path of the open project in `expectedProject`. A headless server advertises their schemas and reports that a connected Studio is required.
 
 - `studio_runtime_entities` pages a query by offset and limit. Call `studio_runtime_inspect` with the returned epoch and exact string reference to read the current entity and editable fields.
 - `studio_runtime_edit` accepts the inspected epoch, ref, expectedTick, field, expectedRaw and decimal value. The native owner permits positive HP and configured Energy for a live entity in a paused controllable local match. Read the entity again after editing.

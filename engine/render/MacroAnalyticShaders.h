@@ -6,8 +6,8 @@
 #include "MacroAppearanceShaders.h"
 #include "SurfaceGBuffer.h"
 
-namespace aiverse::render::macro {
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kAnalyticGlslPrefix,
+namespace nemi::render::macro {
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kAnalyticGlslPrefix,
     R"GLSL(
 struct MacroRayHit {
     vec3 position;
@@ -86,7 +86,7 @@ vec3 macroFacetNormal(uint plane){
     return vec3(0.0,0.0,1.0);
 }
 )GLSL");
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kAnalyticGlslCrystal,
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kAnalyticGlslCrystal,
     R"GLSL(
 bool macroCrystalHit(uint grainLayout,vec3 q,vec3 d,float minRay,float maxRay,uint seed,ivec2 cell,bool last,out MacroCrystalInterval best){
     return macroCrystalShapeHit(grainLayout,q,d,minRay,maxRay,
@@ -156,7 +156,7 @@ bool macroFacetedExit(vec3 q,vec3 d,uint seed,ivec2 cell,
     chord=max(0.0,hi-upperLo)*sqrt(a);
     ray=hi;gradient=facet?g:l;return true;
 }
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
 bool macroAnchorHeight(highp sampler2D heightTex,vec2 uv,ivec2 size,float bound,out float height);
 #endif
 // Sample the canonical material site once per candidate. Chart axes already carry the
@@ -223,7 +223,7 @@ bool macroMicroShadowEntry(vec3 q,vec3 d,float limit,uint seed,ivec2 cell,uint g
 float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
         bool grainHit,ivec2 ownCell,vec3 light,float strength,float fp,
         float ceiling,float hScale,highp sampler2D supportTex,vec2 normalOptions,uvec4 keys,vec4 grain,vec4 shape,vec4 metric
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
         ,highp sampler2D heightTex,ivec2 heightSize,float heightFade,float total
 #endif
         ){
@@ -241,7 +241,7 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
     vec2 shift=floor(start.xy);
     origin+=ivec2(shift);start.xy-=shift;
     vec2 travel=light.xy*limit;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     float inverseTravel=1.0/max(dot(travel,travel),1e-20);
 #endif
     float radius=keys.w==10u?1.0:0.5;
@@ -274,13 +274,13 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
         float grainFade=macroGrainVisibility(visibleRadius,fp,dir.z,keys.w,shape.w<0.0);
         if(grainFade<=0.0)continue;
         if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
         vec2 lightCentre=vec2(float(x),float(y))+jitter-start.xy;
         vec2 lightSeparation=lightCentre-travel*clamp(dot(lightCentre,travel)*inverseTravel,0.0,1.0);
         if(dot(lightSeparation,lightSeparation)>ru*ru*1.00001)continue;
 #endif
         float z=0.0,h=grain.w/grain.x*grainFade*heightScale*hScale;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
         if(heightFade>0.0){
             float height=0.0;
             vec2 centreUv=(vec2(c)+jitter)*grain.x/metric.xy;
@@ -307,12 +307,12 @@ float macroMicroSunVisibility(vec2 frac,ivec2 origin,vec3 dir,float rayCells,
     return 1.0-strength*angle*occlusion;
 }
 )GLSL");
-AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kAnalyticGlslTrace, "// Rotate the existing normal-map result from the source normal's frame",
+NEMI_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kAnalyticGlslTrace, "// Rotate the existing normal-map result from the source normal's frame",
     R"GLSL(MacroRayHit macroTraceGrains(vec3 position,vec3 normal,vec2 uv,
     vec3 dx,vec3 dy,vec2 ux,vec2 uy,vec3 eye,bool front,
     float baseDepth,mat4 viewProj,vec4 metric,uvec4 keys,vec4 grain,
     vec4 shape,vec4 view,vec3 sunDirection,float shadowStrength,highp sampler2D supportTex,vec2 normalOptions
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     ,highp sampler2D heightTex,MacroRayHit substrate,float heightRange
 #endif
     ) {
@@ -320,12 +320,12 @@ AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kAnalyticGlslTrace, "// Rotate the 
     MacroRayHit result;
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
     result.grainHit=false;result.traceComplete=true;result.rayMetres=0.0;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     if(!substrate.traceComplete)return substrate;
 #endif
     result.grainCell=ivec2(0);result.localMetric=vec2(0.0);
     result.localFootprint=0.0;result.visibility=0.0;result.sunVisibility=1.0;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     result=substrate;
 #endif
     if(!front||!macroFinite3(position)||!macroFinite3(normal)||
@@ -348,7 +348,7 @@ AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kAnalyticGlslTrace, "// Rotate the 
     if(dot(N,normal)<0.995)return result;
     vec3 toward=eye-position;
     float maxRay=1e6;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     // The substrate limit is expressed in metres; the grain ray is in cells.
     maxRay=1e6/grain.x;
 #endif
@@ -378,7 +378,7 @@ AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kAnalyticGlslTrace, "// Rotate the 
     bool varied=keys.w>=2u;
     bool swept=varied||dir.z<0.6;
     float substrateEnvelope=0.0;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     // Bound the swept candidate rectangle BEFORE casting or tracing.
     // The full substrate is retained on exhaustion, never a partial winner.
     float total=abs(shape.w)/grain.x;
@@ -398,7 +398,7 @@ AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kAnalyticGlslTrace, "// Rotate the 
     baseH*=hScale;
     if(baseH<=1e-6)return result;
     float reachable=baseH;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     reachable=min(total,substrateEnvelope*(heightRange<0.0?-1.0-heightRange:1.0)+baseH);
 #endif
     if(swept){
@@ -411,7 +411,7 @@ AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kAnalyticGlslTrace, "// Rotate the 
         ivec2 span=hi-lo+ivec2(1);
         if(span.x*span.y>64)return result;
     }
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     vec2 projectedRay=dir.xy*min(maxRay,reachable/dir.z);
     float inverseLength=1.0/max(dot(projectedRay,projectedRay),1e-20);
 #endif
@@ -444,14 +444,14 @@ AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kAnalyticGlslTrace, "// Rotate the 
         if(grainFade<=0.0)continue;
         if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         vec2 centre=vec2(float(x),float(y))+jitter-frac;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
         // Reject disks outside the swept segment before reading their height.
         vec2 nearest=projectedRay*clamp(dot(centre,projectedRay)*inverseLength,0.0,1.0);
         vec2 separation=centre-nearest;
         if(dot(separation,separation)>ru*ru*1.00001)continue;
 #endif
         float z=0.0,h=grain.w/grain.x*grainFade*heightScale*hScale;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
         if(heightFade>0.0){
             float height=0.0;
             // Stable canonical grain centre, never based on screen sample ID.
@@ -495,7 +495,7 @@ AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kAnalyticGlslTrace, "// Rotate the 
         }
         float t=originRay+localT;
         if(!(t>best&&t<maxRay))continue;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
         if(t*dir.z>total*1.000001)continue;
 #endif
         vec3 l=q+d*localT;
@@ -534,7 +534,7 @@ AIVERSE_WEB_CONSTEXPR_ANCHORED_SHADER_SOURCE(kAnalyticGlslTrace, "// Rotate the 
         vec3 light=vec3(dot(sunDirection,U),dot(sunDirection,V),dot(sunDirection,N));
         result.sunVisibility=macroMicroSunVisibility(frac,origin,dir,result.rayMetres/grain.x,
             result.grainHit,result.grainCell,light,shadowStrength,fp,reachable,hScale,supportTex,normalOptions,keys,grain,shape,metric
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
             ,heightTex,heightSize,heightFade,total
 #endif
         );
@@ -581,7 +581,7 @@ vec3 macroGrainAlbedo(vec3 base,MacroRayHit hit,vec2 du,vec2 dv,
 inline const std::string kAnalyticGlsl=std::string(kAnalyticGlslPrefix)+kCrystalGlsl+
     kAnalyticGlslCrystal+kAnalyticGlslTrace;
 // WebGL has no Metal backend; keep the source interface without its payload.
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline const std::string kAnalyticMsl;
 #else
 inline const std::string kAnalyticMsl=std::string(R"MSL(
@@ -730,7 +730,7 @@ bool macroFacetedExit(float3 q,float3 d,uint seed,int2 cell,
     chord=max(0.0f,hi-upperLo)*sqrt(a);
     ray=hi;gradient=facet?g:l;return true;
 }
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
 bool macroAnchorHeight(texture2d<float> heightTex,float2 uv,int2 size,float bound,thread float& height);
 #endif
 // Sample the canonical material site once per candidate. Chart axes already carry the
@@ -797,7 +797,7 @@ bool macroMicroShadowEntry(float3 q,float3 d,float limit,uint seed,int2 cell,uin
 float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         bool grainHit,int2 ownCell,float3 light,float strength,float fp,
         float ceiling,float hScale,texture2d<float> supportTex,sampler supportSampler,float2 normalOptions,uint4 keys,float4 grain,float4 shape,float4 metric
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
         ,texture2d<float> heightTex,int2 heightSize,float heightFade,float total
 #endif
         ){
@@ -815,7 +815,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     float2 shift=floor(start.xy);
     origin+=int2(shift);start.xy-=shift;
     float2 travel=light.xy*limit;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     float inverseTravel=1.0f/max(dot(travel,travel),1e-20f);
 #endif
     float radius=keys.w==10u?1.0f:0.5f;
@@ -848,13 +848,13 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         float grainFade=macroGrainVisibility(visibleRadius,fp,dir.z,keys.w,shape.w<0.0);
         if(grainFade<=0.0f)continue;
         if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
         float2 lightCentre=float2(float(x),float(y))+jitter-start.xy;
         float2 lightSeparation=lightCentre-travel*clamp(dot(lightCentre,travel)*inverseTravel,0.0f,1.0f);
         if(dot(lightSeparation,lightSeparation)>ru*ru*1.00001f)continue;
 #endif
         float z=0.0f,h=grain.w/grain.x*grainFade*heightScale*hScale;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
         if(heightFade>0.0f){
             float height=0.0f;
             float2 centreUv=(float2(c)+jitter)*grain.x/metric.xy;
@@ -884,7 +884,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     float3 dx,float3 dy,float2 ux,float2 uy,float3 eye,bool front,
     float baseDepth,float4x4 viewProj,float4 metric,uint4 keys,float4 grain,
     float4 shape,float4 view,float3 sunDirection,float shadowStrength,texture2d<float> supportTex,sampler supportSampler,float2 normalOptions
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     ,texture2d<float> heightTex,MacroRayHit substrate,float heightRange
 #endif
     ) {
@@ -892,12 +892,12 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     MacroRayHit result;
     result.position=position;result.normal=normal;result.uv=uv;result.depth=baseDepth;result.hit=false;
     result.grainHit=false;result.traceComplete=true;result.rayMetres=0.0f;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     if(!substrate.traceComplete)return substrate;
 #endif
     result.grainCell=int2(0);result.localMetric=float2(0.0f);
     result.localFootprint=0.0f;result.visibility=0.0f;result.sunVisibility=1.0f;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     result=substrate;
 #endif
     if(!front||!macroFinite3(position)||!macroFinite3(normal)||
@@ -920,7 +920,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     if(dot(N,normal)<0.995f)return result;
     float3 toward=eye-position;
     float maxRay=1e6f;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     // The substrate limit is expressed in metres; the grain ray is in cells.
     maxRay=1e6f/grain.x;
 #endif
@@ -950,7 +950,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     bool varied=keys.w>=2u;
     bool swept=varied||dir.z<0.6f;
     float substrateEnvelope=0.0f;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     // Bound the swept candidate rectangle BEFORE casting or tracing.
     // The full substrate is retained on exhaustion, never a partial winner.
     float total=abs(shape.w)/grain.x;
@@ -970,7 +970,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
     baseH*=hScale;
     if(baseH<=1e-6f)return result;
     float reachable=baseH;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     reachable=min(total,substrateEnvelope*(heightRange<0.0?-1.0-heightRange:1.0)+baseH);
 #endif
     if(swept){
@@ -983,7 +983,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         int2 span=hi-lo+int2(1);
         if(span.x*span.y>64)return result;
     }
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
     float2 projectedRay=dir.xy*min(maxRay,reachable/dir.z);
     float inverseLength=1.0f/max(dot(projectedRay,projectedRay),1e-20f);
 #endif
@@ -1016,14 +1016,14 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         if(grainFade<=0.0f)continue;
         if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);
         float2 centre=float2(float(x),float(y))+jitter-frac;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
         // Reject disks outside the swept segment before reading their height.
         float2 nearest=projectedRay*clamp(dot(centre,projectedRay)*inverseLength,0.0f,1.0f);
         float2 separation=centre-nearest;
         if(dot(separation,separation)>ru*ru*1.00001f)continue;
 #endif
         float z=0.0f,h=grain.w/grain.x*grainFade*heightScale*hScale;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
         if(heightFade>0.0f){
             float height=0.0f;
             // Stable canonical grain centre, never based on screen sample ID.
@@ -1067,7 +1067,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         }
         float t=originRay+localT;
         if(!(t>best&&t<maxRay))continue;
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
         if(t*dir.z>total*1.000001f)continue;
 #endif
         float3 l=q+d*localT;
@@ -1106,7 +1106,7 @@ float macroMicroSunVisibility(float2 frac,int2 origin,float3 dir,float rayCells,
         float3 light=float3(dot(sunDirection,U),dot(sunDirection,V),dot(sunDirection,N));
         result.sunVisibility=macroMicroSunVisibility(frac,origin,dir,result.rayMetres/grain.x,
             result.grainHit,result.grainCell,light,shadowStrength,fp,reachable,hScale,supportTex,supportSampler,normalOptions,keys,grain,shape,metric
-#if defined(AIVERSE_MACRO_COMPOSITE)
+#if defined(NEMI_MACRO_COMPOSITE)
             ,heightTex,heightSize,heightFade,total
 #endif
         );
@@ -1275,8 +1275,8 @@ inline bool injectAnalyticShaders(std::string& fs,std::string& msl,bool buildMsl
     // same hit UV and original chart footprint.
     constexpr std::string_view sssG="vec4 sssT = m_sss4.y > 1.5 ? texture(tex2, macroHit.uv) : texture(tex4, macroHit.uv);";
     constexpr std::string_view sssM="float4 sssT = m.sss4.y > 1.5f ? tex2.sample(s2, macroHit.uv) : tex4.sample(s4, macroHit.uv);";
-    const bool hasSssG=g.find("AiverseSss sss =")!=std::string::npos;
-    const bool hasSssM=buildMsl&&m.find("AiverseSss sss =")!=std::string::npos;
+    const bool hasSssG=g.find("NemiSss sss =")!=std::string::npos;
+    const bool hasSssM=buildMsl&&m.find("NemiSss sss =")!=std::string::npos;
     if(buildMsl&&hasSssG!=hasSssM)return false;
     if(hasSssG&&(
         !replaceAppearanceAnchor(g,sssG,"vec4 sssT = m_sss4.y > 1.5 ? textureGrad(tex2, macroHit.uv, macroMapDx, macroMapDy) : textureGrad(tex4, macroHit.uv, macroMapDx, macroMapDy);")||
@@ -1336,4 +1336,4 @@ inline bool injectAnalyticGlsl(std::string& fs) {
     return injectAnalyticShaders(fs,unused,false);
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

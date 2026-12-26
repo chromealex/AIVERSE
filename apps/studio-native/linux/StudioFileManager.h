@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline std::string studioFileUri(const std::filesystem::path& path) {
     auto* file = g_file_new_for_path(path.c_str());
     gchar* uri = g_file_get_uri(file);

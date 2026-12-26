@@ -28,7 +28,7 @@
 #include "Renderer3DModelDetails.h"
 #include "Renderer3DModelStrata.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 using namespace model_detail;
 
 
@@ -52,8 +52,8 @@ void Renderer3D::renderModels(int phase) {
     // Scope the pop so an early return cannot leave the render encoder
     // with an unbalanced debug group.
     if (sampleModelGpu)
-        dev_->pushGpuDebugGroup(phase == 0 ? "AIVERSE Shadow Models"
-                                           : "AIVERSE Opaque Models");
+        dev_->pushGpuDebugGroup(phase == 0 ? "Nemi Shadow Models"
+                                           : "Nemi Opaque Models");
     struct ScopedModelGpuGroup {
         gfx::Device* device = nullptr;
         ~ScopedModelGpuGroup() { if (device) device->popGpuDebugGroup(); }
@@ -72,7 +72,7 @@ void Renderer3D::renderModels(int phase) {
     // A renderModels invocation is one independent visibility/ordering epoch.
     // Reset the per-phase cache cursor, but retain validated layouts across frames.
     cpuBatches_.indirectLayoutCursor_[size_t(phase)] = 0;
-    const bool traceModelPass = std::getenv("AIVERSE_MODEL_BATCH_PROFILE") != nullptr;
+    const bool traceModelPass = std::getenv("NEMI_MODEL_BATCH_PROFILE") != nullptr;
     const bool profileMdiCpu = profiling_ && sampleMdiTransfers;
     auto* cpuStages = profileMdiCpu ? &modelStats_.mdiCpuStages[size_t(phase)] : nullptr;
     // Stage 30 aggregates within beginScene. Snapshot before incrementing
@@ -209,9 +209,9 @@ void Renderer3D::renderModels(int phase) {
     // Resolve their equivalence once, then reuse group IDs across those passes.
     // This saves repeated GPU material hashes/string comparisons and map
     // allocation while retaining byte-identical grouping. Disable the cache
-    // with AIVERSE_FRAME_MATERIAL_GROUP_CACHE=off for controlled A/B testing.
+    // with NEMI_FRAME_MATERIAL_GROUP_CACHE=off for controlled A/B testing.
     static const bool frameCacheEnabled = [] {
-        const char* value = std::getenv("AIVERSE_FRAME_MATERIAL_GROUP_CACHE");
+        const char* value = std::getenv("NEMI_FRAME_MATERIAL_GROUP_CACHE");
         return !value || (std::strcmp(value, "off") != 0 &&
                           std::strcmp(value, "0") != 0);
     }();
@@ -285,11 +285,11 @@ void Renderer3D::renderModels(int phase) {
     // All other material state (including texture handles and emissive)
     // must still compare exactly.
     static const bool instancePaletteRequested = [] {
-        const char* flag = std::getenv("AIVERSE_MDI_INSTANCE_PALETTE");
+        const char* flag = std::getenv("NEMI_MDI_INSTANCE_PALETTE");
         return flag && std::strcmp(flag, "1") == 0;
     }();
-    const char* paletteSafe = std::getenv("AIVERSE_RENDER_SAFE");
-    const char* paletteIndirectOff = std::getenv("AIVERSE_MULTI_DRAW_INDIRECT");
+    const char* paletteSafe = std::getenv("NEMI_RENDER_SAFE");
+    const char* paletteIndirectOff = std::getenv("NEMI_MULTI_DRAW_INDIRECT");
     const bool paletteSort = instancePaletteRequested && phase == 1 && !surfaces_.aoMotionRasterPass_ && !surfaces_.aoReplayCapture_ &&
         cpuBatches_.modelMultiDrawEnabled_ && dev_->supportsMultiDrawIndirect() &&
         !gpuDraws_.gpuAdaptiveInstancingFallback_ &&
@@ -329,7 +329,7 @@ void Renderer3D::renderModels(int phase) {
     // Sort by shared GPU buffers only when requested (or for the palette
     // experiment). It helps heterogeneous primitives on shared buffers.
     static const bool groupAdaptive = [] {
-        const char* flag = std::getenv("AIVERSE_ADAPTIVE_DRAW_GROUPS");
+        const char* flag = std::getenv("NEMI_ADAPTIVE_DRAW_GROUPS");
         return flag && std::strcmp(flag, "1") == 0;
     }();
     // Keep the independent material-palette sort rules. A renderer caller
@@ -343,8 +343,8 @@ void Renderer3D::renderModels(int phase) {
     // different source models resident in ONE GPU geometry page. Visibility,
     // sun-shadow culling and per-node LOD were already calculated before the
     // pass order is built. This only changes the safe opaque grouping order.
-    const char* crossSafe = std::getenv("AIVERSE_RENDER_SAFE");
-    const char* crossIndirect = std::getenv("AIVERSE_MULTI_DRAW_INDIRECT");
+    const char* crossSafe = std::getenv("NEMI_RENDER_SAFE");
+    const char* crossIndirect = std::getenv("NEMI_MULTI_DRAW_INDIRECT");
     bool staticCrossModelSort = cpuBatches_.staticCrossModelBatchesEnabled_ &&
         cpuBatches_.modelMultiDrawEnabled_ && dev_->supportsMultiDrawIndirect() &&
         !gpuDraws_.gpuAdaptiveInstancingFallback_ && !gpuDraws_.gpuModelCommandsReady_ &&
@@ -671,7 +671,7 @@ void Renderer3D::renderModels(int phase) {
     // Reserve queued originals in the actual main opaque pass only. This
     // does not change order_, source identities or any auxiliary passes.
     strata::MetalIcbReservations strataReservations;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(phase==1&&geometryMainView_&&!auxiliaryModelPass_&&!surfaces_.aoReplayCapture_&&!surfaces_.aoReplayExecuting_)
         for(const auto& q:strataProbe_.strataMetalIcbRequests_)strataReservations.reserve(q->item);
 #endif
@@ -693,8 +693,8 @@ void Renderer3D::renderModels(int phase) {
     };
     // Invariant across all model batches in this pass. Avoid environment
     // queries and backend capability dispatch for every small group.
-    const char* renderSafe = std::getenv("AIVERSE_RENDER_SAFE");
-    const char* indirectToggle = std::getenv("AIVERSE_MULTI_DRAW_INDIRECT");
+    const char* renderSafe = std::getenv("NEMI_RENDER_SAFE");
+    const char* indirectToggle = std::getenv("NEMI_MULTI_DRAW_INDIRECT");
     // When the adaptive GPU plan cannot amortize ICB setup, choose ordinary
     // instancing for this frame (including shadow/opaque model submissions),
     // not the more expensive CPU MDI path. Existing A/B modes remain distinct.
@@ -704,11 +704,11 @@ void Renderer3D::renderModels(int phase) {
     // conservative admission gate is per pass, after visibility/culling,
     // and never affects explicit manual batching modes.
     static const bool autoBatchCpu = [] {
-        const char* flag = std::getenv("AIVERSE_BATCH_AUTO");
+        const char* flag = std::getenv("NEMI_BATCH_AUTO");
         return flag && std::strcmp(flag, "1") == 0;
     }();
     static const size_t autoCpuMdiMinimum = [] {
-        const char* raw = std::getenv("AIVERSE_BATCH_AUTO_CPU_MIN_ITEMS");
+        const char* raw = std::getenv("NEMI_BATCH_AUTO_CPU_MIN_ITEMS");
         if (!raw || !*raw) return size_t(64);
         char* end = nullptr;
         const long n = std::strtol(raw, &end, 10);
@@ -855,14 +855,14 @@ void Renderer3D::renderModels(int phase) {
                 if(sampleModelGpu)(void)dev_->sampleModelGpuCounter(phase,false);
                 return;
             }
-            if(sampleModelGpu){dev_->pushGpuDebugGroup("AIVERSE Opaque Models");gpuGroup.device=dev_;}
+            if(sampleModelGpu){dev_->pushGpuDebugGroup("Nemi Opaque Models");gpuGroup.device=dev_;}
         }
     }
     // Opt-in short diagnostic. Trace MDI training probes, not every object.
     // A missing candidate scan means one of the gates below rejected the
     // whole pass; no amount of command-packing optimization can fix that.
     static const bool traceAutoCpu = [] {
-        const char* value = std::getenv("AIVERSE_BATCH_AUTO_TRACE");
+        const char* value = std::getenv("NEMI_BATCH_AUTO_TRACE");
         return value && std::strcmp(value, "1") == 0;
     }();
     if (traceAutoCpu && autoBatchCpu && autoCpuLearn && phase <= 1) {
@@ -1156,8 +1156,8 @@ void Renderer3D::renderModels(int phase) {
         // undersized ICB groups with GPU single draws, otherwise the supposedly
         // disabled GPU path still incurs compute+per-draw API overhead.
         static const bool adaptiveGpuIcbFallback = [] {
-            const char* flag = std::getenv("AIVERSE_GPU_ICB_ADAPTIVE");
-            const char* autoFlag = std::getenv("AIVERSE_BATCH_AUTO");
+            const char* flag = std::getenv("NEMI_GPU_ICB_ADAPTIVE");
+            const char* autoFlag = std::getenv("NEMI_BATCH_AUTO");
             return (flag && std::strcmp(flag, "1") == 0) ||
                    (autoFlag && std::strcmp(autoFlag, "1") == 0);
         }();
@@ -1450,7 +1450,7 @@ void Renderer3D::renderModels(int phase) {
             // for CPU AUTO decisions, not GPU time or actor. Existing stage
             // profiling already accounts for the same passBegin boundary.
             static const bool traceAutoCosts = [] {
-                const char* flag = std::getenv("AIVERSE_BATCH_AUTO_COST_TRACE");
+                const char* flag = std::getenv("NEMI_BATCH_AUTO_COST_TRACE");
                 return flag && std::strcmp(flag, "1") == 0;
             }();
             if (traceAutoCosts) {
@@ -1604,4 +1604,4 @@ void Renderer3D::drawGeometryBatch(const uint32_t* items, uint32_t count, int ph
     it.firstIndex = first; it.indexCount = indices;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard the canonical AIVERSE View against genre/game dependencies."""
+"""Guard the canonical Nemi View against genre/game dependencies."""
 from __future__ import annotations
 
 import pathlib
@@ -12,7 +12,7 @@ FORBIDDEN = re.compile(
     r'(^|/)(?:fps|rts|rpg|genre)/', re.IGNORECASE
 )
 GAME_NAMESPACE = re.compile(
-    r'\b(?:aiverse::)?(?:fps|rts|game)::|'
+    r'\b(?:nemi::)?(?:fps|rts|game)::|'
     r'\b(?:FpsModule|GameCore|GameScene|GameView|OrderType)\b'
 )
 
@@ -57,4 +57,4 @@ if __name__ == "__main__":
     if violations:
         print("\n".join(violations), file=sys.stderr)
         raise SystemExit(1)
-    print("AIVERSE View has no genre dependencies")
+    print("Nemi View has no genre dependencies")

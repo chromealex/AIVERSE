@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveSparseSdf.h"
 #include <algorithm>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Unsigned truncated distance encoding. Two UNORM16 samples per uint32.
 // Shared Metal/Vulkan storage-buffer ABI, independent of native half support.
 struct SdfGpuBrick {

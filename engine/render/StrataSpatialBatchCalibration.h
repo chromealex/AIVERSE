@@ -5,7 +5,7 @@
 #include "engine/spatial/MortonBatchTrialBudget.h"
 #include <chrono>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Explicit isolated benchmark, never returns a drawable packet. A sample
 // covers the complete group, including mask preparation and EVERY ordinal.
@@ -334,4 +334,4 @@ private:
     GpuClusterCulling legacy_;
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

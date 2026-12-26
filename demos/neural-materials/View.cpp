@@ -3,8 +3,8 @@
 #include "Exhibits.h"
 #include "demos/shared/ShapeView.h"
 
-using namespace aiverse;
-using namespace aiverse::neuraldemo;
+using namespace nemi;
+using namespace nemi::neuraldemo;
 namespace {
 demo::Stage stage;
 demo::Meadow ground;
@@ -34,7 +34,7 @@ void init(gfx::Device& dev) {
 #ifdef __EMSCRIPTEN__
     const char* folder = "/content/";
 #else
-    const char* folder = std::getenv("AIVERSE_DEMO_CONTENT") ? std::getenv("AIVERSE_DEMO_CONTENT") : "demos/neural-materials/content/";
+    const char* folder = std::getenv("NEMI_DEMO_CONTENT") ? std::getenv("NEMI_DEMO_CONTENT") : "demos/neural-materials/content/";
 #endif
     exhibits = build(folder);
     demo::require(render::uploadModel(dev, *exhibits.model), "Vase upload failed");
@@ -76,4 +76,4 @@ void frame(gfx::Device&, double dt) {
 } // namespace
 DEMO_API void cancelInput() { stage.cancelInput(); }
 DEMO_API void control(int press, int widget, float value) { command(press, widget, value); }
-int aiverseMain(int argc, char** argv) { return demo::run(stage, "AIVERSE · Neural materials", {init, frame, command}, argc, argv); }
+int nemiMain(int argc, char** argv) { return demo::run(stage, "Nemi · Neural materials", {init, frame, command}, argc, argv); }

@@ -6,7 +6,7 @@ and rings as long as the room of the listener does. When a wall is destroyed or 
 
 Code: `engine/audio/propagation/`: `SoundSpace.h` (cells, surfaces, the search), `SoundPropagation.h` (keeps the field of an
 `AudioEngine` up to date). Adapter for GameCore: `engine/view/game/GameAcoustics.h`. Skill:
-`skills/world/aiverse-sound-propagation/SKILL.md`. Demo: `demos/sound-rooms`.
+`skills/world/nemi-sound-propagation/SKILL.md`. Demo: `demos/sound-rooms`.
 
 ## In a game: `audio.json`
 
@@ -40,7 +40,7 @@ loss through one wall and a share it absorbs at a reflection.
 ## In code
 
 ```cpp
-#include "engine/audio/propagation/SoundPropagation.h"          // CMake: aiverse_audio
+#include "engine/audio/propagation/SoundPropagation.h"          // CMake: nemi_audio
 
 audio::SoundPropagation travel(audioEngine, {.corner = {-20, 0, -20}, .cell = .5f, .size = {80, 8, 80}});
 travel.space().box({0, 1.5f, 0}, {10, 3, .3f}, 0, "brick");      // centre, size, yaw, surface
@@ -83,4 +83,4 @@ operations.
 - Doors between open and shut are open or shut; there is no half.
 - One shortest way per source: two doors of the same room do not add up.
 - No echoes from a single far cliff; rooms sound by their statistics.
-- Only for the player. Creatures hear through ECHO (`skills/world/aiverse-echo/SKILL.md`), which is part of the simulation.
+- Only for the player. Creatures hear through ECHO (`skills/world/nemi-echo/SKILL.md`), which is part of the simulation.

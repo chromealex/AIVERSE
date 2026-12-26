@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 struct SnowContactConfig {
     uint32_t subdivisions=64; // sparse bins per side of a climate cell
     uint32_t yieldPa=5000,fullPa=120000;
@@ -91,4 +91,4 @@ inline uint64_t compactSnowContact(SnowContactBulk& b,SnowContactIndent& track,
     const uint64_t loss=delta*binArea;
     b.bulk-=loss;return loss;
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

@@ -21,8 +21,8 @@
 #include <sstream>
 #include <string>
 #include <vector>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 static int failures = 0;
 static void check(bool ok, const char* what) { if (!ok) { std::fprintf(stderr, "FAIL: %s\n", what); ++failures; } }
 
@@ -34,7 +34,7 @@ static_assert((size_t(1) << 24) / 2048 <= 16384, "morph texture would exceed Met
 
 int main() {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / ("aiverse_vivid_gpu_limits_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path dir = fs::temp_directory_path() / ("nemi_vivid_gpu_limits_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(dir);
     constexpr int kJoints = 900;          // a MetaHuman face skin carries ~875
     constexpr int kTriangles = 24000;     // 72000 unshared vertices: beyond 16-bit indices

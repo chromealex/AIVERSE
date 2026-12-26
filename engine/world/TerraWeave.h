@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // Explicit supported extent avoids undefined signed overflow on arbitrary input.
 // World position is always signed integer centimetres (+/-10,000 km).
@@ -352,4 +352,4 @@ inline std::vector<FoliageInstance> scatter(const TerrainSettings& t, const Biom
     return out;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

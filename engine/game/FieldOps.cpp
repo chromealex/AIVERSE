@@ -7,7 +7,7 @@
 #include "../core/Hash.h"
 #include "Systems.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -570,4 +570,4 @@ void ioFieldOps(Simulation& sim, Archive& a) {
     ioByIndex<FieldAttackRun>(a, w, [&](FieldAttackRun& c) { a(c.target, c.goal, c.dir); });
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

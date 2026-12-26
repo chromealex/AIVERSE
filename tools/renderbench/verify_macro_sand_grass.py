@@ -33,7 +33,7 @@ def check_root_ground(gltf, array, manifest, rig):
             extras=gltf["materials"][prim["material"]]["extras"]
             meadow=name.startswith("Meadow")
             shoulder=name.startswith("Shoulder")
-            mix=extras.get("aiverseMacroParticleMix")
+            mix=extras.get("nemiMacroParticleMix")
             require((mix==manifest["shoulderParticleMix"]) if shoulder else mix is None,
                     "particle mixing escaped its authored shoulder")
             if shoulder:

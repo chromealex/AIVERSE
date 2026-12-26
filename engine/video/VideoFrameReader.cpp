@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <climits>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 bool VideoFrameReader::open(const std::string& path, std::string* error) {
     auto f = std::make_unique<FileSource>();
@@ -141,4 +141,4 @@ bool VideoFrameReader::seekAudio(int64_t us) {
     return true;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

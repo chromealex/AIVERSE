@@ -7,7 +7,7 @@
 #include "engine/spatial/FixedGridRay.h"
 #include <array>
 #include <cstdlib>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 inline std::int64_t voxelCeil(Real f){return -((-f).floorInt());}
 inline Real voxelAxis(Vec3 v,int a){return a==0?v.x:a==1?v.y:v.z;}
 inline void voxelSetAxis(Vec3& v,int a,Real f){(a==0?v.x:a==1?v.y:v.z)=f;}

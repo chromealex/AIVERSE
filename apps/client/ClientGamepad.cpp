@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 using platform::Key;
 using platform::PadAxis;
@@ -213,5 +213,5 @@ ClientGamepad::Frame ClientGamepad::update(const platform::GamepadState& pad, fl
     return f;
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client
 

@@ -6,7 +6,7 @@
 #include <vector>
 #include <fstream>
 #include <cstdio>
-using namespace aiverse::spectra::functional;
+using namespace nemi::spectra::functional;
 struct IndexReference {
     Definition d;GpuProgram p;SpatialIndex grid;Field full;
     std::map<uint64_t,Field> fields;
@@ -42,7 +42,7 @@ int main(int argc,char** argv){
     IndexReference ref;if(!ref.init())return 3;
     constexpr int w=96,h=120;constexpr unsigned steps=64;
     Lighting light;light.ambient={.024f,.026f,.035f};light.pointPosition={0,.25f,0};light.pointColor={1,.36f,.08f};light.pointIntensity=2.1f;light.pointRadius=1.7f;light.albedo=.7f;light.anisotropy=.12f;light.shadowSteps=2;light.sunDirection={-.75f,.45f,-.35f};light.sunColor={.72f,.80f,1.f};light.sunIntensity=.48f;light.sunReach=1.35f;light.scatterFill=.15f;
-    const float cs=std::cos(.3f),sn=std::sin(.3f);const float3 dir=aiverse::render::normalize({sn,0,cs});
+    const float cs=std::cos(.3f),sn=std::sin(.3f);const float3 dir=nemi::render::normalize({sn,0,cs});
     const auto ton=[](float x){x=std::max(0.f,x*.9f);x=x/(1+x);return static_cast<unsigned char>(std::clamp(std::pow(x,1/2.2f),0.f,1.f)*255);};
     std::vector<unsigned char> images[2];for(auto& img:images)img.resize(size_t(w)*h*3);std::vector<unsigned char> workload(size_t(w)*h);
     uint64_t checks=0,bad=0,totalVisits=0,totalPrimary=0;
@@ -63,7 +63,7 @@ int main(int argc,char** argv){
         }
         const float bg=.003f+.008f*std::exp(-x*x*3-std::max(y,0.f)*2);const float3 background{bg,bg,bg*1.15f};
         const auto indexed=radiance+background*trans;
-        aiverse::spectra::volume::RayResult full;
+        nemi::spectra::volume::RayResult full;
         if(!ref.full.marchContinuous(eye,{sn,0,cs},0,2.2f,ref.seconds,ref.level,steps,3.8f,full,light,true))++bad;
         const auto baseline=full.radiance+background*(1-full.alpha);
         const size_t k=(size_t(py)*w+px)*3;

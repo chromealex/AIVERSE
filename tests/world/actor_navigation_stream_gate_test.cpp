@@ -12,8 +12,8 @@
 #include <string>
 #include <thread>
 
-using namespace aiverse;
-namespace wd=aiverse::world;
+using namespace nemi;
+namespace wd=nemi::world;
 
 namespace {
 const std::map<std::string,std::string> kChunks{
@@ -65,7 +65,7 @@ void runOne(Simulation& sim) {
     const auto tick=sim.tick();
     while(sim.tick()==tick){
         sim.step();
-        AIVERSE_TEST_CHECK(std::chrono::steady_clock::now()-start<std::chrono::seconds(10));
+        NEMI_TEST_CHECK(std::chrono::steady_clock::now()-start<std::chrono::seconds(10));
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }
@@ -73,18 +73,18 @@ void revisionOnPublication() {
     wd::SpatialWorld collision;
     std::atomic<bool> allow{true};
     wd::CollisionStream stream(manifest(),reader(allow),collision);
-    AIVERSE_TEST_CHECK(stream.revision()==0);
+    NEMI_TEST_CHECK(stream.revision()==0);
     wd::Bounds box{{0_fx,-1_fx,0_fx},{31_fx,4_fx,15_fx}};
     const auto start=std::chrono::steady_clock::now();
     while(!stream.prepareRegions({&box,1})){
-        AIVERSE_TEST_CHECK(std::chrono::steady_clock::now()-start<std::chrono::seconds(10));
+        NEMI_TEST_CHECK(std::chrono::steady_clock::now()-start<std::chrono::seconds(10));
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    AIVERSE_TEST_CHECK(stream.revision()==2 && stream.covers(box));
-    AIVERSE_TEST_CHECK(stream.prepareRegions({&box,1}));
-    AIVERSE_TEST_CHECK(stream.revision()==2); // unchanged geometry
+    NEMI_TEST_CHECK(stream.revision()==2 && stream.covers(box));
+    NEMI_TEST_CHECK(stream.prepareRegions({&box,1}));
+    NEMI_TEST_CHECK(stream.revision()==2); // unchanged geometry
     stream.prepareRegions({});
-    AIVERSE_TEST_CHECK(stream.revision()==4 && !stream.covers(box));
+    NEMI_TEST_CHECK(stream.revision()==4 && !stream.covers(box));
 }
 void worldSpaceAdmission() {
     std::atomic<bool> allow{false};
@@ -96,8 +96,8 @@ void worldSpaceAdmission() {
     const auto initial=one->checksum();
     const auto rng=one->rng().state();
     one->step();
-    AIVERSE_TEST_CHECK(one->tick()==0 && one->checksum()==initial);
-    AIVERSE_TEST_CHECK(one->rng().state()==rng && a.navigationRebuilds()==0);
+    NEMI_TEST_CHECK(one->tick()==0 && one->checksum()==initial);
+    NEMI_TEST_CHECK(one->rng().state()==rng && a.navigationRebuilds()==0);
     actor::Input input;
     input.sequence=1;
     input.forward=1000;
@@ -107,33 +107,33 @@ void worldSpaceAdmission() {
     one->inject(command);
     two->inject(command);
     one->step();
-    AIVERSE_TEST_CHECK(one->tick()==0 && one->executedCommands().empty());
-    AIVERSE_TEST_CHECK(a.navigationRebuilds()==0);
+    NEMI_TEST_CHECK(one->tick()==0 && one->executedCommands().empty());
+    NEMI_TEST_CHECK(a.navigationRebuilds()==0);
     allow=true;
     for(int i=0;i<12;++i) {
         runOne(*one);
         runOne(*two);
-        AIVERSE_TEST_CHECK(one->checksum()==two->checksum());
+        NEMI_TEST_CHECK(one->checksum()==two->checksum());
     }
-    AIVERSE_TEST_CHECK(a.navigationRebuilds()==1 && b.navigationRebuilds()==1);
-    AIVERSE_TEST_CHECK(a.navigationCollisionRevision()>=2);
+    NEMI_TEST_CHECK(a.navigationRebuilds()==1 && b.navigationRebuilds()==1);
+    NEMI_TEST_CHECK(a.navigationCollisionRevision()>=2);
     const auto revision=a.navigationCollisionRevision();
     for(int i=0;i<12;++i) {
         one->step();two->step();
-        AIVERSE_TEST_CHECK(one->checksum()==two->checksum());
+        NEMI_TEST_CHECK(one->checksum()==two->checksum());
     }
-    AIVERSE_TEST_CHECK(a.navigationRebuilds()==1 && a.navigationCollisionRevision()==revision);
+    NEMI_TEST_CHECK(a.navigationRebuilds()==1 && a.navigationCollisionRevision()==revision);
     const auto saved=one->serialize();
     auto restored=create();
     actor::host(*restored).setContentReader(reader(allow));
     std::string error;
-    AIVERSE_TEST_CHECK(restored->deserialize(saved,&error));
-    AIVERSE_TEST_CHECK(one->checksum()==restored->checksum());
+    NEMI_TEST_CHECK(restored->deserialize(saved,&error));
+    NEMI_TEST_CHECK(one->checksum()==restored->checksum());
     for(int i=0;i<12;++i){
         runOne(*one);runOne(*restored);
-        AIVERSE_TEST_CHECK(one->checksum()==restored->checksum());
+        NEMI_TEST_CHECK(one->checksum()==restored->checksum());
     }
-    AIVERSE_TEST_CHECK(actor::host(*restored).navigationRebuilds()==1);
+    NEMI_TEST_CHECK(actor::host(*restored).navigationRebuilds()==1);
 }
 }
 int main(){

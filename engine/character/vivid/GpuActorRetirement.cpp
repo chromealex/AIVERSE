@@ -2,7 +2,7 @@
 
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 bool GpuActorRetirementQueue::retire(Resource& actor) {
     if (!actor || actor->device_ != &device_ || !actor->ready())
@@ -51,4 +51,4 @@ bool GpuActorRetirementQueue::drain() {
         [&](Resource& actor) { release(actor); });
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

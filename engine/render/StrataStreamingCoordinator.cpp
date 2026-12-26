@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 struct GpuLedger {
     uint64_t limit=0, bytes=0;
@@ -259,4 +259,4 @@ bool acquireSharedDiskReady(size_t,const std::atomic<bool>&) {return false;}
 void releaseSharedDiskReady(size_t) {}
 void wakeSharedDiskIo() {}
 #endif
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

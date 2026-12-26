@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace aiverse {
+namespace nemi {
 
 namespace { const Json kNullJson{}; }
 
@@ -335,4 +335,4 @@ std::string Json::dump(int indent) const {
     return out;
 }
 
-} // namespace aiverse
+} // namespace nemi

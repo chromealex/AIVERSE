@@ -4,7 +4,7 @@
 #include <cstring>
 #include <memory>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline void captureStudioGtkWindow(GtkWindow* top, gfx::Device::CaptureFn done) {
     auto* widget = GTK_WIDGET(top);
     auto* window = gtk_widget_get_window(widget);

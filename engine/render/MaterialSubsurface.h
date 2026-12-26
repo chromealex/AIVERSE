@@ -5,7 +5,7 @@
 #include "Model.h"
 #include "Subsurface.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Shader Graph outputs that feed the block (ModelShaders.h SUBSURFACE permutation).
 inline bool graphWritesSubsurface(const Material& m) {
@@ -63,4 +63,4 @@ inline gfx::TextureHandle resolvedSubsurfaceThicknessTexture(const Model& model,
     return image && image->tex.valid() ? image->tex : fallback;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

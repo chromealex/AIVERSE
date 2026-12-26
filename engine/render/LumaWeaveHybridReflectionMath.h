@@ -1,6 +1,6 @@
 #pragma once
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline constexpr char hybridReflectionMath[]=R"S(
 bool hybridSampleReflection(vec3 n,vec3 v,float roughness,vec2 xi,OUT_VEC3 ray,OUT_FLOAT pdf){
  ray=vec3(0.0);pdf=0.0;

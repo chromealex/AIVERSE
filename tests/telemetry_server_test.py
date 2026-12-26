@@ -61,7 +61,7 @@ def main() -> int:
         def post(body, key="k1"):
             data = json.dumps(body).encode()
             req = urllib.request.Request(base + "/v1/report", data=data, method="POST",
-                                         headers={"Content-Type": "application/json", "X-Aiverse-Telemetry-Key": key})
+                                         headers={"Content-Type": "application/json", "X-Nemi-Telemetry-Key": key})
             try:
                 with urllib.request.urlopen(req) as r:
                     return r.status

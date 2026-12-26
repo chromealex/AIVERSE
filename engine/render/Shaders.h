@@ -11,38 +11,38 @@
 #include "NereidWakeBudgetShaders.h"
 #include "NereidFoamLodShaders.h"
 #include "NereidRippleLodShaders.h"
-#include "NereidWaveShaders.h"   // NEREID wave model (planes and spheres)   // AIVERSE_GLSL_LIGHTS / AIVERSE_MSL_LIGHTS: dynamic point lights (U2, tex1)
+#include "NereidWaveShaders.h"   // NEREID wave model (planes and spheres)   // NEMI_GLSL_LIGHTS / NEMI_MSL_LIGHTS: dynamic point lights (U2, tex1)
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 
 // Uniform blocks shared by the lit and shadow shaders (std140 / MSL layouts match):
 //   U0 (per draw):  mat4 model; vec4 color; vec4 params(x unlit, y specular, z receiveShadow, w emissive)
 //   U1 (per frame): mat4 viewProj; mat4 lightViewProj; mat4 invViewProj; vec4 sunDir(xyz, w intensity); vec4 sunColor;
 //                   vec4 skyColor; vec4 groundColor; vec4 fog(rgb, density); vec4 camPos(xyz, presentation time);
 //                   vec4 shadow(x uvFlipY, y depthScale, z depthOffset, w texel); vec4 quality(x taps, y 0=off/1=fixed/2=contact-hardening, z max radius uv, w normal offset)
-//                   Traced lighting (AIVERSE_*_TRACE, Renderer3D "trace" tier):
+//                   Traced lighting (NEMI_*_TRACE, Renderer3D "trace" tier):
 //                   vec4 trace0(x,y height-field origin xz, z,w 1 / extent xz)
 //                   vec4 trace1(x height min, y height range (<= 0: terrain shadows off), z march distance, w penumbra tan)
 //                   vec4 trace2(xyz camera forward, w screen-space reflections on (scene colour + depth bound))
 //                   vec4 trace3(x SSR distance, y thickness (world), z steps, w ray bias)
 //                   mat4 sunFarViewProj; vec4 sunFar(x far cascade on, y depth bias, z filter radius uv, w normal offset): Renderer3D::setSunShadowCascade
-#define AIVERSE_GLSL_FRAME \
+#define NEMI_GLSL_FRAME \
     "layout(std140) uniform U1 { mat4 u_viewProj; mat4 u_lightViewProj; mat4 u_invViewProj; vec4 u_sunDir; vec4 u_sunColor;\n" \
     "  vec4 u_skyColor; vec4 u_groundColor; vec4 u_fog; vec4 u_camPos; vec4 u_shadow; vec4 u_quality;\n" \
     "  vec4 u_trace0; vec4 u_trace1; vec4 u_trace2; vec4 u_trace3; mat4 u_sunFarViewProj; vec4 u_sunFar; };\n"
-#define AIVERSE_GLSL_BLOCKS \
-    "#ifdef AIVERSE_NEREID_RIPPLE_ATLAS\n" \
+#define NEMI_GLSL_BLOCKS \
+    "#ifdef NEMI_NEREID_RIPPLE_ATLAS\n" \
     "layout(std140) uniform U0 { mat4 u_model; vec4 u_color; vec4 u_params; vec4 u_rippleAtlasRange; vec4 u_waterWind; vec4 u_waterHydraulics; vec4 u_waterRapidColor; vec4 u_waterFlowRect; };\n" \
     "#else\n" \
     "layout(std140) uniform U0 { mat4 u_model; vec4 u_color; vec4 u_params; vec4 u_waterRipples[16]; vec4 u_waterWakeShapes[16]; vec4 u_waterWind; vec4 u_waterHydraulics; vec4 u_waterRapidColor; vec4 u_waterFlowRect; };\n" \
-    "#endif\n" AIVERSE_GLSL_FRAME
+    "#endif\n" NEMI_GLSL_FRAME
 
-#define AIVERSE_MSL_FRAME AIVERSE_MSL_SOURCE( \
+#define NEMI_MSL_FRAME NEMI_MSL_SOURCE( \
     "struct U1 { float4x4 viewProj; float4x4 lightViewProj; float4x4 invViewProj; float4 sunDir; float4 sunColor;\n" \
     "  float4 skyColor; float4 groundColor; float4 fog; float4 camPos; float4 shadow; float4 quality;\n" \
     "  float4 trace0; float4 trace1; float4 trace2; float4 trace3; float4x4 sunFarViewProj; float4 sunFar; };\n")
-#define AIVERSE_MSL_BLOCKS AIVERSE_MSL_SOURCE( \
-    "struct U0 { float4x4 model; float4 color; float4 params; float4 waterRipples[16]; float4 waterWakeShapes[16]; float4 waterWind; float4 waterHydraulics; float4 waterRapidColor; float4 waterFlowRect; };\n" AIVERSE_MSL_FRAME)
+#define NEMI_MSL_BLOCKS NEMI_MSL_SOURCE( \
+    "struct U0 { float4x4 model; float4 color; float4 params; float4 waterRipples[16]; float4 waterWakeShapes[16]; float4 waterWind; float4 waterHydraulics; float4 waterRapidColor; float4 waterFlowRect; };\n" NEMI_MSL_FRAME)
 
 // Traced terrain shadows (Renderer3D "trace" tier, needs U1 and the height field in slot TEX):
 // the sun ray is marched over a 16-bit height map of the whole map (R high byte, G low byte; built by
@@ -50,7 +50,7 @@ namespace aiverse::render::shaders {
 // still cast long, soft shadows at dawn and dusk. Penumbra grows with the distance to the occluder
 // (horizon-angle test, u_trace1.w), the shadow-map term stays for objects. Steps grow geometrically:
 // fine near the receiver, coarse far away. Returns 1 when the height field is not bound.
-#define AIVERSE_GLSL_TRACE_AT(TEX) \
+#define NEMI_GLSL_TRACE_AT(TEX) \
     "uniform highp sampler2D " TEX ";\n" \
     "float traceHeight(vec2 xz) {\n" \
     "    vec2 uv = (xz - u_trace0.xy) * u_trace0.zw;\n" \
@@ -78,9 +78,9 @@ namespace aiverse::render::shaders {
     "    }\n" \
     "    return 1.0 - clamp(occ, 0.0, 1.0);\n" \
     "}\n"
-#define AIVERSE_GLSL_TRACE_NONE "float terrainShadow(vec3 wpos) { return 1.0; }\n"
+#define NEMI_GLSL_TRACE_NONE "float terrainShadow(vec3 wpos) { return 1.0; }\n"
 
-#define AIVERSE_MSL_TRACE AIVERSE_MSL_SOURCE( \
+#define NEMI_MSL_TRACE NEMI_MSL_SOURCE( \
     "static float traceHeight(constant U1& f, texture2d<float> hf, sampler hs, float2 xz) {\n" \
     "    float2 uv = (xz - f.trace0.xy) * f.trace0.zw;\n" \
     "    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return f.trace1.x - 1.0e4;\n" \
@@ -108,7 +108,7 @@ namespace aiverse::render::shaders {
     "    return 1.0 - clamp(occ, 0.0, 1.0);\n" \
     "}\n")
 
-// Screen-space reflections (Renderer3D "trace" tier): water (ssrWater) and, with AIVERSE_MODEL_SSR,
+// Screen-space reflections (Renderer3D "trace" tier): water (ssrWater) and, with NEMI_MODEL_SSR,
 // glossy PBR models (ssrTrace with the material roughness). The main pass is split: opaque into a
 // colour + depth target, a depth-restoring blit, then the SSR receivers and the rest on top (no
 // feedback). The reflected ray is clipped to the viewport and marched in equal SCREEN steps
@@ -123,7 +123,7 @@ namespace aiverse::render::shaders {
 // lines) and rough surfaces gather an 8-tap cone whose taps are limited to twice the centre's
 // luma, so one hot HDR texel (LED strip, highlight) is never a firefly; HDR texels are also clamped. A miss returns hit = 0: the caller keeps its own environment, probe or planar result,
 // never black. u_trace3: x distance (world), y thickness (world), z steps (Renderer3D::setScreenReflections).
-#define AIVERSE_GLSL_SSR_AT(COLOR, DEPTH) \
+#define NEMI_GLSL_SSR_AT(COLOR, DEPTH) \
     "uniform mediump sampler2D " COLOR ";\n" \
     "uniform highp sampler2D " DEPTH ";\n" \
     "vec3 ssrUnproject(vec2 uv, float d01) {\n" \
@@ -154,7 +154,7 @@ namespace aiverse::render::shaders {
     "    hit = 0.0;\n" \
     "    if (u_trace2.w < 0.5) return vec3(0.0);\n" \
     "    vec3 R = reflect(-V, n);\n" \
-    "#ifndef AIVERSE_MODEL_SSR\n" \
+    "#ifndef NEMI_MODEL_SSR\n" \
     "    if (R.y <= 0.01) return vec3(0.0);\n" \
     "#endif\n" \
     "    vec3 fwd = u_trace2.xyz;\n" \
@@ -188,7 +188,7 @@ namespace aiverse::render::shaders {
     "        float pz = dot(p - u_camPos.xyz, fwd);\n" \
     "        bool sky;\n" \
     "        vec3 s = ssrScene(s0 + dir * t, sky);\n" \
-    "#ifndef AIVERSE_MODEL_SSR\n" \
+    "#ifndef NEMI_MODEL_SSR\n" \
     "        if (!sky && s.y <= wpos.y + 0.02) sky = true;   /* water: what lies under the surface is not reflected */\n" \
     "#endif\n" \
     "        float behind = pz - dot(s - u_camPos.xyz, fwd);\n" \
@@ -248,7 +248,7 @@ namespace aiverse::render::shaders {
     "}\n" \
     "vec3 ssrWater(vec3 wpos, vec3 n, vec3 V, out float hit) { return ssrTrace(wpos, n, V, 0.0, hit); }\n"
 
-#define AIVERSE_MSL_SSR AIVERSE_MSL_SOURCE( \
+#define NEMI_MSL_SSR NEMI_MSL_SOURCE( \
     "static float3 ssrUnproject(constant U1& f, float2 uv, float d01) {\n" \
     "    float z = (d01 - f.shadow.z) / f.shadow.y;\n" \
     "    float4 w = f.invViewProj * float4(uv * 2.0f - 1.0f, z, 1.0f);\n" \
@@ -276,7 +276,7 @@ namespace aiverse::render::shaders {
     "    hit = 0.0f;\n" \
     "    if (f.trace2.w < 0.5f) return float3(0.0f);\n" \
     "    float3 R = reflect(-V, n);\n" \
-    "#ifndef AIVERSE_MODEL_SSR\n" \
+    "#ifndef NEMI_MODEL_SSR\n" \
     "    if (R.y <= 0.01f) return float3(0.0f);\n" \
     "#endif\n" \
     "    float3 fwd = f.trace2.xyz;\n" \
@@ -308,7 +308,7 @@ namespace aiverse::render::shaders {
     "        float pz = dot(p - f.camPos.xyz, fwd);\n" \
     "        bool sky;\n" \
     "        float3 s = ssrScene(f, sdp, sds, s0 + dir * t, sky);\n" \
-    "#ifndef AIVERSE_MODEL_SSR\n" \
+    "#ifndef NEMI_MODEL_SSR\n" \
     "        if (!sky && s.y <= wpos.y + 0.02f) sky = true;\n" \
     "#endif\n" \
     "        float behind = pz - dot(s - f.camPos.xyz, fwd);\n" \
@@ -365,7 +365,7 @@ namespace aiverse::render::shaders {
 
 // Sun shadow lookup shared by every lit shader (raw depth map in slot 0).
 // Raw depth is shared by blocker search and bilinear PCF. No extra texture binding is needed.
-#define AIVERSE_GLSL_SUN_FILTER(TEX) \
+#define NEMI_GLSL_SUN_FILTER(TEX) \
     "float sunDepth(vec2 uv) {\n" \
     "    ivec2 size = textureSize(" TEX ", 0);\n" \
     "    return texelFetch(" TEX ", clamp(ivec2(floor(uv * vec2(size))), ivec2(0), size - 1), 0).r;\n" \
@@ -378,7 +378,7 @@ namespace aiverse::render::shaders {
     "               mix(step(d, sunDepth(base + vec2(0.0, t.y))), step(d, sunDepth(base + t)), f.x), f.y);\n" \
     "}\n"
 
-#define AIVERSE_MSL_SUN_FILTER AIVERSE_MSL_SOURCE( \
+#define NEMI_MSL_SUN_FILTER NEMI_MSL_SOURCE( \
     "static float sunDepth(depth2d<float> sm, float2 uv) {\n" \
     "    int2 size = int2(sm.get_width(), sm.get_height());\n" \
     "    return sm.read(uint2(clamp(int2(floor(uv * float2(size))), int2(0), size - 1)));\n" \
@@ -388,17 +388,17 @@ namespace aiverse::render::shaders {
     "    return sm.sample_compare(compareSampler, uv, d);\n" \
     "}\n")
 
-// AIVERSE_HW_SHADOW (GL prelude, weak mobile GPUs): tex0 is the shadow map through a compare sampler, one
+// NEMI_HW_SHADOW (GL prelude, weak mobile GPUs): tex0 is the shadow map through a compare sampler, one
 // hardware 2x2 PCF fetch per tap instead of 4 texelFetch + textureSize. No raw depth: sunDepth is a stub
 // (the blocker search and the nearest-fetch path are not used with it).
-#define AIVERSE_GLSL_SHADOW \
-    "#ifdef AIVERSE_HW_SHADOW\n" \
+#define NEMI_GLSL_SHADOW \
+    "#ifdef NEMI_HW_SHADOW\n" \
     "uniform highp sampler2DShadow tex0;\n" \
     "float sunDepth(vec2 uv) { return 1.0; }\n" \
     "float sunCompare(vec2 uv, float d) { return texture(tex0, vec3(uv, d)); }\n" \
     "#else\n" \
     "uniform highp sampler2D tex0;\n" \
-    AIVERSE_GLSL_SUN_FILTER("tex0") \
+    NEMI_GLSL_SUN_FILTER("tex0") \
     "#endif\n" \
     "// Soft shadows: rotated Poisson-disc PCF over bilinear 2x2 compare taps.\n" \
     "//   u_quality.x taps (1 / 4 / 8 / 16), u_quality.z filter radius in shadow UV, u_quality.w normal offset (world)\n" \
@@ -449,7 +449,7 @@ namespace aiverse::render::shaders {
     "// Interpolate blocker weight and depth gap separately. Averaging depth first\n" \
     "// invents a blocker between a near blade and the empty sky.\n" \
     "vec2 sunBlockerMoments(vec2 sampleUv, float depth, vec2 gradient) {\n" \
-    "#ifdef AIVERSE_HW_SHADOW\n" \
+    "#ifdef NEMI_HW_SHADOW\n" \
     "    return vec2(0.0);\n" \
     "#else\n" \
     "    vec2 size = vec2(textureSize(tex0, 0));\n" \
@@ -467,7 +467,7 @@ namespace aiverse::render::shaders {
     "#endif\n" \
     "}\n" \
     "float sunPlaneCoverage(vec2 uv, float depth, vec2 gradient) {\n" \
-    "#if defined(AIVERSE_HW_SHADOW)\n" \
+    "#if defined(NEMI_HW_SHADOW)\n" \
     "    return sunCompare(uv, depth);\n" \
     "#else\n" \
     "    vec2 size = vec2(textureSize(tex0, 0));\n" \
@@ -501,7 +501,7 @@ namespace aiverse::render::shaders {
     "    bool outside = uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || d >= 1.0;\n" \
     "    nearCoord = vec3(uv, outside ? 1.0 : 0.0);\n" \
     "    // single tap (weak mobile GPUs): uniform branches before the derivatives, no receiver-plane gradient\n" \
-    "#ifdef AIVERSE_MOBILE_SINGLE_COMPARE\n" \
+    "#ifdef NEMI_MOBILE_SINGLE_COMPARE\n" \
     "    return outside ? 1.0 : sunCompare(uv, d);\n" \
     "#endif\n" \
     "    if (u_quality.x < 0.9) return outside ? 1.0 : step(d, sunDepth(uv));\n" \
@@ -620,7 +620,7 @@ namespace aiverse::render::shaders {
     "float shadowAtSurface(vec3 wpos, vec3 n, float diffusion) { vec3 c; return shadowAtSurfaceNear(wpos, n, diffusion, false, false, c); }\n" \
     "float shadowAt(vec3 wpos, vec3 n) { return shadowAtSurface(wpos, n, 0.0); }\n" \
     "// Far sun cascade (Renderer3D::setSunShadowCascade, slot 24; Vulkan GLSL and MSL only).\n" \
-    "#ifdef AIVERSE_VULKAN\n" \
+    "#ifdef NEMI_VULKAN\n" \
     "uniform highp sampler2D tex24;\n" \
     "float sunFarDepth(vec2 uv) {\n" \
     "    ivec2 size = textureSize(tex24, 0);\n" \
@@ -659,8 +659,8 @@ namespace aiverse::render::shaders {
     "    return w > 0.0 ? mix(s, sunFarShadow(wpos, n), w) : s;\n" \
     "}\nfloat shadowCascadeAt(vec3 wpos, vec3 n, float diffusion) { return shadowCascadeAt(wpos, n, diffusion, false, false); }\n"
 
-#define AIVERSE_MSL_SHADOW AIVERSE_MSL_SOURCE( \
-    AIVERSE_MSL_SUN_FILTER \
+#define NEMI_MSL_SHADOW NEMI_MSL_SOURCE( \
+    NEMI_MSL_SUN_FILTER \
     "constant float2 kDisk[24] = {\n" \
     "    float2(-0.613, 0.617), float2(0.170, -0.040), float2(-0.299, 0.791), float2(0.645, 0.493),\n" \
     "    float2(-0.651, 0.717), float2(0.421, 0.027), float2(-0.817, -0.271), float2(-0.705, -0.668),\n" \
@@ -884,7 +884,7 @@ namespace aiverse::render::shaders {
     "}\nstatic float shadowCascadeAt(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss, float diffusion, depth2d<float> fm) { return shadowCascadeAt(f, wpos, n, fragCoord, sm, ss, diffusion, fm, false, false); }\n")
 
 inline const char* kLitVS =
-    AIVERSE_GLSL_BLOCKS
+    NEMI_GLSL_BLOCKS
     R"(
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec3 a_nrm;
@@ -922,22 +922,22 @@ inline const char* kLitFS = [] {
     static const std::string text = [] {
     std::string source;
     source.reserve(65536);
-    source.append("#ifndef AIVERSE_NEREID_DIAGNOSTIC\n#define AIVERSE_NEREID_DIAGNOSTIC 0\n#endif\n");
-    source.append(AIVERSE_GLSL_BLOCKS);
-    source.append(AIVERSE_GLSL_SHADOW);
-    source.append(AIVERSE_GLSL_LIGHTS);
-    source.append(AIVERSE_GLSL_WATER_REFLECT("tex2"));
-    source.append(AIVERSE_GLSL_TRACE_AT("tex3"));
-    source.append(AIVERSE_GLSL_SSR_AT("tex4", "tex5"));
+    source.append("#ifndef NEMI_NEREID_DIAGNOSTIC\n#define NEMI_NEREID_DIAGNOSTIC 0\n#endif\n");
+    source.append(NEMI_GLSL_BLOCKS);
+    source.append(NEMI_GLSL_SHADOW);
+    source.append(NEMI_GLSL_LIGHTS);
+    source.append(NEMI_GLSL_WATER_REFLECT("tex2"));
+    source.append(NEMI_GLSL_TRACE_AT("tex3"));
+    source.append(NEMI_GLSL_SSR_AT("tex4", "tex5"));
     source.append(R"(
 in vec3 v_nrm;
 in vec3 v_wpos;
 in vec4 v_col;
 out vec4 o_color;
 uniform sampler2D tex6;
-#ifdef AIVERSE_NEREID_RIPPLE_ATLAS
+#ifdef NEMI_NEREID_RIPPLE_ATLAS
 uniform highp sampler2D tex7;
-#ifdef AIVERSE_NEREID_RIPPLE_GPU_CULL
+#ifdef NEMI_NEREID_RIPPLE_GPU_CULL
 uniform highp sampler2D tex8;
 uint nereidRippleDrawMask(){
     if(u_rippleAtlasRange.z<0.5)return 65535u;
@@ -946,7 +946,7 @@ uint nereidRippleDrawMask(){
     return n.x|(n.y<<4u)|(n.z<<8u)|(n.w<<12u);
 }
 #endif
-#ifdef AIVERSE_NEREID_RIPPLE_GPU_SELECTION
+#ifdef NEMI_NEREID_RIPPLE_GPU_SELECTION
 uniform highp sampler2D tex8;
 uniform highp sampler2D tex9;
 int nereidSelectedRipple(int slot){
@@ -968,18 +968,18 @@ vec4 nereidRippleAtlasFetch(int eventIndex,int part){
 
 // Renderer3D::mobileSingleCompare requires Low shadows. traceActive
 // requires High, so neither terrain rays nor reflection rays can run here.
-#ifdef AIVERSE_MOBILE_SINGLE_COMPARE
+#ifdef NEMI_MOBILE_SINGLE_COMPARE
 float shadowFactor(vec3 n) { return u_params.z < 0.5 ? 1.0 : shadowCascadeAt(v_wpos, n, 0.0); }
 #else
 float shadowFactor(vec3 n) { return u_params.z < 0.5 ? 1.0 : min(shadowCascadeAt(v_wpos, n, 0.0), terrainShadow(v_wpos)); }
 #endif
 
 )");
-    source.append(AIVERSE_GLSL_NEREID_WAVES);
-    source.append(AIVERSE_GLSL_NEREID_WAVE_LOD_FUNCTIONS);
-    source.append(AIVERSE_GLSL_NEREID_WAKE_BUDGET);
-    source.append(AIVERSE_GLSL_NEREID_FOAM_LOD);
-    source.append(AIVERSE_GLSL_NEREID_RIPPLE_LOD);
+    source.append(NEMI_GLSL_NEREID_WAVES);
+    source.append(NEMI_GLSL_NEREID_WAVE_LOD_FUNCTIONS);
+    source.append(NEMI_GLSL_NEREID_WAKE_BUDGET);
+    source.append(NEMI_GLSL_NEREID_FOAM_LOD);
+    source.append(NEMI_GLSL_NEREID_RIPPLE_LOD);
     source.append(R"(
 float nereidRapidField(vec2 transported,vec2 flow,float scale,float detail) {
     vec2 dir=flow/max(length(flow),.001);
@@ -994,7 +994,7 @@ float nereidRapidField(vec2 transported,vec2 flow,float scale,float detail) {
     return field;
 }
 void main() {
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && (defined(AIVERSE_NEREID_WAVE_LOD) || defined(AIVERSE_NEREID_OPTICS_LOD))
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && (defined(NEMI_NEREID_WAVE_LOD) || defined(NEMI_NEREID_OPTICS_LOD))
     // The marker is uniform for a draw, so derivatives run before any
     // fragment-dependent branches. Only tiled ring packets receive it.
     float waveFootprint=0.0;
@@ -1008,14 +1008,14 @@ void main() {
     if(governorWater)
         waveFootprint=nereidWaveFootprint(v_wpos.xz,length(u_camPos.xyz-v_wpos))*governorScale;
 #endif
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD)
     // Preserve resolved shoreline coverage and optical absorption.
     float opticsDistortionWeight=1.0-smoothstep(0.8,2.0,waveFootprint);
     float opticsWakeWeight=1.0-smoothstep(0.4,1.6,waveFootprint);
     float opticsBreakupWeight=1.0-smoothstep(0.35,1.1,waveFootprint);
 #endif
     // Studio draw-call visualizer bypasses all PBR, shadows and texture shading.
-#ifndef AIVERSE_NEREID_MOBILE_LITE
+#ifndef NEMI_NEREID_MOBILE_LITE
     if (u_params.x > 9.5) {
         int mode = int(u_params.x - 10.0 + 0.5);
         if (mode == 2) { o_color = vec4(normalize(v_nrm) * .5 + .5, 1.0); return; }
@@ -1028,15 +1028,15 @@ void main() {
     // non-water draws preserve their tint without changing uniform layouts.
     vec4 albedo = vec4(v_col.rgb * (u_params.x < -0.5 ? vec3(1.0) : u_color.rgb),
                        v_col.a * u_color.a);
-#if AIVERSE_NEREID_DIAGNOSTIC == 2
+#if NEMI_NEREID_DIAGNOSTIC == 2
     if(u_params.x < -0.5){ vec3 diagnostic=vec3(u_color.r*0.25,u_color.g,u_color.b); o_color=vec4(diagnostic,1.0); return; }
 #endif
     vec3 base = rtsDecodeScene(albedo.rgb);                  // ~sRGB -> linear
-#if AIVERSE_NEREID_DIAGNOSTIC == 3
+#if NEMI_NEREID_DIAGNOSTIC == 3
     if(u_params.x < -0.5){ vec3 diagnostic=base; o_color=vec4(diagnostic,1.0); return; }
 #endif
     vec3 n = normalize(v_nrm);
-#ifdef AIVERSE_NEREID_MOBILE_LITE
+#ifdef NEMI_NEREID_MOBILE_LITE
     // Lite NEREID program (Renderer3D::nereidMobileLiteEligible): only packets
     // without a local flow texture, whitewater, cascade, contact wake or
     // interior volume use it, so every removed branch was inactive there.
@@ -1049,7 +1049,7 @@ void main() {
         vec2 flowUV=(v_wpos.xz-u_waterFlowRect.xy)*u_waterFlowRect.zw;
         waterFlow=texture(tex6,flowUV).xyz;
     }
-#if AIVERSE_NEREID_DIAGNOSTIC == 6
+#if NEMI_NEREID_DIAGNOSTIC == 6
     if(u_params.x < -.5) { o_color=vec4(clamp(waterFlow.xy*.1+.5,0.0,1.0),clamp(length(waterFlow.xy)*.2,0.0,1.0),1.0); return; }
 #endif
     // Two overlapping bounded advection phases hide their individual resets.
@@ -1059,7 +1059,7 @@ void main() {
     float currentTime0=boundedCurrent?phase*4.0:u_camPos.w;
     float currentTime1=boundedCurrent?fract(phase+.5)*4.0:currentTime0;
     float currentBlend=boundedCurrent?abs(phase*2.0-1.0):0.0;
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_FOAM_LOD_DISABLED)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_FOAM_LOD_DISABLED)
     // Uniform ring marker; evaluate derivatives before divergent foam branches.
     // Bound both advected phases, including gradients of spatial currents.
     float rapidCellsPerPixel=0.0;
@@ -1091,7 +1091,7 @@ void main() {
         // wave phases would send highlights sideways even when flow is fixed.
         float intrinsicTime=(u_params.x < -0.5 && length(waterFlow.xy)>0.001)?0.0:wt;
         float fade=clamp(1.0-length(u_camPos.xyz-v_wpos)/160.0,.3,1.0);
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_WAVE_LOD)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_WAVE_LOD)
         vec2 g=nereidWaveGradientLod(p,intrinsicTime,u_params.x < -.5,waveFootprint);
         if(boundedCurrent)g=mix(g,nereidWaveGradientLod(p1,intrinsicTime,u_params.x < -.5,waveFootprint),currentBlend);
 #else
@@ -1111,7 +1111,7 @@ void main() {
     // NEREID: vertical/stepped cascades remain on the shared water
     // material path but never sample the horizontal planar reflection.
     // Fast downstream streaks perturb their ribbon normals and tint.
-#ifndef AIVERSE_NEREID_MOBILE_LITE
+#ifndef NEMI_NEREID_MOBILE_LITE
     if(u_params.x < -2.5) {
         float waterfallTime=u_camPos.w;
         float streak=sin(v_wpos.y*8.0+v_wpos.x*1.8 -
@@ -1127,14 +1127,14 @@ void main() {
 )");
     source.append(R"(    // vortex and cascade-mouth currents from the presentation snapshot.
     // Local flow comes from the immutable NEREID field; zero intensity disables whitewater.
-#ifndef AIVERSE_NEREID_MOBILE_LITE
+#ifndef NEMI_NEREID_MOBILE_LITE
     if(u_params.x < -0.5 && waterFlow.z > 0.001 && n.y > 0.5) {
         vec2 flow=waterFlow.xy;
         float speed=length(flow);
         vec2 dir=flow/max(speed,0.001),side=vec2(-dir.y,dir.x);
         float field;
         float foam;
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_FOAM_LOD_DISABLED)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_FOAM_LOD_DISABLED)
         if(rapidCellsPerPixel>0.10){
             vec4 rapidWeights=nereidRapidBandWeights(rapidCellsPerPixel);
             field=nereidRapidFieldFiltered(v_wpos.xz-flow*currentTime0,flow,u_waterHydraulics.w,u_waterRapidColor.a,rapidWeights);
@@ -1157,14 +1157,14 @@ void main() {
     if(u_params.x < -0.5) {
         vec2 grad = vec2(0.0);
         float rippleFoam = 0.0;
-#if defined(AIVERSE_NEREID_RIPPLE_ATLAS) && defined(AIVERSE_NEREID_RIPPLE_GPU_CULL)
+#if defined(NEMI_NEREID_RIPPLE_ATLAS) && defined(NEMI_NEREID_RIPPLE_GPU_CULL)
         uint rippleDrawMask=nereidRippleDrawMask();
 #endif
         for(int i=0;i<16;++i) {
-#ifdef AIVERSE_NEREID_RIPPLE_ATLAS
+#ifdef NEMI_NEREID_RIPPLE_ATLAS
             int rippleEvent;
             vec4 ripple;
-#ifdef AIVERSE_NEREID_RIPPLE_GPU_SELECTION
+#ifdef NEMI_NEREID_RIPPLE_GPU_SELECTION
             bool gpuSelected=u_rippleAtlasRange.w>0.5;
             if(gpuSelected){
                 rippleEvent=nereidSelectedRipple(i);
@@ -1174,7 +1174,7 @@ void main() {
 #endif
             {
                 if(i>=int(u_rippleAtlasRange.y))break;
-#ifdef AIVERSE_NEREID_RIPPLE_GPU_CULL
+#ifdef NEMI_NEREID_RIPPLE_GPU_CULL
                 if((rippleDrawMask&(1u<<uint(i)))==0u)continue;
 #endif
                 rippleEvent=int(u_rippleAtlasRange.x)+i;
@@ -1183,13 +1183,13 @@ void main() {
 #else
             vec4 ripple=u_waterRipples[i];
 #endif
-#ifdef AIVERSE_NEREID_MOBILE_LITE
+#ifdef NEMI_NEREID_MOBILE_LITE
             // Renderer3D packs the active events first for the lite program.
             if(ripple.w<=0.0)break;
 #else
             if(ripple.w<=0.0)continue;
 #endif
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_RIPPLE_LOD_DISABLED)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_RIPPLE_LOD_DISABLED)
             float rippleVisibility=1.0;
             float rippleFootprint=0.0;
             if(waveFootprint>0.1){
@@ -1202,9 +1202,9 @@ void main() {
             float distanceToCenter=length(delta);
             vec2 gradientDirection=delta/max(distanceToCenter,0.001);
             float wakeMask=1.0;
-#ifdef AIVERSE_NEREID_RIPPLE_ATLAS
+#ifdef NEMI_NEREID_RIPPLE_ATLAS
             vec4 shape;
-#ifdef AIVERSE_NEREID_RIPPLE_GPU_SELECTION
+#ifdef NEMI_NEREID_RIPPLE_GPU_SELECTION
             if(gpuSelected)shape=nereidRippleSourceFetch(rippleEvent,1);else
 #endif
             shape=nereidRippleAtlasFetch(rippleEvent,1);
@@ -1217,7 +1217,7 @@ void main() {
                 float along=dot(delta,heading);
                 float across=dot(delta,side);
                 float transverse=max(shape.z,1.0);
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_RIPPLE_LOD_DISABLED)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_RIPPLE_LOD_DISABLED)
                 rippleFootprint*=transverse;
 #endif
                 vec2 elliptical=vec2(along*0.75,across*transverse);
@@ -1229,7 +1229,7 @@ void main() {
                     -along/max(ripple.z,0.001));
             }
             float radial=distanceToCenter-ripple.z;
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_RIPPLE_LOD_DISABLED)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_RIPPLE_LOD_DISABLED)
             if(rippleFootprint>0.0){
                 vec2 filtered=nereidRippleFilter(radial,min(rippleFootprint,4096.0),rippleVisibility)*wakeMask;
                 grad+=gradientDirection*(-radial*4.0*filtered.y*ripple.w);
@@ -1255,7 +1255,7 @@ void main() {
     sh *= cloudShade(v_wpos);
     vec3 sun = rtsDecodeScene(u_sunColor.rgb) * u_sunDir.w;
     vec3 sky = rtsDecodeScene(u_skyColor.rgb), ground = rtsDecodeScene(u_groundColor.rgb);
-#ifdef AIVERSE_NEREID_MOBILE_LITE
+#ifdef NEMI_NEREID_MOBILE_LITE
     // No interior volume: interiorSky() is exactly 1 and the light grid is off at Low.
     const float ambientVisibility=1.0;vec3 local=dynamicLight(v_wpos,n,V,u_params.y);
 #else
@@ -1275,7 +1275,7 @@ void main() {
     col = rtsToneScene(col, u_skyColor.w > 0.5); // ACES fit
     vec3 outc = waterReflect(rtsEncodeScene(col), v_wpos, n, V,
                              u_params.x < -1.5 ? 0.0 : u_params.y, u_params.x < -0.5);   // planar reflection (water, High)
-#ifndef AIVERSE_MOBILE_SINGLE_COMPARE
+#ifndef NEMI_MOBILE_SINGLE_COMPARE
     if (u_params.y >= 0.85 && (v_wpos.y >= 0.04 || u_params.x < -0.5) && u_trace2.w > 0.5) {                     // screen-space reflection (trace tier)
         vec3 nn = u_params.x < -0.5 ? n : normalize(n + vec3(sin(v_wpos.z * 3.0 + l_cloud.x * 11.0), 0.0, sin(v_wpos.x * 2.6 - l_cloud.y * 9.0)) * 0.02);
         float hit;
@@ -1288,10 +1288,10 @@ void main() {
     float shoreCoverage=1.0;
     float contactFoam=0.0;
     float opticsWeight=0.0;
-#if AIVERSE_NEREID_DIAGNOSTIC == 4
+#if NEMI_NEREID_DIAGNOSTIC == 4
     float diagnosticTransmission=-1.0;
 #endif
-#if AIVERSE_NEREID_DIAGNOSTIC == 1
+#if NEMI_NEREID_DIAGNOSTIC == 1
 )");
     source.append(R"(    float diagnosticDepth=-100000.0;
 #endif
@@ -1304,7 +1304,7 @@ void main() {
         vec4 projected = u_viewProj * vec4(v_wpos, 1.0);
         if (projected.w > 0.0) {
             vec2 screen = projected.xy / projected.w * 0.5 + 0.5;
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD)
             bool haveShoreDepth=false;
             float cachedShoreDepth=1.0;
             vec3 cachedShorePos=vec3(0.0);
@@ -1314,32 +1314,32 @@ void main() {
             if(u_params.x > -2.5 && all(greaterThan(screen,vec2(0.001))) && all(lessThan(screen,vec2(0.999)))){
                 vec2 shoreUV=u_shadow.x>0.5?vec2(screen.x,1.0-screen.y):screen;
                 float shoreDepth=texture(tex5,shoreUV).r;
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD)
                 haveShoreDepth=true;
                 cachedShoreDepth=shoreDepth;
 #endif
                 if(shoreDepth<0.9999){
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD)
                     cachedShorePos=ssrUnproject(screen,shoreDepth);
                     float depth=v_wpos.y-cachedShorePos.y;
 #else
                     float depth=v_wpos.y-ssrUnproject(screen,shoreDepth).y;
 #endif
-#if AIVERSE_NEREID_DIAGNOSTIC == 1
+#if NEMI_NEREID_DIAGNOSTIC == 1
                     diagnosticDepth=depth;
 #endif
                     shoreCoverage=smoothstep(0.0,0.035,depth);
                     if(u_color.g>0.001 && depth>0.0 && depth<1000.0){
                         contactFoam=1.0-smoothstep(0.0,u_color.g,depth);
-#ifndef AIVERSE_NEREID_MOBILE_LITE
+#ifndef NEMI_NEREID_MOBILE_LITE
                         // Bounded overlapping upstream depth probes create a tapered downstream
                         // tail. No contact wake exists ahead of the obstacle/current.
                         float speed=length(waterFlow.xy);
                         vec2 currentDir=waterFlow.xy/max(speed,0.001);
                         float wakeFoam=0.0;
                         int tapCount=u_waterRapidColor.a>1.5?16:(u_waterRapidColor.a>0.5?8:4);
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
-#if !defined(AIVERSE_NEREID_WAKE_BUDGET_DISABLED)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD)
+#if !defined(NEMI_NEREID_WAKE_BUDGET_DISABLED)
                         vec2 wakeBudgetBlend=nereidWakeBudgetBlend(waveFootprint,tapCount);
 #endif
                         if(speed>0.01 && opticsWakeWeight>0.0)for(int tap=0;tap<16;++tap){
@@ -1347,7 +1347,7 @@ void main() {
                         if(speed>0.01)for(int tap=0;tap<16;++tap){
 #endif
                             if(tap>=tapCount)break;
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_WAKE_BUDGET_DISABLED)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_WAKE_BUDGET_DISABLED)
                             float tapWeight=nereidWakeTapWeight(tap,tapCount,wakeBudgetBlend);
                             if(tapWeight<=0.0)continue; // before projection and depth fetch
 #endif
@@ -1369,13 +1369,13 @@ void main() {
                             float crossDistance=abs(dot(hit.xz-v_wpos.xz,vec2(-currentDir.y,currentDir.x)));
                             float tailWidth=0.55*(1.0-reach*0.4);
                             float taper=1.0-smoothstep(tailWidth*0.3,tailWidth,crossDistance);
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_WAKE_BUDGET_DISABLED)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_WAKE_BUDGET_DISABLED)
                             wakeFoam+=obstacle*taper*(0.70-0.50*tail)*tapWeight;
 #else
                             wakeFoam+=obstacle*taper*(0.70-0.50*tail);
 #endif
                         }
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD)
                         contactFoam=max(contactFoam,clamp(wakeFoam*1.2/float(tapCount),0.0,0.6)*opticsWakeWeight);
 #else
                         contactFoam=max(contactFoam,clamp(wakeFoam*1.2/float(tapCount),0.0,0.6));
@@ -1384,7 +1384,7 @@ void main() {
                     }
                 }
             }
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD)
             // At zero distortion reuse the exact same captured depth and
             // reconstructed position, including the sky rejection.
             bool reuseShorePosition=opticsDistortionWeight==0.0 && haveShoreDepth;
@@ -1398,8 +1398,8 @@ void main() {
                 all(lessThan(distorted, vec2(0.995)))) {
                 vec2 sampleUV = u_shadow.x > 0.5 ?
                     vec2(distorted.x, 1.0 - distorted.y) : distorted;
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
-#if !defined(AIVERSE_NEREID_REFRACTION_REUSE_DISABLED)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD)
+#if !defined(NEMI_NEREID_REFRACTION_REUSE_DISABLED)
                 // Only the transitional optics LOD can reuse a nonzero
                 // displacement. The capture depth is nearest, single-level.
                 // Keep a conservative interior margin at texel boundaries.
@@ -1419,7 +1419,7 @@ void main() {
                     }
                 }
 #endif
-#if defined(AIVERSE_NEREID_REFRACTION_REUSE_PROBE)
+#if defined(NEMI_NEREID_REFRACTION_REUSE_PROBE)
                 // Fixture-only route evidence: red=fresh, green=same texel,
                 // blue=identical UV/position. Never enabled by the renderer.
                 o_color=vec4(reuseShorePosition?vec3(0,0,1):
@@ -1443,7 +1443,7 @@ void main() {
                         // slanted view ray: the same optical path PRISMA uses under water.
                         float opticalPath = thickness + length(v_wpos - opaquePos);
                         float transmission = exp(-opticalPath * u_color.r * clamp(albedo.a,0.0,1.0));
-#if AIVERSE_NEREID_DIAGNOSTIC == 4
+#if NEMI_NEREID_DIAGNOSTIC == 4
                         diagnosticTransmission=transmission;
 #endif
                         vec3 absorbed = background * transmission +
@@ -1460,11 +1460,11 @@ void main() {
             }
         }
     }
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && defined(AIVERSE_NEREID_REFRACTION_REUSE_PROBE)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && defined(NEMI_NEREID_REFRACTION_REUSE_PROBE)
     o_color=vec4(0,0,0,1); return; // no admitted optical sample
 #endif
     if(contactFoam>0.0){
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD)
         float breakup=0.65; // mean of the existing sinusoidal breakup
         if(opticsBreakupWeight>0.0){
             vec2 foamPoint=v_wpos.xz-waterFlow.xy*currentTime0;
@@ -1478,23 +1478,23 @@ void main() {
             float otherBreakup=0.65+0.35*sin(dot(other,vec2(2.7,4.1))+sin(dot(other,vec2(-3.3,1.9))));
             breakup=mix(breakup,otherBreakup,currentBlend);
         }
-#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD)
+#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD)
             if(opticsBreakupWeight<1.0)breakup=mix(0.65,breakup,opticsBreakupWeight);
         }
 #endif
         outc=mix(outc,vec3(0.82,0.91,0.92),clamp(contactFoam*breakup*0.72*clamp(albedo.a,0.0,1.0),0.0,0.72));
     }
-#if AIVERSE_NEREID_DIAGNOSTIC == 1
+#if NEMI_NEREID_DIAGNOSTIC == 1
     if(u_params.x < -0.5){
         vec3 diagnostic=diagnosticDepth < -99999.0 ? vec3(0,0,1) :
             vec3(clamp(diagnosticDepth*0.25,0.0,1.0),diagnosticDepth<0.0?1.0:0.0,0);
         o_color=vec4(diagnostic,1.0); return;
     }
 #endif
-#if AIVERSE_NEREID_DIAGNOSTIC == 4
+#if NEMI_NEREID_DIAGNOSTIC == 4
     if(u_params.x < -0.5){ vec3 diagnostic=diagnosticTransmission<0.0?vec3(0,0,1):vec3(diagnosticTransmission); o_color=vec4(diagnostic,1.0); return; }
 #endif
-#if AIVERSE_NEREID_DIAGNOSTIC == 5
+#if NEMI_NEREID_DIAGNOSTIC == 5
     if(u_params.x < -0.5){ vec3 diagnostic=vec3(mix(albedo.a,1.0,opticsWeight)*shoreCoverage); o_color=vec4(diagnostic,1.0); return; }
 #endif
     // NEREID optics replace the fogged surface colour with depth tint,
@@ -1523,14 +1523,14 @@ inline const char* kLitMSL = [] {
     static const std::string text = [] {
     std::string source;
     source.reserve(65536);
-    source.append("#ifndef AIVERSE_NEREID_DIAGNOSTIC\n#define AIVERSE_NEREID_DIAGNOSTIC 0\n#endif\n");
+    source.append("#ifndef NEMI_NEREID_DIAGNOSTIC\n#define NEMI_NEREID_DIAGNOSTIC 0\n#endif\n");
     source.append("#include <metal_stdlib>\nusing namespace metal;\n");
-    source.append(AIVERSE_MSL_BLOCKS);
-    source.append(AIVERSE_MSL_SHADOW);
-    source.append(AIVERSE_MSL_LIGHTS);
-    source.append(AIVERSE_MSL_WATER_REFLECT);
-    source.append(AIVERSE_MSL_TRACE);
-    source.append(AIVERSE_MSL_SSR);
+    source.append(NEMI_MSL_BLOCKS);
+    source.append(NEMI_MSL_SHADOW);
+    source.append(NEMI_MSL_LIGHTS);
+    source.append(NEMI_MSL_WATER_REFLECT);
+    source.append(NEMI_MSL_TRACE);
+    source.append(NEMI_MSL_SSR);
     source.append(R"(
 struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; float4 col [[attribute(2)]]; };
 struct VOut { float4 pos [[position]]; float3 nrm; float3 wpos; float4 col; };
@@ -1561,7 +1561,7 @@ static float shadowFactor(constant U0& u, constant U1& f, float3 wpos, float3 n,
     return u.params.z < 0.5 ? 1.0 : min(shadowCascadeAt(f, wpos, n, fragCoord, sm, ss, 0.0, fm), terrainShadow(f, hf, hs, wpos));
 }
 )");
-    source.append(AIVERSE_MSL_NEREID_WAVES);
+    source.append(NEMI_MSL_NEREID_WAVES);
     source.append(R"(
 float nereidRapidField(float2 transported,float2 flow,float scale,float detail) {
     float2 dir=flow/max(length(flow),.001);
@@ -1583,7 +1583,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
                         texture2d<float> tex4 [[texture(4)]], sampler s4 [[sampler(4)]],
                         depth2d<float> tex5 [[texture(5)]], sampler s5 [[sampler(5)]],
                         texture2d<float> tex6 [[texture(6)]], sampler s6 [[sampler(6)]],
-#ifdef AIVERSE_NEREID_DUAL_REFLECTION
+#ifdef NEMI_NEREID_DUAL_REFLECTION
                         texture2d<float> tex7 [[texture(7)]], sampler s7 [[sampler(7)]],
 #endif
                         depth2d<float> tex24 [[texture(24)]]) {
@@ -1596,11 +1596,11 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
     if (u.params.x > 1.5 && u.params.x < 9.5) return float4(rtsEncodeScene(u.color.rgb), 1.0);
     float4 albedo = float4(in.col.rgb * (u.params.x < -0.5 ? float3(1.0) : u.color.rgb),
                            in.col.a * u.color.a);
-#if AIVERSE_NEREID_DIAGNOSTIC == 2
+#if NEMI_NEREID_DIAGNOSTIC == 2
     if(u.params.x < -0.5){ float3 diagnostic=float3(u.color.r*0.25,u.color.g,u.color.b); return float4(diagnostic,1.0); }
 #endif
     float3 base = rtsDecodeScene(albedo.rgb);
-#if AIVERSE_NEREID_DIAGNOSTIC == 3
+#if NEMI_NEREID_DIAGNOSTIC == 3
     if(u.params.x < -0.5){ float3 diagnostic=base; return float4(diagnostic,1.0); }
 #endif
     float3 n = normalize(in.nrm);
@@ -1610,7 +1610,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
         float2 flowUV=(in.wpos.xz-u.waterFlowRect.xy)*u.waterFlowRect.zw;
         waterFlow=tex6.sample(s6,flowUV).xyz;
     }
-#if AIVERSE_NEREID_DIAGNOSTIC == 6
+#if NEMI_NEREID_DIAGNOSTIC == 6
     if(u.params.x < -.5) { return float4(clamp(waterFlow.xy*.1+.5,0.0,1.0),clamp(length(waterFlow.xy)*.2,0.0,1.0),1.0);  }
 #endif
     // Two overlapping bounded advection phases hide their individual resets.
@@ -1726,7 +1726,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
     col = rtsToneScene(col, f.skyColor.w > 0.5);
     float3 outc = waterReflect(l, tex2, s2, in.pos.xy, rtsEncodeScene(col),
                                in.wpos, n, V, u.params.x < -1.5 ? 0.0 : u.params.y, u.params.x < -0.5);
-#ifdef AIVERSE_NEREID_DUAL_REFLECTION
+#ifdef NEMI_NEREID_DUAL_REFLECTION
     if(u.params.x < -0.5 && l.interiorInfo.z>0.0){
         float3 second=waterReflect(l,tex7,s7,in.pos.xy,rtsEncodeScene(col),
             in.wpos,n,V,u.params.x < -1.5 ? 0.0 : u.params.y,true);
@@ -1745,10 +1745,10 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
     float shoreCoverage=1.0;
     float contactFoam=0.0;
     float opticsWeight=0.0;
-#if AIVERSE_NEREID_DIAGNOSTIC == 4
+#if NEMI_NEREID_DIAGNOSTIC == 4
     float diagnosticTransmission=-1.0;
 #endif
-#if AIVERSE_NEREID_DIAGNOSTIC == 1
+#if NEMI_NEREID_DIAGNOSTIC == 1
     float diagnosticDepth=-100000.0;
 #endif
     if (u.params.x < -0.5 && f.trace2.w > 0.0 &&
@@ -1762,7 +1762,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
                 float shoreDepth=tex5.sample(s5,shoreUV);
                 if(shoreDepth<0.9999){
                     float depth=in.wpos.y-ssrUnproject(f,screen,shoreDepth).y;
-#if AIVERSE_NEREID_DIAGNOSTIC == 1
+#if NEMI_NEREID_DIAGNOSTIC == 1
                     diagnosticDepth=depth;
 #endif
                     shoreCoverage=smoothstep(0.0,0.035,depth);
@@ -1815,7 +1815,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
                         // slanted view ray: the same optical path PRISMA uses under water.
                         float opticalPath = thickness + length(in.wpos - opaquePos);
                         float transmission = exp(-opticalPath * u.color.r * clamp(albedo.a,0.0,1.0));
-#if AIVERSE_NEREID_DIAGNOSTIC == 4
+#if NEMI_NEREID_DIAGNOSTIC == 4
 )");
     source.append(R"(                        diagnosticTransmission=transmission;
 #endif
@@ -1844,17 +1844,17 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
         }
         outc=mix(outc,float3(0.82,0.91,0.92),clamp(contactFoam*breakup*0.72*clamp(albedo.a,0.0,1.0),0.0,0.72));
     }
-#if AIVERSE_NEREID_DIAGNOSTIC == 1
+#if NEMI_NEREID_DIAGNOSTIC == 1
     if(u.params.x < -0.5){
         float3 diagnostic=diagnosticDepth < -99999.0 ? float3(0,0,1) :
             float3(clamp(diagnosticDepth*0.25,0.0,1.0),diagnosticDepth<0.0?1.0:0.0,0);
         return float4(diagnostic,1.0);
     }
 #endif
-#if AIVERSE_NEREID_DIAGNOSTIC == 4
+#if NEMI_NEREID_DIAGNOSTIC == 4
     if(u.params.x < -0.5){ float3 diagnostic=diagnosticTransmission<0.0?float3(0,0,1):float3(diagnosticTransmission); return float4(diagnostic,1.0); }
 #endif
-#if AIVERSE_NEREID_DIAGNOSTIC == 5
+#if NEMI_NEREID_DIAGNOSTIC == 5
     if(u.params.x < -0.5){ float3 diagnostic=float3(mix(albedo.a,1.0,opticsWeight)*shoreCoverage); return float4(diagnostic,1.0); }
 #endif
     // NEREID optics replace the fogged surface colour: fog the result too.
@@ -1899,7 +1899,7 @@ void main() {
     }
 }
 )";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kBlitMSL = "";
 #else
 inline const char* kBlitMSL = R"(
@@ -1921,7 +1921,7 @@ fragment FOut fs_main(VOut in [[stage_in]], texture2d<float> tex0 [[texture(0)]]
 
 // Depth-only shadow caster
 inline const char* kShadowVS =
-    AIVERSE_GLSL_BLOCKS
+    NEMI_GLSL_BLOCKS
     R"(
 layout(location = 0) in vec3 a_pos;
 void main() { gl_Position = u_lightViewProj * (u_model * vec4(a_pos, 1.0)); }
@@ -1929,11 +1929,11 @@ void main() { gl_Position = u_lightViewProj * (u_model * vec4(a_pos, 1.0)); }
 inline const char* kShadowFS = R"(
 void main() {}
 )";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kShadowMSL = "";
 #else
 inline const char* kShadowMSL =
-    "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_MSL_BLOCKS
+    "#include <metal_stdlib>\nusing namespace metal;\n" NEMI_MSL_BLOCKS
     R"(
 struct VIn { float3 pos [[attribute(0)]]; };
 struct VOut { float4 pos [[position]]; };
@@ -1947,7 +1947,7 @@ vertex VOut vs_main(VIn in [[stage_in]], constant U0& u [[buffer(1)]], constant 
 // Only the frame block: a std140 block is active even when unused, and WebGL refuses a draw whose
 // declared U0 is larger than the buffer bound there (lines and overlay triangles were dropped).
 inline const char* kColorVS =
-    AIVERSE_GLSL_FRAME
+    NEMI_GLSL_FRAME
     R"(
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec4 a_col;
@@ -1959,11 +1959,11 @@ in vec4 v_col;
 out vec4 o_color;
 void main() { o_color = rtsDisplay(v_col); }
 )";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kColorMSL = "";
 #else
 inline const char* kColorMSL =
-    "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_MSL_BLOCKS
+    "#include <metal_stdlib>\nusing namespace metal;\n" NEMI_MSL_BLOCKS
     R"(
 struct VIn { float3 pos [[attribute(0)]]; float4 col [[attribute(1)]]; };
 struct VOut { float4 pos [[position]]; float4 col; };
@@ -1997,7 +1997,7 @@ void main() {
     o_color = rtsDisplay(v_col * t);
 }
 )";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kImGuiMSL = "";
 #else
 inline const char* kImGuiMSL = R"(
@@ -2018,4 +2018,4 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]],
 )";
 #endif
 
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

@@ -6,8 +6,8 @@ model (a local server, a Python ML stack, a cloud API). This example walks the r
 pace of its timing keys (linear between keys) and sways the spine; it ignores effectors on purpose, so Studio shows
 the host's audit reporting them as not met.
 
-Install: copy this file and sway.provider.json into the user's provider home (AIVERSE_MOTION_PROVIDER_HOME, or
-~/.aiverse/MotionProviders, %LOCALAPPDATA%\\AIVERSE\\MotionProviders on Windows) and fix the script path in "command".
+Install: copy this file and sway.provider.json into the user's provider home (NEMI_MOTION_PROVIDER_HOME, or
+~/.nemi/MotionProviders, %LOCALAPPDATA%\\Nemi\\MotionProviders on Windows) and fix the script path in "command".
 Projects never carry provider commands, so opening a project cannot start a program."""
 import json
 import math

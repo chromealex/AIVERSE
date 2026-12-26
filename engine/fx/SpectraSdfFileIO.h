@@ -4,7 +4,7 @@
 #include "SpectraVolumetricParticleGraph.h"
 #include <filesystem>
 #include <fstream>
-namespace aiverse::fx {
+namespace nemi::fx {
 inline SdfResourceReader projectSdfReader(std::filesystem::path root){
     return [root=std::move(root)](const std::string& path,std::string& out){
         namespace fs=std::filesystem;

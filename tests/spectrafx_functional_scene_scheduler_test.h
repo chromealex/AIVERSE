@@ -2,7 +2,7 @@
 #include "engine/fx/SpectraFunctionalSceneScheduler.h"
 #include "examples/spectrafx/functional_fire.h"
 #include <set>
-namespace aiverse::spectra::functional::tests {
+namespace nemi::spectra::functional::tests {
 template<class Check> void sceneSchedulerContracts(Check check){
     SceneFunctionalScheduler scheduler;
     SceneFunctionalAsset fire;fire.definition=examples::fireNetwork();fire.level=2.5f;fire.filtered=true;

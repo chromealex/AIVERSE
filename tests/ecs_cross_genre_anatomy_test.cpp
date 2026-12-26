@@ -1,11 +1,11 @@
-// Cross-genre ECS proof for AIVERSE::lib_anatomy_damage:
+// Cross-genre ECS proof for NEMI::lib_anatomy_damage:
 // Runs the SAME AnatomyEcsSystem in two independent simulation hosts (a layered
 // humanoid FLESH host with WoundsDisease + HostHealth, and a repairable
 // combat-mech host), verifying no genre dependency, stale-entity safety,
 // persistent v10 serialization, COW rollback and deterministic replay checksums.
 
 #include "tests/AlwaysCheck.h"
-#include <aiverselib/mechanics/anatomy/AnatomyEcs.h>
+#include <nemilib/mechanics/anatomy/AnatomyEcs.h>
 #include <algorithm>
 #include <cstdint>
 #include <iostream>
@@ -13,8 +13,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::lib::mechanics;
+using namespace nemi;
+using namespace nemi::lib::mechanics;
 
 namespace host_types {
 struct HostHealth {
@@ -58,7 +58,7 @@ public:
 
         auto profile = AnatomyJsonReader::parseFile(presetPath_);
         AnatomyProfileRegistry registry;
-        AIVERSE_TEST_CHECK(registry.registerProfile(profile));
+        NEMI_TEST_CHECK(registry.registerProfile(profile));
 
         healthData.wounds[1] = {1, 40, 1, 60, TreatBandage, 0, 0, TreatDisinfect, 0};
         healthData.wounds[2] = {2, 10, 3, 180, TreatBandage, TreatSplint, 0, 0, 0};
@@ -71,7 +71,7 @@ public:
 
         actor = world.create();
         auto bodyOpt = makeAnatomyBodyState(profile, 42);
-        AIVERSE_TEST_CHECK(bodyOpt.has_value());
+        NEMI_TEST_CHECK(bodyOpt.has_value());
         world.add<AnatomyBodyComponent>(actor, AnatomyBodyComponent{*bodyOpt});
         world.add<HostHealth>(actor, HostHealth{5000, 5000});
 
@@ -125,7 +125,7 @@ public:
 
         auto profile = AnatomyJsonReader::parseFile(presetPath_);
         AnatomyProfileRegistry registry;
-        AIVERSE_TEST_CHECK(registry.registerProfile(profile));
+        NEMI_TEST_CHECK(registry.registerProfile(profile));
 
         World& world = sim.world();
         world.setResource<AnatomyProfileRegistry>(std::move(registry));
@@ -134,7 +134,7 @@ public:
 
         mech = world.create();
         auto bodyOpt = makeAnatomyBodyState(profile, 99);
-        AIVERSE_TEST_CHECK(bodyOpt.has_value());
+        NEMI_TEST_CHECK(bodyOpt.has_value());
         world.add<AnatomyBodyComponent>(mech, AnatomyBodyComponent{*bodyOpt});
         world.add<HostHealth>(mech, HostHealth{10000, 10000});
 
@@ -171,23 +171,23 @@ void verifyHumanoidHost(const std::string& presetPath) {
 
     // Enqueue hit against dead entity handle -> must be rejected cleanly.
     const AnatomyHitInput slash{5, AnatomyDamageType::Slash, 850, {}, {1_fx, Fixed{}, Fixed{}}};
-    AIVERSE_TEST_CHECK(!AnatomyEcsSystem::enqueueHit(sim.world(), host->staleTarget, slash));
+    NEMI_TEST_CHECK(!AnatomyEcsSystem::enqueueHit(sim.world(), host->staleTarget, slash));
 
     // Enqueue valid arm-severing slash and step.
-    AIVERSE_TEST_CHECK(AnatomyEcsSystem::enqueueHit(sim.world(), host->actor, slash));
+    NEMI_TEST_CHECK(AnatomyEcsSystem::enqueueHit(sim.world(), host->actor, slash));
     sim.step();
 
     const auto* body = sim.world().tryGetConst<AnatomyBodyComponent>(host->actor);
     const auto* hp = sim.world().tryGetConst<HostHealth>(host->actor);
     const auto* log = sim.world().resourceConst<AnatomyTickEventLog>();
-    AIVERSE_TEST_CHECK(body && hp && log);
-    AIVERSE_TEST_CHECK(!body->state.zones.at(5).isAlive()); // upperarm_l detached
-    AIVERSE_TEST_CHECK(!body->state.zones.at(6).isAlive()); // lowerarm_l cascaded
-    AIVERSE_TEST_CHECK(!body->state.zones.at(7).isAlive()); // hand_l cascaded
-    AIVERSE_TEST_CHECK(hp->current < 5000);
-    AIVERSE_TEST_CHECK(log->byEntityPacked.contains(host->actor.packed()));
-    AIVERSE_TEST_CHECK(!host->healthState.bodies.empty());
-    AIVERSE_TEST_CHECK(host->healthState.bodies.begin()->second.bloodMilli < 1000000);
+    NEMI_TEST_CHECK(body && hp && log);
+    NEMI_TEST_CHECK(!body->state.zones.at(5).isAlive()); // upperarm_l detached
+    NEMI_TEST_CHECK(!body->state.zones.at(6).isAlive()); // lowerarm_l cascaded
+    NEMI_TEST_CHECK(!body->state.zones.at(7).isAlive()); // hand_l cascaded
+    NEMI_TEST_CHECK(hp->current < 5000);
+    NEMI_TEST_CHECK(log->byEntityPacked.contains(host->actor.packed()));
+    NEMI_TEST_CHECK(!host->healthState.bodies.empty());
+    NEMI_TEST_CHECK(host->healthState.bodies.begin()->second.bloodMilli < 1000000);
 
     // Binary v10 persistence roundtrip on a fresh simulation.
     const std::string saved = sim.serialize();
@@ -197,15 +197,15 @@ void verifyHumanoidHost(const std::string& presetPath) {
     Simulation loadedSim(SimConfig{31, 20, 0, true}, std::move(loadedModule));
     loadedSim.setup(Json::object(), Json::object());
     std::string err;
-    AIVERSE_TEST_CHECK(loadedSim.deserialize(saved, &err));
-    AIVERSE_TEST_CHECK(loadedSim.checksum() == expectedChecksum);
+    NEMI_TEST_CHECK(loadedSim.deserialize(saved, &err));
+    NEMI_TEST_CHECK(loadedSim.checksum() == expectedChecksum);
 
     // COW snapshot rollback and replay parity.
     sim.loadState(startSnap);
-    AIVERSE_TEST_CHECK(sim.world().tryGetConst<AnatomyBodyComponent>(host->actor)->state.zones.at(5).isAlive());
-    AIVERSE_TEST_CHECK(AnatomyEcsSystem::enqueueHit(sim.world(), host->actor, slash));
+    NEMI_TEST_CHECK(sim.world().tryGetConst<AnatomyBodyComponent>(host->actor)->state.zones.at(5).isAlive());
+    NEMI_TEST_CHECK(AnatomyEcsSystem::enqueueHit(sim.world(), host->actor, slash));
     sim.step();
-    AIVERSE_TEST_CHECK(sim.checksum() == expectedChecksum);
+    NEMI_TEST_CHECK(sim.checksum() == expectedChecksum);
 }
 
 void verifyMechHost(const std::string& presetPath) {
@@ -220,15 +220,15 @@ void verifyMechHost(const std::string& presetPath) {
 
     // Tick 1: blow off left cannon arm.
     const AnatomyHitInput blast{3, AnatomyDamageType::Explosive, 1600, {}, {-1_fx, Fixed{}, Fixed{}}};
-    AIVERSE_TEST_CHECK(AnatomyEcsSystem::enqueueHit(sim.world(), host->mech, blast));
+    NEMI_TEST_CHECK(AnatomyEcsSystem::enqueueHit(sim.world(), host->mech, blast));
     sim.step();
-    AIVERSE_TEST_CHECK(!sim.world().tryGetConst<AnatomyBodyComponent>(host->mech)->state.zones.at(3).isAlive());
+    NEMI_TEST_CHECK(!sim.world().tryGetConst<AnatomyBodyComponent>(host->mech)->state.zones.at(3).isAlive());
 
     // Tick 2: reattach modular cannon arm in hangar.
     const AnatomyRepairCommand reattach{AnatomyRepairKind::ReattachZone, 3, -1, 0};
-    AIVERSE_TEST_CHECK(AnatomyEcsSystem::enqueueRepair(sim.world(), host->mech, reattach));
+    NEMI_TEST_CHECK(AnatomyEcsSystem::enqueueRepair(sim.world(), host->mech, reattach));
     sim.step();
-    AIVERSE_TEST_CHECK(sim.world().tryGetConst<AnatomyBodyComponent>(host->mech)->state.zones.at(3).isAlive());
+    NEMI_TEST_CHECK(sim.world().tryGetConst<AnatomyBodyComponent>(host->mech)->state.zones.at(3).isAlive());
 
     const uint64_t expectedChecksum = sim.checksum();
     const std::string saved = sim.serialize();
@@ -238,28 +238,28 @@ void verifyMechHost(const std::string& presetPath) {
     Simulation loadedSim(SimConfig{31, 20, 0, true}, std::move(loadedModule));
     loadedSim.setup(Json::object(), Json::object());
     std::string err;
-    AIVERSE_TEST_CHECK(loadedSim.deserialize(saved, &err));
-    AIVERSE_TEST_CHECK(loadedSim.checksum() == expectedChecksum);
+    NEMI_TEST_CHECK(loadedSim.deserialize(saved, &err));
+    NEMI_TEST_CHECK(loadedSim.checksum() == expectedChecksum);
 
     // Verify COW rollback and replay parity.
     sim.loadState(startSnap);
-    AIVERSE_TEST_CHECK(AnatomyEcsSystem::enqueueHit(sim.world(), host->mech, blast));
+    NEMI_TEST_CHECK(AnatomyEcsSystem::enqueueHit(sim.world(), host->mech, blast));
     sim.step();
-    AIVERSE_TEST_CHECK(AnatomyEcsSystem::enqueueRepair(sim.world(), host->mech, reattach));
+    NEMI_TEST_CHECK(AnatomyEcsSystem::enqueueRepair(sim.world(), host->mech, reattach));
     sim.step();
-    AIVERSE_TEST_CHECK(sim.checksum() == expectedChecksum);
+    NEMI_TEST_CHECK(sim.checksum() == expectedChecksum);
 
     // Verify stale-entity rejection for enqueueRepair AND destroy-between-enqueue-and-step.
     const auto* mechProfile = sim.world().resourceConst<AnatomyProfileRegistry>()->find(
         sim.world().tryGetConst<AnatomyBodyComponent>(host->mech)->state.profileId);
-    AIVERSE_TEST_CHECK(mechProfile != nullptr);
+    NEMI_TEST_CHECK(mechProfile != nullptr);
     const Entity doomed = sim.world().create();
     sim.world().add<AnatomyBodyComponent>(
         doomed, AnatomyBodyComponent{*makeAnatomyBodyState(*mechProfile, 777)});
-    AIVERSE_TEST_CHECK(AnatomyEcsSystem::enqueueHit(sim.world(), doomed, blast));
-    AIVERSE_TEST_CHECK(AnatomyEcsSystem::enqueueRepair(sim.world(), doomed, reattach));
+    NEMI_TEST_CHECK(AnatomyEcsSystem::enqueueHit(sim.world(), doomed, blast));
+    NEMI_TEST_CHECK(AnatomyEcsSystem::enqueueRepair(sim.world(), doomed, reattach));
     sim.world().destroy(doomed);
-    AIVERSE_TEST_CHECK(!AnatomyEcsSystem::enqueueRepair(sim.world(), doomed, reattach));
+    NEMI_TEST_CHECK(!AnatomyEcsSystem::enqueueRepair(sim.world(), doomed, reattach));
     sim.step(); // Queued hit/repair for destroyed entity must be skipped cleanly without crash.
 }
 
@@ -285,9 +285,9 @@ public:
         const std::array<const AnatomyProfileDef*, 3> profs = {&flesh, &mech, &spider};
 
         AnatomyProfileRegistry registry;
-        AIVERSE_TEST_CHECK(registry.registerProfile(flesh));
-        AIVERSE_TEST_CHECK(registry.registerProfile(mech));
-        AIVERSE_TEST_CHECK(registry.registerProfile(spider));
+        NEMI_TEST_CHECK(registry.registerProfile(flesh));
+        NEMI_TEST_CHECK(registry.registerProfile(mech));
+        NEMI_TEST_CHECK(registry.registerProfile(spider));
 
         World& world = sim.world();
         world.setResource<AnatomyProfileRegistry>(std::move(registry));
@@ -299,7 +299,7 @@ public:
         for (std::size_t i = 0; i < 36; ++i) {
             const Entity e = world.create();
             auto body = makeAnatomyBodyState(*profs[i % 3], 1000u + i);
-            AIVERSE_TEST_CHECK(body.has_value());
+            NEMI_TEST_CHECK(body.has_value());
             world.add<AnatomyBodyComponent>(e, AnatomyBodyComponent{*body});
             world.add<HostHealth>(e, HostHealth{8000, 8000});
             actors.push_back(e);
@@ -347,10 +347,10 @@ void verifyMultiArchetype36Entities100Ticks(const std::string& presetsDir) {
             else targetZone = 3 + static_cast<int64_t>(t % 8u);               // Spider leg_l1..r4
             const AnatomyHitInput hit{targetZone, AnatomyDamageType::Ballistic, 180,
                                       {}, {Fixed{}, Fixed{}, -1_fx}};
-            AIVERSE_TEST_CHECK(AnatomyEcsSystem::enqueueHit(s.world(), e, hit));
+            NEMI_TEST_CHECK(AnatomyEcsSystem::enqueueHit(s.world(), e, hit));
             if ((idx % 3u) == 1u && (t % 10u) == 0u) {
                 const AnatomyRepairCommand rep{AnatomyRepairKind::ReattachZone, 3, -1, 0};
-                AIVERSE_TEST_CHECK(AnatomyEcsSystem::enqueueRepair(s.world(), e, rep));
+                NEMI_TEST_CHECK(AnatomyEcsSystem::enqueueRepair(s.world(), e, rep));
             }
         }
     };
@@ -364,7 +364,7 @@ void verifyMultiArchetype36Entities100Ticks(const std::string& presetsDir) {
             sim.world().destroy(host->actors.back());
             sim.saveState(midSnap);
             // Serialize mid-tick WITH NON-EMPTY AnatomyCommandQueue!
-            AIVERSE_TEST_CHECK(!sim.world().resourceConst<AnatomyCommandQueue>()->hits.empty());
+            NEMI_TEST_CHECK(!sim.world().resourceConst<AnatomyCommandQueue>()->hits.empty());
             midTickSavedWithQueue = sim.serialize();
         }
         sim.step();
@@ -377,14 +377,14 @@ void verifyMultiArchetype36Entities100Ticks(const std::string& presetsDir) {
     Simulation restoredSim(SimConfig{31, 20, 0, true}, std::move(restoredMod));
     restoredSim.setup(Json::object(), Json::object());
     std::string err;
-    AIVERSE_TEST_CHECK(restoredSim.deserialize(midTickSavedWithQueue, &err));
-    AIVERSE_TEST_CHECK(!restoredSim.world().resourceConst<AnatomyCommandQueue>()->hits.empty());
+    NEMI_TEST_CHECK(restoredSim.deserialize(midTickSavedWithQueue, &err));
+    NEMI_TEST_CHECK(!restoredSim.world().resourceConst<AnatomyCommandQueue>()->hits.empty());
     restoredSim.step(); // Drains the serialized tick-50 queue!
     for (uint32_t t = 51; t <= 100; ++t) {
         enqueueTickTraffic(restoredSim, restoredHost->actors, t);
         restoredSim.step();
     }
-    AIVERSE_TEST_CHECK(restoredSim.checksum() == finalChecksum);
+    NEMI_TEST_CHECK(restoredSim.checksum() == finalChecksum);
 
     // 2) COW rollback to tick 50 and replay 50..100 -> bit-identical checksum!
     sim.loadState(midSnap);
@@ -393,17 +393,17 @@ void verifyMultiArchetype36Entities100Ticks(const std::string& presetsDir) {
         enqueueTickTraffic(sim, host->actors, t);
         sim.step();
     }
-    AIVERSE_TEST_CHECK(sim.checksum() == finalChecksum);
+    NEMI_TEST_CHECK(sim.checksum() == finalChecksum);
 
     // 3) Queue capacity overflow rejection (kAnatomyEcsMaxQueued = 4096) + corrupt archive rejection.
     auto* q = sim.world().resource<AnatomyCommandQueue>();
-    AIVERSE_TEST_CHECK(q != nullptr);
+    NEMI_TEST_CHECK(q != nullptr);
     q->hits.clear();
     const AnatomyHitInput tinyHit{1, AnatomyDamageType::Blunt, 10, {}, {Fixed{}, 1_fx, Fixed{}}};
     for (std::size_t i = 0; i < kAnatomyEcsMaxQueued; ++i) {
-        AIVERSE_TEST_CHECK(AnatomyEcsSystem::enqueueHit(sim.world(), host->actors[0], tinyHit));
+        NEMI_TEST_CHECK(AnatomyEcsSystem::enqueueHit(sim.world(), host->actors[0], tinyHit));
     }
-    AIVERSE_TEST_CHECK(!AnatomyEcsSystem::enqueueHit(sim.world(), host->actors[0], tinyHit));
+    NEMI_TEST_CHECK(!AnatomyEcsSystem::enqueueHit(sim.world(), host->actors[0], tinyHit));
 
     // Craft corrupt AnatomyCommandQueue archive with hitCount > kAnatomyEcsMaxQueued -> must fail!
     std::string badBytes;
@@ -414,7 +414,7 @@ void verifyMultiArchetype36Entities100Ticks(const std::string& presetsDir) {
     Archive reader(badBytes);
     AnatomyCommandQueue parsedQ;
     io(reader, parsedQ);
-    AIVERSE_TEST_CHECK(!reader.ok());
+    NEMI_TEST_CHECK(!reader.ok());
 }
 
 } // namespace

@@ -8,7 +8,7 @@
 #include "engine/render/TerraWeaveModelAdapter.h"
 #include "engine/render/WindRigModel.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 inline render::wind::WindRig arborWindRig(const TreeSkeleton& tree,
                                           const render::wind::WindProfile& profile,
@@ -55,4 +55,4 @@ inline render::wind::WindBindReport applyArborWind(
     return render::wind::bindWindRig(model, rig, atlas, binding, {}, &masks);
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

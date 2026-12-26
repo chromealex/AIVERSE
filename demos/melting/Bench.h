@@ -4,7 +4,7 @@
 #include "engine/world/heat/HeatField.h"
 #include <array>
 
-namespace aiverse::meltdemo {
+namespace nemi::meltdemo {
 using Point = std::array<float, 3>;                      // metres, y up, the middle of the ground is 0
 struct Look { const char* material; float kelvin, flame, speed; };     // speed: times nature
 inline constexpr std::array<Look, 5> kFigures{{{"ice", 262, 1100, 2500}, {"wax", 293, 700, 9000}, {"chocolate", 290, 520, 9000}, {"gold", 293, 3900, 2500}, {"iron", 293, 3900, 2500}}};
@@ -46,4 +46,4 @@ private:
     double left_ = 0;
 };
 
-} // namespace aiverse::meltdemo
+} // namespace nemi::meltdemo

@@ -72,7 +72,7 @@ owned by `ui::UiLayer::screenReader()`). Off by default. Turn it on with **Ctrl+
 action `Accessibility.ToggleReader`; **Ctrl+Alt+Space** = `Accessibility.ReadAgain`, **Ctrl+Alt+A** =
 `Accessibility.ReadScreen` reads all text on the screen), from UI Lua with
 `game.screenReader(true)`, as a game default with `game.json` `"accessibility": {"screenReader": true}`, or for a test
-run with `AIVERSE_SCREEN_READER=1`. The player's choice is saved in `accessibility.cfg` in the user data folder.
+run with `NEMI_SCREEN_READER=1`. The player's choice is saved in `accessibility.cfg` in the user data folder.
 
 What it reads: the focused element when Tab, a gamepad or a script moves focus, the element under the pointer
 (`screenReaderHover`), and `aria-live` regions when their text changes (`assertive` cuts in). Each element is read as
@@ -101,7 +101,7 @@ so the rate and voice they set in the OS apply; otherwise (no system voice, or `
 or Narrator is running and the player never chose, the reader starts on. The engine pause menu has a «Экранный
 диктор: выкл / вкл» row (`screenReader` in the data model); the main menu has an «Доступность» section with the same
 switch, the voice (system / game: `screenReaderVoice`) and reading under the pointer (`screenReaderHover`). On Android
-the system voice is `android.speech.tts` through `AiverseActivity.ttsSpeak` (`SystemSpeech.java` in the Android
+the system voice is `android.speech.tts` through `NemiActivity.ttsSpeak` (`SystemSpeech.java` in the Android
 template) and TalkBack turns the reader on by default.
 
 ## Text
@@ -129,7 +129,7 @@ Studio panel **Speech** (Gameplay group, opens on demand) and MCP ops run the sa
 resolved settings, presets), `speech_preview` (a line in a saved or inline voice: WAV, words with times and phonemes,
 mouth keys; `source` says `baked` or `synth`), `speech_voice_set` (add / replace / delete, checked by the engine's loader,
 undoable), `speech_lines` and `speech_bake` (baked voices; they run `tools/speech/bake_lines.py --json`, so Python 3 is
-needed, `AIVERSE_PYTHON` overrides it). Skill: `skills/ui/aiverse-speech/SKILL.md`.
+needed, `NEMI_PYTHON` overrides it). Skill: `skills/ui/nemi-speech/SKILL.md`.
 
 ## How it works
 
@@ -180,11 +180,11 @@ Piper (open neural TTS, runs on CPU; `pip install piper-tts`, voices from the
 Any other command line works the same way, for example a cloud TTS script that writes `{out}` with its own API key
 from the environment. The key never goes into the game.
 
-VOCE's own neural path works as a provider too: `aiverse_speech_say` (built with the engine on desktop) renders one line
+VOCE's own neural path works as a provider too: `nemi_speech_say` (built with the engine on desktop) renders one line
 with a Piper or Kokoro voice exactly as the game would, and `{markup}` hands it the line with its stress marks:
 
 ```json
-{"voices": {"sveta": {"command": ["aiverse_speech_say", "--model", "voices/kokoro-ru.onnx", "--style", "voices/sveta.bin",
+{"voices": {"sveta": {"command": ["nemi_speech_say", "--model", "voices/kokoro-ru.onnx", "--style", "voices/sveta.bin",
                                   "--lang", "ru", "--preset", "female", "--out", "{out}"], "stdin": "{markup}"}}}
 ```
 
@@ -235,7 +235,7 @@ a speaker's line starts once its audio is ready, the next queued line renders wh
 `sound.prepare(text, {voice, speaker})` renders dialogue ahead. Measured in the cloud container on 4 lanes with
 `ru-irinia-medium` (63 MB): a 3.8 s line renders in about 2 s, plus about 1 s for each new line length (SYNAPSE plans
 per output length). The game client starts the render thread only when a voice uses `"neural"`; CMake
-`-DAIVERSE_NEURAL_VOICES=OFF` leaves SYNAPSE out of the client. When the model cannot be read or fails, the voice falls
+`-DNEMI_NEURAL_VOICES=OFF` leaves SYNAPSE out of the client. When the model cannot be read or fails, the voice falls
 back to formant synthesis with one warning. Web builds without threads render on the main thread (the frame waits),
 so bake the lines for the web. Phones: run time on Android / iOS is not measured yet; bake lead characters' lines
 there until it is.
@@ -245,7 +245,7 @@ there until it is.
 `ctest -R speech` (front end, prosody, spectra, determinism, visemes), `ctest -R speech_audio` (audio engine,
 `audio.json`, cache, 3D, speaker queues and captions, baked lines and their alignment), `ctest -R speech_lua` (Lua `sound` speech calls), `ctest -R speech_mcp` (MCP ops with a fake provider),
 `ctest -R speech_neural` (IPA symbols against espeak, Piper ids, retiming, asynchronous neural voices with a fake
-backend, Kokoro ids; with `AIVERSE_PIPER_MODEL=<voice>.onnx` also a real Piper voice, which `speech_mcp` previews too,
-and with `AIVERSE_KOKORO_MODEL` + `AIVERSE_KOKORO_STYLE` a real Kokoro voice), `aiverse_ui_viewport_tests` (screen reader over RmlUi documents),
+backend, Kokoro ids; with `NEMI_PIPER_MODEL=<voice>.onnx` also a real Piper voice, which `speech_mcp` previews too,
+and with `NEMI_KOKORO_MODEL` + `NEMI_KOKORO_STYLE` a real Kokoro voice), `nemi_ui_viewport_tests` (screen reader over RmlUi documents),
 `ctest -R screen_reader_input` (shortcuts), `ctest -R system_speech` (Linux system voice, argv without a shell), `vivid_face`
 (viseme blending), `compute_gpu_vulkan` / `_gles` / `_metal` (GPU twin).

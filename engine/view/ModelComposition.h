@@ -1,4 +1,4 @@
-// AIVERSE View — model, whole-asset LOD and socket attachment composition.
+// Nemi View — model, whole-asset LOD and socket attachment composition.
 // Presentation-only. Models and GPU memory remain owned by the calling host.
 // No games, simulation components, animation clock or RHI allocations.
 #pragma once
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 // Optional whole-model LOD replacements. The base ModelDraw::model is LOD 0;
 // entries are farther variants, sorted by strictly increasing distance.
@@ -215,4 +215,4 @@ inline bool composeAttachment(const render::ModelDraw& parent,
                              compiled.resolvedSocket,attachment.local,output);
 }
 
-} // namespace aiverse::view
+} // namespace nemi::view

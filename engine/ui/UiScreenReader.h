@@ -16,7 +16,7 @@
 
 namespace Rml { class Context; class Element; }
 
-namespace aiverse::ui {
+namespace nemi::ui {
 
 // One UI element as the screen reader sees it (filled from RmlUi by describeElement, or by hand in tests).
 struct UiNodeInfo {
@@ -73,4 +73,4 @@ private:
     bool primed_ = false;
 };
 
-} // namespace aiverse::ui
+} // namespace nemi::ui

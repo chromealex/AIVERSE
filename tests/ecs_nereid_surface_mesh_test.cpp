@@ -3,8 +3,8 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-namespace n=aiverse::lib::nereid;
+using namespace nemi;
+namespace n=nemi::lib::nereid;
 static void check(bool value,const char* why){if(!value)throw std::runtime_error(why);}
 static double signedUpArea(const n::WaterSurfaceMesh& mesh) {
     double area=0;

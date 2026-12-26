@@ -65,7 +65,7 @@ for mode in ('blocked','open','cpu','auto'):
           '--output',str(report),'--capture',str(capture)]
     if mode in ('blocked','open'):args+=['--freeze-time','0' if mode=='blocked' else '.5']
     with (root/(mode+'.log')).open('w') as log:
-        result=subprocess.run(args,env=dict(os.environ,AIVERSE_BENCH_QUICK='1'),stdout=log,stderr=subprocess.STDOUT,timeout=100)
+        result=subprocess.run(args,env=dict(os.environ,NEMI_BENCH_QUICK='1'),stdout=log,stderr=subprocess.STDOUT,timeout=100)
     assert report.exists(),mode
     data=json.loads(report.read_text());assert not result.returncode and data['complete'] and not data['error'],data
     assert data['animatedLightingCasters'] and data['lightingSnapshotTriangles']==6,data

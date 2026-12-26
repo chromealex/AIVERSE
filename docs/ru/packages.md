@@ -10,33 +10,33 @@ PBR-материалов, их исходники, шаблоны проекто
 | Каталог: пакеты по разделам (`materials/`, `textures/`, `templates/`, `models/`, `audio/`, `vfx/`, `ui/`, `scripts/`, `plugins/`, `tools/`) | AIVERSE-PACKAGES, `<раздел>/<id>/aiverse.package.json` |
 | Архивы `<id>-<версия>.zip` | GitHub-релизы `<id>@<версия>` репозитория AIVERSE-PACKAGES |
 | Индекс | `index.json` в его `main`: `{id, category, path}` каждого пакета; в папке пакета — `aiverse.package.json` и `versions.json` (его пишет workflow `publish`) |
-| Клиент | `tools/pkg/aiverse_pkg.py` (Python, только стандартная библиотека; `--json` у всех команд) |
-| Кэш на компьютере | `~/.aiverse/packages/<id>/<версия>/` (`AIVERSE_PACKAGES_HOME`), скачанное проверяется по SHA-256 |
+| Клиент | `tools/pkg/nemi_pkg.py` (Python, только стандартная библиотека; `--json` у всех команд) |
+| Кэш на компьютере | `~/.nemi/packages/<id>/<версия>/` (`NEMI_PACKAGES_HOME`), скачанное проверяется по SHA-256 |
 | Сайт | страница **Каталог** (`catalog.html`): превью, описание, минимальная версия движка, скачивание |
 
 ## Как пользоваться
 
 ```sh
-python3 tools/pkg/aiverse_pkg.py search terrain              # ещё --category materials, --kind content
-python3 tools/pkg/aiverse_pkg.py info terrain-pbr
-python3 tools/pkg/aiverse_pkg.py add terrain-pbr --project ~/Games/MyGame
-python3 tools/pkg/aiverse_pkg.py status --project ~/Games/MyGame
-python3 tools/pkg/aiverse_pkg.py install --project ~/Games/MyGame   # после клонирования: всё из aiverse.lock
-python3 tools/pkg/aiverse_pkg.py verify --project ~/Games/MyGame    # код 1, если установленные файлы изменены
-python3 tools/pkg/aiverse_pkg.py remove terrain-pbr --project ~/Games/MyGame
-python3 tools/pkg/aiverse_pkg.py fetch terrain-pbr-sources   # исходники для запекания: печатает папку в кэше
-python3 tools/pkg/aiverse_pkg.py create <id-шаблона> ~/Games/New   # новый проект из пакета-шаблона
+python3 tools/pkg/nemi_pkg.py search terrain              # ещё --category materials, --kind content
+python3 tools/pkg/nemi_pkg.py info terrain-pbr
+python3 tools/pkg/nemi_pkg.py add terrain-pbr --project ~/Games/MyGame
+python3 tools/pkg/nemi_pkg.py status --project ~/Games/MyGame
+python3 tools/pkg/nemi_pkg.py install --project ~/Games/MyGame   # после клонирования: всё из aiverse.lock
+python3 tools/pkg/nemi_pkg.py verify --project ~/Games/MyGame    # код 1, если установленные файлы изменены
+python3 tools/pkg/nemi_pkg.py remove terrain-pbr --project ~/Games/MyGame
+python3 tools/pkg/nemi_pkg.py fetch terrain-pbr-sources   # исходники для запекания: печатает папку в кэше
+python3 tools/pkg/nemi_pkg.py create <id-шаблона> ~/Games/New   # новый проект из пакета-шаблона
 ```
 
 - Пакеты **`content`** копируются в проект в папку `install.mount` (у `terrain-pbr` —
   `materials/terrain`); `install.mergeJson` добавляет их библиотеку материалов в `materials.json`
   проекта. Id, которые проект уже использует с другим значением, не перезаписываются (`add`
   останавливается; `--force` перезаписывает). Файлы становятся частью проекта, поэтому сборке
-  не нужна сеть, а `aiversebuild` пакует только то, что лежит в проекте.
+  не нужна сеть, а `nemibuild` пакует только то, что лежит в проекте.
 - `game.json` → `"packages": {"terrain-pbr": "^1.0.0"}` — нужные диапазоны версий; `aiverse.lock`
   рядом фиксирует точную версию, хеш архива и хеш каждого установленного файла. Коммитьте оба файла.
 - Пакеты **`source`** (входные данные запекания) и другие данные инструментов в проект не копируются:
-  инструменты вызывают `aiverse_pkg.package_dir('<id>')` и получают папку в кэше (скачивается один раз).
+  инструменты вызывают `nemi_pkg.package_dir('<id>')` и получают папку в кэше (скачивается один раз).
 - Пакеты **`template`** — целые папки проектов: `create` копирует такой пакет и ставит пакеты из его
   `game.json`. `templates` показывает их список: по умолчанию официальные (сделаны авторами Nemi Engine,
   отмечены в каталоге `official`), с `--all` — все пакеты-шаблоны, с фильтром по словам; `--cached`
@@ -45,19 +45,19 @@ python3 tools/pkg/aiverse_pkg.py create <id-шаблона> ~/Games/New   # но
   использует текстуры `terrain-pbr` / `vegetation-pbr` по относительному пути, без копий).
 - Диапазоны версий: точная `1.2.3`, `^1.2` (та же старшая), `~1.2.3` (та же средняя), `>=1.0.0`, `*`.
   У каждого пакета есть `minEngine`; `add` предупреждает, если этот checkout движка старше.
-- Без сети: `AIVERSE_PACKAGES_OFFLINE=1` берёт только кэш и последний скачанный индекс.
+- Без сети: `NEMI_PACKAGES_OFFLINE=1` берёт только кэш и последний скачанный индекс.
 - C++-инструменты и редактор находят пакеты в кэше через `engine/pack/Packages.h`
-  (`aiverse::pack::cachedPackageDir("vegetation-pbr")`). Игра кэш не читает.
+  (`nemi::pack::cachedPackageDir("vegetation-pbr")`). Игра кэш не читает.
 - Редактор: окно Studio **Catalog** (рабочие пространства Look и Publish или «Catalog» в поиске
   команд) ищет в каталоге, показывает пакет и ставит или удаляет его одной кнопкой; предупреждает, если
   у пакетов проекта пропали или изменились файлы, и восстанавливает их из `aiverse.lock`. Агенты делают то
   же через MCP: `package_search`, `package_info`, `package_status`, `package_add`, `package_remove`,
-  `package_install`, `package_skill` (они запускают `aiverse_pkg.py` на открытом проекте).
+  `package_install`, `package_skill` (они запускают `nemi_pkg.py` на открытом проекте).
 
 ## Шаблоны проектов берутся из каталога
 
 Примеры игр движка — официальные пакеты-шаблоны (`templates/<id>` в AIVERSE-PACKAGES,
-`"official": true`, авторы `["AIVERSE"]`): шаблон может обрастать своими текстурами, моделями и кодом,
+`"official": true`, авторы `["Nemi"]`): шаблон может обрастать своими текстурами, моделями и кодом,
 не увеличивая движок. Стартовый экран Nemi Engine Studio сначала показывает официальные шаблоны (сразу из
 кэша пакетов, затем обновляет список из каталога в фоне); **More templates from the catalog…** ищет по
 всем пакетам-шаблонам, включая шаблоны других авторов. Проект из пакета-шаблона скачивается,
@@ -67,17 +67,17 @@ python3 tools/pkg/aiverse_pkg.py create <id-шаблона> ~/Games/New   # но
   `pkg:<пакет>`); `create_project {template: "pkg:skirmish"}` создаёт проект из пакета.
 - В репозитории движка больше нет папки `templates/`. Тесты, CI, контент клиента по умолчанию и мастер
   игры берут официальные шаблоны из одной установленной папки с подпапками по id движка (`skirmish/`,
-  `mushrooms/`, ...): `AIVERSE_TEMPLATES_DIR`, по умолчанию `~/.aiverse/packages/templates`.
+  `mushrooms/`, ...): `NEMI_TEMPLATES_DIR`, по умолчанию `~/.nemi/packages/templates`.
   `python3 tools/pkg/fetch_templates.py [--out DIR] [--only skirmish,...]` ставит или обновляет их
   (повторный запуск работает без сети) и печатает папку; CMake запускает его при конфигурации, если
-  папки нет (`-DAIVERSE_FETCH_TEMPLATES=OFF` — пропустить, цель `aiverse_fetch_templates` — обновить).
+  папки нет (`-DNEMI_FETCH_TEMPLATES=OFF` — пропустить, цель `nemi_fetch_templates` — обновить).
 - Изменить пример игры: правка в checkout AIVERSE-PACKAGES (генераторы из `tools/templates/` правят
   установленные копии), новая версия пакета и pull request в каталог; эталоны детерминизма в
   `tests/checksums/baseline.txt` следуют версиям пакетов.
 
 ## Web-просмотрщик
 
-`apps/catalogview` (CMake `-DAIVERSE_BUILD_CATALOGVIEW=ON`, цель `aiverse_catalogview`) показывает
+`apps/catalogview` (CMake `-DNEMI_BUILD_CATALOGVIEW=ON`, цель `nemi_catalogview`) показывает
 материалы пакета или его glTF / GLB-модели через Renderer3D с орбитальной камерой. Пакет включает
 просмотр блоком `viewer` в манифесте; workflow `pages` каталога собирает `view/<id>/<версия>/`
 (view.json и файлы ровно в том виде, в каком они опубликованы, текстуры в своём размере) и
@@ -97,9 +97,9 @@ WebAssembly-просмотрщик из этого репозитория и в�
   копии синхронизирует `tools/branding/logo/loader.py`, CTest `branding_loader`).
 
 Параметры URL: `src`, `item`, `shape=sphere|cube|cylinder|plane`, `lod=auto|strata|N`, `wire`,
-`clusters`, `lang`. Проверка на компьютере: `aiverse_catalogview --src <папка view> [--item N]
+`clusters`, `lang`. Проверка на компьютере: `nemi_catalogview --src <папка view> [--item N]
 [--shape S] [--lod auto|strata|N] [--wire] [--clusters] [--yaw град] [--pitch град]`
-(`AIVERSE_SCREENSHOT` работает как в клиенте; каждое изменение печатает строку
+(`NEMI_SCREENSHOT` работает как в клиенте; каждое изменение печатает строку
 `catalogview-info: {...}` — тот же JSON, что получает страница).
 
 ## Что вынесено из репозитория движка (2026-11-22)
@@ -123,14 +123,14 @@ TerraWeave в редакторе берёт текстуры `vegetation-pbr` и
 
 ```
 ---
-name: aiverse-terra-vegetation
+name: nemi-terra-vegetation
 description: ...
 packages: vegetation-pbr, terrain-pbr
 ---
 ```
 
 `python3 tools/skills/catalog.py search|plan` показывает их (`contentPackages`, в `plan` — готовые
-команды установки), а `python3 tools/pkg/aiverse_pkg.py skill <id-навыка> --project P` ставит их.
+команды установки), а `python3 tools/pkg/nemi_pkg.py skill <id-навыка> --project P` ставит их.
 Агенты: прежде чем выполнять такой навык в проекте, поставьте его пакеты; файлы пакетов в репозиторий
 движка не копируются.
 
@@ -176,7 +176,7 @@ packages: vegetation-pbr, terrain-pbr
    `python3 tools/catalog.py upload <id> --repo <вы>/AIVERSE-PACKAGES` (соберёт `files/` в архив релиза вашего
    форка и впишет `"archive"` в манифест) и уберите `files/` из pull request. Текстуры, которые уже есть в
    другом пакете, не копируйте: укажите его в `dependencies` и ссылайтесь на его файлы относительным путём
-   от своей папки (`../../../materials/terrain/textures/…`); `aiverse_pkg.py add` сначала ставит зависимости.
+   от своей папки (`../../../materials/terrain/textures/…`); `nemi_pkg.py add` сначала ставит зависимости.
 5. **Проверьте:** `python3 tools/catalog.py check` — 0 ошибок. В проекте можно проверить, скопировав
    `files/` в папку `install.mount` тестового проекта и открыв его в редакторе.
 6. **Откройте pull request.** CI повторит проверку. Владелец принимает его меткой `accept`, а не кнопкой

@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct DeviceMaskRect {
     double x, y, width, height, radius;
 
@@ -57,4 +57,4 @@ inline void drawDeviceMask(uint32_t* pixels, int width, int height, double dpiSc
         }
     }
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

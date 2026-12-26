@@ -47,7 +47,7 @@ export function AuthorityMonitor({project,call,handoff,disabled}:{project:string
         <small>{w.state==='active'?'Finalized tick '+w.tick+' · ':''}Starts {w.starts}{w.reason?' · Last stop '+w.reason:''}</small>
         <StudioButton disabled={pending||offline||p.stopping||w.state==='stopping'} onClick={()=>void act(()=>call(project,'world_save_pool_restart',{id:p.id,port:w.port}))}>Restart {w.port}</StudioButton>
       </div>)}
-      {p.workers.some(w=>w.state==='active')&&<code style={{overflowWrap:'anywhere'}}>{'AiverseGame --project "$PROJECT" --connect udp://127.0.0.1:'+
+      {p.workers.some(w=>w.state==='active')&&<code style={{overflowWrap:'anywhere'}}>{'NemiGame --project "$PROJECT" --connect udp://127.0.0.1:'+
         p.workers.find(w=>w.state==='active')?.port+' --standby udp://127.0.0.1:'+
         p.workers.find(w=>w.state!=='active')?.port+' --world-id '+p.world+' --failover-ms 3000'}</code>}
       <StudioButton disabled={pending||offline||p.stopping} onClick={()=>void act(()=>call(project,'world_save_pool_stop',{id:p.id}))}>{p.stopping?'Stopping…':'Stop pair'}</StudioButton>
@@ -76,7 +76,7 @@ export function WorldHandoff({handoff,blocked,start}:{handoff:NonNullable<Studio
   const validTick=/^[0-9]+$/.test(cut)&&Number(cut)>minimumTick&&Number(cut)<=4294967295;
   const validWait=/^[0-9]+$/.test(seconds)&&Number(seconds)>0&&Number(seconds)<=86400;
   if(!/^[a-f0-9]{32}$/.test(worldId)||!/^\d{1,20}$/.test(seed)||!Number.isInteger(minimumTick))return null;
-  const base='aiverse_actor_server --loopback --project "$PROJECT" --world-dir "$SHARED_WORLD" --world-id '+worldId+' --world-seed '+seed;
+  const base='nemi_actor_server --loopback --project "$PROJECT" --world-dir "$SHARED_WORLD" --world-id '+worldId+' --world-seed '+seed;
   return <div className="au-stack">
     <strong>Authority handoff</strong>
     <small>Use the same project and shared world directory on both hosts. Storage must enforce exclusive locks across hosts.</small>
@@ -113,7 +113,7 @@ export function WorldHandoff({handoff,blocked,start}:{handoff:NonNullable<Studio
       <strong>Standby</strong>
       <code style={{overflowWrap:'anywhere'}}>{base+' --port '+backup+' --world-standby-seconds '+seconds+' --world-min-tick '+(planned?cut:minimumTick)}</code>
       <strong>Game client</strong>
-      <code style={{overflowWrap:'anywhere'}}>{'AiverseGame --project "$PROJECT" --connect udp://127.0.0.1:'+primary+
+      <code style={{overflowWrap:'anywhere'}}>{'NemiGame --project "$PROJECT" --connect udp://127.0.0.1:'+primary+
         ' --standby udp://127.0.0.1:'+backup+' --world-id '+worldId+' --failover-ms '+silence}</code>
       <small>Local single-player connection test. Start all three commands manually. The standby exits when its wait expires. Use authenticated seats for multiple players.</small>
     </>}

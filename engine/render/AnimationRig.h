@@ -1,6 +1,6 @@
 #pragma once
 #include "AnimationGraph.h"
-namespace aiverse::render {
+namespace nemi::render {
 // Ordered forward-solve rig program. Bone names and parameter types are resolved at compile time.
 class FullBodyIK;
 struct AnimationRigState { std::vector<AnimationContactState> contacts; std::vector<SurfaceLocomotionState> locomotion; float pendingTime=0; };

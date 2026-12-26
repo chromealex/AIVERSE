@@ -6,7 +6,7 @@
 #include <map>
 #include <span>
 
-namespace aiverse::volume {
+namespace nemi::volume {
 
 // Little-endian interleaved samples. X varies fastest, then Y, Z and frame.
 // Image indices are voxel centres. Landmarks map indices to world millimetres.
@@ -73,4 +73,4 @@ private:
     struct Cached { std::string bytes; std::list<Block>::iterator pos; };
     std::map<Block,Cached> cache_;
 };
-} // namespace aiverse::volume
+} // namespace nemi::volume

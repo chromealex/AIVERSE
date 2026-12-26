@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Fixture only. Keep disk writes outside the measured sequence. Metal has one
 // drawable readback slot, so drain after submission before requesting the next.
 class StudioPortraitSequence {

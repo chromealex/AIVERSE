@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 struct CaveGameplayEditStats {
     size_t dirty=0,workers=0,cpuReady=0,gpuPending=0,gpuRetired=0;
@@ -579,4 +579,4 @@ private:
     std::set<ChunkKey3,KeyLess> activeRimKeys_,stagedRimKeys_;
     bool rimBarrierClosed_=false;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

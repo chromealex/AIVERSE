@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct SpiderOutcomeSummary {
     bool anyFracture = false;
@@ -434,4 +434,4 @@ private:
     std::vector<SeveredLegVisual> severedLegs_;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

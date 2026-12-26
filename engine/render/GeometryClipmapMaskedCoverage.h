@@ -8,7 +8,7 @@
 #include <deque>
 #include <limits>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GeometryClipmapMaskedSettings {
     GeometryClipmapRouteSettings route{};
     uint32_t maxBlocks=16384; // cap planner work across all levels
@@ -375,4 +375,4 @@ GeometryClipmapMaskedPlan planGeometryClipmapMaskedCoverage(
         return reject(GeometryClipmapRouteReason::Cost);
     out.reason=GeometryClipmapRouteReason::Selected;return out;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

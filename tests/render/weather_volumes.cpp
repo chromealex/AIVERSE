@@ -6,9 +6,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::gfx;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::gfx;
 #define CHECK(c) do{if(!(c)){std::fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#c);std::exit(1);}}while(0)
 struct DeviceProbe final:Device{
     DeviceInfo deviceInfo;std::string error="injected failure",text;

@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfCubeSphere.h"
 #include "LumaWeaveHybridSdfTunnel.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfPlanetTunnelPoint {SdfCubeCoord direction;double radius;};
 inline bool appendSdfPlanetTunnel(SdfVolumeSnapshot& snapshot,const SdfPlanetFrame& frame,
  SdfVec3 center,const std::vector<SdfPlanetTunnelPoint>& path,double tunnelRadius,double error,
