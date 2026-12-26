@@ -1,4 +1,4 @@
-# AIVERSE LENS — genre-independent ECS cameras and multi-camera capture
+# Nemi Engine LENS — genre-independent ECS cameras and multi-camera capture
 
 View camera bodies (overhead, follow, chase, first person), the ECS rig modes that share their math and the named
 presets: [camera-behaviors.md](camera-behaviors.md).
@@ -40,7 +40,7 @@ cinematic rails with centripetal Catmull-Rom, closed loops, constant speed and
 ease, seeded noise shake on six axes (`CameraRailPath.h`), and linear HDR EXR
 frame sequences from RGBA16F targets (`CameraExr.h`, `CameraHdrFrameRecorder`).
 The `lens`, `rail` and `shake` blocks are part of cameras.json. Exposure is
-relative to the default lens (f/2.8, 1/60 s, ISO 100), because AIVERSE scenes
+relative to the default lens (f/2.8, 1/60 s, ISO 100), because Nemi Engine scenes
 are not photometrically calibrated. Video encoding, headset validation and physical bokeh remain roadmap items.
 LENS P3 (2026-11-22) closes the view
 layer on the GPU: model **visibility layers** (`ModelDraw::layers`, GeometryScene
@@ -226,4 +226,4 @@ For per-camera PostFX, retain a distinct `PostProcess` instance per Entity and c
 - **OpenXR SDK (optional P2)** for XR runtimes; never make it mandatory for non-XR builds.
 - **TinyEXR (optional P2)** for saving linear HDR image captures when no existing format writer suffices.
 - **FFmpeg (optional external tooling)** for video export, not embedded in render graph nor required in runtime.
-- Avoid GLM/BGFX replacement: AIVERSE already has math and platform RHI; mixing redundant matrix/texture ownership is a liability.
+- Avoid GLM/BGFX replacement: Nemi Engine already has math and platform RHI; mixing redundant matrix/texture ownership is a liability.

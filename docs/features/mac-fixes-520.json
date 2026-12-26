@@ -3,14 +3,26 @@
   "id": "mac-fixes-520",
   "owner": "render",
   "changed_paths": [
+    "README.de.md",
+    "README.es.md",
+    "README.fr.md",
+    "README.ja.md",
+    "README.ko.md",
+    "README.pt-BR.md",
+    "README.ru.md",
+    "README.zh-CN.md",
     "docs/agents/feature-policy.json",
+    "docs/features/nereid-surf-runup.json",
+    "docs/features/nereid-water-colour.json",
     "engine/platform/macos/PlatformMac.mm",
     "engine/render/DynamicGiHost.h",
     "engine/render/GiMainGpuBridge.h",
     "engine/render/PortableShader.h",
     "tests/render/metal_two_pass_hiz.mm",
     "tests/tests_services_build.inc",
-    "tools/aiversebuild/Plugins.cpp"
+    "tools/aiversebuild/Plugins.cpp",
+    "tools/pkg/aiverse_pkg.py",
+    "tools/pkg/test_aiverse_pkg.py"
   ],
   "traits": {
     "editable": false,

@@ -1,6 +1,6 @@
 # FPS: эталонная среда выполнения и примеры
 
-Необязательные скелетные анимации FPS работают на **AIVERSE MotionWeave**.
+Необязательные скелетные анимации FPS работают на **Nemi Engine MotionWeave**.
 Новые нативные модули линкуют `AIVERSE::MotionWeave` и подключают
 `"engine/animation/MotionWeave.h"`.
 См. [MotionWeave](motionweave.md). Старый ECS-таргет анимации остаётся рабочим.

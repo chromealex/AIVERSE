@@ -1,4 +1,4 @@
-# Окна редактора AIVERSE
+# Окна редактора Nemi Engine
 
 Новые панели HTML Studio делайте по [руководству по UI Studio](../studio-ui-agent-guide.md) и
 [общей дизайн-системе](../studio-design-system.md).

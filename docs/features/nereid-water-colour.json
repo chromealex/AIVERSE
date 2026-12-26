@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "id": "nereid-water-colour",
+  "owner": "NEREID",
+  "changed_paths": [
+    "docs/features/nereid-water-colour.json",
+    "docs/nereid/spectral-sea.md",
+    "engine/render/NereidSea.h",
+    "tests/render/nereid_sea_renderer.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Silt, algae and peat colour the water and hide its bed; the same clearness decides how far a diver sees.",
+      "evidence": [
+        "engine/render/NereidSea.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Part of the spectral sea shader; presentation only, no ECS component, save or checksum.",
+      "evidence": [
+        "engine/render/NereidSea.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Belongs to the spectral mode of nereid-spectral-sea; see its guide.",
+      "evidence": [
+        "docs/nereid/spectral-sea.md"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "The NEREID skill names the spectral mode and links its guide.",
+      "evidence": [
+        "skills/gameplay/aiverse-nereid-water/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Scene JSON key only; existing scene tools carry it as is. No new tool.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No Studio surface added; the shared native renderer draws the JSON key.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No editable component added.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Nothing authoritative or saved; the sea is a function of the scene JSON and time.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph nodes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Frame time of this part on a real GPU not measured.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Windows and phones not run.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "The renderer test draws off screen.",
+      "evidence": [
+        "tests/render/nereid_sea_renderer.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "The guide describes the keys.",
+      "evidence": [
+        "docs/nereid/spectral-sea.md"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "nereid_sea_renderer covers it and passes on Metal (handoff of the Mac fixes); no recorded report of its own.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Handoff of the spectral sea.",
+      "evidence": [
+        "docs/agent-handoffs/nereid-spectral-sea-2026-12-22.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Guide of the spectral sea.",
+      "evidence": [
+        "docs/nereid/spectral-sea.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Roadmap item only; no devlog entry of its own.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "mcp_tools": [],
+    "skills": [
+      "aiverse-nereid-water"
+    ],
+    "studio_methods": [],
+    "studio_panels": []
+  },
+  "test_reports": []
+}

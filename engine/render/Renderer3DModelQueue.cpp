@@ -91,14 +91,14 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     if(d.model&&d.model->vb.valid()&&!d.model->nodes.empty()&&
        (d.layers&visibilityMask_)&&applyWindRig(d,captureVsm))return;
     // Capture before LOD/camera/shadow culling or packet-cache reuse.
-    if(captureVsm&&sunVsmCasterCollecting_)captureSunVsmModel(d);
+    if(captureVsm&&virtualShadows_.sunVsmCasterCollecting_)virtualShadows_.captureSunVsmModel(*this, d);
     ProfileTimer timer(profiling_?&profile_.submitMs:nullptr);
     const Model* m = d.model;
     if (!m || !m->vb.valid() || m->nodes.empty()) return;
     if(d.nodeMask&&(d.nodeMask->size()!=m->nodes.size()||d.persistentId||d.staticCache||(d.flags&kDrawStatic)))return;
     if ((d.layers & visibilityMask_) == 0) return;
     if(modelPacketTap_){
-        if(!captureVsm&&sunVsmCasterCollecting_){
+        if(!captureVsm&&virtualShadows_.sunVsmCasterCollecting_){
             auto packet=d;packet.cameraSceneGeometryPacket=true;modelPacketTap_(packet);
         }else modelPacketTap_(d);
     }
@@ -122,27 +122,27 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
         modelError_="model vertex override: unsupported backend, extent or draw route";
         return;
     }
-    const bool certifiedVsmStream=customVertexStream&&sunVsmCasterCollecting_&&
+    const bool certifiedVsmStream=customVertexStream&&virtualShadows_.sunVsmCasterCollecting_&&
         sunVsmCertifiedPredeformed(*dev_,d);
-    const bool certifiedVsmWind=sunVsmCasterCollecting_&&
+    const bool certifiedVsmWind=virtualShadows_.sunVsmCasterCollecting_&&
         windDebugView_==wind::WindDebugView::Off&&sunVsmCertifiedShaderAnimation(d,true);
     const bool certifiedVsmImpostor=certifiedVsmWind&&sunVsmCertifiedImpostor(d);
-    const bool certifiedVsmAnimation=sunVsmCasterCollecting_&&
+    const bool certifiedVsmAnimation=virtualShadows_.sunVsmCasterCollecting_&&
         (sunVsmCertifiedShaderAnimation(d,false,certifiedVsmStream)||certifiedVsmWind);
     // Same admitted source for ray tracing, before camera/shadow culling.
-    if(rtScene_)collectRayTracingModel(d,customVertexStream);
-    if(automaticAoCaptureActive())captureAutomaticAoModel(d,customVertexStream);
-    const uint64_t drawInvocation=++modelDrawInvocation_;
+    if(rayTracing_.rtScene_)rayTracing_.collectModel(*this, d,customVertexStream);
+    if(aoGeometry_.captureActive())aoGeometry_.captureModel(*this, d,customVertexStream);
+    const uint64_t drawInvocation=++submissions_.modelDrawInvocation_;
     if (customVertexStream && d.persistentId) {
         // A character that switched from a static source VB to a dynamic
         // override must not keep its previous persistent GPU draw record.
-        const auto stale = persistentIds_.find(d.persistentId);
-        if (stale != persistentIds_.end()) {
-            persistentScene_.erase(stale->second.handle);
-            persistentIds_.erase(stale);
+        const auto stale = persistent_.persistentIds_.find(d.persistentId);
+        if (stale != persistent_.persistentIds_.end()) {
+            persistent_.persistentScene_.erase(stale->second.handle);
+            persistent_.persistentIds_.erase(stale);
         }
     }
-    if (!customVertexStream) recordPersistentModel(d);
+    if (!customVertexStream) persistent_.record(d);
     // Partial primitive draws and per-instance vertex parameters cannot
     // replay an immutable whole-model static packet/cache.
     const bool techniques = d.variant < 0 && !m->materialTechniques.bySource.empty();
@@ -167,8 +167,8 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     // This lookup is entirely optional. Without explicit owner identity and
     // owner revision, the original full material fingerprint path is used.
     const SharedMaterialEntry* sharedMaterials =
-        staticRenderPacketsEnabled_ && d.model && d.persistentId
-            ? cachedSharedMaterialState(*m, d, graphMaterials) : nullptr;
+        staticModels_.staticRenderPacketsEnabled_ && d.model && d.persistentId
+            ? staticModels_.sharedMaterialState(*m, d, graphMaterials) : nullptr;
     const bool activeDisplacement = sharedMaterials
         ? int(matQuality_) >= sharedMaterials->minVertexOffsetQuality
         : std::any_of(
@@ -179,16 +179,16 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     // Only the geometry-revision-dependent asset traits are memoized.
     // Current draw flags, pose and displacement remain live per instance.
     ModelStaticEligibility eligibility{};
-    if ((staticModelCacheEnabled_ || staticRenderPacketsEnabled_) &&
+    if ((staticModels_.staticModelCacheEnabled_ || staticModels_.staticRenderPacketsEnabled_) &&
         d.persistentId && (d.flags & kDrawStatic))
-        eligibility = cachedStaticModelEligibility(*m);
+        eligibility = staticModels_.eligibility(*m);
     const StaticModelCache* cache = d.staticCache;
     if (customVertexStream) cache = nullptr;
     if (cache && (specialDraw || !staticModelCacheGeometryCompatible(*cache, d, activeDisplacement)))
         cache = nullptr;
-    if (!customVertexStream && !cache && !specialDraw && staticModelCacheEnabled_) {
+    if (!customVertexStream && !cache && !specialDraw && staticModels_.staticModelCacheEnabled_) {
         if (staticModelCacheDrawCandidate(d, activeDisplacement, eligibility)) {
-            auto& entry = staticModelCaches_[d.persistentId];
+            auto& entry = staticModels_.staticModelCaches_[d.persistentId];
             const bool unchanged =
                 entry.vertexBuffer == m->vb.id &&
                 entry.indexBuffer == m->ib.id &&
@@ -199,14 +199,14 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                 entry.vertexBuffer = m->vb.id;
                 entry.indexBuffer = m->ib.id;
                 entry.geometryRevision = m->geometryRevision;
-                ++staticModelCacheStats_.rebuilds;
+                ++staticModels_.staticModelCacheStats_.rebuilds;
             } else {
-                ++staticModelCacheStats_.hits;
+                ++staticModels_.staticModelCacheStats_.hits;
             }
-            entry.seen = staticModelCacheEpoch_;
+            entry.seen = staticModels_.staticModelCacheEpoch_;
             cache = &entry.cache;
         } else {
-            ++staticModelCacheStats_.declined;
+            ++staticModels_.staticModelCacheStats_.declined;
         }
     }
     if (cache) ++profile_.cachedModels;
@@ -223,11 +223,11 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     const bool unboundedDisplacement=displaced && offset==0.0f;
     const float3 margin{offset,offset,offset};
     const bool inView = customVertexStream || certifiedVsmAnimation || unboundedDisplacement || (cache?modelBoxVisible(viewProj_,cache->min,cache->max):modelBoxVisible(viewProj_ * d.world, c - e - margin, c + e + margin));
-    const bool inShadow = quality_ != ShadowQuality::Off && !(d.flags & kDrawNoCastShadow) && (d.tint.w >= 0.99f || (d.flags & kDrawKeepShadow)) && d.dissolve <= 0 &&
+    const bool inShadow = sunShadow_.quality_ != ShadowQuality::Off && !(d.flags & kDrawNoCastShadow) && (d.tint.w >= 0.99f || (d.flags & kDrawKeepShadow)) && d.dissolve <= 0 &&
                           (customVertexStream || certifiedVsmAnimation || unboundedDisplacement || (cache?sunCasterVisible(mat4::identity(),cache->min,cache->max):sunCasterVisible(d.world, c - e - margin, c + e + margin)));
     if (!inView && !inShadow) {
         // A reflection probe bake this frame (Renderer3DProbes.cpp) re-culls rigid parts per cube face.
-        if (!probeCaptureKeep_ || customVertexStream || unboundedDisplacement) return;
+        if (!probes_.probeCaptureKeep_ || customVertexStream || unboundedDisplacement) return;
         float3 lo, hi;
         if (cache) { lo = cache->min; hi = cache->max; }
         else {
@@ -237,7 +237,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                 lo = min3(lo, q); hi = max3(hi, q);
             }
         }
-        if (!probeCaptureKeeps(lo, hi)) return;
+        if (!probes_.captureKeeps(lo, hi)) return;
     }
     const std::vector<mat4>& world = d.nodeWorld && d.nodeWorld->size() == m->nodes.size() ? *d.nodeWorld : m->bindWorld;
     const std::vector<Material>& mats = d.materials && d.materials->size() >= m->materials.size() ? *d.materials : m->materials;
@@ -252,24 +252,24 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     // checked by resolved GPU state and remapped by index, never by stale
     // vector element pointers. Camera, sun shadow, LOD and depth remain live.
     const auto& gpuPolicy=GpuDrawPolicy::current();
-    const bool gpuLod=gpuAuthoredDrawEnabled_ && modelMultiDrawEnabled_ && modelLodEnabled_ &&
+    const bool gpuLod=gpuDraws_.gpuAuthoredDrawEnabled_ && cpuBatches_.modelMultiDrawEnabled_ && modelLod_.modelLodEnabled_ &&
         gpuPolicy.lod && (d.flags & kDrawStatic) && !m->hasPortableImageAlias() &&
         dev_ && gpuPolicy.available(*dev_);
-    const bool gpuPacketLod=gpuLod && staticRenderPacketsEnabled_ &&
+    const bool gpuPacketLod=gpuLod && staticModels_.staticRenderPacketsEnabled_ &&
         std::any_of(m->meshes.begin(),m->meshes.end(),[](const MeshDef& mesh){return !mesh.lods.empty();});
     // Tracked draws need current-frame provenance, never cached invocation IDs.
-    const bool packetEligible = !customVertexStream && !certifiedVsmAnimation && trackedModelCount_ == 0 &&
-        staticRenderPacketsEnabled_ && !m->batching.independentShadowLod && !gpuPacketLod && !specialDraw &&
+    const bool packetEligible = !customVertexStream && !certifiedVsmAnimation && submissions_.trackedModelCount_ == 0 &&
+        staticModels_.staticRenderPacketsEnabled_ && !m->batching.independentShadowLod && !gpuPacketLod && !specialDraw &&
         staticRenderPacketDrawCandidate(d, activeDisplacement, bakedActive(),
-                                        lodDiagnosticsEnabled_ || modelLodReportEnabled_, eligibility);
+                                        modelLod_.lodDiagnosticsEnabled_ || modelLod_.modelLodReportEnabled_, eligibility);
     const size_t packetStart = modelItems_.size();
     std::vector<int> packetSelectedMeshes;
     bool packetHasFade = false;
     // The selected-mesh vector is needed only if a packet is missing or
     // invalidated. Never allocate it on a successful hot replay.
     if (packetEligible) {
-        auto found = staticRenderPackets_.find(d.persistentId);
-        if (found != staticRenderPackets_.end()) {
+        auto found = staticModels_.staticRenderPackets_.find(d.persistentId);
+        if (found != staticModels_.staticRenderPackets_.end()) {
             StaticPacketEntry& packet = found->second;
             const bool sameSource = packet.geometryRevision == m->geometryRevision &&
                 packet.materialRevision == m->materialRevision &&
@@ -294,7 +294,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             if (sameSource) {
                 // Reuse a renderer-owned buffer instead of allocating on
                 // each cache hit across thousands of static entities.
-                auto& nodeStates = staticPacketNodeScratch_;
+                auto& nodeStates = staticModels_.staticPacketNodeScratch_;
                 nodeStates.resize(m->nodes.size());
                 bool sameLods = true;
                 const bool opaque = d.tint.w >= .99f && d.dissolve <= 0 &&
@@ -303,7 +303,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                         return alphaBlended(mat.alpha) || mat.transparent;
                     });
                 const float fadeWidth = opaque && !m->geometry &&
-                    matQuality_ != MaterialQuality::Low ? modelLodFadeWidth_ : 0.0f;
+                    matQuality_ != MaterialQuality::Low ? modelLod_.modelLodFadeWidth_ : 0.0f;
                 for (int n : m->order) {
                     const Node& node = m->nodes[size_t(n)];
                     if (node.mesh < 0) continue;
@@ -322,7 +322,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                     ModelLodBlend lod{node.mesh};
                     // Explicit variant/node-material selection disables normal
                     // CPU LOD selection in the baseline model draw path too.
-                    if (modelLodEnabled_ && d.variant < 0 && !d.nodeMaterial &&
+                    if (modelLod_.modelLodEnabled_ && d.variant < 0 && !d.nodeMaterial &&
                         !mesh.lods.empty()) {
                         const float error = length(mesh.boundsMax - mesh.boundsMin);
                         const bool z01 = dev_->info().clipDepthZeroToOne;
@@ -333,8 +333,8 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                         float pixels = cameraPixels;
                         if (st.inShadow)
                             pixels = std::max(pixels, geometryErrorPixels(
-                                lightViewProj_ * xf, mesh.boundsMin, mesh.boundsMax,
-                                error, shadowSize_, shadowSize_, z01));
+                                sunShadow_.lightViewProj_ * xf, mesh.boundsMin, mesh.boundsMax,
+                                error, sunShadow_.shadowSize_, sunShadow_.shadowSize_, z01));
                         if (!st.inView && !st.inShadow)
                             pixels = std::numeric_limits<float>::infinity();
                         lod = d.lodLevel >= 0 ? forcedModelLod(node.mesh, mesh.lods, d.lodLevel)
@@ -350,8 +350,8 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                     }
                 }
                 if (sameLods) {
-                    packet.seen = staticRenderPacketEpoch_;
-                    ++staticRenderPacketStats_.hits;
+                    packet.seen = staticModels_.staticRenderPacketEpoch_;
+                    ++staticModels_.staticRenderPacketStats_.hits;
                     size_t itemIndex = 0;
                     for (int n : m->order) {
                         const Node& node = m->nodes[size_t(n)];
@@ -387,20 +387,20 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                 }
             }
         }
-    } else if (staticRenderPacketsEnabled_) {
-        ++staticRenderPacketStats_.declined;
+    } else if (staticModels_.staticRenderPacketsEnabled_) {
+        ++staticModels_.staticRenderPacketStats_.declined;
     }
     if (packetEligible)
         packetSelectedMeshes.assign(m->nodes.size(), -1);
     // Opt-in per-draw LOD report (index: entries may reallocate in this call).
     size_t lodReportIndex = SIZE_MAX;
-    if (modelLodReportEnabled_ && d.persistentId != 0) {
-        for (size_t k = 0; k < modelLodReport_.size(); ++k)
-            if (modelLodReport_[k].persistentId == d.persistentId) { lodReportIndex = k; break; }
-        if (lodReportIndex == SIZE_MAX && modelLodReport_.size() < 4096) {
-            lodReportIndex = modelLodReport_.size();
-            modelLodReport_.push_back({});
-            modelLodReport_.back().persistentId = d.persistentId;
+    if (modelLod_.modelLodReportEnabled_ && d.persistentId != 0) {
+        for (size_t k = 0; k < modelLod_.modelLodReport_.size(); ++k)
+            if (modelLod_.modelLodReport_[k].persistentId == d.persistentId) { lodReportIndex = k; break; }
+        if (lodReportIndex == SIZE_MAX && modelLod_.modelLodReport_.size() < 4096) {
+            lodReportIndex = modelLod_.modelLodReport_.size();
+            modelLod_.modelLodReport_.push_back({});
+            modelLod_.modelLodReport_.back().persistentId = d.persistentId;
         }
     }
     std::optional<float> drawFadeWidth;
@@ -501,7 +501,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             lodBlend=forcedModelLod(node.mesh,baseMesh.lods,d.lodLevel);
             meshIndex=lodBlend.mesh;level=lodBlend.level;shadowLodMesh=meshIndex;
             if(meshIndex!=node.mesh)++profile_.lodNodes;
-        }else if (!d.hostSelectedRigidLod && modelLodEnabled_ && lodEligible) {
+        }else if (!d.hostSelectedRigidLod && modelLod_.modelLodEnabled_ && lodEligible) {
             mat4 lodWorld = nodeWorld;
             // Detail is chosen by the projected size of the geometry itself.
             // The vertex-offset margin (wind, up to 10 m) only widens the
@@ -525,16 +525,16 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             const bool zeroToOne = dev_->info().clipDepthZeroToOne;
             const float cameraPixels = nodeView
                 ? geometryErrorPixels(viewProj_ * lodWorld, lodMin, lodMax, error,
-                                       sceneW_, sceneH_, zeroToOne) * modelLodScale_ : 0.0f;
+                                       sceneW_, sceneH_, zeroToOne) * modelLod_.modelLodScale_ : 0.0f;
             float pixels = cameraPixels;
-            const float shadowPixels=nodeShadow?geometryErrorPixels(lightViewProj_*lodWorld,lodMin,lodMax,error,shadowSize_,shadowSize_,zeroToOne)*modelLodScale_*shadowLodScale_:0.f;
+            const float shadowPixels=nodeShadow?geometryErrorPixels(sunShadow_.lightViewProj_*lodWorld,lodMin,lodMax,error,sunShadow_.shadowSize_,sunShadow_.shadowSize_,zeroToOne)*modelLod_.modelLodScale_*modelLod_.shadowLodScale_:0.f;
             // Opt-in size cull (".batching.json" cullPixels), measured in
             // real projected pixels, independent of the LOD scale.
             // Nodes outside both frusta keep the old path (later mirror passes).
             if(m->batching.cullPixels>0.f && d.lodLevel<0 && rigid && (nodeView || nodeShadow)) {
-                const float cull=m->batching.cullPixels*modelLodScale_;
+                const float cull=m->batching.cullPixels*modelLod_.modelLodScale_;
                 if(nodeView && cameraPixels<cull) nodeView=false;
-                if(nodeShadow && shadowPixels<cull*shadowLodScale_) nodeShadow=false;
+                if(nodeShadow && shadowPixels<cull*modelLod_.shadowLodScale_) nodeShadow=false;
                 if(!nodeView && !nodeShadow) { ++modelStats_.culledNodes; continue; }
             }
             if(d.lodLevel>=0)shadowLodMesh=forcedModelLod(node.mesh,baseMesh.lods,d.lodLevel).mesh;
@@ -553,7 +553,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                 const float focal = length(float3{clip.at(1,0), clip.at(1,1), clip.at(1,2)});
                 const float dist = std::max(std::fabs(cc.w), error);
                 pixels = std::isfinite(cc.w) && std::isfinite(focal)
-                    ? .5f * float(sceneH_) * error * focal / dist * modelLodScale_
+                    ? .5f * float(sceneH_) * error * focal / dist * modelLod_.modelLodScale_
                     : std::numeric_limits<float>::infinity();
             }
             if (!drawFadeWidth) {
@@ -562,10 +562,10 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                     std::none_of(mats.begin(), mats.end(), [](const Material& mat) {
                         return alphaBlended(mat.alpha) || mat.transparent;
                     });
-                drawFadeWidth = canFade ? modelLodFadeWidth_ : 0.f;
+                drawFadeWidth = canFade ? modelLod_.modelLodFadeWidth_ : 0.f;
             }
             const float fadeWidth = *drawFadeWidth;
-            if (independentLod && d.lodLevel < 0 && rigidHeroTriangleBudget_ && rigidHeroRadius_ > 0) {
+            if (independentLod && d.lodLevel < 0 && modelLod_.rigidHeroTriangleBudget_ && modelLod_.rigidHeroRadius_ > 0) {
                 // Distance to the transformed section bounds. An elongated section
                 // can come close at either end while its centre is still distant.
                 const float3 half = (lodMax - lodMin) * .5f;
@@ -577,17 +577,17 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                 };
                 const float distance = length(float3{axisGap(0,offset.x),axisGap(1,offset.y),axisGap(2,offset.z)});
                 if (distance > 0)
-                    pixels = std::min(pixels,baseMesh.lods.front().maxPixels * rigidHeroRadius_ / distance);
+                    pixels = std::min(pixels,baseMesh.lods.front().maxPixels * modelLod_.rigidHeroRadius_ / distance);
             }
             lodBlend=d.lodLevel>=0?forcedModelLod(node.mesh,baseMesh.lods,d.lodLevel)
                                    :selectModelLod(node.mesh,baseMesh.lods,pixels,fadeWidth);
-            if (independentLod && d.lodLevel < 0 && rigidHeroTriangleBudget_ != 0) {
+            if (independentLod && d.lodLevel < 0 && modelLod_.rigidHeroTriangleBudget_ != 0) {
                 if (shadowLodMesh == node.mesh) shadowLodMesh = baseMesh.lods.front().mesh;
                 if (lodBlend.mesh == node.mesh) {
                     uint64_t triangles = 0;
                     for (const auto& primitive : baseMesh.primitives) triangles += primitive.indexCount / 3;
                     const uint64_t spent = modelStats_.rigidHeroTriangles;
-                    if (nodeView && spent <= rigidHeroTriangleBudget_ && triangles <= rigidHeroTriangleBudget_ - spent) {
+                    if (nodeView && spent <= modelLod_.rigidHeroTriangleBudget_ && triangles <= modelLod_.rigidHeroTriangleBudget_ - spent) {
                         modelStats_.rigidHeroTriangles += triangles;
                     } else {
                         lodBlend = forcedModelLod(node.mesh, baseMesh.lods, 1);
@@ -599,11 +599,11 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             // This extra camera-only LOD selection is a diagnostic, not
             // part of rendering. Avoid doing it on every frame when the
             // LOD inspector is closed, especially in dense cities.
-            if (lodDiagnosticsEnabled_ && nodeView && nodeShadow && pixels > cameraPixels &&
+            if (modelLod_.lodDiagnosticsEnabled_ && nodeView && nodeShadow && pixels > cameraPixels &&
                 selectModelLod(node.mesh, baseMesh.lods, cameraPixels, fadeWidth).level > level) {
                 ++modelStats_.cameraShadowLimitedLod;
-                if (lodDebugTarget_ && d.persistentId == lodDebugTarget_)
-                    ++lodDebugSample_.shadowLimited;
+                if (modelLod_.lodDebugTarget_ && d.persistentId == modelLod_.lodDebugTarget_)
+                    ++modelLod_.lodDebugSample_.shadowLimited;
             }
             if(lodBlend.incoming>=0)++profile_.lodTransitionNodes;
             if (meshIndex != node.mesh) ++profile_.lodNodes;
@@ -614,14 +614,14 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
         }
         ++modelStats_.lodNodes[std::min<size_t>(level, 3)];
         if (lodReportIndex != SIZE_MAX && nodeView) {
-            auto& entry = modelLodReport_[lodReportIndex];
+            auto& entry = modelLod_.modelLodReport_[lodReportIndex];
             ++entry.visibleNodes;
             ++entry.levels[std::min<size_t>(level, 3)];
             if (lodBlend.incoming >= 0) ++entry.transitions;
             if (!baseMesh.lods.empty()) ++entry.withChain;
             entry.maxChainLevels = std::max(entry.maxChainLevels, uint32_t(baseMesh.lods.size()));
         }
-        if (lodDiagnosticsEnabled_ && nodeView) {
+        if (modelLod_.lodDiagnosticsEnabled_ && nodeView) {
             ++modelStats_.cameraLodNodes[std::min<size_t>(level, 3)];
             if (baseMesh.lods.empty()) ++modelStats_.cameraNoLodChains;
             else {
@@ -631,12 +631,12 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             // Editor only: the selected map entity provides a stable ID from
             // SceneObject::persistentKey, so we can inspect its actual LOD
             // without storing per-entity traces or changing draw grouping.
-            if (lodDebugTarget_ && d.persistentId == lodDebugTarget_) {
-                lodDebugSample_.matched = true;
-                ++lodDebugSample_.visibleNodes;
-                ++lodDebugSample_.levels[std::min<size_t>(level, 3)];
-                if (baseMesh.lods.empty()) ++lodDebugSample_.withoutChain;
-                else ++lodDebugSample_.withChain;
+            if (modelLod_.lodDebugTarget_ && d.persistentId == modelLod_.lodDebugTarget_) {
+                modelLod_.lodDebugSample_.matched = true;
+                ++modelLod_.lodDebugSample_.visibleNodes;
+                ++modelLod_.lodDebugSample_.levels[std::min<size_t>(level, 3)];
+                if (baseMesh.lods.empty()) ++modelLod_.lodDebugSample_.withoutChain;
+                else ++modelLod_.lodDebugSample_.withChain;
             }
         }
         // Shadow batch (mergeStaticPrimitives): one shadow draw covers the opaque parts of the mesh.
@@ -645,7 +645,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
         // Both CPU fallback halves come from this node's same LOD chain.
         std::optional<bool> compatibleGpuChain;
         const size_t nodeStart=modelItems_.size();
-        const bool separateShadow=!d.hostSelectedRigidLod&&independentLod&&modelLodEnabled_&&nodeShadow&&std::any_of(baseMesh.primitives.begin(),baseMesh.primitives.end(),[&](const Primitive& p){return p.material>=0&&size_t(p.material)<mats.size()&&mats[size_t(p.material)].castShadow;});
+        const bool separateShadow=!d.hostSelectedRigidLod&&independentLod&&modelLod_.modelLodEnabled_&&nodeShadow&&std::any_of(baseMesh.primitives.begin(),baseMesh.primitives.end(),[&](const Primitive& p){return p.material>=0&&size_t(p.material)<mats.size()&&mats[size_t(p.material)].castShadow;});
         for(int part=0;part<cameraParts+(separateShadow?1:0);++part) {
         const bool shadowOnly=part==cameraParts;
         meshIndex=shadowOnly?shadowLodMesh:(part?lodBlend.incoming:lodBlend.mesh);
@@ -700,7 +700,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             const float3 wc=far.world.transformPoint((p.boundsMin+p.boundsMax)*.5f);
             far.depth=cam_.ortho ? dot(wc-camPos_,normalize(cam_.target-camPos_)) : length(wc-camPos_);
             if (lodReportIndex!=SIZE_MAX && far.inView)
-                modelLodReport_[lodReportIndex].cameraTriangles+=p.indexCount/3;
+                modelLod_.modelLodReport_[lodReportIndex].cameraTriangles+=p.indexCount/3;
             continue;
         }
         auto addItem = [&](const Primitive& p, uint8_t shadowRole, uint8_t materialRole = 0,
@@ -784,9 +784,9 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                 !techniques && !gpuPacketSource && !d.materialMask && d.primitiveMaterialFilter<0 &&
                 bspCluster<0 && !unboundedDisplacement && d.debugLodLevel<0 ?
                 drawFadeWidth.value_or(0.f) : 0.f;
-            if (gpuLod && !d.hostSelectedRigidLod && !separateShadow && modelLodEnabled_ && rigid && !m->geometry &&
+            if (gpuLod && !d.hostSelectedRigidLod && !separateShadow && modelLod_.modelLodEnabled_ && rigid && !m->geometry &&
                 (lodBlend.incoming < 0 || gpuWidth>0) && d.lodLevel<0 && lodEligible &&
-                !(independentLod && rigidHeroTriangleBudget_) && d.variant < 0 && !d.nodeMaterial &&
+                !(independentLod && modelLod_.rigidHeroTriangleBudget_) && d.variant < 0 && !d.nodeMaterial &&
                 !shadowBatch && materialRole == 0 && shadowRole == 0 &&
                 (directLod || baseMesh.lods.size()==1) && baseMesh.primitives.size()==1 &&
                 baseMesh.materialBatches.empty()) {
@@ -858,7 +858,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                  m->bspVisibility->visible(bspCluster, originalPrimitive));
             it.inShadow = nodeShadow && it.castShadow && (shadowOnly||!separateShadow);
             if (lodReportIndex != SIZE_MAX && it.inView && materialRole != 1 && shadowRole != 2)
-                modelLodReport_[lodReportIndex].cameraTriangles += p.indexCount / 3;
+                modelLod_.modelLodReport_[lodReportIndex].cameraTriangles += p.indexCount / 3;
             it.joints = -1; it.baked = false; it.anim = anim; it.morph = -1;
             const bool skinnedPrim = node.skin >= 0 && !p.jointPalette.empty();
             if (skinnedPrim && canBake && node.skin == m->baked.skin) {
@@ -923,7 +923,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             float3 wc = it.world.transformPoint((p.boundsMin + p.boundsMax) * 0.5f);
             // sort distance: ortho cameras along the view direction (Unity's TransparencySortMode.Default), else from the eye
             it.depth = cam_.ortho ? dot(wc - camPos_, normalize(cam_.target - camPos_)) : length(wc - camPos_);
-            bakedItem(it, d, n);
+            bakedGi_.assign(*this, it, d, n);
             // Main branch ShaderGraph vertex params reuse Inst.anim only
             // when not overwritten by baked clips, morphs or lightmaps.
             if(d.useVertexParameters && it.joints<0 && !it.baked &&
@@ -985,13 +985,13 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             (sharedMaterials ? 0 : mats.size() * (sizeof(Material) + sizeof(uint64_t))) +
             packetSelectedMeshes.size() * sizeof(int) +
             (d.nodeMaterial ? d.nodeMaterial->size() * sizeof(int) : 0);
-        auto old = staticRenderPackets_.find(d.persistentId);
-        const size_t replacedBytes = old == staticRenderPackets_.end()
-            ? 0 : staticPacketBytes(old->second);
+        auto old = staticModels_.staticRenderPackets_.find(d.persistentId);
+        const size_t replacedBytes = old == staticModels_.staticRenderPackets_.end()
+            ? 0 : StaticModelCaches::staticPacketBytes(old->second);
         if (!packetHasFade && count <= kMaxPacketItems &&
             newBytes <= kMaxPacketBytes &&
-            newBytes <= kMaxPacketBytes - (staticRenderPacketBytes_ - replacedBytes)) {
-            StaticPacketEntry& packet = staticRenderPackets_[d.persistentId];
+            newBytes <= kMaxPacketBytes - (staticModels_.staticRenderPacketBytes_ - replacedBytes)) {
+            StaticPacketEntry& packet = staticModels_.staticRenderPackets_[d.persistentId];
             packet.draw = d;
             packet.draw.staticCache = nullptr;
             packet.draw.materials = nullptr; // don't retain caller-owned vector
@@ -1006,7 +1006,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             packet.sharedMaterialSerial = sharedMaterials ? sharedMaterials->serial : 0;
             packet.vertexBuffer = m->vb.id;
             packet.indexBuffer = m->ib.id;
-            packet.seen = staticRenderPacketEpoch_;
+            packet.seen = staticModels_.staticRenderPacketEpoch_;
             packet.items.assign(modelItems_.begin() + packetStart, modelItems_.end());
             packet.selectedMeshes = std::move(packetSelectedMeshes);
             if (sharedMaterials) {
@@ -1019,14 +1019,14 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                 packet.materialHashes = staticPacketMaterialHashes(*m, mats);
                 packet.materialsSnapshot = mats;
             }
-            staticRenderPacketBytes_ = staticRenderPacketBytes_ - replacedBytes +
-                                       staticPacketBytes(packet);
-            ++staticRenderPacketStats_.rebuilds;
+            staticModels_.staticRenderPacketBytes_ = staticModels_.staticRenderPacketBytes_ - replacedBytes +
+                                       StaticModelCaches::staticPacketBytes(packet);
+            ++staticModels_.staticRenderPacketStats_.rebuilds;
         } else {
-            ++staticRenderPacketStats_.declined;
-            if (old != staticRenderPackets_.end()) {
-                staticRenderPacketBytes_ -= replacedBytes;
-                staticRenderPackets_.erase(old);
+            ++staticModels_.staticRenderPacketStats_.declined;
+            if (old != staticModels_.staticRenderPackets_.end()) {
+                staticModels_.staticRenderPacketBytes_ -= replacedBytes;
+                staticModels_.staticRenderPackets_.erase(old);
             }
         }
     }

@@ -1,0 +1,229 @@
+{
+  "schema": 1,
+  "id": "renderer3d-modules",
+  "owner": "render",
+  "changed_paths": [
+    "AGENTS.md",
+    "CMakeLists.txt",
+    "docs/agent-handoffs/renderer3d-modules.md",
+    "docs/agents/ecs.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/renderer3d-modules.md",
+    "docs/devlog/systems.json",
+    "docs/evidence/renderer3d-modules-520-parity-mac.json",
+    "docs/evidence/renderer3d-modules-520-parity-mac.log.txt",
+    "docs/features/renderer3d-modules.json",
+    "docs/features/renderer3d-selection-pass.json",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/render/GeometryScene.cpp",
+    "engine/render/MeshBuilder.h",
+    "engine/render/ModelDraw.h",
+    "engine/render/ModelRenderStats.h",
+    "engine/render/PostProcess.h",
+    "engine/render/RenderSettings.h",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3D.h",
+    "engine/render/Renderer3DAoGeometry.h",
+    "engine/render/Renderer3DBaked.cpp",
+    "engine/render/Renderer3DBaked.h",
+    "engine/render/Renderer3DCpuBatches.cpp",
+    "engine/render/Renderer3DCpuBatches.h",
+    "engine/render/Renderer3DCustomDraws.cpp",
+    "engine/render/Renderer3DCustomDraws.h",
+    "engine/render/Renderer3DDevice.cpp",
+    "engine/render/Renderer3DFeedback.cpp",
+    "engine/render/Renderer3DFeedback.h",
+    "engine/render/Renderer3DFrameUniforms.h",
+    "engine/render/Renderer3DFwd.h",
+    "engine/render/Renderer3DGpuDraws.h",
+    "engine/render/Renderer3DItems.h",
+    "engine/render/Renderer3DMacro.h",
+    "engine/render/Renderer3DMainOpaque.cpp",
+    "engine/render/Renderer3DMaterialGroups.h",
+    "engine/render/Renderer3DMirror.cpp",
+    "engine/render/Renderer3DMirror.h",
+    "engine/render/Renderer3DModelBatches.cpp",
+    "engine/render/Renderer3DModelGpu.cpp",
+    "engine/render/Renderer3DModelLod.h",
+    "engine/render/Renderer3DModelPass.cpp",
+    "engine/render/Renderer3DModelQueue.cpp",
+    "engine/render/Renderer3DModelReplay.cpp",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/Renderer3DMotion.cpp",
+    "engine/render/Renderer3DMotion.h",
+    "engine/render/Renderer3DOpaqueReplay.cpp",
+    "engine/render/Renderer3DOverlays.cpp",
+    "engine/render/Renderer3DPersistentScene.cpp",
+    "engine/render/Renderer3DPersistentScene.h",
+    "engine/render/Renderer3DPipelines.cpp",
+    "engine/render/Renderer3DPipelines.h",
+    "engine/render/Renderer3DProbes.cpp",
+    "engine/render/Renderer3DProbes.h",
+    "engine/render/Renderer3DRayTracing.cpp",
+    "engine/render/Renderer3DRayTracing.h",
+    "engine/render/Renderer3DReactive.cpp",
+    "engine/render/Renderer3DReflect.cpp",
+    "engine/render/Renderer3DRipples.cpp",
+    "engine/render/Renderer3DSelection.cpp",
+    "engine/render/Renderer3DSelection.h",
+    "engine/render/Renderer3DShadows.cpp",
+    "engine/render/Renderer3DSkyDome.cpp",
+    "engine/render/Renderer3DSkyDome.h",
+    "engine/render/Renderer3DStaticModels.cpp",
+    "engine/render/Renderer3DStaticModels.h",
+    "engine/render/Renderer3DStrataProbe.h",
+    "engine/render/Renderer3DSubmission.cpp",
+    "engine/render/Renderer3DSubmissionLog.cpp",
+    "engine/render/Renderer3DSubmissionLog.h",
+    "engine/render/Renderer3DSunShadow.h",
+    "engine/render/Renderer3DSurfaces.cpp",
+    "engine/render/Renderer3DSurfaces.h",
+    "engine/render/Renderer3DTrace.cpp",
+    "engine/render/Renderer3DTrace.h",
+    "engine/render/Renderer3DTransparent.cpp",
+    "engine/render/Renderer3DVirtualShadows.cpp",
+    "engine/render/Renderer3DVirtualShadows.h",
+    "engine/render/Renderer3DWater.h",
+    "engine/render/StrataRendererPreview.cpp",
+    "engine/view/game/GameTerrainRender.cpp",
+    "tests/render/renderer3d_split_parity.sh",
+    "tools/renderbench/renderer_parity.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "25 classes own the renderer state and GPU resources; Renderer3D holds them by value and schedules the frame. Renderer3D.h: 3958 to 1765 lines.",
+      "evidence": [
+        "engine/render/Renderer3D.h",
+        "engine/render/Renderer3DVirtualShadows.h",
+        "engine/render/Renderer3DWater.h",
+        "engine/render/Renderer3DMacro.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One module per responsibility, private fields, cross-module access through getters or named operations. Pass order unchanged. No algorithm, shader or GPU twin changed; the twin catalog names the new file of the submission log.",
+      "evidence": [
+        "docs/agents/renderer3d-modules.md",
+        "engine/compute/ComputeTwinCatalog.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Every public name of Renderer3D is kept. Value types moved to their own headers, which Renderer3D.h includes. Consumers must be rebuilt.",
+      "evidence": [
+        "engine/render/Renderer3D.h",
+        "engine/render/ModelDraw.h",
+        "engine/render/PostProcess.h"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "No authoring procedure changed.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No editor operation changed.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No controls changed.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No editable property added.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No serialized data changed.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph contract changed.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Command order and shaders unchanged; modules are values inside the renderer, without virtual calls or allocations. No timing was measured and no gain is claimed.",
+      "evidence": [
+        "engine/render/Renderer3D.h",
+        "docs/agent-handoffs/renderer3d-modules.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Metal on macOS arm64 was run; OpenGL and Vulkan on Windows were compared by frames. GLES, WebGL and WebGPU frames: NOT RUN.",
+      "evidence": [
+        "docs/evidence/renderer3d-modules-520-parity-mac.json",
+        "docs/agent-handoffs/renderer3d-modules.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Presentation only.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "The guide lists the modules and the rules for adding state.",
+      "evidence": [
+        "docs/agents/renderer3d-modules.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Registered Metal fixtures pass and 22 frames match the base byte for byte. The full CTest run and the scene frames are described in the handoff.",
+      "evidence": [
+        "docs/evidence/renderer3d-modules-520-parity-mac.json",
+        "tests/render/renderer3d_split_parity.sh",
+        "docs/agent-handoffs/renderer3d-modules.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Scope, checks, limits and next step.",
+      "evidence": [
+        "docs/agent-handoffs/renderer3d-modules.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Module table and rules for agents.",
+      "evidence": [
+        "docs/agents/renderer3d-modules.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "No visible change.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/renderer3d-modules-520-parity-mac.json"
+  ]
+}

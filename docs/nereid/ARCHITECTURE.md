@@ -1,6 +1,6 @@
-# AIVERSE NEREID — architecture and integration contract
+# Nemi Engine NEREID — architecture and integration contract
 
-NEREID is the universal, genre-independent water framework of AIVERSE. It is
+NEREID is the universal, genre-independent water framework of Nemi Engine. It is
 **not** a fork of RTS water nor a renderer-only material. Existing legacy
 water remains active until explicit, tested migration.
 

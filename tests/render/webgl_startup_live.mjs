@@ -5,7 +5,7 @@ const out = process.argv[3] || 'webgl-startup-evidence';
 await fs.mkdir(out,{recursive:true});
 const browser = await (engine === 'webkit' ? webkit : chromium).launch(engine === 'webkit' ?
   {headless:false} : {headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
-const root='https://chromealex.github.io/AIVERSE/';
+const root='https://nemi.software/';
 const packages='https://chromealex.github.io/AIVERSE-PACKAGES/';
 const cases=[
   {id:'demo-direct',url:root+'demos/selection-voices/?map=0',match:'/demos/selection-voices/'},

@@ -4,8 +4,8 @@
   "system": "build",
   "title": "Просмотрщик каталога: формы, LOD и STRATA, анимированный знак загрузки",
   "titleEn": "Catalog viewer: shapes, LOD and STRATA, animated loading mark",
-  "summary": "3D-просмотр пакетов каталога показывает материалы на сфере, кубе, цилиндре или плоскости с текстурами в исходном размере, а модели — по уровням LOD или через STRATA. Все загрузки на сайте, в Studio и веб-сборках теперь показывают анимированный знак AIVERSE.",
-  "summaryEn": "The 3D preview of catalog packages shows materials on a sphere, cube, cylinder or plane with textures at their own size, and models by LOD level or through STRATA. Every loading state on the site, in Studio and in web builds now shows the animated AIVERSE mark.",
+  "summary": "3D-просмотр пакетов каталога показывает материалы на сфере, кубе, цилиндре или плоскости с текстурами в исходном размере, а модели — по уровням LOD или через STRATA. Все загрузки на сайте, в Studio и веб-сборках теперь показывают анимированный знак Nemi Engine.",
+  "summaryEn": "The 3D preview of catalog packages shows materials on a sphere, cube, cylinder or plane with textures at their own size, and models by LOD level or through STRATA. Every loading state on the site, in Studio and in web builds now shows the animated Nemi Engine mark.",
   "body": [
     "Над окном просмотра — переключатель формы для материалов. Плотность текстуры одинакова на всех формах, на сфере и цилиндре число повторов целое, поэтому шва больше нет. Текстуры приходят такими, какими их опубликовал автор пакета: тонкие края листвы с вырезом по альфе больше не превращаются в кляксы. Панель слева показывает каждую карту — цвет, нормали, ORM, AO — с размером в пикселях и весом файла.",
     "Для моделей: Авто LOD (подсвечен уровень, который рендер выбрал на этом расстоянии), любой уровень вручную или STRATA — кластеры строятся из модели при первом выборе, кнопка «Кластеры» их раскрашивает. «Сетка» показывает рёбра текущего уровня. Панель пишет треугольники по уровням, сгенерировал ли LOD движок, число кластеров и время сборки STRATA.",
@@ -36,8 +36,8 @@
     },
     {
       "src": "docs/devlog/media/2026-11-22-build-catalog-viewer-lod/03.jpg",
-      "caption": "Каталог на сайте во время загрузки: анимированный знак AIVERSE",
-      "captionEn": "The site catalog while loading: the animated AIVERSE mark"
+      "caption": "Каталог на сайте во время загрузки: анимированный знак Nemi Engine",
+      "captionEn": "The site catalog while loading: the animated Nemi Engine mark"
     }
   ],
   "links": [],

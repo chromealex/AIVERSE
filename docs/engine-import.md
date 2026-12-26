@@ -130,7 +130,7 @@ only referenced assets are copied. Use it for big projects, e.g.
 (Drone Fall's pathfinding node is 0.5 m: `--scale 2` gives one cell per node).
 
 **Fallback without type trees**: copy `tools/importers/unity_project/editor/AiverseTerrainExport.cs` into
-the project's `Assets/Editor` and run *Tools → AIVERSE → Export Terrain Data*. It writes
+the project's `Assets/Editor` and run *Tools → `AIVERSE` → Export Terrain Data*. It writes
 `<project>/AiverseExport/terrain/<guid>.json` (+ `.r16`, `.splat`, `.details`), which the importer prefers
 over the binary asset. The script was written against the documented TerrainData API and **has not been
 run in Unity**.

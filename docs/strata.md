@@ -1,4 +1,4 @@
-# Strata — AIVERSE virtual geometry
+# Strata — Nemi Engine virtual geometry
 
 STRATA is experimental and opt-in. A prepared hierarchy avoids rebuilding the
 geometry at startup. Frame cost and memory use still depend on the model and
@@ -2170,7 +2170,7 @@ Stage 15.4 file/commit/test handoff:
 
 ## Stage 16.1–16.2 — Vulkan GPU cluster compute and indexed-indirect candidates
 
-Stage 16 adds an **opt-in Vulkan compute backend** to AIVERSE's
+Stage 16 adds an **opt-in Vulkan compute backend** to Nemi Engine's
 shared `gfx::Device` interface, using standalone GLSL 450 compilation
 through glslang/SPIR-V. Vulkan now supports compute pipeline creation,
 storage-buffer descriptors, `dispatchChecked`, barriers to subsequent
@@ -2459,7 +2459,7 @@ fixture are committed but still **not compiled or executed**.
 
 ## Stage 17.3 — temporal LOD stability (portable CPU selector)
 
-AIVERSE STRATA now has **opt-in per-instance, per-camera temporal
+Nemi Engine STRATA now has **opt-in per-instance, per-camera temporal
 LOD hysteresis** for the common portable indexed renderer on
 Metal, Vulkan, GLES3/WebGL2 and desktop GL. This stabilizes
 otherwise rapid parent/child switching when the projected
@@ -2628,7 +2628,7 @@ memory. `AIVERSE_BUILD_STRATA=OFF` retains capability discovery and returns an
 explicit unavailable error for analysis. CPU eligibility and seam certification
 are not GPU visual parity, draw-call counts, VRAM usage or measured speedups.
 
-Use the existing AIVERSE MCP connection. The stdio server can run these Workspace
+Use the existing Nemi Engine MCP connection. The stdio server can run these Workspace
 operations locally without an editor (`--no-editor`); when connected, calls use
 the live editor registry. Restart/rebuild both sides to avoid stale tool lists.
 

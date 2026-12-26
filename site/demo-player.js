@@ -63,7 +63,7 @@
     ]
   };
   var R = recoveryStrings[language] || recoveryStrings.en;
-  var DEMO = /\/demos\/[^/]+(?:\/index\.html|\/)?$/;
+  var DEMO = /^\/demos\/[^/]+\/$/;
   var siteRoot = document.currentScript && document.currentScript.src
     ? new URL('.', document.currentScript.src) : null;
   var modal, frame, heading, tabLink, stage, notice, closeButton, compatibilityButton;
@@ -81,15 +81,11 @@
     if (!a || !a.href || a.hasAttribute('data-standalone') || a.closest('.demo-modal')) return null;
     var u = safeUrl(a.href);
     if (!u || !DEMO.test(u.pathname)) return null;
-    if (u.origin !== location.origin && u.origin !== 'https://chromealex.github.io') return null;
-    // Official demo links are stored as absolute Pages URLs. Resolve them against
-    // this deployed site's asset root, including local previews and localized pages.
-    if (siteRoot && u.origin === 'https://chromealex.github.io' && u.pathname.indexOf('/AIVERSE/demos/') === 0) {
-      var local = new URL(u.pathname.slice('/AIVERSE/'.length), siteRoot);
-      local.search = u.search; local.hash = u.hash; u = local;
+    if (u.origin !== location.origin && u.origin !== 'https://nemi.software') return null;
+    // Open published demo links locally when previewing the site.
+    if (siteRoot && u.origin !== location.origin) {
+      u = new URL(u.pathname + u.search + u.hash, siteRoot);
     }
-    // Keep launch arguments; explicit index.html also works on local static servers.
-    if (!/\/(?:index\.html)?$/.test(u.pathname)) u.pathname += '/';
     return u;
   }
 
@@ -152,8 +148,8 @@
     frame = null;
     // Do not call getContext on a canvas that may not have initialized yet.
     // Emscripten records the actual existing GL context in Module.ctx.
-    // Both published AIVERSE sites are same-origin. For another origin,
-    // removal still works; never attempt to access its resources.
+    // The package viewer is on another origin (chromealex.github.io): removal
+    // still works there, but its resources are never accessed.
     try {
       var gl = old.contentWindow.Module && old.contentWindow.Module.ctx;
       if (gl && gl.canvas && gl.canvas.ownerDocument === old.contentDocument &&

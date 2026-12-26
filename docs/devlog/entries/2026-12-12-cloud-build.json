@@ -3,7 +3,7 @@
   "date": "2026-12-12",
   "system": "build",
   "title": "Облачная сборка из Studio на GitHub Actions разработчика",
-  "summary": "Карточка «Собрать в облаке» на панели Build собирает игру под iOS, Android, Windows, macOS, Linux и веб на GitHub Actions в репозитории разработчика или на его раннере. Своих серверов у AIVERSE нет: общий workflow, заготовка, мастер секретов подписи, MCP и скилл.",
+  "summary": "Карточка «Собрать в облаке» на панели Build собирает игру под iOS, Android, Windows, macOS, Linux и веб на GitHub Actions в репозитории разработчика или на его раннере. Своих серверов у Nemi Engine нет: общий workflow, заготовка, мастер секретов подписи, MCP и скилл.",
   "body": [
     "В репозитории движка лежит общий workflow .github/workflows/game-build.yml (workflow_call). В репозиторий игры кладётся заготовка aiverse-build.yml на десяток строк: она вызывает общий workflow той версии движка, что указана в .aiverse, наследует секреты и запускается кнопкой или тегом v*. Задачи по платформам: windows, linux, android, apple (macOS и iOS) и web; готовые файлы приходят артефактами aiverse-<платформа>, по тегу ещё и в GitHub Release.",
     "Studio делает всё через gh: проверка (gh установлен, вход выполнен, репозиторий на GitHub, заготовка запушена, какие секреты подписи есть), установка gh и вход, создание и пуш заготовки, запуск с выбранными платформами, прогресс по платформам каждые 10 секунд, отмена, скачивание артефактов. Секреты подписи (Android keystore, сертификаты Apple и Windows) записываются через gh secret set и не попадают в командную строку. Карточка показывает, сколько минут ушло по ОС и сколько это в оплачиваемых минутах GitHub.",
@@ -29,7 +29,7 @@
     }
   ],
   "titleEn": "Cloud builds from Studio on the developer's own GitHub Actions",
-  "summaryEn": "The Build in the cloud card on the Build panel builds the game for iOS, Android, Windows, macOS, Linux and web on GitHub Actions in the developer's own repository or runner. AIVERSE runs no servers: a shared workflow, a starter file, a signing secrets wizard, MCP and a skill.",
+  "summaryEn": "The Build in the cloud card on the Build panel builds the game for iOS, Android, Windows, macOS, Linux and web on GitHub Actions in the developer's own repository or runner. Nemi Engine runs no servers: a shared workflow, a starter file, a signing secrets wizard, MCP and a skill.",
   "bodyEn": [
     "The engine repository holds the shared workflow .github/workflows/game-build.yml (workflow_call). The game repository gets a ten-line aiverse-build.yml starter: it calls the shared workflow of the engine version named in .aiverse, inherits secrets and runs from the button or a v* tag. Jobs per platform: windows, linux, android, apple (macOS and iOS) and web; finished files arrive as aiverse-<platform> artifacts, and on a tag also in a GitHub Release.",
     "Studio does everything through gh: a check (gh installed, signed in, repository on GitHub, starter pushed, which signing secrets exist), gh install and sign-in, creating and pushing the starter, starting with the chosen platforms, progress per platform every 10 seconds, cancel and artifact download. Signing secrets (Android keystore, Apple and Windows certificates) are written with gh secret set and never appear on a command line. The card shows the minutes used per OS and what they come to in billed GitHub minutes.",

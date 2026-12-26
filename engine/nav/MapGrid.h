@@ -24,6 +24,8 @@
 #include "engine/spatial/DenseBuckets.h"
 #include <memory>
 
+namespace aiverse { class WorkerPool; }
+
 namespace aiverse::game {
 
 enum CellFlags : uint8_t {
@@ -97,6 +99,16 @@ struct MapPathKey {
     }
 };
 
+// Everything one search reads about its request besides the grid, and everything it writes: the rules of the search in
+// progress (body clearance, soft cells, its end cells, the step masks of its layer) and the A* buffers. One per
+// thread, so searches over the same unchanged grid run at the same time (MapGrid::solvePaths).
+struct PathSearch {
+    int clear = 0, endA = -1, endB = -1;
+    bool soft = false;
+    const uint8_t* masks = nullptr;      // stepMasksFor(layer); null: test every step
+    nav::CellSearchScratch cells;
+};
+
 // One findPath split into parts (MapGrid::beginPath / stepPath): the request, then the A* stage in progress.
 struct MapPathJob {
     Vec3 from{}, to{};
@@ -106,6 +118,12 @@ struct MapPathJob {
     // filled by beginPath
     int sx = 0, sy = 0, gx = 0, gy = 0, pathClear = 0, endA = -1, endB = -1;
     bool goalOk = false, pathSoft = false;
+    bool aside = false;                    // blockedGoalNearest: `to` is the free cell beside the goal, never "found"
+    enum class Stage : uint8_t { Cells, Route, Sphere } stage = Stage::Cells;   // what openPath left to solvePath
+    int route = -1;                        // Sphere: the cell the HPA* route / the short search aims at (-1: none)
+    bool routeHpa = false;
+    int8_t hpa = -1;                       // HPA* answered (1), fell back to plain A* (0), was not asked (-1)
+    const uint8_t* masks = nullptr;
     nav::CellSearchScratch ownScratch;
     nav::CellSearchScratch* scratch = nullptr;
     nav::CellAStarQuery q;
@@ -210,6 +228,16 @@ struct MapGrid {
     // (j.gx, j.gy) on a w-wide grid, start (j.sx, j.sy), j.maxNodes settles), and the finish from the cells it returns.
     nav::CellStepTable pathStepTable(const MapPathJob& j);
     void finishPathCells(MapPathJob& j, const std::vector<int>& cells, bool found);
+    // findPath in two parts for searches that run at the same time. openPath (one thread) answers the short cases,
+    // refreshes every derived structure the search needs (clearance, HPA* graph, step masks) and returns true when
+    // that was all. Otherwise solvePath finishes the job: it only reads the grid, so any number of jobs may be solved
+    // at once with a PathSearch each, as long as the grid does not change between the two calls. The answer is that
+    // of findPath bit for bit.
+    bool openPath(MapPathJob& j);
+    void solvePath(MapPathJob& j, PathSearch& s) const;
+    // Solves opened jobs on the pool's lanes (null: here, one after another). `lanes`: search buffers kept by the
+    // caller between batches. Adds the diagnostics counters afterwards.
+    void solvePaths(const std::vector<MapPathJob*>& jobs, WorkerPool* pool, std::vector<std::unique_ptr<PathSearch>>& lanes);
     // Path requests (NAV PathRequestQueue): requestPath queues a findPath; servePathRequests(tick) runs the queue:
     // by priority (with aging), at most maxActive searches in flight, budgetPerTick settled A* cells per tick (a long
     // search continues next tick, urgent requests overtake it; navigation mesh / HPA* / planet stages run whole when
@@ -356,11 +384,10 @@ private:
         work.lastNs=uint64_t(std::max<int64_t>(0,std::chrono::duration_cast<std::chrono::nanoseconds>(TelemetryClock::now()-start).count()));
         work.totalNs=add(work.totalNs,work.lastNs);
     }
-    bool findPathSphere(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3>& out, int maxNodes, int clear, bool soft);
-    bool astarSphere(int s, int g, uint8_t layer, int maxNodes, std::vector<int>& cells);
-    bool lineWalkableSphere(int a, int b, uint8_t layer) const;
+    bool astarSphere(PathSearch& s, int from, int to, uint8_t layer, int maxNodes, std::vector<int>& cells) const;
+    bool lineWalkableSphere(const PathSearch& s, int a, int b, uint8_t layer) const;
     void updateClearanceSphere();
-    bool hpaPathSphere(int s, int g, uint8_t layer, std::vector<int>& cells);
+    bool hpaPathSphere(PathSearch& s, int from, int to, uint8_t layer, std::vector<int>& cells) const;   // refreshed graph
     SphereHpaGraph& hpaSphereFor(uint8_t layer);
     void hpaSphereRefresh(SphereHpaGraph& G);
     void markSphereDirty(int cell);
@@ -436,12 +463,16 @@ private:
     }
     void stepMasksReset() { stepMasks_.clear(); stepMaskKey_ = {}; }
     bool navPath(Vec3 from, Vec3 to, int sx, int sy, uint8_t layer, int maxNodes, int clear, std::vector<Vec3>& out);
-    bool hybridPath(Vec3 from, Vec3 to, int sx, int sy, int gx, int gy, uint8_t layer, int maxNodes, int clear, std::vector<Vec3>& out);
-    bool hpaRoute(int sx, int sy, int gx, int gy, uint8_t layer, std::vector<int>& way);   // abstract waypoints (cells)
-    int pathClear_ = 0;
-    bool pathSoft_ = false;
-    int pathEndA_ = -1, pathEndB_ = -1;
-    bool lineOk(int x, int y) const;
+    bool hybridPath(PathSearch& s, Vec3 from, Vec3 to, int sx, int sy, int gx, int gy, uint8_t layer, int maxNodes, int clear, std::vector<Vec3>& out);
+    static void useRules(PathSearch& s, const MapPathJob& j) { s.clear = j.pathClear; s.soft = j.pathSoft; s.endA = j.endA; s.endB = j.endB; s.masks = j.masks; }
+    // search_ without body clearance, soft cells or end cells (flow fields, cell paths, tools).
+    PathSearch& plainSearch(uint8_t layer) { search_.clear = 0; search_.soft = false; search_.endA = search_.endB = -1; search_.masks = stepMasksFor(layer); return search_; }
+    bool openJob(MapPathJob& j);
+    void countPath(const MapPathJob& j) { if (j.hpa >= 0) ++hpaStats[j.hpa ? 0 : 1]; }
+    bool lineOk(const PathSearch& s, int x, int y) const;
+    bool lineWalkable(const PathSearch& s, int x0, int y0, int x1, int y1, uint8_t layer) const;
+    bool openSphere(MapPathJob& j);
+    void solveSphere(MapPathJob& j, PathSearch& s) const;
     bool stepOk(int cx, int cy, int nx, int ny, uint8_t layer) const { // one 8-neighbour move, no corner cutting
         if (!canStep(cx, cy, nx, ny, layer)) return false;
         if (nx == cx || ny == cy) return true;
@@ -449,17 +480,18 @@ private:
     }
     void updateClearanceRect(int x0, int y0, int x1, int y1);
     // A* on cells from (sx,sy) towards (gx,gy); `cells` = start..goal (or the closest reached cell). True if found.
-    bool astarCells(int sx, int sy, int gx, int gy, uint8_t layer, int maxNodes, std::vector<int>& cells);
-    // HPA*: abstract route (start, entrances..., goal) refined into cells. False: no route (caller falls back).
-    bool hpaPath(int sx, int sy, int gx, int gy, uint8_t layer, std::vector<int>& cells);
+    bool astarCells(PathSearch& s, int sx, int sy, int gx, int gy, uint8_t layer, int maxNodes, std::vector<int>& cells) const;
+    // HPA*: abstract route (start, entrances..., goal) refined into cells. False: no route (caller falls back). The
+    // layer's graph was refreshed before (openPath).
+    bool hpaPath(PathSearch& s, int sx, int sy, int gx, int gy, uint8_t layer, std::vector<int>& cells) const;
     HpaGraph& hpaFor(uint8_t layer);
     void hpaRefresh(HpaGraph& G);
     std::vector<HpaGraph> hpa_;
     PathRequests pathRequests_{nav::PathQueueConfig{4096, 30, 256, 4}};   // requestPath / servePathRequests
     uint32_t pathEpoch_ = 0;             // bumps on invalidatePathing (reload): restarts queued searches
-    template <class Relax> void flatSteps(int cur, uint8_t layer, Relax&& relax) const;
-    void finishPath(MapPathJob& j, const std::vector<int>& cells, bool found);
-    nav::CellSearchScratch cellSearch_;   // NAV cellAStar state, reused across searches
+    template <class Relax> void flatSteps(const PathSearch& s, int cur, uint8_t layer, Relax&& relax) const;
+    void finishPath(const PathSearch& s, MapPathJob& j, const std::vector<int>& cells, bool found) const;
+    PathSearch search_;   // findPath's own buffers, reused across searches
 };
 
 struct RoadGraph {

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Trees grown towards light · TerraWeave · AIVERSE</title><link rel="icon" href="data:,">
+<title>Trees grown towards light · TerraWeave · Nemi Engine</title><link rel="icon" href="data:,">
 <link rel="stylesheet" href="stage.css"></head><body>
 <canvas id="canvas" tabindex="0"></canvas>
 <header><b>TERRAWEAVE</b><h1 id="title"></h1><a id="lang"></a></header>
@@ -31,7 +31,7 @@ window.treeStatus=(grown,species,season,forced,level,triangles,height,width,wind
   const id=[grown,species,season,forced,level,triangles,height,width,wind,sun].join();if(id===last)return;last=id;
   for(const [k,v] of [["species",species],["season",season],["level",forced]])for(const b of $(k).children)b.setAttribute("aria-pressed",String(+b.dataset.value===v));
   $("oHeight").textContent=height.toFixed(1)+t(" м"," m");$("oCrown").textContent=width.toFixed(1)+t(" м"," m");$("oWind").textContent=wind+"%";$("oSun").textContent=sun+"°";
-  $("facts").textContent=t(`Рисует движок AIVERSE. Уровень ${level}, треугольников в дереве: ${triangles.toLocaleString("ru")}.`,`Drawn by the AIVERSE engine. Level ${level}, ${triangles.toLocaleString("en")} triangles in the tree.`);
+  $("facts").textContent=t(`Рисует движок Nemi Engine. Уровень ${level}, треугольников в дереве: ${triangles.toLocaleString("ru")}.`,`Drawn by Nemi Engine. Level ${level}, ${triangles.toLocaleString("en")} triangles in the tree.`);
   Object.assign(document.body.dataset,{grown,level,triangles});
 };
 engine(()=>{

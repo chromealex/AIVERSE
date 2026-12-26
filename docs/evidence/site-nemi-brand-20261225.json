@@ -1,0 +1,11 @@
+{
+  "sha": "db5d08cc09ce64cb4b97e8b8ffbcf0ea908d0ac6",
+  "argv": [
+    "sh",
+    "-c",
+    "python3 tools/site/build.py check --site \"$SITE_OUTPUT\" && python3 tests/site_brandbook.py \"$SITE_OUTPUT\" && python3 tests/site_web_demos.py WebDemoPublication LiveFeed"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/site-nemi-brand-20261225.log.txt",
+  "sha256": "828757e3bf6a15fd3220623cf8699e42faaf6cf048e39669ecef4ee3db44c4f1"
+}

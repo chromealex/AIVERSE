@@ -1,4 +1,4 @@
-# AIVERSE — vue d’ensemble détaillée
+# Nemi Engine — vue d’ensemble détaillée
 
 Une référence pour chaque partie du moteur : structure, compilation, formats, sous-systèmes, plateformes et état des
 vérifications. L’introduction courte — à quoi sert le moteur et quels problèmes il résout — est dans le [README](../../README.fr.md).
@@ -233,7 +233,7 @@ et stocke des informations de l’éditeur :
   celui-ci reçoit le sien).
 - Partout où l’éditeur accepte un chemin de projet, `.aiverse` comme le dossier conviennent : `AiverseStudio.exe --project "My Strategy.aiverse"`, `--project`, « Ouvrir… » dans le hub (montre les `.aiverse` et les dossiers de projets), projets récents,
   MCP `open_game`, `aiversebuild --project x.aiverse`. `.aiverse` n’entre pas dans un build.
-- Les projets créés avant le renommage en AIVERSE gardent leur `<Nom>.rtsproj` : il s’ouvre partout de la même façon, est
+- Les anciens projets gardent leur `<Nom>.rtsproj` : il s’ouvre partout de la même façon, est
   réécrit sur place et jamais renommé ; si le dossier contient les deux, `.aiverse` l’emporte.
 - **HTML5 Studio**
   - macOS (Finder / Terminal): `open -a AiverseStudioHTML5 "My Game.aiverse"`.
@@ -624,7 +624,7 @@ Le serveur MCP depuis le dossier décompressé (les parties de bots et `balance_
 d’un `aiverse_headless` séparé ; l’éditeur est facultatif, sans lui utilisez `--no-editor`) :
 
 ```bash
-# ARCHIVE is the path to the AIVERSE archive downloaded from index.json.
+# ARCHIVE is the path to the Nemi Engine archive downloaded from index.json.
 unzip "$ARCHIVE" -d ~/aiverse      # unzip keeps the executable bit
 ~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
 ```
@@ -636,7 +636,7 @@ un fichier téléchargé par un navigateur peut être mis en quarantaine : `xatt
 
 Les programmes qui téléchargent eux-mêmes le moteur lisent **`index.json`** à la racine de la branche
 (`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`), pas le README. Ci-dessous un exemple d’entrée
-historique AIVERSE ; dans les nouveaux builds, les chemins contiennent AIVERSE et la clé `rtsmcp` est conservée :
+historique Nemi Engine ; dans les nouveaux builds, les chemins contiennent `AIVERSE` et la clé `rtsmcp` est conservée :
 
 ```json
 {

@@ -1,6 +1,6 @@
 # LENS camera behaviours and presets
 
-Every view camera in AIVERSE comes from one set of camera bodies (`CameraSphereOrbit.h` holds the sphere orbit) in `engine/render/CameraBehavior.h`, and the
+Every view camera in Nemi Engine comes from one set of camera bodies (`CameraSphereOrbit.h` holds the sphere orbit) in `engine/render/CameraBehavior.h`, and the
 ECS camera rig (`CameraRigComponent`, `engine/render/CameraRig.h`) runs the same math. A project picks a body by the
 camera block it writes and starts from a named preset; there are no per-game camera classes.
 

@@ -76,7 +76,7 @@ void MapGrid::updateClearanceSphere() {
     }
 }
 
-bool MapGrid::lineWalkableSphere(int a, int b, uint8_t layer) const {
+bool MapGrid::lineWalkableSphere(const PathSearch& s, int a, int b, uint8_t layer) const {
     if (!passable(a % w, a / w, layer)) return false;
     const int body = surf->bodyOfCell(a);
     if (surf->bodyOfCell(b) != body) return false;
@@ -92,13 +92,13 @@ bool MapGrid::lineWalkableSphere(int a, int b, uint8_t layer) const {
         const spatial::SphereCell sc = cs.cell(cs.cellFromDir(p));
         const int c = surf->gridCell(body, sc.face, sc.x, sc.y);
         if (c == cur) continue;
-        if (!lineOk(c % w, c / w) || !canMoveCells(cur, c, layer)) return false;
+        if (!lineOk(s, c % w, c / w) || !canMoveCells(cur, c, layer)) return false;
         cur = c;
     }
     return cur == b;
 }
 
-bool MapGrid::astarSphere(int start, int goal, uint8_t layer, int maxNodes, std::vector<int>& cells) {
+bool MapGrid::astarSphere(PathSearch& s, int start, int goal, uint8_t layer, int maxNodes, std::vector<int>& cells) const {
     // NAV cellAStar (CellGridSearch.h) over the surface's neighbour table.
     // heuristic: chord to the goal in cells, x9 (cells near face corners are ~0.8 of the mean: keeps it
     // close to admissible), integer
@@ -107,25 +107,30 @@ bool MapGrid::astarSphere(int start, int goal, uint8_t layer, int maxNodes, std:
     const Vec3 gd = surf->cellDir(goal);
     const Real hk = Real::fromInt(9 * 4 * N) / spatial::kFxTwoPi;
     auto heur = [&](int c) { return uint32_t((((surf->cellDir(c) - gd).length()) * hk).floorInt()); };
-    const uint8_t* masks = stepMasksFor(layer);   // canMoveDir, precomputed (GridStepMasks.h)
+    const uint8_t* masks = s.masks;   // canMoveDir, precomputed (GridStepMasks.h)
     auto steps = [&](int cur, auto&& relax) {
         for (int k = 0; k < 8; ++k) {
             const int ni = surf->neighbor(cur, k);
             if (ni < 0) continue;
             if (masks ? !((masks[size_t(cur)] >> k) & 1u) : !canMoveDir(cur, k, layer)) continue;
             uint32_t c = k >= 4 ? 14u : 10u;
-            if (pathClear_ > 0 && clearance[size_t(ni)] < pathClear_) c += 30u * uint32_t(pathClear_ - clearance[size_t(ni)]);
-            if (pathSoft_ && soft[size_t(ni)] && ni != pathEndB_) c += 25u;
+            if (s.clear > 0 && clearance[size_t(ni)] < s.clear) c += 30u * uint32_t(s.clear - clearance[size_t(ni)]);
+            if (s.soft && soft[size_t(ni)] && ni != s.endB) c += 25u;
             relax(ni, c);
         }
     };
-    return nav::cellAStar(cellSearch_, size_t(w * h), start, goal, maxNodes, heur, steps, cells);
+    return nav::cellAStar(s.cells, size_t(w * h), start, goal, maxNodes, heur, steps, cells);
 }
 
-bool MapGrid::findPathSphere(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3>& out, int maxNodes, int clear, bool useSoft) {
-    if (layer & 2) { out.push_back(to); return true; } // air / orbit: free movement (great circle)
+// Planet part of openJob / solvePath: j.sx, j.gx are surface cells, j.route the cell a hierarchical trip aims at.
+bool MapGrid::openSphere(MapPathJob& j) {
+    const Vec3 from = j.from, to = j.to;
+    const uint8_t layer = j.layer;
+    int clear = j.clear;
+    std::vector<Vec3>& out = j.out;
+    if (layer & 2) { out.push_back(to); j.found = true; return true; } // air / orbit: free movement (great circle)
     int s = surf->cellAt(from), gl = surf->cellAt(to);
-    if (s < 0 || gl < 0 || surf->bodyOfCell(s) != surf->bodyOfCell(gl)) return false; // other bodies: transit only
+    if (s < 0 || gl < 0 || surf->bodyOfCell(s) != surf->bodyOfCell(gl)) return true; // other bodies: transit only
     if (!passable(s % w, s / w, layer)) {   // stuck in a blocked cell: nearest passable within 3 rings
         for (int r = 1, done = 0; r <= 3 && !done; ++r)
             for (int dy = -r; dy <= r && !done; ++dy)
@@ -137,16 +142,18 @@ bool MapGrid::findPathSphere(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3
     }
     if (!(layer & 1)) clear = 0;
     if (clear > 0 && clearanceDirty) updateClearanceSphere();
-    pathClear_ = clear;
-    pathSoft_ = useSoft && soft.size() == flags.size();
-    pathEndA_ = s;
-    pathEndB_ = gl;
-    struct Reset { MapGrid* g; ~Reset() { g->pathClear_ = 0; g->pathSoft_ = false; g->pathEndA_ = g->pathEndB_ = -1; } } reset{this};
-    const bool goalOk = passable(gl % w, gl / w, layer);
-    if (s == gl) { out.push_back(to); return true; }
-    if (goalOk && lineWalkableSphere(s, gl, layer)) { out.push_back(to); return true; }
-    std::vector<int> cells;
-    bool found = false, routed = false;
+    j.pathClear = clear;
+    j.pathSoft = j.soft && soft.size() == flags.size();
+    j.endA = j.sx = s;
+    j.endB = j.gx = gl;
+    j.masks = nullptr;
+    const bool goalOk = j.goalOk = passable(gl % w, gl / w, layer);
+    if (s == gl) { out.push_back(to); j.found = true; return true; }
+    useRules(search_, j);
+    if (goalOk && lineWalkableSphere(search_, s, gl, layer)) { out.push_back(to); j.found = true; return true; }
+    j.stage = MapPathJob::Stage::Sphere;
+    j.route = -1;
+    j.routeHpa = false;
     // long trips on big bodies: HPA* route refined with A* (MapHpaSphere.cpp)
     const int body = surf->bodyOfCell(s);
     if (sphereHpaBody(body)) {
@@ -166,26 +173,38 @@ bool MapGrid::findPathSphere(Vec3 from, Vec3 to, uint8_t layer, std::vector<Vec3
         const int N = surf->cubeOf(body).faceSize();
         const Real cellsApart = target < 0 ? Real{} : (surf->cellDir(s) - surf->cellDir(target)).length() * Real::fromInt(4 * N) / spatial::kFxTwoPi;
         if (target >= 0 && cellsApart > Real::fromInt(2 * SphereHpaTopo::kC)) {
-            routed = hpaPathSphere(s, target, layer, cells);
-            found = routed && goalOk;
-            ++hpaStats[routed ? 0 : 1];
-        } else if (target >= 0 && !goalOk) {   // short trip to a blocked goal: small A* to the cell next to it
-            routed = astarSphere(s, target, layer, maxNodes, cells) && !cells.empty() && cells.back() == target;
-            found = false;
-            if (!routed) cells.clear();
-        }
+            hpaSphereRefresh(hpaSphereFor(layer));
+            j.route = target;
+            j.routeHpa = true;
+        } else if (target >= 0 && !goalOk) j.route = target;   // short trip to a blocked goal: small A* to the cell next to it
     }
-    if (!routed) { cells.clear(); found = astarSphere(s, gl, layer, maxNodes, cells); }
+    j.masks = stepMasksFor(layer);
+    return false;
+}
+
+void MapGrid::solveSphere(MapPathJob& j, PathSearch& search) const {
+    const int s = j.sx, gl = j.gx;
+    const uint8_t layer = j.layer;
+    const bool goalOk = j.goalOk;
+    std::vector<Vec3>& out = j.out;
+    std::vector<int> cells;
+    bool found = false, routed = false;
+    if (j.route >= 0 && j.routeHpa) {
+        routed = hpaPathSphere(search, s, j.route, layer, cells);
+        found = routed && goalOk;
+        j.hpa = routed ? 1 : 0;
+    } else if (j.route >= 0) routed = astarSphere(search, s, j.route, layer, j.maxNodes, cells) && !cells.empty() && cells.back() == j.route;
+    if (!routed) { cells.clear(); found = astarSphere(search, s, gl, layer, j.maxNodes, cells); }
     std::vector<int> pts;
-    for (size_t j : nav::stringPullIndices(cells.size(), 48, [&](size_t i, size_t j) { return lineWalkableSphere(cells[i], cells[j], layer); }))
-        pts.push_back(cells[j]);
+    for (size_t i : nav::stringPullIndices(cells.size(), 48, [&](size_t a, size_t b) { return lineWalkableSphere(search, cells[a], cells[b], layer); }))
+        pts.push_back(cells[i]);
     for (size_t k = 0; k < pts.size(); ++k) {
         const bool last = k + 1 == pts.size();
-        if (last && found && goalOk) out.push_back(to);
+        if (last && found && goalOk) out.push_back(j.to);
         else out.push_back(surf->cellCenter(pts[k]));
     }
-    if (out.empty()) out.push_back(found && goalOk ? to : surf->cellCenter(s));
-    return found;
+    if (out.empty()) out.push_back(found && goalOk ? j.to : surf->cellCenter(s));
+    j.found = found;
 }
 
 } // namespace aiverse::game

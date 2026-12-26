@@ -21,6 +21,7 @@
     'zh-CN': {"status": {"done": "已完成", "in-progress": "进行中", "experimental": "实验性"}, "months": ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"], "open": "打开画面：", "verified": "已验证", "limits": "限制", "more": "详情", "all": "全部系统", "none": "没有符合筛选条件的条目。", "failed": "无法加载 devlog.json。", "updated": "MIT 许可证，更新于 ", "ym": "{y}年{M}", "loadMore": "显示更多"}
   };
   var L = I18N[document.documentElement.lang] || I18N.en;
+  var root = window.AIV_LIVE.root;
   var STATUS = L.status;
   var MONTHS = L.months;
   var state = { system: '', status: '', q: '' };
@@ -118,24 +119,20 @@
   function entry(e) {
     var meta = el('div', { class: 'entry-meta' }, [
       el('span', { class: 'st st-' + e.status, text: STATUS[e.status] || e.status }),
-      el('a', { class: 'entry-sys', href: 'devblog-' + e.system + '.html', text: systemName(e.system) }),
+      el('a', { class: 'entry-sys', href: root + 'devlog/topics/' + e.system, text: systemName(e.system) }),
       el('time', { datetime: e.date, text: e.date }),
       e.branch ? el('span', { text: e.branch }) : null,
       e.commit ? el('span', { text: e.commit }) : null
     ]);
-    var facts = el('dl', { class: 'facts-list' }, [
-      el('div', {}, [el('dt', { text: L.verified }), el('dd', { text: e.verified })]),
-      e.limits ? el('div', {}, [el('dt', { text: L.limits }), el('dd', { text: e.limits })]) : null
-    ]);
-    var details = el('details', {}, [el('summary', { text: L.more })]
-      .concat((e.body || []).map(function (p) { return el('p', { text: p }); }))
-      .concat([facts]));
+    var url = root + 'devlog/' + e.id.slice(11);
+    var title = el('h2', {}, [el('a', { href: url, text: e.title })]);
+    var details = el('a', { class: 'entry-more', href: url, text: L.more + ' →' });
     var links = (e.links || []).length ? el('div', { class: 'entry-links' }, e.links.map(function (l) {
       return el('a', { href: l.href, text: l.title });
     })) : null;
     return el('article', { class: 'entry', id: e.id }, [
       media(e),
-      el('div', { class: 'entry-body' }, [meta, el('h2', { text: e.title }), el('p', { class: 'summary', text: e.summary }), details, links])
+      el('div', { class: 'entry-body' }, [meta, title, el('p', { class: 'summary', text: e.summary }), details, links])
     ]);
   }
 
@@ -227,8 +224,8 @@
 
   function sync() {
     document.querySelectorAll('.filter').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.status === state.status)); });
-    var h = state.system ? '#system=' + state.system : ' ';
-    if (location.hash !== h.trim()) history.replaceState(null, '', h === ' ' ? location.pathname : h);
+    var h = state.system ? '#' + state.system : '';
+    if (location.hash !== h) history.replaceState(null, '', h || location.pathname);
     shown = PAGE;
     renderSystems();
     renderFeed();
@@ -257,28 +254,16 @@
     document.getElementById('stat-entries').textContent = data.entries.length;
     document.getElementById('stat-date').textContent = data.entries.length ? data.entries[0].date.slice(5).split('-').reverse().join('.') : '—';
   }
-  // Enough pages to include the entry of a #<entry-id> link.
-  function reach(id) {
-    for (var i = 0; i < data.entries.length; i++) {
-      if (data.entries[i].id === id) { shown = Math.max(shown, Math.ceil((i + 1) / PAGE) * PAGE); return true; }
-    }
-    return false;
-  }
   function failed() { document.getElementById('feed').textContent = L.failed; }
 
   fetch('devlog.json', { cache: 'no-cache' }).then(function (r) { return r.json(); }).then(function (json) {
     data = json;
-    var m = /^#system=([a-z0-9-]+)$/.exec(location.hash);
-    if (m) state.system = m[1];
+    var selected = location.hash.slice(1);
+    if (data.systems.some(function (s) { return s.id === selected; })) state.system = selected;
     stats();
     document.getElementById('generated').textContent = L.updated + data.generated.slice(0, 10);
-    var entryId = m ? '' : decodeURIComponent(location.hash.slice(1));
-    if (entryId) reach(entryId);
     renderSystems();
-    var first = renderFeed().then(function () {
-      var target = entryId && document.getElementById(entryId);
-      if (target) target.scrollIntoView();
-    });
+    var first = renderFeed();
     // Entries added in main after the last publish (site/live.js); the baked list stays on failure.
     if (window.AIV_LIVE_INDEX) {
       Promise.all([window.AIV_LIVE_INDEX(), first]).then(function (r) {
@@ -290,13 +275,10 @@
         days = {};
         full = {};
         stats();
-        if (entryId) reach(entryId);
         var y = window.scrollY;
         renderSystems();
         return renderFeed().then(function () {
           window.scrollTo(0, y);
-          var t2 = entryId && y === 0 && document.getElementById(entryId);
-          if (t2) t2.scrollIntoView();
           document.getElementById('feed').setAttribute('data-live', '1');
         });
       }).catch(function () {});

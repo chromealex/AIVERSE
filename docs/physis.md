@@ -1,6 +1,6 @@
-# AIVERSE PHYSIS
+# Nemi Engine PHYSIS
 
-PHYSIS is the **genre-independent** nature simulation for AIVERSE. Weather, local climate zones, wet ground, snowfall, fire, shallow flooding and quake intensity are authoritative ECS state. It is **not** coupled to FPS/RTS or any renderer.
+PHYSIS is the **genre-independent** nature simulation for Nemi Engine. Weather, local climate zones, wet ground, snowfall, fire, shallow flooding and quake intensity are authoritative ECS state. It is **not** coupled to FPS/RTS or any renderer.
 
 ## Modules
 
@@ -934,7 +934,7 @@ only admission hook. A server transport supplies a principal derived from
 its authenticated connection and an ACL callback, validates the untrusted
 request and re-encodes a new player-0 system Command through Simulation::
 submit. A client-supplied player field or role is never authentication.
-The existing AIVERSE battle server relay enforces its own input slot
+The existing Nemi Engine battle server relay enforces its own input slot
 whitelist. It is NOT automatically connected to PHYSIS admin commands.
 
 A real project must add its authenticated editor/admin transport, proper
@@ -957,7 +957,7 @@ docs/agent-handoffs/physis-editor-live-edit-2026-11-18.md.<!-- internal:end -->
 
 PHYSIS has a separate, versioned admin protocol over existing net::Conn
 (reliable UDP, WebSocket or loopback). It is NOT the ordinary player
-InputFrame or a shortcut around AIVERSE networking authorization.
+InputFrame or a shortcut around Nemi Engine networking authorization.
 
 Runtime protocol files: engine/net/physis/PhysisRemoteProtocol.h,
 PhysisRemoteServer.h and PhysisRemoteClient.h. The client uses unique
@@ -1052,7 +1052,7 @@ Example native setup:
 
 Credential lookup, key rotation and ACL are host-owned. The admin port is
 never allowed to bind publicly from this API. IMPORTANT: the current native
-AIVERSE WebSocket client supports ws:// but NOT wss://; this handshake
+Nemi Engine WebSocket client supports ws:// but NOT wss://; this handshake
 alone is not transport encryption. For off-machine admin access, use an
 already encrypted authenticated tunnel to local loopback or implement
 real native TLS/WSS. Never expose plain remote ws:// and call it secure.
@@ -1265,7 +1265,7 @@ total CTest 10.25s**. The Stage72 filtered command targeted
 SpectraFX 5, and additional NEREID ECS tests passed.
 This is the first real reported post-merge CTest PASS and
 supersedes the "NOT RUN" field for **this focused suite**.
-It does not verify all AIVERSE tests, two active authoritative
+It does not verify all Nemi Engine tests, two active authoritative
 modules running together in the same host World, GUI interactions,
 Metal rendering or remote admin transport. Next: broader
 repository-wide CTest and explicit dual-module host smoke with
@@ -1297,7 +1297,7 @@ live active test timing and heartbeat for long silent tests,
 provides TTY dashboard and CI plain fallback, and persists
 logs/JSON. Tested on a standalone Linux CMake fixture (2/2
 PASS; no-tests and deliberate fail return 8; 15s heartbeat).
-Full macOS AIVERSE testing of the new tool is NOT RUN.
+Full macOS Nemi Engine testing of the new tool is NOT RUN.
 See `docs/aiverse-build-monitor.md`.
 
 The user's Stage74 isolated macOS CTest rerun confirmed
@@ -1309,13 +1309,13 @@ benchmark and phase profiling if it still exceeds 5ms.
 
 ### Stage 76 — live terminal warnings/errors and Release Place result
 
-AIVERSE Build Monitor (`tools/aiverse-progress.py`) now has a
+Nemi Engine Build Monitor (`tools/aiverse-progress.py`) now has a
 sticky warnings/errors section, priority display of errors,
 colored warnings and complete `diagnostics.log` with per-stage
 counts in `summary.json`. Standalone Python tests 3/3 and
 CMake-registered `tool_aiverse_progress` regression 1/1 PASS;
 the entire source was tested on isolated fixtures, not macOS
-AIVERSE native builds. Real user Release Place benchmark through
+Nemi Engine native builds. Real user Release Place benchmark through
 the *previous* Build Monitor reported PASS in 1:41; the actual
 tick average was not included in the short summary, and the
 isolated Debug performance test still failed at 8.110ms. No
@@ -1345,7 +1345,7 @@ NEREID bodies. Host must register both samplers; choose
 `a286022cb733c524f30b795501c957ee1ae3f9ec`.
 **Verification:** source and test registered in CMake; combined native
 `physis_nereid_contacts` test is WRITTEN, **NOT RUN** on macOS
-or other full AIVERSE checkout. The earlier 40/40 focused
+or other full Nemi Engine checkout. The earlier 40/40 focused
 PHYSIS/NEREID/SpectraFX PASS predates these commits and must NOT
 be cited as testing Nature Contacts. Review possible compile or
 runtime errors in the new test rather than claiming readiness.
@@ -1403,7 +1403,7 @@ The expected native Stage79 test outcome remains
 
 ### Stage 81 — Stage78/79 confirmed native macOS CTest 2/2 PASS (2026-11-19)
 
-The user supplied the complete AIVERSE Build Monitor JSON and native
+The user supplied the complete Nemi Engine Build Monitor JSON and native
 `ctest.log` from `build/physis-nereid-validation`,
 report `20261119-181448-67558`, on source commit
 `4d9c1adb94f88c7aefef58e3320afda9297e0b48`:
@@ -1415,7 +1415,7 @@ Native CTest:
 - `physis_nature_stress` (#124) PASS 1.01s.
 - 100% PASS 2/2, 0 failed; CTest wall time 1.02s.
 This supersedes Stage80's note that the named test results were
-not yet available. **It does not establish full AIVERSE suite or
+not yet available. **It does not establish full Nemi Engine suite or
 TerraWeave/Box3D physical falling integration.**
 No code change; documentation checkpoint only.
 

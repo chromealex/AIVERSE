@@ -19,7 +19,7 @@ Read all matching contracts in full. Keep stage notes in area docs or handoffs.
 
 Under `docs/agents/` read each matching `<name>.md`:
 
-- GI/sky/fog/LENS → lighting · particles/FX graphs → spectrafx · textures/uploads/batching/pools → render-resources · virtual geometry/LOD/culling → strata
+- GI/sky/fog/LENS → lighting · particles/FX graphs → spectrafx · textures/uploads/batching/pools → render-resources · virtual geometry/LOD/culling → strata · Renderer3D passes/state → renderer3d-modules
 - gameplay/persistence/authority → ecs · scene adapters/inspector → editor-unification · bindings → inputflow · CI → build-monitor
 - water → nereid · weather/fire/quake → physis · caves/SDF → caverns · terrain/foliage/shore/ecology → terraweave · fluids → liqua
 - animation/VIVID/View → motionweave · climbing/legs → surface-locomotion · fracture/debris → destruction · XR/AR → xr

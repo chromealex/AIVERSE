@@ -18,8 +18,8 @@
     "In the second experiment the floor gains the spring’s bounce for six seconds. Drop the ball during the countdown and again after the properties return. A ring by the ruler marks the rebound height.",
     "To set up an exchange in your own scene, add TRANSMUTE to two objects in the Studio Inspector. Choose which properties they can send or receive. Set an action cost and a time limit in ticks."
   ],
-  "verified": "Обе сцены AIVERSE проверили на Mac с Metal и в Chrome с WebGPU. В браузере проверили мышь, клавиатуру, эмуляцию касаний и запуск из кеша. В сетевом тесте опоздавшая команда и повторная доставка истории дали тот же результат без двойного списания.",
-  "verifiedEn": "Both AIVERSE scenes ran on Mac with Metal and in Chrome with WebGPU. Browser tests covered mouse, keyboard, emulated touch and a warm cache. A delayed command and repeated history produced matching results without a second charge in the network test.",
+  "verified": "Обе сцены Nemi Engine проверили на Mac с Metal и в Chrome с WebGPU. В браузере проверили мышь, клавиатуру, эмуляцию касаний и запуск из кеша. В сетевом тесте опоздавшая команда и повторная доставка истории дали тот же результат без двойного списания.",
+  "verifiedEn": "Both Nemi Engine scenes ran on Mac with Metal and in Chrome with WebGPU. Browser tests covered mouse, keyboard, emulated touch and a warm cache. A delayed command and repeated history produced matching results without a second charge in the network test.",
   "limits": "Нужен WebGL 2. В примере заданы две пары предметов. После перезагрузки страницы оба опыта начинаются заново.",
   "limitsEn": "Requires WebGL 2. The demo uses two preset pairs of objects. Reloading the page resets both experiments.",
   "branch": "feature/aiv510_transmute_tools",
@@ -44,7 +44,7 @@
   "links": [
     {
       "title": "TRANSMUTE",
-      "href": "https://chromealex.github.io/AIVERSE/demos/transmute/"
+      "href": "https://nemi.software/demos/transmute/"
     },
     {
       "title": "C++ / Studio",

@@ -28,7 +28,7 @@ if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMEN
         endif()
     endif()
 endif()
-project(AIVERSE VERSION 5.1.0 LANGUAGES C CXX)
+project(AIVERSE VERSION 5.2.0 LANGUAGES C CXX)
 include(platform/cmake/PortablePaths.cmake)
 include(platform/cmake/WebToolchain.cmake)
 include(platform/cmake/WebExceptions.cmake)
@@ -825,6 +825,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_ecs_derived_test PRIVATE aiverse_game)
     add_test(NAME ecs_derived COMMAND aiverse_ecs_derived_test)
     set_tests_properties(ecs_derived PROPERTIES ENVIRONMENT "AIVERSE_VISION=check")
+
+    add_executable(aiverse_parallel_tick_test tests/game/parallel_tick.cpp)
+    target_include_directories(aiverse_parallel_tick_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_parallel_tick_test PRIVATE aiverse_game)
+    add_test(NAME parallel_tick COMMAND aiverse_parallel_tick_test)
 
     add_executable(aiverse_map_waves_test tests/game/map_waves.cpp)
     target_include_directories(aiverse_map_waves_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -2568,7 +2573,6 @@ set(AIVERSE_RENDERER3D_PASSES
 set(AIVERSE_RENDERER3D_MODEL_PASSES
     engine/render/Renderer3DModels.cpp
     engine/render/Renderer3DModelQueue.cpp
-    engine/render/Renderer3DModelShadows.cpp
     engine/render/Renderer3DModelBatches.cpp
     engine/render/Renderer3DModelReplay.cpp
     engine/render/Renderer3DModelGpu.cpp
@@ -2596,7 +2600,11 @@ set(AIVERSE_RUNTIME_SRC
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
 list(APPEND AIVERSE_RUNTIME_SRC engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/PrismaScreenLighting.cpp)
 # baked lighting on the GPU (agent-lightbake): lightmaps / probes in the model shaders
-list(APPEND AIVERSE_RUNTIME_SRC engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp)
+list(APPEND AIVERSE_RUNTIME_SRC engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp
+        engine/render/Renderer3DFeedback.cpp engine/render/Renderer3DVirtualShadows.cpp
+        engine/render/Renderer3DPipelines.cpp engine/render/Renderer3DCpuBatches.cpp engine/render/Renderer3DStaticModels.cpp
+        engine/render/Renderer3DPersistentScene.cpp engine/render/Renderer3DSubmissionLog.cpp
+        engine/render/Renderer3DCustomDraws.cpp)
 add_library(aiverse_shader_graph STATIC engine/render/graph/ShaderGraph.cpp)
 target_link_libraries(aiverse_shader_graph PUBLIC aiverse_engine)
 
@@ -3894,7 +3902,11 @@ if(AIVERSE_BUILD_TESTS)
         engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/GeometryScene.cpp
         engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
-    target_sources(aiverse_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp)   # agent-lightbake
+    target_sources(aiverse_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp
+        engine/render/Renderer3DFeedback.cpp engine/render/Renderer3DVirtualShadows.cpp
+        engine/render/Renderer3DPipelines.cpp engine/render/Renderer3DCpuBatches.cpp engine/render/Renderer3DStaticModels.cpp
+        engine/render/Renderer3DPersistentScene.cpp engine/render/Renderer3DSubmissionLog.cpp
+        engine/render/Renderer3DCustomDraws.cpp)   # agent-lightbake
     target_sources(aiverse_tests PRIVATE engine/ui/UiLua.cpp)    # UI Lua sandbox (no RmlUi)
     target_link_libraries(aiverse_tests PRIVATE aiverse_lua)
     target_link_libraries(aiverse_tests PRIVATE aiverse_plugins)     # native plugins bridge, store/ads services

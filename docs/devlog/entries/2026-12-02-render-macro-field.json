@@ -75,11 +75,11 @@
   "links": [
     {
       "title": "Material microscope · Браузерное демо",
-      "href": "https://chromealex.github.io/AIVERSE/demos/macro-materials/"
+      "href": "https://nemi.software/demos/macro-materials/"
     },
     {
       "title": "Birch leaf transmission · Свет сквозь лист",
-      "href": "https://chromealex.github.io/AIVERSE/demos/subsurface-leaf/"
+      "href": "https://nemi.software/demos/subsurface-leaf/"
     },
     {
       "title": "Native scene · Нативная сцена",
@@ -91,7 +91,7 @@
     },
     {
       "title": "Larch shoot · Побег лиственницы",
-      "href": "https://chromealex.github.io/AIVERSE/demos/arbor-shoot/"
+      "href": "https://nemi.software/demos/arbor-shoot/"
     }
   ],
   "author": "AIVERSE"

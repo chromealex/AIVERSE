@@ -79,7 +79,7 @@
       var xn = now < n ? 3 + 94 * Math.min(now, n - 1) / Math.max(n - 1, 1) : 100;
       var done = rm.filter(function (it) { return it.status === 'done'; }).length;
       var captions = labels ? '<span class="ln-labels">' + labels + '</span>' : '';
-      return '<a class="ln" href="roadmap.html#' + esc(s.id) + '" style="--c:' + col + ';--x:' + fixed2(xn) + '%;--intervals:' + Math.max(n - 1, 1) + '">' +
+      return '<a class="ln" href="' + C.root + 'roadmap#' + esc(s.id) + '" style="--c:' + col + ';--x:' + fixed2(xn) + '%;--intervals:' + Math.max(n - 1, 1) + '">' +
         '<span class="ln-n">' + esc(loc(s, 'name')) + '<small>' + esc(fmt(T.rmProgress, { d: done, n: n })) + '</small></span>' +
         '<span class="ln-visual"><span class="ln-track" aria-hidden="true"><span class="ln-rail"></span>' + sts + '</span>' + captions + '</span></a>';
     });
@@ -88,10 +88,10 @@
       '<div class="ln-legend"><span><i class="lg-done"></i>' + T.lnDone + '</span><span><i class="lg-cur"></i>' + T.rmNow + '</span>' +
       '<span><i class="lg-plan"></i>' + T.lnAhead + '</span></div></div></div>' +
       '<div class="ln-list">' + rows.join('') + '</div>' +
-      '<p class="ln-more"><a class="btn btn-line" href="roadmap.html">' + T.lnAll + ' →</a></p>';
+      '<p class="ln-more"><a class="btn btn-line" href="' + C.root + 'roadmap">' + T.lnAll + ' →</a></p>';
   }
 
-  // ---- render.py roadmap_page (roadmap.html)
+  // ---- render.py roadmap_page (/roadmap)
   function roadmapPage(list) {
     var chips = '<button class="filter" type="button" data-sys="" aria-pressed="true">' + T.rmAll + '</button>' +
       list.map(function (s) { return '<button class="filter" type="button" data-sys="' + esc(s.id) + '" aria-pressed="false">' + esc(loc(s, 'name')) + '</button>'; }).join('');
@@ -124,7 +124,7 @@
       var recent = done.slice(-2).reverse(), older = done.slice(0, Math.max(done.length - 2, 0)).reverse();
       var more = older.length ? '<details class="nn-more"><summary>' + fmt(T.nnMore, { n: older.length }) + '</summary>' +
         '<ul class="nn-done">' + older.map(item).join('') + '</ul></details>' : '';
-      var href = (s.flagship || s.core) ? 'system-' + esc(s.id) + '.html' : 'devlog.html#system=' + esc(s.id);
+      var href = (s.flagship || s.core) ? C.root + 'systems/' + esc(s.id) : C.root + 'devlog/topics/' + esc(s.id);
       return '<section class="nn-row" id="' + esc(s.id) + '" data-sys="' + esc(s.id) + '" style="--c:' + lineColor(s, list) + '">' +
         '<div class="nn-sys"><span class="nn-ring" style="--p:' + pct + '"><i>' + done.length + '/' + rm.length + '</i></span>' +
         '<span><a class="nn-name" href="' + href + '">' + esc(loc(s, 'name')) + '</a>' +
@@ -149,7 +149,7 @@
     d.systems.forEach(function (s) { names[s.id] = loc(s, 'name'); if (s.flagship || s.core) pages[s.id] = 1; });
     function tag(sid) {
       var label = esc(names[sid] || sid);
-      return pages[sid] ? '<a class="rm-sys" href="system-' + esc(sid) + '.html">' + label + '</a>' : '<span class="rm-sys">' + label + '</span>';
+      return pages[sid] ? '<a class="rm-sys" href="' + C.root + 'systems/' + esc(sid) + '">' + label + '</a>' : '<span class="rm-sys">' + label + '</span>';
     }
     function plan(v) {
       var order = { 'done': 0, 'in-progress': 1, 'planned': 2 }, rows = [];
@@ -171,10 +171,10 @@
       var fresh = d.entries.filter(function (e) { return shipped ? !shipped[e.id] : e.date > latest.date; });
       var items = fresh.slice(0, 12).map(function (e) {
         return '<li><span class="rm-meta"><span>' + fmtDate(e.date) + '</span>' + tag(e.system) + '</span>' +
-          '<a href="devlog.html#' + esc(e.id) + '">' + esc(loc(e, 'title')) + '</a></li>';
+          '<a href="' + C.root + 'devlog/' + esc(e.id.slice(11)) + '">' + esc(loc(e, 'title')) + '</a></li>';
       }).join('');
       var body = items ? '<ul class="rel-next-list">' + items + '</ul>' : '<p>' + T.relNextEmpty + '</p>';
-      var more = fresh.length > 12 ? '<a class="rel-more" href="devlog.html">' + fmt(T.relNextAll, { n: fresh.length }) + '</a>' : '';
+      var more = fresh.length > 12 ? '<a class="rel-more" href="' + C.root + 'devlog">' + fmt(T.relNextAll, { n: fresh.length }) + '</a>' : '';
       var nxt = d.next ? ups[0] : null, planned = d.next ? plan(d.next) : '';
       html += '<section class="rel-next" id="next"><div class="rel-next-head"><h2>' +
         (d.next ? fmt(T.relNextTitleV, { v: esc(d.next) }) : T.relNextTitle) + '</h2>' + summary(nxt) + '</div>' +

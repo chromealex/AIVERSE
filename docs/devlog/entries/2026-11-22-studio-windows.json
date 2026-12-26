@@ -4,8 +4,8 @@
   "system": "studio",
   "title": "Studio — редактор теперь и для Windows",
   "titleEn": "Studio, the editor, now for Windows too",
-  "summary": "AIVERSE Studio собирается под Windows: тот же интерфейс, сцена, кисти и Play, что на Mac, работают через WebView2 и Vulkan. Mac и Windows делят одно ядро редактора, поэтому новые возможности появляются сразу на обеих системах.",
-  "summaryEn": "AIVERSE Studio builds for Windows: the same interface, Scene, brushes and Play as on the Mac, running on WebView2 and Vulkan. Mac and Windows share one editor core, so new features reach both systems at once.",
+  "summary": "Nemi Engine Studio собирается под Windows: тот же интерфейс, сцена, кисти и Play, что на Mac, работают через WebView2 и Vulkan. Mac и Windows делят одно ядро редактора, поэтому новые возможности появляются сразу на обеих системах.",
+  "summaryEn": "Nemi Engine Studio builds for Windows: the same interface, Scene, brushes and Play as on the Mac, running on WebView2 and Vulkan. Mac and Windows share one editor core, so new features reach both systems at once.",
   "body": [
     "На Windows Studio — это приложение AiverseStudio.exe. Интерфейс тот же, что на Mac: рабочие пространства, панели, хаб проектов и экран загрузки. Окна Scene и Game рисует движок через Vulkan прямо поверх своих панелей, без копирования кадров через браузер.",
     "Всё, кроме окна, системных диалогов и ввода, у Mac и Windows общее: открытие проектов, выделение и трансформации, кисти рельефа, тайлов, полей, объектов, дорог и рек, Play, превью ассетов, панель агента. Сцена на обеих системах рисуется в отдельном потоке рендера, поэтому интерфейс не ждёт кадра.",

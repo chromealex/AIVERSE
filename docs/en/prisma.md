@@ -1,4 +1,4 @@
-# PRISMA — universal AIVERSE post-processing
+# PRISMA — universal Nemi Engine post-processing
 
 PRISMA is the name of the full-screen effects and image-processing system. Not to be confused with **SpectraFX**, the particle/VFX system. Existing game formats do not change.
 
