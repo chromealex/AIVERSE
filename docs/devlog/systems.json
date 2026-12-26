@@ -10352,12 +10352,13 @@
         {
           "id": "accept-engine-release-520",
           "acceptanceOf": "engine-release-520",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.2.0",
           "title": "Приёмка — Версия 5.2.0 в системе сборки",
           "titleEn": "Verification — Version 5.2.0 in the build system",
-          "text": "CI на всех платформах и быстрые тесты на Mac прошли. Осталось собрать и проверить пакеты.",
-          "textEn": "CI on every platform and the Mac quick suite passed. The packages are still to be built and checked."
+          "text": "CI на всех платформах и быстрые тесты на Mac прошли. Пробные пакеты всех платформ собраны и проверены.",
+          "textEn": "CI on every platform and the Mac quick suite passed. Trial packages of every platform were built and checked.",
+          "date": "2026-12-26"
         },
         {
           "id": "accept-walk-bodycam-bar",
