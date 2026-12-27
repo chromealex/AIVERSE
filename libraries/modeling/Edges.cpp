@@ -4,20 +4,16 @@
 // GPU-TWIN: exempt — bevelEdges / symmetrize / reflect are topology construction (control code, linear in the input,
 // run once per build), snapPoint and placeOnSurface are interactive single queries (like pickModel).
 #include <nemilib/modeling/Modeling.h>
+#include "engine/fledge/Bevel.h"
+#include "engine/fledge/Solids.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <map>
-#include <unordered_map>
-#include <unordered_set>
 namespace nemi::modeling {
 using render::float3;
 using render::quat;
 namespace {
 constexpr float kPi = 3.14159265358979f;
-bool same(float3 a, float3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
-uint64_t edgeKey(uint32_t a, uint32_t b) { return (uint64_t(a) << 32) | b; }
-uint64_t undirected(uint32_t a, uint32_t b) { return a < b ? edgeKey(a, b) : edgeKey(b, a); }
 Json array3(float3 v) {
     auto a = Json::array();
     for (float c : {v.x, v.y, v.z}) a.push(Json::number(double(c), 6));
@@ -35,47 +31,13 @@ int axisIndex(const std::string &axis, const char *what) {
 float &component(float3 &v, int i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; }
 float componentOf(float3 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; }
 
-// Positions welded on a 1e-6 grid; corner c of the input maps to welded vertex weld[c].
-struct Welded {
-    std::vector<float3> pos;
-    std::vector<uint32_t> weld; // per input index slot
-};
-Welded weldPositions(const Mesh &m) {
-    Welded w;
-    std::map<std::array<int64_t, 3>, uint32_t> ids;
-    std::vector<uint32_t> vertexId(m.vertices.size());
-    for (size_t i = 0; i < m.vertices.size(); ++i) {
-        const float3 p = m.vertices[i].pos;
-        std::array<int64_t, 3> k{std::llround(double(p.x) * 1e6), std::llround(double(p.y) * 1e6), std::llround(double(p.z) * 1e6)};
-        auto [it, inserted] = ids.emplace(k, uint32_t(w.pos.size()));
-        if (inserted) w.pos.push_back(p);
-        vertexId[i] = it->second;
-    }
-    w.weld.reserve(m.indices.size());
-    for (auto i : m.indices) w.weld.push_back(vertexId[i]);
-    return w;
-}
-
-struct Find {
-    std::vector<uint32_t> parent;
-    uint32_t root(uint32_t x) {
-        while (parent[x] != x) x = parent[x] = parent[parent[x]];
-        return x;
-    }
-    void join(uint32_t a, uint32_t b) { parent[root(a)] = root(b); }
-};
-
-// Rational quadratic Bezier from a to b with control c and weight w (w = cos(half turning angle) gives a circle arc).
-float3 arcPoint(float3 a, float3 c, float3 b, float w, float t) {
-    const float u = 1 - t, ka = u * u, kc = 2 * u * t * w, kb = t * t;
-    return (a * ka + c * kc + b * kb) * (1.f / (ka + kc + kb));
-}
 } // namespace
 
 // ---- bevelEdges: {amount, segments (1 = chamfer), angle (degrees, sharpness threshold), convex, concave, min, max}
 // Each sharp edge is replaced by a strip: the faces on both sides pull back from the edge by `amount` (per corner
 // "wedge" of faces between sharp edges), the strip follows a circular arc (rational Bezier) between them, and corners
 // where three or more sharp edges meet get a fan patch. Sharp edges that end inside a smooth region taper to zero.
+// The work is done by engine/fledge/Bevel.h.
 void bevelEdges(Mesh &m, const Json &op) {
     float amount = number(op["amount"], .05f, "bevelEdges amount");
     const int segments = int(number(op["segments"], 1, "bevelEdges segments"));
@@ -86,240 +48,28 @@ void bevelEdges(Mesh &m, const Json &op) {
     require(angle >= 0 && angle < 180, "bevelEdges angle must be in [0,180) degrees");
     const bool convex = op["convex"].isNull() || op["convex"].boolean(), concave = op["concave"].isNull() || op["concave"].boolean();
     const float3 lo = vector3(op["min"], {-1e9f, -1e9f, -1e9f}, "bevelEdges min"), hi = vector3(op["max"], {1e9f, 1e9f, 1e9f}, "bevelEdges max");
-    const float cosLimit = std::cos(angle * kPi / 180.f);
-
-    const Welded w = weldPositions(m);
-    const size_t T = m.indices.size() / 3;
-    std::vector<bool> alive(T, true);
-    std::vector<float3> fn(T), an(T);
-    std::unordered_map<uint64_t, uint32_t> edgeTri; // directed welded edge -> triangle
-    for (size_t t = 0; t < T; ++t) {
-        const uint32_t a = w.weld[t * 3], b = w.weld[t * 3 + 1], c = w.weld[t * 3 + 2];
-        if (a == b || b == c || a == c) { alive[t] = false; continue; }
-        an[t] = render::cross(w.pos[b] - w.pos[a], w.pos[c] - w.pos[a]);
-        if (render::length(an[t]) < 1e-14f) { alive[t] = false; continue; }
-        fn[t] = render::normalize(an[t]);
-        for (int k = 0; k < 3; ++k) {
-            const uint32_t x = w.weld[t * 3 + k], y = w.weld[t * 3 + (k + 1) % 3];
-            require(edgeTri.emplace(edgeKey(x, y), uint32_t(t)).second,
-                    "bevelEdges needs a consistently wound manifold mesh (an edge is used twice in one direction)");
-        }
+    std::vector<fledge::BevelPlace> places;
+    std::vector<float> uv;
+    places.reserve(m.vertices.size());
+    uv.reserve(m.vertices.size() * 2);
+    for (const auto &v : m.vertices) {
+        places.push_back({v.pos.x, v.pos.y, v.pos.z});
+        uv.insert(uv.end(), {v.uv.x, v.uv.y});
     }
-    // Sharp edges: both directions present, dihedral above the threshold, side and region filters.
-    std::unordered_set<uint64_t> sharp;
-    float maxAmount = amount;
-    for (auto &[key, t] : edgeTri) {
-        const uint32_t a = uint32_t(key >> 32), b = uint32_t(key);
-        if (a > b) continue;
-        auto other = edgeTri.find(edgeKey(b, a));
-        if (other == edgeTri.end()) continue;
-        const uint32_t u = other->second;
-        if (render::dot(fn[t], fn[u]) > cosLimit) continue;
-        // Convex when the other face's far vertex lies behind this face.
-        uint32_t far = 0;
-        for (int k = 0; k < 3; ++k)
-            if (w.weld[u * 3 + k] != a && w.weld[u * 3 + k] != b) far = w.weld[u * 3 + k];
-        const bool isConvex = render::dot(w.pos[far] - w.pos[a], fn[t]) < 0;
-        if ((isConvex && !convex) || (!isConvex && !concave)) continue;
-        const float3 mid = (w.pos[a] + w.pos[b]) * .5f;
-        if (mid.x < lo.x || mid.y < lo.y || mid.z < lo.z || mid.x > hi.x || mid.y > hi.y || mid.z > hi.z) continue;
-        sharp.insert(undirected(a, b));
-        // Keep the offset inside both triangles (height over the edge), so neighbouring strips cannot cross.
-        for (uint32_t s : {t, u}) {
-            const float len = render::length(w.pos[b] - w.pos[a]);
-            maxAmount = std::min(maxAmount, .45f * render::length(an[s]) / std::max(len, 1e-12f));
-        }
-    }
-    if (sharp.empty()) return;
-    amount = std::min(amount, maxAmount);
-    auto isSharp = [&](uint32_t a, uint32_t b) { return sharp.count(undirected(a, b)) > 0; };
-
-    // Wedges: corners around one welded vertex joined across non-sharp edges.
-    Find wedge;
-    wedge.parent.resize(T * 3);
-    for (uint32_t i = 0; i < T * 3; ++i) wedge.parent[i] = i;
-    auto cornerOf = [&](uint32_t t, uint32_t v) {
-        for (uint32_t k = 0; k < 3; ++k)
-            if (w.weld[t * 3 + k] == v) return t * 3 + k;
-        return UINT32_MAX;
-    };
-    for (uint32_t t = 0; t < T; ++t) {
-        if (!alive[t]) continue;
-        for (uint32_t k = 0; k < 3; ++k) {
-            const uint32_t v = w.weld[t * 3 + k], nx = w.weld[t * 3 + (k + 1) % 3];
-            if (isSharp(v, nx)) continue;
-            auto it = edgeTri.find(edgeKey(nx, v));
-            if (it == edgeTri.end() || !alive[it->second]) continue;
-            // Edge (v, nx) is shared: join v's corners and nx's corners on both triangles.
-            wedge.join(t * 3 + k, cornerOf(it->second, v));
-            wedge.join(t * 3 + (k + 1) % 3, cornerOf(it->second, nx));
-        }
-    }
-    // Per wedge: moved position and smooth normal.
-    struct Copy { float3 pos{}, normal{}; float3 inward[4]{}; uint64_t edge[4]{}; int edges = 0; bool taper = false; };
-    std::unordered_map<uint32_t, Copy> copies;
-    for (uint32_t t = 0; t < T; ++t) {
-        if (!alive[t]) continue;
-        for (uint32_t k = 0; k < 3; ++k) {
-            auto &c = copies[wedge.root(t * 3 + k)];
-            c.normal = c.normal + an[t];
-            const uint32_t v = w.weld[t * 3 + k];
-            for (uint32_t side : {1u, 2u}) {
-                const uint32_t x = w.weld[t * 3 + (k + side) % 3], far = w.weld[t * 3 + (k + 3 - side) % 3];
-                if (!isSharp(v, x)) continue;
-                const uint64_t key = undirected(v, x);
-                const float3 d = render::normalize(w.pos[x] - w.pos[v]);
-                const float3 off = w.pos[far] - w.pos[v];
-                const float3 in = render::normalize(off - d * render::dot(off, d));
-                int found = -1;
-                for (int e = 0; e < c.edges; ++e)
-                    if (c.edge[e] == key) found = e;
-                if (found >= 0) {
-                    // Both sides of one sharp edge in the same wedge: the edge ends here, the bevel tapers to v.
-                    if (render::dot(c.inward[found], in) < .999f) c.taper = true;
-                } else if (c.edges < 4) {
-                    c.edge[c.edges] = key;
-                    c.inward[c.edges++] = in;
-                }
-            }
-        }
-    }
-    std::unordered_map<uint32_t, bool> placed;
-    for (uint32_t t = 0; t < T; ++t) {
-        if (!alive[t]) continue;
-        for (uint32_t k = 0; k < 3; ++k) {
-            const uint32_t r = wedge.root(t * 3 + k);
-            if (!placed.emplace(r, true).second) continue;
-            auto &c = copies[r];
-            const float3 v = w.pos[w.weld[t * 3 + k]];
-            c.normal = render::normalize(c.normal);
-            float3 u{};
-            if (c.taper || c.edges == 0) {
-            } else if (c.edges == 1) {
-                u = c.inward[0] * amount;
-            } else {
-                const float3 na = c.inward[0], nb = c.inward[1];
-                const float denom = std::max(1 + render::dot(na, nb), .0625f);
-                u = (na + nb) * (amount / denom);
-                if (render::length(u) > 4 * amount) u = render::normalize(u) * (4 * amount);
-            }
-            c.pos = v + u;
-        }
-    }
-
+    const auto result = fledge::bevelMesh(places, uv, m.indices,
+                                          {amount, std::cos(angle * kPi / 180.f), segments, convex, concave, {lo.x, lo.y, lo.z}, {hi.x, hi.y, hi.z}});
+    require(result.failure.empty(), result.failure);
+    if (result.indices.empty()) return;
     Mesh out;
-    std::map<std::pair<uint32_t, uint32_t>, uint32_t> faceVertex; // (wedge, source vertex) -> output vertex
-    auto push = [&](float3 p, float3 n, float2 uv) {
+    out.indices = result.indices;
+    out.vertices.reserve(result.vertices.size());
+    for (const auto &v : result.vertices) {
         ModelVertex mv{};
-        mv.pos = p;
-        mv.nrm = n;
-        mv.uv = uv;
+        mv.pos = {v.position.x, v.position.y, v.position.z};
+        mv.nrm = {v.normal.x, v.normal.y, v.normal.z};
+        mv.uv = {v.u, v.v};
         out.vertices.push_back(mv);
-        require(out.vertices.size() <= 500000, "bevelEdges exceeds the vertex budget");
-        return uint32_t(out.vertices.size() - 1);
-    };
-    for (uint32_t t = 0; t < T; ++t) {
-        if (!alive[t]) continue;
-        for (uint32_t k = 0; k < 3; ++k) {
-            const uint32_t r = wedge.root(t * 3 + k), src = m.indices[t * 3 + k];
-            auto [it, inserted] = faceVertex.emplace(std::pair{r, src}, 0u);
-            if (inserted) it->second = push(copies[r].pos, copies[r].normal, m.vertices[src].uv);
-            out.indices.push_back(it->second);
-        }
     }
-    auto triangle = [&](uint32_t a, uint32_t b, uint32_t c) {
-        const float3 pa = out.vertices[a].pos, pb = out.vertices[b].pos, pc = out.vertices[c].pos;
-        if (same(pa, pb) || same(pb, pc) || same(pa, pc) || render::length(render::cross(pb - pa, pc - pa)) < 1e-14f) return;
-        out.indices.insert(out.indices.end(), {a, b, c});
-    };
-    // Profile at welded vertex v of a sharp edge: from the A-side copy to the B-side copy (segments + 1 points).
-    auto profile = [&](uint32_t v, uint32_t dirOther, const Copy &A, const Copy &B, float2 uvA, float2 uvB) {
-        std::vector<uint32_t> row;
-        const float3 p = w.pos[v], d = render::normalize(w.pos[dirOther] - p);
-        const float3 ca = p + d * render::dot(A.pos - p, d), cb = p + d * render::dot(B.pos - p, d);
-        const float3 ctrl = (ca + cb) * .5f;
-        const float3 t1 = render::normalize(ctrl - A.pos), t2 = render::normalize(B.pos - ctrl);
-        const float wgt = std::sqrt(std::max(0.f, (1 + render::dot(t1, t2)) * .5f));
-        for (int s = 0; s <= segments; ++s) {
-            const float f = float(s) / float(segments);
-            const float3 q = segments == 1 ? render::lerp(A.pos, B.pos, f) : arcPoint(A.pos, ctrl, B.pos, wgt, f);
-            const float3 n = segments == 1 ? render::normalize(A.normal + B.normal) : render::normalize(render::lerp(A.normal, B.normal, f));
-            row.push_back(push(q, n, float2{uvA.x + (uvB.x - uvA.x) * f, uvA.y + (uvB.y - uvA.y) * f}));
-        }
-        return row;
-    };
-    std::unordered_map<uint64_t, std::vector<uint32_t>> rows; // directed (v, other) -> profile at v, A side first
-    for (uint32_t tA = 0; tA < T; ++tA) {
-        if (!alive[tA]) continue;
-        for (uint32_t k = 0; k < 3; ++k) {
-            const uint32_t a = w.weld[tA * 3 + k], b = w.weld[tA * 3 + (k + 1) % 3];
-            if (a > b || !isSharp(a, b)) continue; // one strip per edge; the triangle with a -> b is side A
-            const uint32_t tB = edgeTri.at(edgeKey(b, a));
-            const uint32_t cA0 = tA * 3 + k, cA1 = tA * 3 + (k + 1) % 3, cB0 = cornerOf(tB, a), cB1 = cornerOf(tB, b);
-            const Copy &A0 = copies[wedge.root(cA0)], &A1 = copies[wedge.root(cA1)], &B0 = copies[wedge.root(cB0)], &B1 = copies[wedge.root(cB1)];
-            auto r0 = profile(a, b, A0, B0, m.vertices[m.indices[cA0]].uv, m.vertices[m.indices[cB0]].uv);
-            auto r1 = profile(b, a, A1, B1, m.vertices[m.indices[cA1]].uv, m.vertices[m.indices[cB1]].uv);
-            for (int s = 0; s < segments; ++s) {
-                triangle(r0[s], r0[s + 1], r1[s + 1]);
-                triangle(r0[s], r1[s + 1], r1[s]);
-            }
-            rows[edgeKey(a, b)] = r0;
-            rows[edgeKey(b, a)] = std::vector<uint32_t>(r1.rbegin(), r1.rend()); // at b, tB is side A
-        }
-    }
-    // Corner patches: walk around each vertex with three or more wedges; the hole is bounded by the profiles at v.
-    std::vector<std::vector<uint32_t>> cornersAt(w.pos.size());
-    for (uint32_t t = 0; t < T; ++t)
-        if (alive[t])
-            for (uint32_t k = 0; k < 3; ++k) cornersAt[w.weld[t * 3 + k]].push_back(t * 3 + k);
-    for (uint32_t v = 0; v < w.pos.size(); ++v) {
-        auto &cs = cornersAt[v];
-        if (cs.size() < 3) continue;
-        std::unordered_set<uint32_t> roots;
-        for (auto c : cs) roots.insert(wedge.root(c));
-        if (roots.size() < 2) continue; // two wedges: the two arcs differ unless the edges are collinear
-        std::vector<uint32_t> loop;
-        bool closed = false;
-        uint32_t c = cs.front();
-        for (size_t step = 0; step <= cs.size(); ++step) {
-            const uint32_t t = c / 3, k = c % 3, nx = w.weld[t * 3 + (k + 1) % 3];
-            if (isSharp(v, nx)) {
-                // This triangle has v -> nx: it is the A side, the stored row runs from here to the next wedge.
-                auto it = rows.find(edgeKey(v, nx));
-                if (it == rows.end()) break;
-                loop.insert(loop.end(), it->second.begin(), it->second.end() - 1);
-            }
-            auto next = edgeTri.find(edgeKey(nx, v));
-            if (next == edgeTri.end() || !alive[next->second]) break;
-            c = cornerOf(next->second, v);
-            if (c == cs.front()) { closed = true; break; }
-        }
-        if (!closed || loop.size() < 3) continue;
-        if (roots.size() == 2 && loop.size() % 2 == 0) {
-            // Collinear crease through v: the second profile retraces the first, nothing to fill.
-            const size_t h = loop.size() / 2;
-            float gap = 0, size = 0;
-            for (size_t i = 1; i < h; ++i) {
-                gap = std::max(gap, render::length(out.vertices[loop[i]].pos - out.vertices[loop[loop.size() - i]].pos));
-                size = std::max(size, render::length(out.vertices[loop[i]].pos - out.vertices[loop[0]].pos));
-            }
-            if (gap <= std::max(1e-6f, size * 1e-3f)) continue;
-        }
-        float3 center{}, normal{};
-        for (auto i : loop) { center = center + out.vertices[i].pos; normal = normal + out.vertices[i].nrm; }
-        center = center * (1.f / float(loop.size()));
-        // Strips hold the directed edges row[s] -> row[s + 1] at v, so the patch runs the loop backwards.
-        if (loop.size() == 3) { // chamfer corner of three faces: one triangle
-            triangle(loop[0], loop[2], loop[1]);
-            continue;
-        }
-        const uint32_t mid = push(center, render::normalize(normal), out.vertices[loop[0]].uv);
-        for (size_t i = 0; i < loop.size(); ++i) {
-            const uint32_t a = loop[i], b = loop[(i + 1) % loop.size()];
-            triangle(mid, b, a);
-        }
-    }
-    require(out.indices.size() <= 1500000, "bevelEdges exceeds the index budget");
     m = std::move(out);
 }
 
@@ -332,45 +82,22 @@ void symmetrize(Mesh &m, const Json &op) {
     float extent = 0;
     for (auto &v : m.vertices) extent = std::max({extent, std::fabs(v.pos.x), std::fabs(v.pos.y), std::fabs(v.pos.z)});
     const float eps = std::max(1e-6f, extent * 1e-6f);
-    auto dist = [&](const ModelVertex &v) {
-        const float d = side * (componentOf(v.pos, ax) - at);
-        return std::fabs(d) <= eps ? 0.f : d;
-    };
-    auto onPlane = [&](ModelVertex v) {
-        component(v.pos, ax) = at;
-        return v;
-    };
-    auto mix = [&](const ModelVertex &a, const ModelVertex &b, float t) {
-        ModelVertex v = a;
-        v.pos = render::lerp(a.pos, b.pos, t);
-        v.nrm = render::normalize(render::lerp(a.nrm, b.nrm, t));
-        v.uv = {a.uv.x + (b.uv.x - a.uv.x) * t, a.uv.y + (b.uv.y - a.uv.y) * t};
-        return onPlane(v);
-    };
+    std::vector<fledge::SolidCorner> corners;
+    corners.reserve(m.indices.size());
+    for (size_t i = 0; i < m.indices.size() / 3 * 3; ++i) {
+        const auto &v = m.vertices[m.indices[i]];
+        corners.push_back({{v.pos.x, v.pos.y, v.pos.z}, {v.nrm.x, v.nrm.y, v.nrm.z}, {v.uv.x, v.uv.y}, int32_t(m.indices[i])});
+    }
     Mesh half;
-    for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
-        ModelVertex p[3] = {m.vertices[m.indices[i]], m.vertices[m.indices[i + 1]], m.vertices[m.indices[i + 2]]};
-        float d[3] = {dist(p[0]), dist(p[1]), dist(p[2])};
-        if (d[0] <= 0 && d[1] <= 0 && d[2] <= 0) continue; // the other side, or lying in the plane
-        std::vector<ModelVertex> poly;
-        for (int k = 0; k < 3; ++k) {
-            const int n = (k + 1) % 3;
-            if (d[k] >= 0) poly.push_back(d[k] == 0 ? onPlane(p[k]) : p[k]);
-            if ((d[k] > 0 && d[n] < 0) || (d[k] < 0 && d[n] > 0)) poly.push_back(mix(p[k], p[n], d[k] / (d[k] - d[n])));
-        }
-        for (size_t k = 1; k + 1 < poly.size(); ++k) {
-            const uint32_t base = uint32_t(half.vertices.size());
-            half.vertices.insert(half.vertices.end(), {poly[0], poly[k], poly[k + 1]});
-            half.indices.insert(half.indices.end(), {base, base + 1, base + 2});
-        }
+    for (const auto &c : fledge::cutHalf(corners, ax, at, side, eps)) {
+        auto v = m.vertices[size_t(c.source)];
+        v.pos = {c.position[0], c.position[1], c.position[2]};
+        v.nrm = {c.normal[0], c.normal[1], c.normal[2]};
+        v.uv = {c.uv[0], c.uv[1]};
+        half.indices.push_back(uint32_t(half.vertices.size()));
+        half.vertices.push_back(v);
     }
     require(!half.indices.empty(), "symmetrize kept nothing (is the mesh on the other side of the plane?)");
-    // Seam normals: nearly in-plane normals lose their axis component so smooth surfaces join without a crease.
-    for (auto &v : half.vertices)
-        if (componentOf(v.pos, ax) == at && std::fabs(componentOf(v.nrm, ax)) < .5f) {
-            component(v.nrm, ax) = 0;
-            v.nrm = render::normalize(v.nrm);
-        }
     Mesh outMesh = half;
     const uint32_t base = uint32_t(outMesh.vertices.size());
     for (auto v : half.vertices) {

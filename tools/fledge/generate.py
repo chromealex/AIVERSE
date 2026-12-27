@@ -9,6 +9,7 @@ platform. This script needs one: `fledge` on PATH, or FLEDGE=<path>. engine/fled
 of the compiler that made the files; another one may write other C, so --check asks for the same.
 """
 import argparse
+import difflib
 import json
 import os
 import re
@@ -25,8 +26,9 @@ LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
 FILES = re.compile(r'(const char tn_prog_files\[\] = \{)([ 0-9,]*)(\};)')
 
 
-def fledge(compiler, *args):
-    run = subprocess.run([compiler, *map(str, args)], cwd=SOURCE, capture_output=True, text=True)
+def fledge(compiler, *args, **env):
+    env = {**os.environ, **{name: str(value) for name, value in env.items()}}
+    run = subprocess.run([compiler, *map(str, args)], cwd=SOURCE, env=env, capture_output=True, text=True)
     answer = run.stdout.strip().splitlines()
     if run.returncode or (answer and not json.loads(answer[-1]).get("ok")):
         sys.exit(f"fledge {args[0]} failed:\n{run.stdout}{run.stderr}")
@@ -47,33 +49,58 @@ def without_local_paths(code):
     return code
 
 
-def portable(code):
-    # The numbers in these checks are those of 64-bit pointers; the code itself is the same for 32 bits (WebAssembly).
-    code, count = LAYOUT.subn(r'NEMI_FDG_LAYOUT(\1);', code)
-    if not count:
+def stub_sdk(folder):
+    """What the compiler looks for before it writes C for 32-bit pointers. Only that C is wanted: nothing is built."""
+    clang = folder / "sdk/bin/clang"
+    clang.parent.mkdir(parents=True)
+    (folder / "sdk/share/wasi-sysroot").mkdir(parents=True)
+    clang.write_text('#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && : >"$2"; shift; done\n')
+    clang.chmod(0o755)
+    for tool in ("clang++", "llvm-ar", "llvm-ranlib", "wasm-ld"):
+        shutil.copy(clang, clang.parent / tool)
+    return clang.parent.parent
+
+
+def portable(wide, narrow):
+    """One file for both sizes of a pointer. The compiler writes the sizes of array items as numbers, so the C for 64 bits
+    corrupts arrays of texts, arrays and structs on 32 bits (WebAssembly, 32-bit ARM). Where the two differ, both stay."""
+    wide = wide.splitlines()
+    narrow, glue, _ = narrow.partition("\n/* functions of nemi_fdg for JavaScript")  # the last thing in it
+    if not glue:
+        sys.exit("no functions for JavaScript found in the 32-bit C: has the compiler changed?")
+    # the numbers of the layout checks are those of WebAssembly, and other 32-bit processors align otherwise
+    narrow = [line for line in narrow.splitlines() if not LAYOUT.match(line)]
+    if not any(LAYOUT.match(line) for line in wide):
         sys.exit("no layout checks found in the generated C: has the compiler changed?")
-    head = (
-        "// Made by tools/fledge/generate.py from engine/fledge. Do not edit.\n"
-        "#if __SIZEOF_POINTER__ == 8\n"
-        '#define NEMI_FDG_LAYOUT(x) _Static_assert(x, "layout")\n'
-        "#else\n"
-        '#define NEMI_FDG_LAYOUT(x) _Static_assert(1, "layout")\n'
-        "#endif\n"
-        "// 32-bit ARM and x86, where only Clang has integers of this size.\n"
-        "#ifndef __SIZEOF_INT128__\n"
-        "#define __int128 _BitInt(128)\n"
-        "#endif\n"
-    )
-    return head + code
+    out = [
+        "// Made by tools/fledge/generate.py from engine/fledge. Do not edit.",
+        "// 32-bit ARM and x86, where only Clang has integers of this size.",
+        "#ifndef __SIZEOF_INT128__",
+        "#define __int128 _BitInt(128)",
+        "#endif",
+    ]
+    for kind, a, b, c, d in difflib.SequenceMatcher(None, wide, narrow).get_opcodes():
+        if kind == "equal":
+            out += wide[a:b]
+            continue
+        if any(line.endswith("\\") for line in wide[max(a - 1, 0):b] + narrow[max(c - 1, 0):d]):
+            sys.exit("a macro differs between the sizes of a pointer: tools/fledge/generate.py cannot join the two")
+        out += ["#if __SIZEOF_POINTER__ == 8", *wide[a:b]]
+        out += ["#else", *narrow[c:d]] if d > c else []
+        out += ["#endif"]
+    return "\n".join(out) + "\n"
 
 
 def make(compiler, folder):
     fledge(compiler, "fetch", "--locked")
+    fledge(compiler, "build", "--target", "wasm32-browser", "--lib", "static", "nemi_fdg.fdg",
+           "-o", folder / "libnemi_fdg32.a", "--emit-c", folder / "nemi_fdg32.c", WASI_SDK_PATH=stub_sdk(folder))
     fledge(compiler, "build", "--release", "--lib", "static", "nemi_fdg.fdg",
            "-o", folder / "libnemi_fdg.a", "--emit-c", folder / "nemi_fdg.c")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
+    wide, narrow = (without_local_paths((folder / name).read_text(encoding="utf-8")) for name in ("nemi_fdg.c", "nemi_fdg32.c"))
     return {
-        "nemi_fdg.c": portable(without_local_paths((folder / "nemi_fdg.c").read_text(encoding="utf-8"))),
+        "nemi_fdg.c": portable(wide, narrow),
         "nemi_fdg.h": (folder / "nemi_fdg.h").read_text(encoding="utf-8"),
         "VERSION": version,
     }

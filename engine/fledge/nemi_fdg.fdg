@@ -1,6 +1,7 @@
 // The parts of the engine that are written in Fledge, as one C library: one runtime for all of them.
 // Engine code calls them through the C++ header of each part, such as MeshReduce.h. After a change here or in a package:
 // python3 tools/fledge/generate.py
+use bevel
 use decimate
 use fonts
 use nav_field
@@ -78,4 +79,16 @@ use unwrap
 // Runs the stages of a navigation field on its words. False if a column has too many solid spans.
 @export(nemi_fdg_nav_field) fn nav_field_update(words: [int], grid: nav_field.Grid, places: [nav_field.Place], faces: [nav_field.Face], boxes: [nav_field.Zone], windows: nav_field.Windows) -> bool {
 	return nav_field.update(words, grid, places, faces, boxes, windows)
+}
+
+@export(nemi_fdg_solids_half) fn solids_half(corners: [solids.Corner], axis: int, at, side, slack: f32) -> [solids.Corner] {
+	return solids.half(corners, axis, at, side, slack)
+}
+
+// `made` gets the corners of the triangles, as many as fit, and `counts` how many there are.
+@export(nemi_fdg_bevel) fn bevel_edges(places: [solids.Vec3], uv: [f32], corners: [int], style: bevel.Style, made, counts: [int]) -> [bevel.Vertex]! {
+	let r = bevel.bevel(places, uv, corners, style)?
+	counts[0] = len(r.corners)
+	for i in 0..min(len(made), len(r.corners)) { made[i] = r.corners[i] }
+	return r.points
 }

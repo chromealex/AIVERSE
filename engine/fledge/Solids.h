@@ -25,6 +25,10 @@ struct SolidResult {
 // The bodies have to be closed and wound the same way; three corners a triangle.
 SolidResult combineSolids(std::span<const SolidCorner> first, std::span<const SolidCorner> second, SolidOperation operation);
 
+// The part of the triangles in front of the plane where `axis` (0 to 2) is `at`: the higher side for side 1, the lower
+// for -1. Corners nearer than `slack` are put on the plane. The part joins its mirror image without a crease.
+std::vector<SolidCorner> cutHalf(std::span<const SolidCorner> corners, int axis, float at, float side, float slack);
+
 struct CellPoint {
     double x, y, z;
 };

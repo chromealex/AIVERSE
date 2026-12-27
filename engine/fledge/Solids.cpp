@@ -4,25 +4,29 @@
 namespace nemi::fledge {
 using namespace detail;
 
+static_assert(sizeof(SolidCorner) == sizeof(Corner));
+
+static fl_arr_Corner corners(std::span<const SolidCorner> list) {
+    return {reinterpret_cast<Corner*>(const_cast<SolidCorner*>(list.data())), int64_t(list.size())};
+}
+
+static std::vector<SolidCorner> copied(const fl_arr_Corner& list) {
+    std::vector<SolidCorner> out(static_cast<size_t>(list.len));
+    if (!out.empty()) std::memcpy(out.data(), list.ptr, out.size() * sizeof(SolidCorner));
+    return out;
+}
+
 SolidResult combineSolids(std::span<const SolidCorner> first, std::span<const SolidCorner> second, SolidOperation operation) {
-    static_assert(sizeof(SolidCorner) == sizeof(Corner));
-    const auto corners = [](std::span<const SolidCorner> list) {
-        return fl_arr_Corner{reinterpret_cast<Corner*>(const_cast<SolidCorner*>(list.data())), int64_t(list.size())};
-    };
-    SolidResult result;
-    if (first.size() % 3 || second.size() % 3) {
-        result.failure = "a triangle has three corners";
-        return result;
-    }
+    if (first.size() % 3 || second.size() % 3) return {{}, "a triangle has three corners"};
     const ThreadMemory memory;
     fl_arr_Corner made{};
-    if (nemi_fdg_solids_combine(corners(first), corners(second), int32_t(operation), &made)) {
-        result.failure = nemi_fdg_error();
-        return result;
-    }
-    result.corners.resize(size_t(made.len));
-    if (made.len) std::memcpy(result.corners.data(), made.ptr, result.corners.size() * sizeof(SolidCorner));
-    return result;
+    if (nemi_fdg_solids_combine(corners(first), corners(second), int32_t(operation), &made)) return {{}, nemi_fdg_error()};
+    return {copied(made), {}};
+}
+
+std::vector<SolidCorner> cutHalf(std::span<const SolidCorner> list, int axis, float at, float side, float slack) {
+    const ThreadMemory memory;
+    return copied(nemi_fdg_solids_half(corners(list), axis, at, side, slack));
 }
 
 std::vector<std::vector<CellSide>> breakBox(CellPoint low, CellPoint high, std::span<const CellPoint> sites) {

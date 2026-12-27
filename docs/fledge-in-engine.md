@@ -10,6 +10,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Surfaces laid flat for light maps and the `unwrap` modifier | package `unwrap` | xatlas |
 | Fonts of the UI, localization, 3D text and Studio labels | package `glyphs` | stb_truetype 1.26 |
 | Booleans and Voronoi cells of the modeling library | `engine/fledge/solids.fdg` | C++ of `libraries/modeling` |
+| Bevels and symmetry of the modeling library | `engine/fledge/bevel.fdg`, `solids.fdg` | C++ of `libraries/modeling` |
 | Field of a generated navigation mesh | `engine/fledge/nav_field.fdg` | C++ of `engine/nav/NavMeshGeneration.h` |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
@@ -26,7 +27,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 After a change in a `.fdg` file:
 
 ```sh
-cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg && fledge test nemi_fdg.fdg
+cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg && fledge test nemi_fdg.fdg
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 
@@ -38,6 +39,9 @@ GCC and Clang compile the generated C on every platform, with the compiler of th
 `-D__wasi__`, the form of the Fledge runtime without processes and signals, and `-mno-simd128 -fno-lto`,
 as `setjmp` cannot call functions with vector parameters there. 32-bit ARM and x86 need Clang.
 
+The compiler writes C for one size of a pointer. The script makes it for 64 and for 32 bits and joins the two: where they
+differ, both are in the file behind `__SIZEOF_POINTER__`. Run the tests of a module in WebAssembly too.
+
 MSVC cannot compile it. There CMake looks for a GCC or Clang of MinGW-w64 (`NEMI_FLEDGE_CC`), makes `nemi_fdg.dll` with
 it and puts it next to every program of the build. A game made with MSVC ships that file. `-DNEMI_FLEDGE_DLL=ON` does
 the same in a MinGW build.
@@ -47,7 +51,7 @@ the same in a MinGW build.
 - Record what the C++ gives before you delete it, and keep the numbers in a test (`tests/fledge`). For the simplifier
   these are 16 meshes with the result of meshoptimizer, for the unwrap 12 with that of xatlas,
   for the fonts 5 files with the answers of stb_truetype, for the booleans 7 pairs of bodies,
-  for the navigation field digests of 4 scenes.
+  for the navigation field digests of 4 scenes, for bevels and halves 9 cases.
 - Where the C++ has an error, the port need not repeat it; say so here. xatlas takes 0.0 and -0.0 as different places and
   leaves a cut there, the port joins them. Where two corners of a
   Voronoi cell lie at one angle, the C++ kept the order that the `std::sort` of the platform gave; the port keeps that in
@@ -56,11 +60,11 @@ the same in a MinGW build.
   in a frame. The unwrap takes about 0.6 of the time of xatlas. A picture of a glyph takes 1.4 to 1.8 times as long as
   with stb_truetype, about 10 microseconds, once for each glyph and size. A short call costs 0.1 to 0.2 microseconds, so
   the UI keeps the distances of pairs of letters. Booleans take about a ninth of the time of the C++ before,
-  the navigation field as long as before. Code of the frame has to be as fast as what it replaces.
+  the navigation field as long as before, bevels about half as long. Code of the frame has to be as fast as what it replaces.
 - Keep the licence of ported code in `engine/fledge/licenses` and in `third_party/notices.json`.
 - The rules for GPU twins and SIMD ([architecture](agents/contracts/architecture-common.md)) hold for Fledge as for C++. The navigation
   field has a GPU twin (`GpuNavGeneration.h`); both give the same words.
 
 `GPU-TWIN: exempt` and `SIMD: exempt` for the simplifier, the triangle order and the unwrap: import-time work whose
-results have to be the same to the bit on every platform; each step depends on the one before. For the booleans and cells: work
+results have to be the same to the bit on every platform; each step depends on the one before. For booleans, cells, bevels and halves: work
 of the author, once for each model. For the fonts: reading of a file and a few hundred pixels for each glyph, once.
